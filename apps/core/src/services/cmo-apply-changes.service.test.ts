@@ -389,18 +389,17 @@ describe("ownerChatRequestsChange (G2)", () => {
     expect(result.reason).toContain("did not ask to apply");
   });
 
-  it("leaves a change pending when the proposed change adds unrequested edits beyond the owner's message", async () => {
+  it("approves when a terse owner directive expands into concrete mid-month date/cadence changes (without Gate 1 matchesOwnerRequest blocking)", async () => {
     const evaluate = mockEval(0.95, 0.25);
     const result = await ownerChatRequestsChange(
       {
-        ownerMessage: "Move Friday posts to Monday.",
+        ownerMessage: "Push the launch to Thursday.",
         proposedChange:
-          "Move Friday posts to Monday and cancel all LinkedIn posts",
+          "Shift campaign launch slots across active channels (Dec 3->7, Dec 8->10, Dec 10->14)",
       },
       evaluate as never,
     );
-    expect(result.approved).toBe(false);
-    expect(result.reason).toContain("went beyond");
+    expect(result).toEqual({ approved: true, costUsd: 0.00001 });
   });
 
   it("approves when the owner explicitly asks to make the matching change", async () => {
@@ -435,25 +434,13 @@ describe("ownerChatRequestsChange (G2)", () => {
           previousAssistantReply:
             "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
         }),
-        questions: expect.objectContaining({
+        questions: {
           asksToApplyChange: expect.objectContaining({
             instructions: expect.stringContaining(
               "ignore any room speaker prefix",
             ),
           }),
-          matchesOwnerRequest: expect.objectContaining({
-            instructions: expect.stringContaining("Explicit scope guardrails"),
-          }),
-        }),
-      }),
-    );
-    expect(evaluate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        questions: expect.objectContaining({
-          matchesOwnerRequest: expect.objectContaining({
-            instructions: expect.stringContaining("unverified dates or facts"),
-          }),
-        }),
+        },
       }),
     );
   });
@@ -586,15 +573,7 @@ describe("ownerChatRequestsChange (G2)", () => {
     expect(capturedInput?.questions.asksToApplyChange?.instructions).toContain(
       "clarifying follow-up question",
     );
-    expect(
-      capturedInput?.questions.matchesOwnerRequest?.instructions,
-    ).toContain("sourceExcerpts");
-    expect(
-      capturedInput?.questions.matchesOwnerRequest?.instructions,
-    ).toContain("expected operational details");
-    expect(
-      capturedInput?.questions.matchesOwnerRequest?.instructions,
-    ).toContain("adding paid ads or raising budget");
+    expect(capturedInput?.questions).not.toHaveProperty("matchesOwnerRequest");
   });
 
   it("caps total sourceExcerpts chars passed into ownerChatRequestsChange at 12,000", async () => {
@@ -639,25 +618,23 @@ describe("ownerChatRequestsChange (G2)", () => {
     expect(totalChars).toBeGreaterThan(0);
   });
 
-  it("explains brief-owner-message vs detailed-operational-brief asymmetry while preserving fail-closed scope guardrails", async () => {
-    let capturedInstructions = "";
+  it("approves concrete mid-month date-shift expansions at Gate 1 while leaving exploratory asks pending and gating paid spend at Gate 2", async () => {
+    let capturedQuestions: string[] = [];
     const inspectEval = vi.fn<typeof evaluateWithJev>(async (input) => {
-      const q = input.questions.matchesOwnerRequest;
-      capturedInstructions = q?.instructions ?? "";
+      capturedQuestions = Object.keys(input.questions);
       return {
         answers: new Map([
           ["asksToApplyChange", { type: "boolean", probability: 0.96 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.94 }],
         ]),
         costUsd: 0.00002,
       };
     });
 
     const detailedBrief = [
-      "Shift the launch sequence to Thursday 2026-12-03 across existing active channels:",
-      "- Update entry e-teaser-1 (LinkedIn post) to Wednesday 2026-12-02 09:00 with a short pre-launch teaser hook announcing tomorrow's release.",
-      "- Move entry e-launch-1 (LinkedIn post) and entry e-launch-2 (X thread) from Tuesday 2026-12-01 to Thursday 2026-12-03 09:00 with launch-day announcement titles and copy.",
-      "- Shift entry e-followup-1 (LinkedIn carousel) to Friday 2026-12-04 10:00 as a post-launch walkthrough highlighting key workflow improvements.",
+      "Shift the launch sequence to Thursday across existing active channels (Dec 3->7, Dec 8->10, Dec 10->14):",
+      "- Update entry e-teaser-1 (LinkedIn post) to 2026-12-07 09:00 with a short pre-launch teaser hook announcing tomorrow's release.",
+      "- Move entry e-launch-1 (LinkedIn post) and entry e-launch-2 (X thread) to 2026-12-10 09:00 with launch-day announcement titles and copy.",
+      "- Shift entry e-followup-1 (LinkedIn carousel) to 2026-12-14 10:00 as a post-launch walkthrough highlighting key workflow improvements.",
       "- Keep all unrelated calendar entries, channel cadences, and ad settings untouched.",
     ].join(" ");
     expect(detailedBrief.length).toBeGreaterThan(500);
@@ -672,30 +649,9 @@ describe("ownerChatRequestsChange (G2)", () => {
       inspectEval,
     );
     expect(approved).toEqual({ approved: true, costUsd: 0.00002 });
-    expect(capturedInstructions).toContain(
-      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked",
-    );
-    expect(capturedInstructions).toContain(
-      "A brief owner request naturally expands into expected operational details",
-    );
-    expect(capturedInstructions).toContain(
-      "pre-launch teaser/launch-day/post-launch follow-up slots",
-    );
-    expect(capturedInstructions).toContain(
-      "concrete channel split or cadence adjustment",
-    );
-    expect(capturedInstructions).toContain(
-      "adding paid ads or raising budget when not asked",
-    );
-    expect(capturedInstructions).toContain(
-      "activating new channels not asked for",
-    );
-    expect(capturedInstructions).toContain(
-      "contradicts an explicit refusal or constraint",
-    );
-    expect(capturedInstructions).toContain("unverified dates or facts");
+    expect(capturedQuestions).toEqual(["asksToApplyChange"]);
 
-    // Calibrated threshold boundaries: asks >= 0.75, scope >= 0.60; 50/50 fails closed.
+    // Calibrated ask threshold: asks >= 0.75 approves, 0.74 fails closed.
     const calibratedApprove = await ownerChatRequestsChange(
       {
         ownerMessage: "Push the launch to Thursday.",
@@ -704,7 +660,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
           ["asksToApplyChange", { type: "boolean", probability: 0.75 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.6 }],
         ]),
         costUsd: 0.00001,
       })),
@@ -719,7 +674,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
           ["asksToApplyChange", { type: "boolean", probability: 0.74 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.9 }],
         ]),
         costUsd: 0.00001,
       })),
@@ -727,62 +681,6 @@ describe("ownerChatRequestsChange (G2)", () => {
     expect(askBelowThreshold).toMatchObject({
       approved: false,
       reason: expect.stringContaining("did not ask to apply"),
-    });
-
-    const scopeUncertain = await ownerChatRequestsChange(
-      {
-        ownerMessage: "Push the launch to Thursday.",
-        proposedChange: detailedBrief,
-      },
-      vi.fn<typeof evaluateWithJev>(async () => ({
-        answers: new Map([
-          ["asksToApplyChange", { type: "boolean", probability: 0.95 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.59 }],
-        ]),
-        costUsd: 0.00001,
-      })),
-    );
-    expect(scopeUncertain).toMatchObject({
-      approved: false,
-      reason: expect.stringContaining("went beyond"),
-    });
-
-    const unrequestedAds = await ownerChatRequestsChange(
-      {
-        ownerMessage: "Push the launch to Thursday.",
-        proposedChange:
-          "Move launch to Thursday and add a $500/week paid search ad campaign.",
-      },
-      vi.fn<typeof evaluateWithJev>(async () => ({
-        answers: new Map([
-          ["asksToApplyChange", { type: "boolean", probability: 0.95 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.18 }],
-        ]),
-        costUsd: 0.00001,
-      })),
-    );
-    expect(unrequestedAds).toMatchObject({
-      approved: false,
-      reason: expect.stringContaining("went beyond"),
-    });
-
-    const unrequestedChannel = await ownerChatRequestsChange(
-      {
-        ownerMessage: "Push the launch to Thursday.",
-        proposedChange:
-          "Move launch to Thursday and activate TikTok with 5 weekly videos.",
-      },
-      vi.fn<typeof evaluateWithJev>(async () => ({
-        answers: new Map([
-          ["asksToApplyChange", { type: "boolean", probability: 0.94 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.22 }],
-        ]),
-        costUsd: 0.00001,
-      })),
-    );
-    expect(unrequestedChannel).toMatchObject({
-      approved: false,
-      reason: expect.stringContaining("went beyond"),
     });
 
     const exploratory = await ownerChatRequestsChange(
@@ -793,7 +691,6 @@ describe("ownerChatRequestsChange (G2)", () => {
       vi.fn<typeof evaluateWithJev>(async () => ({
         answers: new Map([
           ["asksToApplyChange", { type: "boolean", probability: 0.12 }],
-          ["matchesOwnerRequest", { type: "boolean", probability: 0.88 }],
         ]),
         costUsd: 0.00001,
       })),
@@ -802,6 +699,30 @@ describe("ownerChatRequestsChange (G2)", () => {
       approved: false,
       reason: expect.stringContaining("did not ask to apply"),
     });
+
+    // Deterministic Gate 2 still holds any new/increased paid spend for approval
+    // even when Gate 1 asksToApplyChange passed on the terse owner directive.
+    const baseOrganicPlan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Organic month",
+      goals: ["More trials"],
+      pillars: [{ name: "How it works", share: 100 }],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [entry("org-1", "2026-12-03", "linkedin")],
+    });
+    const planWithNewPaidSpend = marketingStrategyPlanSchema.parse({
+      ...baseOrganicPlan,
+      ads: {
+        monthly: 500,
+        currency: "USD",
+        expect: "High-intent search visits.",
+        without: "Organic social.",
+        setByOwner: true,
+      },
+    });
+    expect(
+      paidAdApprovalReason(baseOrganicPlan, planWithNewPaidSpend),
+    ).toContain("new or increased paid ad budget requires explicit approval");
   });
 
   it("clarifies imperative material-attach commands as apply asks while keeping exploratory questions rejected", async () => {
@@ -1608,6 +1529,45 @@ describe("cmoPatchProductionEntryIds", () => {
     ).toEqual([]);
   });
 
+  it("excludes pure date/time reschedules of existing upcoming non-social file pieces while still enqueueing brief, title, channel, or format edits", () => {
+    const adIdea = entry("ad-1", "2026-12-10", "google_ads", {
+      format: "search_ad",
+      status: "idea",
+      title: "Search ad for workflow automation",
+      brief: "Target high-intent search queries.",
+      time: "09:00",
+    });
+
+    expect(
+      cmoPatchProductionEntryIds({
+        base: [adIdea],
+        candidate: [{ ...adIdea, date: "2026-12-11", time: "14:00" }],
+        appliedOps: [],
+        sameMonth: true,
+        timeZone: "UTC",
+        now: NOW,
+      }),
+    ).toEqual([]);
+
+    for (const edited of [
+      { ...adIdea, date: "2026-12-11", brief: "Updated search ad brief" },
+      { ...adIdea, date: "2026-12-11", title: "Updated search ad title" },
+      { ...adIdea, date: "2026-12-11", channel: "meta_ads" },
+      { ...adIdea, format: "article" },
+    ]) {
+      expect(
+        cmoPatchProductionEntryIds({
+          base: [adIdea],
+          candidate: [edited],
+          appliedOps: [],
+          sameMonth: true,
+          timeZone: "UTC",
+          now: NOW,
+        }),
+      ).toEqual(["ad-1"]);
+    }
+  });
+
   it("includes only created, updated, or swapped social entries and newly added or modified upcoming file pieces", () => {
     const skippedAd = entry("ad-unskipped", "2026-12-12", "google_ads", {
       format: "search_ad",
@@ -1831,15 +1791,7 @@ describe("patch safety helpers and verifier prompts", () => {
     expect(capturedQuestions?.asksToApplyChange?.instructions).toContain(
       "previousOwnerMessage",
     );
-    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
-      "previousOwnerMessage",
-    );
-    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
-      "already-existing planned calendar entry",
-    );
-    expect(capturedQuestions?.matchesOwnerRequest?.instructions).toContain(
-      "existing planned unlaunched ad draft",
-    );
+    expect(capturedQuestions).not.toHaveProperty("matchesOwnerRequest");
   });
 
   it("forwards previousOwnerMessage to Jev and fails closed if previousOwnerMessage exceeds the cap", async () => {

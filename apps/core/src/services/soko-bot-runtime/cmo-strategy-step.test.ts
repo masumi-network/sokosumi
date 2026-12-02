@@ -3760,4 +3760,43 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
         .length - 1,
     ).toBe(1);
   });
+
+  it("uses a lean mid-month patch system prompt (<15k chars) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {
+    const cmoV30 = getSokoBotVersion("cmo-v30");
+    const fullSystem = cmoStrategyStepSystem(cmoV30);
+    expect(cmoStrategyStepSystem(cmoV30, { patch: false })).toBe(fullSystem);
+    expect(fullSystem.length).toBeGreaterThan(50_000);
+    expect(fullSystem).toContain("# Marketing strategy");
+
+    const leanPatch = cmoStrategyStepSystem(cmoV30, {
+      patch: true,
+      gtmChannelWeighting: false,
+    });
+    expect(leanPatch.length).toBeLessThan(15_000);
+    expect(leanPatch.length).toBeLessThan(fullSystem.length / 4);
+    expect(leanPatch).not.toContain("# Marketing strategy");
+    expect(leanPatch).toContain("answer_strategy");
+    expect(leanPatch).toContain('status "skipped"');
+    expect(leanPatch).toContain("never as created drafts or ad drafts");
+    expect(leanPatch).toContain("Quiet-day / no-publishing-day rule");
+    expect(leanPatch).toContain("search_ad, article, newsletter issue");
+    expect(leanPatch).toContain("Preserve branching, routing, escalation");
+    expect(leanPatch).toContain("preserve uncontradicted trial terms");
+
+    const leanPatchWithGtm = cmoStrategyStepSystem(cmoV30, {
+      patch: true,
+      gtmChannelWeighting: true,
+    });
+    expect(leanPatchWithGtm.length).toBeLessThan(15_000);
+    expect(leanPatchWithGtm).toContain("Channel weighting by business model");
+
+    const brief = buildCmoStrategyChangeBrief(
+      "OrbitWorks",
+      "Make Sundays quiet days across the calendar.",
+      [{ entry: entry("cal-sun-1", "Weekend post") }],
+    );
+    expect(brief.brief).toContain("planned non-social entries");
+    expect(brief.brief).toContain("search_ad, article, newsletter issue");
+    expect(brief.brief).toContain("Preserve branching, routing, tier");
+  });
 });
