@@ -8428,7 +8428,7 @@ export const getCoworkers = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
- * Create a private coworker. Platform admins may create on any network; Vendor admins may create under their own Vendor on Preprod.
+ * Create a private coworker. Requires platform admin access.
  */
 export const postCoworkers = <ThrowOnError extends boolean = false>(options?: Options<PostCoworkersData, ThrowOnError>): RequestResult<PostCoworkersResponses, PostCoworkersErrors, ThrowOnError> => (options?.client ?? client).post<PostCoworkersResponses, PostCoworkersErrors, ThrowOnError>({
     responseTransformer: postCoworkersResponseTransformer,
