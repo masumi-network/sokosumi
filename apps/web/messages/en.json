@@ -15664,6 +15664,8 @@
         "checkLate": "It takes longer than usual.",
         "checkAttentionBadge": "Needs attention",
         "checkAttention": "Its Task waits for you.",
+        "checkRejected": "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it to run another check.",
+        "checkRejectedHidden": "The last report was rejected. Its Task is still open: a new check can start when it ends.",
         "checkProgress": "Progress of the check (estimate)",
         "googleTitle": "Search statistics"
       },

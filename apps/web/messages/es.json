@@ -15664,6 +15664,8 @@
         "checkLate": "Tarda más de lo habitual.",
         "checkAttentionBadge": "Requiere atención",
         "checkAttention": "Su tarea te espera.",
+        "checkRejected": "El último informe fue rechazado. Su tarea sigue abierta: espera a que termine o cancélala para iniciar otra comprobación.",
+        "checkRejectedHidden": "El último informe fue rechazado. Su tarea sigue abierta: podrás iniciar otra comprobación cuando termine.",
         "checkProgress": "Progreso de la comprobación (estimación)",
         "googleTitle": "Estadísticas de búsqueda"
       },

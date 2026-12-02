@@ -15664,6 +15664,8 @@
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
         "checkAttention": "Die Aufgabe wartet auf dich.",
+        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab, um eine neue Prüfung zu starten.",
+        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Eine neue Prüfung kann starten, sobald sie endet.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
         "googleTitle": "Suchstatistiken"
       },

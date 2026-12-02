@@ -79,7 +79,12 @@ export function SeoCheckRunning({
             : t("setup.checkRequested", {
                 when: format.relativeTime(started, now),
               })}{" "}
-          {t("setup.checkAttention")}
+          {/* A rejected report leaves its Task open: only that Task's end frees the slot. */}
+          {check.status !== "failed"
+            ? t("setup.checkAttention")
+            : check.taskId
+              ? t("setup.checkRejected")
+              : t("setup.checkRejectedHidden")}
         </span>
         {check.taskId ? (
           <Link

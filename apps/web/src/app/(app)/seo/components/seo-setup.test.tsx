@@ -82,6 +82,24 @@ describe("SeoCheckRunning", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it.each([
+    ["task-1", copy.setup.checkRejected, 1],
+    [null, copy.setup.checkRejectedHidden, 0],
+  ] as const)(
+    "says a rejected report keeps its Task open, and offers to cancel only a Task the reader can open (%s)",
+    (taskId, words, links) => {
+      renderCheck(
+        withCheck({ status: "failed", taskId, needsAttention: true }),
+      );
+
+      expect(screen.getByText(words, { exact: false })).toBeVisible();
+      expect(
+        screen.queryByText(copy.setup.checkAttention, { exact: false }),
+      ).toBeNull();
+      expect(screen.queryAllByRole("link")).toHaveLength(links);
+    },
+  );
+
   it("shows a queued check without the attention words", () => {
     renderCheck(withCheck({ taskId: "task-1" }));
 
