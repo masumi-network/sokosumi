@@ -36,8 +36,27 @@ const LINK_IN_BIO = new Set(["instagram", "tiktok"]);
 
 const ACTION_STAGES = new Set(["action", "conversion"]);
 const OFFER_APPROACHES = ["promotional", "product-led"];
+const SCOPED_OFFER_SIGNAL_RE =
+  /\b(?:free\s+trial|(?:\d+-day\s+)?trial|sign[\s-]*up|signup|cta|call\s+to\s+action|book\s+a\s+demo|start\s+(?:a|your)\s+(?:free\s+)?(?:trial|account|plan)|(?:the|our|this|new|launch|special|pricing|limited[\s-]*time|intro(?:ductory)?)\s+offer|offer\s+(?:cta|link|page|code)|discount|promo(?:\s+code)?|waitlist|register\s+now|link\s+in\s+(?:bio|first\s+comment))\b/i;
 
 type Entry = CmoCalendarEntry;
+
+/**
+ * On a scoped mid-month patch, only promotional entries or entries whose own
+ * brief/claim explicitly asks for an offer/trial/signup/CTA carry the offer CTA.
+ */
+export function cmoEntryRequestsOffer(
+  entry: Pick<Entry, "approach" | "brief" | "claim">,
+): boolean {
+  if (entry.approach === "promotional") return true;
+  const text = [entry.brief, entry.claim]
+    .filter(
+      (part): part is string =>
+        typeof part === "string" && part.trim().length > 0,
+    )
+    .join("\n");
+  return text.length > 0 && SCOPED_OFFER_SIGNAL_RE.test(text);
+}
 
 function live(entry: Entry): boolean {
   return entry.status !== "skipped" && entry.status !== "published";
@@ -59,9 +78,12 @@ function weekOf(date: string, start: string): number {
  * The pieces that carry the offer, the same set on every call: on each
  * network of the funnel's action stage, CMO_OFFER_PIECES_PER_WEEK a week,
  * promotional and product-led pieces first, on different days.
+ * When `scoped` is true (mid-month patch), restricts selection to entries
+ * that explicitly ask for an offer CTA (`cmoEntryRequestsOffer`).
  */
 export function cmoOfferPieceIds(
   strategy: Pick<MarketingStrategyPlan, "funnel" | "calendar">,
+  options?: { scoped?: boolean; onlyIds?: ReadonlySet<string> },
 ): Set<string> {
   const channels = new Set(
     (strategy.funnel ?? [])
@@ -72,7 +94,11 @@ export function cmoOfferPieceIds(
       ),
   );
   const pieces = strategy.calendar.filter(
-    (entry) => ownPiece(entry) && channels.has(entry.channel),
+    (entry) =>
+      ownPiece(entry) &&
+      channels.has(entry.channel) &&
+      (!options?.onlyIds || options.onlyIds.has(entry.id)) &&
+      (!options?.scoped || cmoEntryRequestsOffer(entry)),
   );
   const start = pieces.map((entry) => entry.date).sort()[0];
   if (!start) return new Set();

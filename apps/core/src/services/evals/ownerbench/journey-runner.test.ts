@@ -213,4 +213,67 @@ describe("journey-runner soft-refusal recovery (makesGood & failedCallsByRecover
       ),
     ).toBe(false);
   });
+
+  it("treats firstComment as optional or rewordable on rewrite recoveries while keeping non-rewrite failures strict", () => {
+    const failed = {
+      turnId: "turn-1",
+      capability: "update_social_post",
+      input: {
+        projectId: "proj-1",
+        postId: "post-1",
+        revision: 4,
+        text: "Generic overview sentence discussing team collaboration software features.",
+        firstComment: "https://acme.example/trial",
+      },
+      errorDetail:
+        "Rewrite the post's first line: weak opening gives no concrete hook.",
+    };
+    const batchDroppedFirstComment = {
+      turnId: "turn-1",
+      capability: "update_social_posts",
+      status: "COMPLETED",
+      input: {
+        projectId: "proj-1",
+        posts: [
+          {
+            postId: "post-1",
+            revision: 4,
+            text: "Three minutes to route an urgent ticket without manual triage.",
+          },
+        ],
+      },
+      result: {
+        saved: [{ postId: "post-1", revision: 5, status: "DRAFT" }],
+        refused: [],
+      },
+    };
+    const batchRewordedFirstComment = {
+      ...batchDroppedFirstComment,
+      input: {
+        projectId: "proj-1",
+        posts: [
+          {
+            postId: "post-1",
+            revision: 4,
+            text: "Three minutes to route an urgent ticket without manual triage.",
+            firstComment: "Full walkthrough: https://acme.example/demo",
+          },
+        ],
+      },
+    };
+
+    expect(makesGood(failed, batchDroppedFirstComment)).toBe(true);
+    expect(makesGood(failed, batchRewordedFirstComment)).toBe(true);
+
+    // Non-rewrite failure still requires firstComment to carry forward.
+    expect(
+      makesGood(
+        {
+          ...failed,
+          errorDetail: "Conflict: stale revision 4",
+        },
+        batchDroppedFirstComment,
+      ),
+    ).toBe(false);
+  });
 });

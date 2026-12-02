@@ -1,5 +1,6 @@
 import { type Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
+  CMO_PRODUCTION_TURN_PREFIX,
   getSokoBotVersion,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotCapability,
@@ -83,7 +84,11 @@ import {
   actsForOwner,
   requireSokoBotWorkspaceAccess,
 } from "./acting-scope";
-import { assertItemsInCmoProductionScope, chargeCheck } from "./cmo";
+import {
+  assertItemsInCmoProductionScope,
+  chargeCheck,
+  loadCmoProductionTurnSnapshot,
+} from "./cmo";
 import { type RuntimeOperations } from "./operations";
 import {
   claimAccountQuestion,
@@ -143,6 +148,15 @@ export async function requireCmoExecution(
   if (refusal) throw new SokoBotRuntimeValidationError(refusal);
 }
 
+/** Direct top-level owner chat turn (including workspace members on shared CMO bots per ADR 0061). */
+function isDirectOwnerChatEdit(authorized: AuthorizedSokoBotRuntime): boolean {
+  return (
+    authorized.turn.source === "CHAT" &&
+    authorized.turn.chainDepth === 0 &&
+    actsForOwner(authorized)
+  );
+}
+
 /** What the batch reports of a saved post, also from a replayed call's stored result. */
 const savedPostSchema = z.object({
   id: z.string(),
@@ -156,6 +170,7 @@ const savedPostSchema = z.object({
       }),
     )
     .optional(),
+  warnings: z.array(z.string()).optional(),
 });
 
 /** Inside the tool's 115 seconds (`sokoBotToolCallTimeoutMs`), with room to answer. */
@@ -479,6 +494,17 @@ async function updateSocialPosts(
       "Each post can be in one update_social_posts call once.",
     );
   await beforeDeadline(runtime.requireSocialAccess(authorized), deadline);
+  const directOwnerChat = isDirectOwnerChatEdit(authorized);
+  // Stable per-post child toolCallId lets recoverable WaitsForBatchPostError /
+  // MonthPostsChangedError retries reopen the same rejected soko_bot_tool_call
+  // row in place (execution.ts isReopenableRejectedCall) instead of leaving
+  // orphaned FAILED rows behind once the retry succeeds.
+  const childToolCallIdByPost = new Map(
+    posts.map((post, index) => [
+      post.postId,
+      `${input.toolCallId}:${index + 1}`,
+    ]),
+  );
   const unsaved = new Set(
     posts.flatMap((post) => (post.text === undefined ? [] : [post.postId])),
   );
@@ -487,14 +513,14 @@ async function updateSocialPosts(
     revision: number;
     status: string;
     movedQuotes?: { postId: string; scheduledAt: string }[];
+    warnings?: string[];
   }[] = [];
   const refused: { postId: string; problem: string }[] = [];
   const notTried: string[] = [];
   const timedOut: { postId?: string } = {};
-  let call = 0;
   // An edit whose month changed under it is checked once more, then refused.
   const changedOnce = new Set<string>();
-  await withSocialPostBatch(unsaved, async () => {
+  const runBatch = async () => {
     let round = posts;
     while (round.length > 0) {
       const waiting: {
@@ -507,13 +533,14 @@ async function updateSocialPosts(
           notTried.push(post.postId);
           continue;
         }
+        const childToolCallId = childToolCallIdByPost.get(post.postId)!;
         try {
           const result = savedPostSchema.parse(
             await beforeDeadline(
               runtime.executeTool({
                 ...input,
                 capability: "update_social_post",
-                toolCallId: `${input.toolCallId}:${(call += 1)}`,
+                toolCallId: childToolCallId,
                 input: { projectId, ...post },
               }),
               deadline,
@@ -534,6 +561,9 @@ async function updateSocialPosts(
             revision: result.revision,
             status: result.status,
             ...(movedQuotes ? { movedQuotes } : {}),
+            ...(result.warnings && result.warnings.length > 0
+              ? { warnings: result.warnings }
+              : {}),
           });
           unsaved.delete(post.postId);
         } catch (error) {
@@ -582,7 +612,8 @@ async function updateSocialPosts(
       }
       round = waiting.map(({ post }) => post);
     }
-  });
+  };
+  await (directOwnerChat ? runBatch() : withSocialPostBatch(unsaved, runBatch));
   const next = [
     timedOut.postId &&
       "The stillSaving post's edit ran out of time and may still be saved: read it with get_social_post before changing it again.",
@@ -851,6 +882,8 @@ export async function executeSocialTool(
               SOKO_BOT_TOOL_INPUT_SCHEMAS.create_social_post.parse(input.input),
             )
           : {};
+      const directOwnerChat = isDirectOwnerChatEdit(authorized);
+      let isScopedCmoProductionTurn = false;
       if (input.capability === "update_social_post") {
         const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
           input.input,
@@ -862,13 +895,24 @@ export async function executeSocialTool(
                 select: { clientTurnId: true },
               })
             : null;
+        const resolvedClientTurnId =
+          scopeTurn?.clientTurnId ?? authorized.turn.clientTurnId;
         await assertItemsInCmoProductionScope({
           turnId: authorized.turn.id,
-          clientTurnId: scopeTurn?.clientTurnId ?? authorized.turn.clientTurnId,
+          clientTurnId: resolvedClientTurnId,
           items: [{ id: params.postId }],
           refusalMessage:
             "This production run is scoped only to changed calendar entries; leave untouched posts alone.",
         });
+        if (
+          resolvedClientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          typeof loadCmoProductionTurnSnapshot === "function"
+        ) {
+          const snapshot = await loadCmoProductionTurnSnapshot(
+            authorized.turn.id,
+          );
+          isScopedCmoProductionTurn = snapshot?.entryIds !== undefined;
+        }
       }
       // Resolved before the transaction: it reads the blob store, and a
       // serializable transaction should not wait on the network.
@@ -882,6 +926,7 @@ export async function executeSocialTool(
           : { media: undefined, threadParts: undefined };
       // What the month's other posts were when this edit's words were checked.
       let checkedAgainst: { postId: string; stamp: string } | null = null;
+      const warnings: string[] = [];
       if (input.capability === "update_social_post") {
         const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
           input.input,
@@ -903,11 +948,13 @@ export async function executeSocialTool(
                 text: params.text,
               }
             : null;
-          if (textPost) {
+          if (textPost && !directOwnerChat) {
             const stamp = await monthSiblingsStamp(textPost);
             if (stamp !== null)
               checkedAgainst = { postId: textPost.postId, stamp };
           }
+          const skipLinkedInHookRule =
+            isScopedCmoProductionTurn || directOwnerChat;
           const [deterministicProblems, own, opening] = await Promise.all([
             botSocialPostUpdateProblems({
               projectId: params.projectId,
@@ -921,10 +968,22 @@ export async function executeSocialTool(
               quotedPostId: params.quotedPostId,
               media,
               threadParts,
+              ...(directOwnerChat
+                ? {
+                    allowMonthMediaReuse: true,
+                    onWarning: (warning: string) => {
+                      warnings.push(warning);
+                    },
+                  }
+                : {}),
             }),
             textPost ? ownMessageProblem(textPost) : null,
             textPost && cmoMakesVariedMonth(authorized.turn.versionId)
-              ? linkedInOpeningProblem(textPost)
+              ? linkedInOpeningProblem(
+                  skipLinkedInHookRule
+                    ? { ...textPost, skipHookRule: true }
+                    : textPost,
+                )
               : null,
           ]);
           if (own) await chargeCheck(input, EMBEDDING_MODEL, own.costUsd);
@@ -933,15 +992,24 @@ export async function executeSocialTool(
           const checks = [own, opening].filter(
             (check): check is NonNullable<typeof check> => check !== null,
           );
-          const problems = [
-            ...deterministicProblems,
-            ...checks.flatMap((check) =>
-              check.problem && !check.waitsForBatch ? [check.problem] : [],
-            ),
-          ];
-          if (problems.length > 0) throw badRequest(problems.join("\n"));
-          const wait = checks.find((check) => check.waitsForBatch);
-          if (wait?.problem) throw new WaitsForBatchPostError(wait.problem);
+          if (directOwnerChat) {
+            if (deterministicProblems.length > 0) {
+              throw badRequest(deterministicProblems.join("\n"));
+            }
+            for (const check of checks) {
+              if (check.problem) warnings.push(check.problem);
+            }
+          } else {
+            const problems = [
+              ...deterministicProblems,
+              ...checks.flatMap((check) =>
+                check.problem && !check.waitsForBatch ? [check.problem] : [],
+              ),
+            ];
+            if (problems.length > 0) throw badRequest(problems.join("\n"));
+            const wait = checks.find((check) => check.waitsForBatch);
+            if (wait?.problem) throw new WaitsForBatchPostError(wait.problem);
+          }
         }
       }
       if (
@@ -1152,6 +1220,9 @@ export async function executeSocialTool(
                       ...(txWriteAuthority.requireUnsentPost
                         ? { forbidOverdueScheduledReset: true }
                         : {}),
+                      ...(directOwnerChat
+                        ? { allowMonthMediaReuse: true }
+                        : {}),
                     },
                     tx,
                   );
@@ -1251,15 +1322,17 @@ export async function executeSocialTool(
             }
           })();
           const result = socialPostSchema.parse(post);
+          const payload =
+            warnings.length > 0 ? { ...result, warnings } : result;
           await commitActionReceipt(tx, {
             turnId: authorized.turn.id,
             toolCallId: input.toolCallId,
             actorBotId: authorized.turn.sokoBotId,
             targetId: post.id,
             observedVersion: String(post.revision),
-            result: persistedToolResult(result),
+            result: persistedToolResult(payload),
           });
-          return result;
+          return payload;
         },
         "Social post changed concurrently",
         SOCIAL_WRITE_TIMING,

@@ -973,6 +973,13 @@ function carriesRequestedChange(
   const after = (done ?? {}) as Record<string, unknown>;
   return Object.entries(before).every(([key, value]) => {
     if (TARGET_KEYS.has(key) || value === undefined) return true;
+    if (key === "firstComment" && options?.allowRewrittenText) {
+      return (
+        after[key] === undefined ||
+        after[key] === null ||
+        typeof after[key] === "string"
+      );
+    }
     if (!(key in after)) return false;
     if (key === "text" && options?.allowRewrittenText) {
       return typeof after[key] === "string" && after[key].trim().length > 0;
