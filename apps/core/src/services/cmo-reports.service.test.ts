@@ -83,6 +83,14 @@ vi.mock("@/services/cmo-production.service", async (importOriginal) => ({
   kickCmoProduction: vi.fn(),
 }));
 
+const undoAppliedCmoChangeMock = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-apply-changes.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-apply-changes.service")
+  >()),
+  undoAppliedCmoChange: undoAppliedCmoChangeMock,
+}));
+
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
 import {
   listCmoReports,
@@ -90,7 +98,10 @@ import {
   revertCmoUpdate,
 } from "./cmo-reports.service";
 
-beforeEach(resetCmoServiceMocks);
+beforeEach(() => {
+  resetCmoServiceMocks();
+  undoAppliedCmoChangeMock.mockReset();
+});
 
 const MESSAGE_ID = "0196a000-0000-7000-8000-000000000001";
 const HIRE = {
@@ -654,5 +665,156 @@ describe("weekly change and revert", () => {
         updateId: MESSAGE_ID,
       }),
     ).rejects.toThrow("Nothing to revert");
+  });
+
+  it("marks a directly applied mid-month request update revertible and replays undoAppliedCmoChange on revert", async () => {
+    const before = seedStrategy(strategy, {
+      approvedAt: null,
+    });
+    const applied = seedStrategy(
+      {
+        ...revised,
+        applyLog: {
+          state: "applied",
+          baseVersionId: before.id,
+          baseUpdatedAt: before.updatedAt.toISOString(),
+          candidateDigest: "digest-1",
+          actorUserId: "user-1",
+          startedAt: "2026-10-05T09:00:00.000Z",
+          updatedAt: "2026-10-05T09:00:05.000Z",
+          endedAt: "2026-10-05T09:00:05.000Z",
+          ops: [],
+        },
+      },
+      {
+        authorTurnId: "turn-direct-1",
+        approvedAt: new Date("2026-10-05T09:00:05.000Z"),
+        approvedByUserId: "user-1",
+      },
+    );
+    sokoBotFindUnique.mockResolvedValue(cuso());
+
+    const record = await reportCmoUpdate({
+      sokoBotId: "bot-1",
+      turnId: "turn-direct-1",
+      toolCallId: "call-1",
+      update: {
+        kind: "request",
+        headline: "Updated Tuesday pricing copy",
+        done: ["Applied strategy patch and updated upcoming posts"],
+        upNext: [],
+        changes: ["Updated offer pricing"],
+      },
+    });
+    expect(record.awaitsApproval).toBeUndefined();
+    expect(record.previousVersionId).toBe(before.id);
+    expect(record.versionId).toBe(applied.id);
+
+    undoAppliedCmoChangeMock.mockResolvedValue({
+      undone: true,
+      baseVersionId: before.id,
+    });
+    cusoFind.mockResolvedValue(HIRE);
+    messageFindFirst.mockResolvedValue(
+      reportMessage({
+        kind: "request",
+        previousVersionId: before.id,
+        versionId: applied.id,
+      }),
+    );
+
+    await revertCmoUpdate({
+      projectId: "project-1",
+      userId: "user-1",
+      updateId: MESSAGE_ID,
+    });
+
+    expect(undoAppliedCmoChangeMock).toHaveBeenCalledWith({
+      candidateId: applied.id,
+      userId: "user-1",
+    });
+    const { data } = messageUpdate.mock.calls[0]?.[0];
+    expect(data.metadata.cmo_report.revertedAt).toBeTruthy();
+  });
+
+  it("refuses to delete history when reverting a superseded mid-month applied version", async () => {
+    const before = seedStrategy(strategy, { approvedAt: null });
+    const superseded = seedStrategy(
+      {
+        ...revised,
+        applyLog: {
+          state: "applied",
+          baseVersionId: before.id,
+          baseUpdatedAt: before.updatedAt.toISOString(),
+          candidateDigest: "digest-2",
+          actorUserId: "user-1",
+          startedAt: "2026-10-05T09:00:00.000Z",
+          updatedAt: "2026-10-05T09:00:05.000Z",
+          endedAt: "2026-10-05T09:00:05.000Z",
+          ops: [],
+        },
+      },
+      { authorTurnId: "turn-old", approvedAt: null },
+    );
+    cusoFind.mockResolvedValue(HIRE);
+    messageFindFirst.mockResolvedValue(
+      reportMessage({
+        kind: "request",
+        previousVersionId: before.id,
+        versionId: superseded.id,
+      }),
+    );
+
+    await expect(
+      revertCmoUpdate({
+        projectId: "project-1",
+        userId: "user-1",
+        updateId: MESSAGE_ID,
+      }),
+    ).rejects.toThrow("A newer strategy is already active");
+    expect(strategyRows.some((row) => row.id === superseded.id)).toBe(true);
+    expect(messageUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses to discard superseded applying or undoing strategy rows (P1 #2)", async () => {
+    for (const state of ["applying", "undoing"] as const) {
+      resetCmoServiceMocks();
+      undoAppliedCmoChangeMock.mockReset();
+      const before = seedStrategy(strategy, { approvedAt: null });
+      const inFlight = seedStrategy(
+        {
+          ...revised,
+          applyLog: {
+            state,
+            baseVersionId: before.id,
+            baseUpdatedAt: before.updatedAt.toISOString(),
+            candidateDigest: `digest-${state}`,
+            actorUserId: "user-1",
+            startedAt: "2026-10-05T09:00:00.000Z",
+            updatedAt: "2026-10-05T09:00:05.000Z",
+            ops: [],
+          },
+        },
+        { authorTurnId: `turn-${state}`, approvedAt: null },
+      );
+      cusoFind.mockResolvedValue(HIRE);
+      messageFindFirst.mockResolvedValue(
+        reportMessage({
+          kind: "request",
+          previousVersionId: before.id,
+          versionId: inFlight.id,
+        }),
+      );
+
+      await expect(
+        revertCmoUpdate({
+          projectId: "project-1",
+          userId: "user-1",
+          updateId: MESSAGE_ID,
+        }),
+      ).rejects.toThrow("currently in progress");
+      expect(strategyRows.some((row) => row.id === inFlight.id)).toBe(true);
+      expect(messageUpdate).not.toHaveBeenCalled();
+    }
   });
 });

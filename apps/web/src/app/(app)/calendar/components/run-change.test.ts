@@ -27,6 +27,7 @@ function run(
     sourceWorkspaceId: "ws-1",
     sourceType: "WORKSPACE",
     sourceProjectId: null,
+    person: null,
     ...overrides,
   };
 }
@@ -58,6 +59,7 @@ const socialPost: SocialPostCalendarItem = {
   sourceWorkspaceId: "ws-1",
   sourceType: "PROJECT",
   sourceProjectId: "p-1",
+  person: null,
 };
 
 describe("isChangeableRun", () => {

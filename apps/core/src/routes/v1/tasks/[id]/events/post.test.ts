@@ -239,13 +239,13 @@ const validMasumiPaymentBody = {
 
 const V2_READY_POLICY_ID =
   "67ab0c92c4ac1610895a1c965ee50aba41a8f1513b15240723b3bd0b";
-const V2_READY_CONTRACT_ADDRESS = "addr_test1_ready_contract";
+const V2_READY_CONTRACT_ADDRESS = "addr1_ready_contract";
 
 const validV2MasumiPaymentBody = {
   ...validMasumiPaymentBody,
   agentIdentifier: `${V2_READY_POLICY_ID}${"ab".repeat(29)}000002`,
   PaymentSource: {
-    network: "Preprod",
+    network: "Mainnet",
     policyId: V2_READY_POLICY_ID,
     smartContractAddress: V2_READY_CONTRACT_ADDRESS,
   },
@@ -2250,7 +2250,6 @@ describe("POST /{id}/events", () => {
     expect(createTaskEventTransactionMock).toHaveBeenCalled();
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith({
       scope: expect.objectContaining({ network: "mainnet" }),
-      deploymentNetwork: "Preprod",
       blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
       purchasePayload: expect.objectContaining({
         blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
@@ -2622,7 +2621,6 @@ describe("POST /{id}/events", () => {
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: expect.objectContaining({ network: "mainnet" }),
-        deploymentNetwork: "Preprod",
         purchasePayload: expect.objectContaining({
           blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
           identifierFromPurchaser:
@@ -2724,9 +2722,9 @@ describe("POST /{id}/events", () => {
           ...validMasumiPaymentBody,
           supportedPaymentSourceIndex: 0,
           PaymentSource: {
-            network: "Preprod",
+            network: "Mainnet",
             policyId: validMasumiPaymentBody.agentIdentifier.slice(0, 56),
-            smartContractAddress: "addr_test1_v1_escrow_contract",
+            smartContractAddress: "addr1_v1_escrow_contract",
           },
         },
       }),

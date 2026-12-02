@@ -53,13 +53,17 @@ const SOCIAL_SKILL_PREVIEW_MANDATE =
 const SOCIAL_SKILL_AUTO_CARD_REPLACEMENT =
   "Tell the owner the post is waiting for approval; Core attaches its approval card automatically, so do not call `preview_result` after creating or updating a post.";
 
+const SOCIAL_SKILL_LEAN_AUTO_CARD_REPLACEMENT =
+  "Tell the owner the post is waiting for approval, where to review and approve it, that nothing is published or scheduled without their approval, and offer to publish or schedule it once approved; Core attaches its approval card automatically, so do not call `preview_result` after creating or updating a post.";
+
 /**
  * Rewrites result-card and social-post skill text when a version opts into
  * `autoResultCards`. Flag-off versions receive the original skill untouched.
  */
 export function applyAutoResultCardsSkill(
   skill: SokoBotSkill,
-  version: Pick<SokoBotVersion, "autoResultCards" | "messaging">,
+  version: Pick<SokoBotVersion, "autoResultCards" | "messaging"> &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
 ): SokoBotSkill {
   if (!version.autoResultCards) return skill;
   if (RESULT_CARD_SKILL_IDS.has(skill.id)) {
@@ -80,7 +84,9 @@ export function applyAutoResultCardsSkill(
       ...skill,
       content: skill.content.replace(
         SOCIAL_SKILL_PREVIEW_MANDATE,
-        SOCIAL_SKILL_AUTO_CARD_REPLACEMENT,
+        version.leanCloseoutAndGrounding === true
+          ? SOCIAL_SKILL_LEAN_AUTO_CARD_REPLACEMENT
+          : SOCIAL_SKILL_AUTO_CARD_REPLACEMENT,
       ),
     };
   }
@@ -94,7 +100,8 @@ export function applyAutoResultCardsSkill(
 export function applyAutoResultCardsToolDescription(
   capability: SokoBotCapability,
   description: string,
-  version: Pick<SokoBotVersion, "autoResultCards" | "texts" | "messaging">,
+  version: Pick<SokoBotVersion, "autoResultCards" | "texts" | "messaging"> &
+    Partial<Pick<SokoBotVersion, "leanCloseoutAndGrounding">>,
 ): string {
   if (!version.autoResultCards || version.texts === "cmo") return description;
   switch (capability) {
@@ -106,7 +113,9 @@ export function applyAutoResultCardsToolDescription(
     case "create_social_post":
       return description.replace(
         'Tell the owner it is waiting for approval, then call preview_result with reference {kind:"social_post",id,projectId} using the returned post ID so the chat card offers the person Approve and Reject when permitted.',
-        "Tell the owner it is waiting for approval; Core attaches its approval card automatically.",
+        version.leanCloseoutAndGrounding === true
+          ? "Tell the owner it is waiting for approval, where to review and approve it, that nothing goes live without their approval, and offer to publish or schedule it once approved; Core attaches its approval card automatically."
+          : "Tell the owner it is waiting for approval; Core attaches its approval card automatically.",
       );
     case "schedule_social_post":
       return description.replace(

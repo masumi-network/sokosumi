@@ -60,16 +60,16 @@ export function isCopyDestination(
  * only ineligible Projects never reads as "none". It also reads into the next
  * state's first page, so "Show more" only stands for a real further page.
  */
-async function loadDestinations(
+export async function loadDestinations(
   from: NonNullable<PageCursor>,
   query: string,
   currentProjectId: string | null,
   scope: ProjectPickerScope,
   signal: AbortSignal,
-): Promise<{ projects: ProjectListItem[]; next: PageCursor }> {
+): Promise<{ projects: ProjectFilterOption[]; next: PageCursor }> {
   const [expectedWorkspaceId, expectedOrganizationId, expectedViewerId] = scope;
   let next: PageCursor = from;
-  const projects: ProjectListItem[] = [];
+  const projects: ProjectFilterOption[] = [];
   while (next && (projects.length === 0 || next.cursor === null)) {
     signal.throwIfAborted();
     const page = await loadMoreProjects({
@@ -89,9 +89,9 @@ async function loadDestinations(
       throw new Error("Active workspace changed");
     }
     projects.push(
-      ...page.projects.filter((project) =>
-        isCopyDestination(project, currentProjectId),
-      ),
+      ...page.projects
+        .filter((project) => isCopyDestination(project, currentProjectId))
+        .map(({ id, name, logo }) => ({ id, name, logo })),
     );
     next = page.nextCursor
       ? { stateIndex: next.stateIndex, cursor: page.nextCursor }

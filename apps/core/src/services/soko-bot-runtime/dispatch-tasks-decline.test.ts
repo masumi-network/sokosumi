@@ -144,6 +144,37 @@ describe("reply_to_task on a failed Task (E13 declineOptions)", () => {
     expect(readTask).not.toHaveBeenCalled();
   });
 
+  it("quotes the failed Task reason with read-only-safe deferred scheduling on declineOptionsV2", async () => {
+    resolveVersionMock.mockResolvedValue({
+      ...BASE_VERSION,
+      declineOptionsV2: true as const,
+    });
+    const readTask = vi.fn(async () =>
+      failedTask([
+        {
+          status: "FAILED",
+          coworkerId: COWORKER,
+          comment: "At capacity until Monday.",
+        },
+      ]),
+    );
+    const refusal = await checkReplyToTaskChaseRefusal(readTask, {
+      turn: {
+        versionId: "v42",
+        source: "EVENT",
+        chainDepth: 0,
+      },
+      taskId: "task-one",
+      comment: "Please take this up again.",
+      shared: false,
+    });
+    expect(refusal).toMatch(/saying: "At capacity until Monday\."/);
+    expect(refusal).toMatch(
+      /wait for their choice before calling create_schedule/,
+    );
+    expect(refusal).toMatch(/read-only capabilities/);
+  });
+
   it("never reads the Task when the comment is not held back as a chase", async () => {
     askJevMock.mockResolvedValue(new Map([["chases", 0.1]]));
     const { refusal, readTask } = await checkReply(

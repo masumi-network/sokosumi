@@ -1052,7 +1052,10 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
       // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
-      const physicalOnlyForeignKeys = new Set(["taskEvent_transactionId_fkey"]);
+      const physicalOnlyForeignKeys = new Set([
+        "taskEvent_transactionId_fkey",
+        "soko_bot_delegation_jobId_fkey",
+      ]);
       const exposedForeignKeys = expectedRealCrossingFks.filter(
         (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
       );
@@ -1065,7 +1068,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       );
       expect(
         retiredFks.map((fk) => `${fk.ownerModel}.${fk.fieldName}:${fk.status}`),
-      ).toEqual(["SokoBotDelegation.job:retires in 54-13"]);
+      ).toEqual([]);
       expect(inventory.keptForeignKeys.length).toBe(
         inventory.crossingForeignKeys.length - retiredFks.length,
       );

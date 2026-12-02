@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 
+import { recorded } from "@/test/recorded-sql";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 import { calculateCentsFromMasumiAmountStrings } from "./agent-cost";
@@ -52,41 +53,6 @@ const ON_POSTGRES =
 const TUSDM =
   "16a55b2a349361ff88c03788f93e1e966e5d689605d044fef722ddde0014df10745553444d";
 const SEEDED_UNITS = [TUSDM, "lovelace"];
-
-/** Every statement the pool's connections send: SQL text and bindings. */
-function recordSql() {
-  const statements: { text: string; values: unknown[] }[] = [];
-  const query = Client.prototype.query;
-  const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
-    this: Client,
-    ...args: unknown[]
-  ) {
-    const [first, second] = args as [unknown, unknown];
-    const config =
-      typeof first === "object" && first !== null
-        ? (first as { text?: string; values?: unknown[] })
-        : { text: first as string, values: second as unknown[] | undefined };
-    statements.push({
-      text: String(config.text),
-      values: Array.isArray(config.values) ? config.values : [],
-    });
-    return (query as (...a: unknown[]) => unknown).apply(this, args);
-  } as never);
-  return { statements, restore: () => spy.mockRestore() };
-}
-
-async function recorded(run: () => Promise<unknown>) {
-  const recording = recordSql();
-  let error: unknown;
-  try {
-    await run();
-  } catch (caught) {
-    error = caught;
-  } finally {
-    recording.restore();
-  }
-  return { statements: recording.statements, error };
-}
 
 describe.runIf(ON_POSTGRES)("Preprod's seeded rates", () => {
   let network: typeof import("@/lib/db/network-scope");

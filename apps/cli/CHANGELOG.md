@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.0.0...cli-v2.1.0) (2026-12-01)
+
+
+### Features
+
+* **cli:** readable help and sokosumi skills install (SOKD-574) ([#8856](https://github.com/masumi-network/sokosumi/issues/8856)) ([2f6a6e8](https://github.com/masumi-network/sokosumi/commit/2f6a6e84e64b7bb7d864b131dc9b11278e09b008))
+
 ## [2.0.0](https://github.com/masumi-network/sokosumi/compare/cli-v1.1.0...cli-v2.0.0) (2026-12-01)
 
 

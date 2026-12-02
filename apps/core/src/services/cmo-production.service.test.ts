@@ -737,6 +737,55 @@ describe("cmoProductionMessage", () => {
       message.indexOf('<skill id="linkedin">'),
     );
   });
+
+  it("frames scoped mid-month production runs around changed pieces and states when no non-social pieces exist for Cuso", () => {
+    const socialOnly = [entry({ id: "post-new", channel: "linkedin" })];
+    const noCusoWork = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy(socialOnly),
+      pending: socialOnly.map((item) => piece(item)),
+      connected: new Set(["linkedin"]),
+      attempt: 1,
+      topUp: true,
+      coreWrites: true,
+      scoped: true,
+    });
+    expect(noCusoWork).toContain(
+      "Background run: make the changed pieces for Acme",
+    );
+    expect(
+      noCusoWork.split(
+        "There are no non-social pieces for you in this run; leave all other calendar entries untouched.",
+      ),
+    ).toHaveLength(2);
+    expect(noCusoWork).not.toContain("Background run: make Acme's month");
+
+    const filePiece = [
+      entry({
+        id: "ad-new",
+        channel: "google_ads",
+        format: "search",
+        title: "Search launch ad",
+      }),
+    ];
+    const withCusoWork = cmoProductionMessage({
+      businessName: "Acme",
+      strategy: strategy([...socialOnly, ...filePiece]),
+      pending: [...socialOnly, ...filePiece].map((item) => piece(item)),
+      connected: new Set(["linkedin"]),
+      attempt: 1,
+      topUp: true,
+      coreWrites: true,
+      scoped: true,
+    });
+    expect(withCusoWork).toContain(
+      "Background run: make the changed pieces for Acme",
+    );
+    expect(withCusoWork).toContain(
+      "Leave all other calendar entries untouched.",
+    );
+    expect(withCusoWork).toContain("Search launch ad");
+  });
 });
 
 describe("advanceCmoProduction", () => {
@@ -1522,6 +1571,9 @@ describe("advanceCmoProduction", () => {
     expect(scopedStatus.state).toBe("running");
     expect(startTurn).toHaveBeenCalledTimes(1);
     const scopedTurnInput = startTurn.mock.calls[0]?.[0];
+    expect(scopedTurnInput.message).toContain(
+      "Background run: make the changed pieces for",
+    );
     expect(scopedTurnInput.message).toContain("Brand-new launch post");
     expect(scopedTurnInput.message).not.toContain("Pre-existing search ad");
     expect(scopedTurnInput.message).not.toContain(

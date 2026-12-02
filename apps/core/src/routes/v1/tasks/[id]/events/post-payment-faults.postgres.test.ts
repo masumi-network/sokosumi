@@ -579,7 +579,6 @@ describe.skipIf(!enabled)(
           const refused = await claims
             .createTaskPaymentClaim({
               scope,
-              deploymentNetwork: "Mainnet",
               blockchainIdentifier: reference,
               purchasePayload: {
                 blockchainIdentifier: reference,

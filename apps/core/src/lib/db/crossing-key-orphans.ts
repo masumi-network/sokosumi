@@ -56,7 +56,8 @@ export function countCrossingKeyOrphans(db: DbClient): Promise<OrphanCount[]> {
     ),
     ...SHARED_TO_NETWORK_KEYS.filter(
       ([child, columns]) =>
-        !(child === "taskEvent" && columns[0] === "transactionId"),
+        !(child === "taskEvent" && columns[0] === "transactionId") &&
+        !(child === "soko_bot_delegation" && columns[0] === "jobId"),
     ).map(([child, columns, parent, , , , , routing]) => {
       const label = PrismaRaw.sql`${network}::text AS network, ${`${child}.${columns[0]}`}::text AS key`;
       // These shared rows belong to Mainnet, so Preprod has none to check.

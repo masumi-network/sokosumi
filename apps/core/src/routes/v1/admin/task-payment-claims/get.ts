@@ -2,7 +2,6 @@ import { createRoute } from "@hono/zod-openapi";
 import { TaskPaymentClaimStatus } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { getEnv } from "@/config/env";
 import { internalServerError } from "@/helpers/error";
 import {
   jsonErrorResponse,
@@ -52,7 +51,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const takePlusOne = take + 1;
     // Split: the request's own Network; a refused scope answers its 403.
     const [claims, total] = networkUsesSharedSchema()
-      ? await listDeploymentReviewPage(cursor, takePlusOne)
+      ? await listMainnetReviewPage(cursor, takePlusOne)
       : await listNetworkReviewPage(c.var.networkScope, cursor, takePlusOne);
 
     const hasMore = claims.length === takePlusOne;
@@ -81,12 +80,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   });
 }
 
-function listDeploymentReviewPage(
+function listMainnetReviewPage(
   cursor: string | undefined,
   takePlusOne: number,
 ) {
   const where = {
-    network: getEnv().NETWORK,
+    network: "Mainnet",
     status: TaskPaymentClaimStatus.PENDING,
     reviewRequiredAt: { not: null },
   } as const;
@@ -121,7 +120,7 @@ function listDeploymentReviewPage(
 }
 
 type ReviewClaim = Omit<
-  Awaited<ReturnType<typeof listDeploymentReviewPage>>[0][number],
+  Awaited<ReturnType<typeof listMainnetReviewPage>>[0][number],
   "transaction"
 >;
 

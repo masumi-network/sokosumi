@@ -10,7 +10,10 @@ const core = vi.hoisted(() => ({
   getTaskEvents: vi.fn(),
 }));
 const createTaskComment = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/clients/core.browser.client", () => ({ coreClient: core }));
+vi.mock("@/lib/clients/core.browser.client", () => ({
+  coreClient: core,
+  getNetworkCoreClient: () => core,
+}));
 vi.mock("@/lib/actions/task/action", () => ({ createTaskComment }));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({

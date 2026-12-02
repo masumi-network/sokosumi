@@ -94,15 +94,116 @@ it("tracks each delegation access by enclosing function and operation", async ()
     }
     walk(ast);
   }
+  expect(
+    sites.filter((site) => site.endsWith(" | write delegationJobLink")).sort(),
+  ).toEqual([
+    ...Array(2).fill(
+      "apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink",
+    ),
+    "apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | write delegationJobLink",
+  ]);
   await expect(sites.sort().join("\n")).toMatchFileSnapshot(
     "./delegation-job-sites.txt",
   );
 }, 60000);
 
-// Prisma's conditional result type preserves the scalar type in a select, an
-// include and a full row. Annotate that one scalar in the compiler's copy so
-// a selected jobId can be distinguished from every other Job ID in Core.
-it("tracks uses of the Prisma delegation Job column, including whole-row returns", async () => {
+// Follow the actual argument at the call: an indirect where or spread can have
+// extra fields even when it is assignable to the generated Prisma argument.
+const argumentKeys = new Set([
+  "where",
+  "select",
+  "include",
+  "omit",
+  "data",
+  "create",
+  "createMany",
+  "update",
+  "updateMany",
+  "orderBy",
+  "having",
+  "cursor",
+  "AND",
+  "NOT",
+  "OR",
+  "is",
+  "isNot",
+  "some",
+  "every",
+  "none",
+  "upsert",
+  "connect",
+  "connectOrCreate",
+  "disconnect",
+  "delete",
+  "deleteMany",
+  "set",
+  "_count",
+  "_min",
+  "_max",
+  "by",
+  "distinct",
+]);
+
+function carriesColumn(
+  checker: ts.TypeChecker,
+  input: ts.Type,
+  node: ts.Node,
+  delegation: boolean,
+  seen = [new Set<ts.Type>(), new Set<ts.Type>()],
+): boolean {
+  const visited = seen[Number(delegation)];
+  if (visited.has(input)) return false;
+  visited.add(input);
+  if (input.isUnionOrIntersection())
+    return input.types.some((part) =>
+      carriesColumn(checker, part, node, delegation, seen),
+    );
+  if (input.flags & ts.TypeFlags.TypeParameter) {
+    const constraint = checker.getBaseConstraintOfType(input);
+    return (
+      !!constraint && carriesColumn(checker, constraint, node, delegation, seen)
+    );
+  }
+  if (checker.isArrayType(input) || checker.isTupleType(input))
+    return checker
+      .getTypeArguments(input as ts.TypeReference)
+      .some((part) => carriesColumn(checker, part, node, delegation, seen));
+  // The generated model declarations are checked separately below. Re-expanding their
+  // recursive WhereInput graphs walks unrelated models and compiler-internal types.
+  const alias = input.aliasSymbol ?? input.getSymbol();
+  if (
+    alias?.declarations?.some((decl) =>
+      decl.getSourceFile().fileName.includes("/generated/prisma/"),
+    )
+  ) {
+    return (
+      delegation && ["jobId", "job"].some((key) => !!input.getProperty(key))
+    );
+  }
+  if (!(input.flags & ts.TypeFlags.Object)) return false;
+  for (const field of input.getProperties()) {
+    const key = field.getName();
+    const child = checker.getTypeOfSymbolAtLocation(field, node);
+    if (
+      delegation &&
+      (key === "jobId" || key === "job") &&
+      !(checker.getNonNullableType(child).flags & ts.TypeFlags.Never)
+    )
+      return true;
+    const target = key === "delegations" || key === "sokoBotDelegations";
+    if (target || argumentKeys.has(key)) {
+      if (carriesColumn(checker, child, node, target || delegation, seen))
+        return true;
+    } else if (!delegation || ["jobLink", "turn", "task"].includes(key)) {
+      // Through another model, its own Job and jobId fields are ordinary fields.
+      if (carriesColumn(checker, child, node, key === "delegation", seen))
+        return true;
+    }
+  }
+  return false;
+}
+
+it("checks generated inputs and returns and every delegation argument, including indirect filters", async () => {
   const core = join(root, "apps/core");
   const config = ts.readConfigFile(
     join(core, "tsconfig.json"),
@@ -116,150 +217,173 @@ it("tracks uses of the Prisma delegation Job column, including whole-row returns
   const files = productionFiles().filter(
     (file) =>
       file.startsWith("apps/core/") &&
-      /delegation|jobId/i.test(readFileSync(join(root, file), "utf8")),
+      (file.includes("/soko-bot-runtime/") ||
+        /delegation/i.test(readFileSync(join(root, file), "utf8"))),
   );
+  const control = join(core, "src/test-fixtures/column-control.ts");
   const host = ts.createCompilerHost(options, true);
   const read = host.readFile.bind(host);
-  const marker = "__delegationJobColumn";
-  let marked = false;
-  host.readFile = (file) => {
-    const source = read(file);
-    if (!source || !file.endsWith("/prisma/models/SokoBotDelegation.ts"))
-      return source;
-    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-    const payload = ast.statements.find(
-      (node) =>
-        ts.isTypeAliasDeclaration(node) &&
-        node.name.text === "$SokoBotDelegationPayload",
-    );
-    if (!payload) throw new Error("Missing Prisma delegation payload");
-    let field: ts.TypeNode | undefined;
-    function findField(node: ts.Node) {
-      if (ts.isPropertySignature(node) && node.name.getText() === "jobId")
-        field = node.type;
-      ts.forEachChild(node, findField);
+  host.readFile = (file) =>
+    file === control
+      ? `
+    import type {Prisma} from "@sokosumi/database";
+    type Skip={readonly skip:unique symbol};
+    type Where=Prisma.SokoBotDelegationWhereInput;
+    type Exposed=Where & {jobId?:string | Skip};
+    declare const prior:{sokoBotDelegation:{findMany(args:unknown):void}};
+    declare const filter:Where | Exposed | Skip;
+    declare const nested:{jobId:string};
+    declare const xor:Prisma.XOR<{network:string;job?:never},{job:{id:string};network?:never}>;
+    function control<T extends Exposed>(value:T){
+      prior.sokoBotDelegation.findMany({where:filter});
+      prior.sokoBotDelegation.findMany({where:{OR:[{...nested}]}});
+      prior.sokoBotDelegation.findMany({data:xor});
+      prior.sokoBotDelegation.findMany({where:value});
     }
-    findField(payload);
-    if (!field) throw new Error("Missing Prisma delegation Job column type");
-    marked = true;
-    return (
-      source.slice(0, field.getStart()) +
-      `(string & { readonly ${marker}: unique symbol }) | null` +
-      source.slice(field.end)
-    );
-  };
+    type Current=Prisma.SokoBotDelegationGetPayload<{}>;
+    type Nested=Prisma.SokoBotTurnGetPayload<{include:{delegations:true}}>;
+    type ExposedPayload=Current & {jobId:string|null};
+    type Permitted=Prisma.SokoBotDelegationGetPayload<{include:{jobLink:true}}>;
+    type Inputs=[Prisma.SokoBotDelegationWhereInput,Prisma.SokoBotDelegationSelect,Prisma.SokoBotDelegationUncheckedCreateInput,Prisma.SokoBotDelegationUpdateInput,Prisma.SokoBotDelegationUncheckedUpdateInput];
+    type CurrentJob=Prisma.JobInclude;
+  `
+      : read(file);
   const program = ts.createProgram(
-    files.map((file) => join(root, file)),
+    [...files.map((f) => join(root, f)), control],
     options,
     host,
   );
   const checker = program.getTypeChecker();
-  const sites: string[] = [];
-  function hasMarker(type: ts.Type) {
-    return checker.getNonNullableType(type).getProperty(marker) !== undefined;
-  }
-  function carriesColumn(
-    input: ts.Type,
-    node: ts.Node,
-    visited = new Set<ts.Type>(),
-  ): boolean {
-    const type = checker.getNonNullableType(input);
-    if (visited.has(type)) return false;
-    visited.add(type);
-    if (type.isUnion())
-      return type.types.some((part) => carriesColumn(part, node, visited));
-    const iterable = checker.isArrayType(type) || checker.isTupleType(type);
-    if (iterable)
-      return checker
-        .getTypeArguments(type as ts.TypeReference)
-        .some((part) => carriesColumn(part, node, visited));
-    const job = type.getProperty("jobId");
-    if (job && hasMarker(checker.getTypeOfSymbolAtLocation(job, node)))
-      return true;
-    const children = type.getProperty("delegations");
-    return (
-      !!children &&
-      carriesColumn(
-        checker.getTypeOfSymbolAtLocation(children, node),
-        node,
-        visited,
-      )
+  const generated = program
+    .getSourceFiles()
+    .find((file) =>
+      file.fileName.endsWith("/prisma/models/SokoBotDelegation.ts"),
     );
+  expect(generated).toBeDefined();
+  function assertGenerated(node: ts.Node) {
+    if (ts.isPropertySignature(node))
+      expect(node.name.getText()).not.toMatch(/^(?:jobId|job)$/);
+    ts.forEachChild(node, assertGenerated);
   }
-  for (const file of files) {
-    const ast = program.getSourceFile(join(root, file));
+  assertGenerated(generated!);
+  const fixture = program.getSourceFile(control)!;
+  expect(
+    program.getSemanticDiagnostics(fixture).map((d) => d.messageText),
+  ).toEqual([]);
+  const decisionInputs: string[] = [];
+  const covered: string[] = [];
+  const sites: string[] = [];
+  for (const file of [...files, control]) {
+    const ast =
+      file === control ? fixture : program.getSourceFile(join(root, file));
     if (!ast) continue;
     function walk(node: ts.Node) {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === "delegationJobLink"
-      ) {
-        const scopeArg = node.arguments[0];
-        const scope = checker.getTypeAtLocation(scopeArg).getProperty("scope");
-        const scopeType =
-          scope && checker.getTypeOfSymbolAtLocation(scope, scopeArg);
-        const network = scopeType?.getProperty("network");
-        expect(
-          network &&
-            checker.typeToString(
-              checker.getTypeOfSymbolAtLocation(network, scopeArg),
-            ),
-          `${file} | ${enclosing(node)} | paid delegation writer`,
-        ).toBe('"mainnet"');
-      }
-      const field = ts.isPropertyAccessExpression(node)
-        ? node.name.text
-        : ts.isElementAccessExpression(node) &&
-            ts.isStringLiteral(node.argumentExpression)
-          ? node.argumentExpression.text
-          : null;
-      if (
-        ts.isPropertyAssignment(node) &&
-        (node.name.getText() === "jobId" || node.name.getText() === "job") &&
-        ts.isObjectLiteralExpression(node.parent)
-      ) {
-        const type = checker.getContextualType(node.parent);
-        const symbol =
-          type &&
-          checker.getNonNullableType(type).getProperty(node.name.getText());
+      if (file === control && ts.isTypeAliasDeclaration(node)) {
+        const name = node.name.text;
         if (
-          symbol?.declarations?.some((declaration) =>
-            declaration
-              .getSourceFile()
-              .fileName.endsWith("/prisma/models/SokoBotDelegation.ts"),
-          )
-        )
-          sites.push(
-            `${file} | ${enclosing(node)} | delegation argument ${node.name.getText()}`,
-          );
+          [
+            "Current",
+            "Nested",
+            "ExposedPayload",
+            "Permitted",
+            "Inputs",
+          ].includes(name)
+        ) {
+          expect(
+            carriesColumn(
+              checker,
+              checker.getTypeFromTypeNode(node.type),
+              node,
+              name !== "Nested",
+            ),
+            name,
+          ).toBe(name === "ExposedPayload");
+        }
+        if (name === "CurrentJob")
+          expect(
+            checker
+              .getTypeFromTypeNode(node.type)
+              .getProperty("sokoBotDelegations"),
+          ).toBeUndefined();
       }
-      if (field === "jobId" && hasMarker(checker.getTypeAtLocation(node)))
-        sites.push(`${file} | ${enclosing(node)} | read delegation Job column`);
-      if (
-        ts.isBindingElement(node) &&
-        (node.propertyName ?? node.name).getText() === "jobId" &&
-        hasMarker(checker.getTypeAtLocation(node.name))
-      )
-        sites.push(`${file} | ${enclosing(node)} | bind delegation Job column`);
-      const result = ts.isReturnStatement(node)
-        ? node.expression
-        : ts.isArrowFunction(node) && !ts.isBlock(node.body)
-          ? node.body
-          : undefined;
-      if (result) {
-        const type = checker.getTypeAtLocation(result);
-        if (carriesColumn(checker.getAwaitedType(type) ?? type, result))
-          sites.push(
-            `${file} | ${enclosing(result)} | return delegation Job column`,
+      if (ts.isCallExpression(node)) {
+        const op = node.expression;
+        if (ts.isIdentifier(op) && op.text === "delegationJobLink") {
+          const arg = node.arguments[0],
+            scope = checker.getTypeAtLocation(arg).getProperty("scope");
+          const network =
+            scope &&
+            checker
+              .getTypeOfSymbolAtLocation(scope, arg)
+              .getProperty("network");
+          expect(
+            network &&
+              checker.typeToString(
+                checker.getTypeOfSymbolAtLocation(network, arg),
+              ),
+          ).toBe('"mainnet"');
+        }
+        if (ts.isPropertyAccessExpression(op) && node.arguments[0]) {
+          const object = op.expression;
+          const name = ts.isPropertyAccessExpression(object)
+            ? object.name.text
+            : ts.isElementAccessExpression(object) &&
+                ts.isStringLiteral(object.argumentExpression)
+              ? object.argumentExpression.text
+              : undefined;
+          const symbol = checker.getSymbolAtLocation(op.name);
+          if (file.includes("/soko-bot-runtime/")) {
+            for (const model of ["JobInput", "JobEvent"]) {
+              if (
+                symbol?.declarations?.some((decl) =>
+                  decl
+                    .getSourceFile()
+                    .fileName.endsWith(`/prisma/models/${model}.ts`),
+                )
+              ) {
+                decisionInputs.push(
+                  `${file.split("/").at(-1)} | ${enclosing(node)} | ${model}.${op.name.text}`,
+                );
+              }
+            }
+          }
+          const prisma = symbol?.declarations?.some((decl) =>
+            decl.getSourceFile().fileName.includes("/prisma/models/"),
           );
+          if (name && (name === "sokoBotDelegation" || prisma)) {
+            const arg = node.arguments[0];
+            if (
+              carriesColumn(
+                checker,
+                checker.getTypeAtLocation(arg),
+                arg,
+                name === "sokoBotDelegation",
+              )
+            ) {
+              if (file === control) covered.push(arg.getText());
+              else
+                sites.push(
+                  `${file} | ${enclosing(node)} | ${name}.${op.name.text} delegation argument`,
+                );
+            }
+          }
+        }
       }
       ts.forEachChild(node, walk);
     }
     walk(ast);
   }
-  expect(marked).toBe(true);
-  await expect(sites.sort().join("\n")).toMatchFileSnapshot(
+  expect(decisionInputs.sort()).toEqual([
+    "decision-apply.ts | applyDecision | JobEvent.findFirst",
+    "decision-apply.ts | applyDecision | JobInput.create",
+    "decision-apply.ts | applyDecision | JobInput.findUnique",
+    "decision-apply.ts | applyDecision | JobInput.findUnique",
+    "decision-claim.ts | prepareDecision | JobInput.findUnique",
+    "decision-claim.ts | prepareDecision | JobInput.findUnique",
+  ]);
+  expect(covered).toHaveLength(4);
+  expect(sites).toEqual([]);
+  await expect(sites.join("\n")).toMatchFileSnapshot(
     "./delegation-job-columns.txt",
   );
 }, 60000);

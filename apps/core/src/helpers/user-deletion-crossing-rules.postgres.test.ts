@@ -302,6 +302,12 @@ describe.runIf(ON_POSTGRES)(
      */
     async function expectTheNamedRows(tx: Tx, { id }: DeletionWorld) {
       for (const network of networks) {
+        const links = await tx.$queryRaw<{ jobId: string }[]>`
+          SELECT "jobId" FROM ${netTable(network, "soko_bot_delegation_job")}
+          WHERE "delegationId" = ANY(${[id(`delegation.${network}`), id("delegation.twin")]}::uuid[])`;
+        expect(links).toEqual(
+          network === "mainnet" ? [{ jobId: id("job.twin") }] : [],
+        );
         for (const [table, { kept, gone }] of Object.entries(
           networkRowsAfterDeletion(network),
         ) as [
@@ -430,8 +436,8 @@ describe.runIf(ON_POSTGRES)(
         // every Network the key applies to: the deletion removed a row it
         // pointed at. A key added to the table without a row here fails this.
         expect(keysThatFired).toEqual(parents.map(({ key }) => key));
-        // 13 keys out of a Network and 7 into Mainnet; 2 of the 7 into Preprod.
-        expect(parents).toHaveLength(networks.length === 2 ? 33 : 19);
+        // The retired delegation Job key no longer belongs to account deletion.
+        expect(parents).toHaveLength(networks.length === 2 ? 31 : 18);
       },
       120_000,
     );

@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { isCurrentWait, waitingQuestion } from "./needs-you-tasks";
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import {
+  isCurrentWait,
+  needsYouTasksQueryOptions,
+  waitingQuestion,
+} from "./needs-you-tasks";
 
 function event(
   id: string,
@@ -124,4 +129,70 @@ describe("isCurrentWait", () => {
       ),
     ).toBe(false);
   });
+});
+
+const networkReads = vi.hoisted(() => ({ tasks: vi.fn(), summary: vi.fn() }));
+vi.mock("@/lib/clients/core.browser.client", () => ({
+  getNetworkCoreClient: (network: string) => ({
+    getTasks: (query: unknown) => networkReads.tasks(network, query),
+    getTasksSummary: (query: unknown) => networkReads.summary(network, query),
+  }),
+}));
+
+it("retains twin Task counts and every page under the captured Network", async () => {
+  networkReads.tasks.mockImplementation((network, query) =>
+    Promise.resolve({
+      data: [
+        {
+          id: query.cursor ? "second" : "same-task",
+          jobsCount: network === "mainnet" ? 1 : 9,
+        },
+      ],
+      meta: { pagination: { nextCursor: query.cursor ? null : "next" } },
+    }),
+  );
+  networkReads.summary.mockResolvedValue({ data: { awaitingInput: 2 } });
+  const client = new QueryClient();
+  const main = needsYouTasksQueryOptions(
+    "user",
+    "organization",
+    true,
+    "mainnet",
+  );
+  const preprod = needsYouTasksQueryOptions(
+    "user",
+    "organization",
+    true,
+    "preprod",
+  );
+  expect(main.queryKey).toEqual([
+    "needs-you-tasks",
+    "user",
+    "organization",
+    true,
+  ]);
+  expect(main.staleTime).toBe(0);
+  expect(main.refetchInterval).toBe(30_000);
+  await client.fetchQuery(main);
+  await client.fetchQuery(preprod);
+  expect(
+    client.getQueryData(main.queryKey)?.tasks.map((row) => row.jobsCount),
+  ).toEqual([1, 1]);
+  expect(
+    client.getQueryData(preprod.queryKey)?.tasks.map((row) => row.jobsCount),
+  ).toEqual([9, 9]);
+  expect(
+    networkReads.tasks.mock.calls.map(([network, query]) => [
+      network,
+      query.cursor ?? null,
+    ]),
+  ).toEqual([
+    ["mainnet", null],
+    ["mainnet", "next"],
+    ["preprod", null],
+    ["preprod", "next"],
+  ]);
+  await client.invalidateQueries({ queryKey: preprod.queryKey });
+  expect(client.getQueryState(main.queryKey)?.isInvalidated).toBe(false);
+  client.clear();
 });

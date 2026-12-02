@@ -9,11 +9,15 @@ import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   delegationJobLink,
+  lockDelegationJob,
   readDelegationReservation,
 } from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
@@ -330,7 +334,6 @@ export async function applyDecision(
           const attached = await tx.$executeRaw`
             UPDATE ${sharedTable("soko_bot_delegation")}
             SET "outcome" = 'accepted',
-                "jobId" = ${job.id},
                 "network" = COALESCE("network", ${actionContext.provenance.network}),
                 "error" = NULL,
                 "updatedAt" = ${new Date()}
@@ -364,14 +367,17 @@ export async function applyDecision(
       resultingEntityId = job.id;
     } else if (decision.toolName === "provide_job_input") {
       const input = provideJobInputSchema.parse(proposal);
-      const durableInput = await prisma.jobInput.findUnique({
+      const inputDb = networkUsesSharedSchema()
+        ? prisma
+        : actionContext.scope.networkDb;
+      const durableInput = await inputDb.jobInput.findUnique({
         where: { eventId: input.eventId },
         select: { id: true },
       });
       if (durableInput) {
         resultingEntityId = durableInput.id;
       } else {
-        const event = await prisma.jobEvent.findFirst({
+        const event = await inputDb.jobEvent.findFirst({
           where: {
             id: input.eventId,
             jobId: input.jobId,
@@ -453,16 +459,17 @@ export async function applyDecision(
           } else {
             // shortcut: the input goes to a Mainnet Job; slice 30-4 passes the turn's Network
             const scope = createNetworkScope("mainnet");
-            // No explicit Job lock: this INSERT's key check takes the Job's key-share lock before any other session can see the row.
+            const stamp = await networkStamp(actionContext.provenance, tx);
+            // Preserve the key-share lock previously acquired by the reservation's Job FK.
+            await tx.$queryRaw(lockDelegationJob(scope, event.job.id));
             await tx.sokoBotDelegation.create({
               data: {
-                ...(await networkStamp(actionContext.provenance, tx)),
+                ...stamp,
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 kind: "JOB",
                 action: "provide_job_input",
                 outcome: "processing",
-                jobId: event.job.id,
                 error: marker,
               },
             });
@@ -530,7 +537,7 @@ export async function applyDecision(
           throw new SokoBotRuntimeValidationError(result.error.message);
         }
         try {
-          const jobInput = await prisma.jobInput.create({
+          const jobInput = await inputDb.jobInput.create({
             data: {
               eventId: event.id,
               input: JSON.stringify(input.inputData),
@@ -540,7 +547,7 @@ export async function applyDecision(
           });
           resultingEntityId = jobInput.id;
         } catch (error) {
-          const recoveredInput = await prisma.jobInput.findUnique({
+          const recoveredInput = await inputDb.jobInput.findUnique({
             where: { eventId: event.id },
             select: { id: true },
           });

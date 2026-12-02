@@ -1,7 +1,9 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
@@ -546,4 +548,51 @@ describe("useIsUnknownScopeProject", () => {
     await waitFor(() => expect(result.current.project?.name).toBe("Far Away"));
     expect(result.current.unknown).toBe(false);
   });
+});
+
+it("keeps Project counts in separate Network entries and reuses shared Pins", async () => {
+  let network: SokosumiNetwork = "mainnet";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+  });
+  mocks.load.mockResolvedValue({
+    projects: [{ ...project("same", "Shared name"), jobCount: 1 }],
+    nextCursor: null,
+  });
+  const hook = renderHook(
+    () => useScopeProjects({ search: "", selectedProjectId: null }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <CoreNetworkProvider network={network}>
+            {children}
+          </CoreNetworkProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(hook.result.current.isPending).toBe(false));
+  mocks.load.mockResolvedValue({
+    projects: [{ ...project("same", "Shared name"), jobCount: 9 }],
+    nextCursor: null,
+  });
+  network = "preprod";
+  hook.rerender();
+  await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(hook.result.current.isPending).toBe(false));
+  const key = ["project-scope-page", "user-1", "org-a", ""];
+  expect(
+    client.getQueryData<{ projects: { jobCount: number }[] }>(key)?.projects[0]
+      .jobCount,
+  ).toBe(1);
+  expect(
+    client.getQueryData<{ projects: { jobCount: number }[] }>([
+      "network",
+      "preprod",
+      ...key,
+    ])?.projects[0].jobCount,
+  ).toBe(9);
+  expect(mocks.loadPinned).toHaveBeenCalledTimes(1);
+  hook.unmount();
+  client.clear();
 });

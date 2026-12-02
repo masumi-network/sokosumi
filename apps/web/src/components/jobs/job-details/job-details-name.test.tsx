@@ -1,13 +1,13 @@
-import type { Job } from "@sokosumi/core-client";
+import type { Job, SokosumiNetwork } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
-
 import JobDetailsName, {
   useJobDetailsNameController,
 } from "@/components/jobs/job-details/job-details-name";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { updateJobName } from "@/lib/actions/job/action";
 import { getJobQueryKey } from "@/queries/jobs";
 
@@ -112,3 +112,77 @@ describe("useJobDetailsNameController", () => {
     expect(result.current.editing).toBe(false);
   });
 });
+
+it("patches the captured Job twin when a rename finishes after switching Network", async () => {
+  let network: SokosumiNetwork = "mainnet";
+  const held = Promise.withResolvers<{ ok: true; value: undefined }>();
+  vi.mocked(updateJobName).mockReturnValueOnce(held.promise);
+  const client = new QueryClient();
+  const job = { id: "same", name: "Mainnet" } as Job;
+  client.setQueryData(getJobQueryKey(job.id, "mainnet"), job);
+  client.setQueryData(getJobQueryKey(job.id, "preprod"), {
+    ...job,
+    name: "Preprod",
+  });
+  const hook = renderHook(() => useJobDetailsNameController(job), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <CoreNetworkProvider network={network}>{children}</CoreNetworkProvider>
+      </QueryClientProvider>
+    ),
+  });
+  let writing!: Promise<void>;
+  act(() => {
+    writing = hook.result.current.submit({ name: "Renamed Mainnet" });
+  });
+  network = "preprod";
+  hook.rerender();
+  await act(async () => {
+    held.resolve({ ok: true, value: undefined });
+    await writing;
+  });
+  expect(
+    client.getQueryData<Job>(getJobQueryKey(job.id, "mainnet"))?.name,
+  ).toBe("Renamed Mainnet");
+  expect(
+    client.getQueryData<Job>(getJobQueryKey(job.id, "preprod"))?.name,
+  ).toBe("Preprod");
+  hook.unmount();
+  client.clear();
+});
+
+it.each(["preprod", "mainnet"] as const)(
+  "keeps the %s rename error-state contract",
+  async (network) => {
+    vi.mocked(updateJobName).mockResolvedValueOnce({
+      ok: true,
+      value: undefined,
+    });
+    const client = new QueryClient();
+    const job = { id: "same", name: "Old name" } as Job;
+    const key = getJobQueryKey(job.id, network);
+    client.setQueryData(key, job);
+    client
+      .getQueryCache()
+      .find({ queryKey: key })
+      ?.setState({ status: "error", error: new Error("unavailable") });
+    const hook = renderHook(() => useJobDetailsNameController(job), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <CoreNetworkProvider network={network}>
+            {children}
+          </CoreNetworkProvider>
+        </QueryClientProvider>
+      ),
+    });
+    await act(async () => hook.result.current.submit({ name: "Changed" }));
+    expect(client.getQueryState(key)?.status).toBe(
+      network === "preprod" ? "error" : "success",
+    );
+    expect(client.getQueryData<Job>(key)?.name).toBe(
+      network === "preprod" ? "Old name" : "Changed",
+    );
+    hook.unmount();
+    client.clear();
+  },
+);

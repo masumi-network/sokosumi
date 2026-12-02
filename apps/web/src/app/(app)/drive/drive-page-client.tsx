@@ -73,7 +73,6 @@ import {
   DriveSortControl,
   DriveSortMenuItems,
 } from "@/app/drive/components/drive-sort-control";
-import { DriveTablesFilters } from "@/app/drive/components/drive-tables-filters";
 import { DriveTasksFilters } from "@/app/drive/components/drive-tasks-filters";
 import {
   DRIVE_FILE_TYPE_ICON_CLASS,
@@ -87,8 +86,6 @@ import {
   type DrivePrimaryView,
   DriveViewTabs,
 } from "@/app/drive/components/drive-view-tabs";
-import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
-import { TableList } from "@/app/drive/tables/table-list";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
 import { PageSearchField } from "@/components/page-search-field";
 import {
@@ -366,8 +363,6 @@ function DrivePageWorkspace({
    */
   const currentFolder = facetFolder;
   const viewParam = driveNavQuery.view ?? searchParams.get("view");
-  const isTablesView = viewParam === "tables";
-  const tablesArchived = driveNavQuery.archived;
   const isTasksView = viewParam === "tasks";
   /**
    * One tab, and it is the catalog.
@@ -381,7 +376,6 @@ function DrivePageWorkspace({
    * tab rather than silently falling through to Recents.
    */
   const isWorkspaceView =
-    !isTablesView &&
     !isTasksView &&
     (viewParam === "workspace" ||
       viewParam === "all" ||
@@ -411,12 +405,9 @@ function DrivePageWorkspace({
    * files. A folder is a facet inside the catalog now — `?folder=` pre-applies
    * it — so there is no root and no depth here, only one list.
    */
-  const isRecentsView = !isTablesView && !isTasksView && !isWorkspaceView;
-  const primaryView: DrivePrimaryView = isTablesView
-    ? "tables"
-    : isWorkspaceView || isTasksView
-      ? "workspace"
-      : "recents";
+  const isRecentsView = !isTasksView && !isWorkspaceView;
+  const primaryView: DrivePrimaryView =
+    isWorkspaceView || isTasksView ? "workspace" : "recents";
   /**
    * One stable object for the All files panel.
    *
@@ -1279,22 +1270,6 @@ function DrivePageWorkspace({
     retry: t("Files.retry"),
   };
 
-  const driveTablesFilterLabels = {
-    title: t("filterTitle"),
-    searchPlaceholder: t("filterSearchPlaceholder"),
-    emptyResults: t("filterEmptyResults"),
-    statusLabel: t("filterStatusLabel"),
-    active: t("filterStatusActive"),
-    archived: t("filterStatusArchived"),
-  };
-
-  function handleTablesArchivedChange(next: boolean) {
-    void setDriveNavQuery(
-      { archived: next ? true : null },
-      { history: "replace" },
-    );
-  }
-
   function handleFilesViewModeChange(next: FilesViewMode) {
     setFilesViewMode(next);
     document.cookie = serializeFilesViewModeCookie(next);
@@ -1627,26 +1602,13 @@ function DrivePageWorkspace({
                 {recentsTagFilter}
               </div>
             )}
-            {isTablesView && (
-              <>
-                <DriveTablesFilters
-                  archived={tablesArchived}
-                  onArchivedChange={handleTablesArchivedChange}
-                  labels={driveTablesFilterLabels}
-                />
-                <TableCreateDialog
-                  key={activeOrganizationId ?? "personal"}
-                  workspaceId={activeOrganizationId}
-                />
-              </>
-            )}
             {/* Tasks only. The Workspace tab is the catalog, which orders by
                 relevance or recency and is not what this control drives — it
                 sorted the folder strip that used to sit above it. A sort control
                 that does not reorder the list under it is exactly the kind of
                 thing this tab was merged to remove. */}
             {isTasksView ? filesSortControl : null}
-            {!isTablesView && filesViewModeSwitch}
+            {filesViewModeSwitch}
           </div>
         </div>
 
@@ -1754,13 +1716,7 @@ function DrivePageWorkspace({
         </div>
       )}
 
-      {isTablesView ? (
-        <TableList
-          archived={tablesArchived}
-          key={activeOrganizationId ?? "personal"}
-          workspaceId={activeOrganizationId}
-        />
-      ) : isRecentsView ? (
+      {isRecentsView ? (
         <DriveRecentsPanel
           driveStore={driveStore}
           searchQuery={debouncedSearchQuery}

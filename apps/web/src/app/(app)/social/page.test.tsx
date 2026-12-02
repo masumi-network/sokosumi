@@ -95,14 +95,11 @@ vi.mock("@/app/calendar/load-calendar-page", () => ({
 }));
 
 vi.mock("@/app/calendar/components/workspace-calendar", () => ({
-  WorkspaceCalendar: (props: {
-    lockedProjectId?: string;
-    types?: string[];
-  }) => (
+  WorkspaceCalendar: (props: { lockedProjectId?: string; preset?: string }) => (
     <div
       data-testid="social-calendar"
       data-locked-project={props.lockedProjectId ?? ""}
-      data-types={props.types?.join(",")}
+      data-preset={props.preset}
     />
   ),
 }));
@@ -400,7 +397,7 @@ describe("SocialPage", () => {
       await visit({ projectId });
 
       expect(screen.getByTestId("social-calendar")).toHaveAttribute(
-        "data-types",
+        "data-preset",
         "social",
       );
       expect(
@@ -424,7 +421,7 @@ describe("SocialPage", () => {
     await visit({ view: "week" });
 
     const calendar = screen.getByTestId("social-calendar");
-    expect(calendar).toHaveAttribute("data-types", "social");
+    expect(calendar).toHaveAttribute("data-preset", "social");
     expect(calendar).toHaveAttribute("data-locked-project", "");
     // Starting a post still works: the menu asks for a project itself.
     expect(screen.getByTestId("social-new-post")).toHaveAttribute(
@@ -500,7 +497,7 @@ describe("SocialPage", () => {
   });
 
   it.each([undefined, PROJECT.id])(
-    "ignores hidden task-calendar filters for Social project %s",
+    "hands the Calendar its URL and keeps the Team view off Social, for project %s",
     async (projectId) => {
       projectServiceMock.getProjectById.mockResolvedValue(PROJECT);
       projectServiceMock.getSocialPost.mockResolvedValue(null);
@@ -512,7 +509,7 @@ describe("SocialPage", () => {
         status: "READY",
         sourceId: "workspace:workspace-1",
         date: "2026-11-03",
-        view: "month",
+        view: "team",
         timezone: "Europe/Prague",
         scope: "owned",
         postStatus: "SCHEDULED",
@@ -521,15 +518,18 @@ describe("SocialPage", () => {
         tab: "calendar",
       });
 
-      const [{ requested }] = readWorkspaceCalendarPageMock.mock.lastCall!;
+      const [{ requested, types, defaultView }] =
+        readWorkspaceCalendarPageMock.mock.lastCall!;
+      expect(types).toEqual(["social"]);
+      expect(defaultView).toBe("month");
       expect(requested).toEqual({
         projectId,
-        assigneeId: undefined,
-        assigneeUserId: undefined,
-        status: undefined,
-        sourceId: undefined,
+        assigneeId: "coworker-1",
+        assigneeUserId: "user-1",
+        status: "READY",
+        sourceId: "workspace:workspace-1",
         date: "2026-11-03",
-        view: "month",
+        view: undefined,
         timezone: "Europe/Prague",
         scope: "owned",
         postStatus: "SCHEDULED",
@@ -785,7 +785,7 @@ describe("SocialPage", () => {
         .filter(Boolean),
     ).toEqual(["DRAFT-next"]);
     expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
-      expect.objectContaining({ complete: false, projectId: PROJECT.id }),
+      expect.objectContaining({ projectId: PROJECT.id }),
       expect.anything(),
     );
   });
@@ -812,19 +812,19 @@ describe("SocialPage", () => {
       true,
     );
     expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
-      expect.objectContaining({ complete: false }),
+      expect.objectContaining({ types: ["social"] }),
       expect.anything(),
     );
   });
 
-  it("completes only the calendar when a workspace search opens on its default tab", async () => {
+  it("reads the whole calendar range when a workspace search opens on its default tab", async () => {
     await visit({ q: "launch" });
     expect(projectServiceMock.listWorkspaceSocialPosts).toHaveBeenCalledWith(
       expect.anything(),
       false,
     );
     expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
-      expect.objectContaining({ complete: true }),
+      expect.objectContaining({ types: ["social"] }),
       expect.anything(),
     );
   });
@@ -858,7 +858,7 @@ describe("SocialPage", () => {
     await visit({ projectId: "project-1" });
 
     const calendar = screen.getByTestId("social-calendar");
-    expect(calendar).toHaveAttribute("data-types", "social");
+    expect(calendar).toHaveAttribute("data-preset", "social");
     expect(calendar).toHaveAttribute("data-locked-project", "project-1");
     expect(readWorkspaceCalendarPageMock).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "project-1" }),

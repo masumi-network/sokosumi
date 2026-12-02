@@ -84,6 +84,7 @@ import {
   cmoConnectedChannels,
   cmoMixLedger,
   cmoPieceLine,
+  cmoPieceNeedsProductionRun,
   cmoPraiseOnly,
   cmoProofPoints,
   cmoWriterPieces,
@@ -379,6 +380,7 @@ export function cmoWriterSystem(input: {
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
+    "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
     input.picked
       ? CMO_PICKED_PIECE_WRITING_GUIDE
       : input.scenes
@@ -665,9 +667,24 @@ function errorReason(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 400) : "refused";
 }
 
+function buildRefusedNextHint(
+  hasBlockedCopies: boolean,
+  includeBriefPieces: boolean,
+  prefix = "",
+): string {
+  if (hasBlockedCopies) {
+    return includeBriefPieces
+      ? `${prefix}${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
+      : `${prefix}${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, then report.`;
+  }
+  return includeBriefPieces
+    ? `${prefix}${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+    : `${prefix}${FIX_REFUSED} Then report.`;
+}
+
 /** The month's next pieces, written at once and saved through Cuso's own tools. */
 export async function writeCmoMonthPieces(
-  runtime: RuntimeOperations,
+  runtime: Pick<RuntimeOperations, "executeTool">,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<{
@@ -836,8 +853,28 @@ export async function writeCmoMonthPieces(
           ),
         )
       : readValue.pending;
-  const allWriterPieces = cmoWriterPieces(scopePending(readResult));
+  const hasRemainingCusoPieces = (
+    readValue: Awaited<ReturnType<typeof read>>,
+    scoped: readonly CmoPiece[],
+    writerIds: ReadonlySet<string>,
+  ) =>
+    scoped.some(
+      (piece) =>
+        !writerIds.has(piece.id) &&
+        cmoPieceNeedsProductionRun(piece, {
+          connected,
+          failedMedia: readValue.failedMedia,
+          schedulesEveryPost: true,
+        }),
+    );
+  const scopedPending = scopePending(readResult);
+  const allWriterPieces = cmoWriterPieces(scopedPending);
   const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+  const hasCusoPiecesBeforeWrite = hasRemainingCusoPieces(
+    readResult,
+    scopedPending,
+    pendingIds,
+  );
   const waitingOnHandedBackParent = (piece: CmoPiece) =>
     Boolean(
       piece.videoOf &&
@@ -879,12 +916,16 @@ export async function writeCmoMonthPieces(
         : {}),
       left: 0,
       next: stillHandedBack
-        ? earlyBlocked.length > 0
-          ? `Nothing new is left for Core to write. ${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
-          : `Nothing new is left for Core to write. ${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+        ? buildRefusedNextHint(
+            earlyBlocked.length > 0,
+            scopeIds === null || hasCusoPiecesBeforeWrite,
+            "Nothing new is left for Core to write. ",
+          )
         : earlyBlocked.length > 0
           ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
-          : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
+          : scopeIds !== null && !hasCusoPiecesBeforeWrite
+            ? "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched."
+            : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
     };
   }
 
@@ -1738,7 +1779,15 @@ export async function writeCmoMonthPieces(
   } else {
     await startCmoProduction(cuso.sokoBotId);
   }
-  const after = cmoWriterPieces(scopePending(await read()));
+  const afterReadResult = await read();
+  const afterScopedPending = scopePending(afterReadResult);
+  const after = cmoWriterPieces(afterScopedPending);
+  const afterWriterIds = new Set(after.map((piece) => piece.id));
+  const hasCusoPiecesAfterWrite = hasRemainingCusoPieces(
+    afterReadResult,
+    afterScopedPending,
+    afterWriterIds,
+  );
   const written = batch.filter(
     (piece) => !after.some((left) => left.id === piece.id),
   ).length;
@@ -1807,12 +1856,15 @@ export async function writeCmoMonthPieces(
       left > 0
         ? "Call write_month_pieces again for the rest; it skips the pieces it handed back."
         : refused.size > 0 || after.some((piece) => handedBack.has(piece.id))
-          ? blocked.length > 0
-            ? `${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
-            : `${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+          ? buildRefusedNextHint(
+              blocked.length > 0,
+              scopeIds === null || hasCusoPiecesAfterWrite,
+            )
           : blocked.length > 0
             ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
-            : "Write the pieces your brief lists as yours, then report.",
+            : scopeIds !== null && !hasCusoPiecesAfterWrite
+              ? "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched."
+              : "Write the pieces your brief lists as yours, then report.",
   };
 }
 

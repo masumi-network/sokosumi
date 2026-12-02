@@ -6204,7 +6204,7 @@ export type TableView = {
     definition: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -10201,6 +10201,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10668,6 +10673,11 @@ export type MarketingStrategyRequest = {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10942,7 +10952,8 @@ export type WorkspaceCalendarEntry = {
     scheduledAt: Date;
     originalScheduledAt?: Date | null;
     originalAt?: Date;
-} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem);
+    endsAt?: Date | null;
+} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem | MeetingCalendarItem);
 
 export type WorkspaceCalendarItem = {
     /**
@@ -11008,6 +11019,27 @@ export type WorkspaceCalendarItem = {
      * Project captured as the Calendar source, when applicable
      */
     sourceProjectId: string | null;
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Runs of this schedule on this day folded into this entry; present with `collapse=day`
+     */
+    count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
+};
+
+export type CalendarPerson = {
+    /**
+     * The member's user id, or `person:<id>` for a Company team row without an account
+     */
+    id: string;
+    name: string;
+    image: string | null;
 };
 
 export type SocialPostCalendarItem = {
@@ -11065,6 +11097,14 @@ export type SocialPostCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type NewsletterIssueCalendarItem = {
@@ -11079,6 +11119,10 @@ export type NewsletterIssueCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type ContactFollowUpCalendarItem = {
@@ -11096,6 +11140,10 @@ export type ContactFollowUpCalendarItem = {
     sourceProjectId: null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type MarketingPieceCalendarItem = {
@@ -11117,6 +11165,10 @@ export type MarketingPieceCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type SokoBotRunCalendarItem = {
@@ -11151,6 +11203,18 @@ export type SokoBotRunCalendarItem = {
     sourceProjectId: string | null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE' | 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Runs of this schedule on this day folded into this entry; present with `collapse=day`
+     */
+    count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type CompanyLeaveCalendarItem = {
@@ -11166,6 +11230,61 @@ export type CompanyLeaveCalendarItem = {
     from: string;
     to: string;
     allDay: true;
+    sourceId: string;
+    sourceProjectId: null;
+    sourceWorkspaceId: string;
+    sourceType: 'WORKSPACE';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+};
+
+export type MeetingCalendarItem = {
+    kind: 'meeting';
+    id: string;
+    scheduledAt: Date;
+    endsAt: Date | null;
+    allDay: boolean;
+    /**
+     * The connected calendar the event comes from
+     */
+    connectionId: string;
+    provider: 'googlecalendar' | 'outlook';
+    eventId: string;
+    /**
+     * A busy block: the owner shares the time, not the title
+     */
+    busy: boolean;
+    /**
+     * A plain meeting, Google's working-location marker (a chip beside the day), or out of office (an away strip)
+     */
+    eventType: 'meeting' | 'workingLocation' | 'outOfOffice';
+    /**
+     * `home`, `office` or a custom label when `eventType` is `workingLocation`
+     */
+    workingLocation: string | null;
+    title: string | null;
+    /**
+     * The caller's own calendar; the fields below are filled
+     */
+    own: boolean;
+    /**
+     * The calendar's setting; the owner sees it, others null
+     */
+    visibility: 'PRIVATE' | 'BUSY' | 'SHARED' | null;
+    location: string | null;
+    guests: Array<string>;
+    description: string | null;
+    link: string | null;
+    /**
+     * The Meet or Teams link, for the owner only
+     */
+    joinUrl: string | null;
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
     sourceId: string;
     sourceProjectId: null;
     sourceWorkspaceId: string;
@@ -16962,6 +17081,11 @@ export type CmoPlan = {
             expect: string;
             judge: string;
         };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
     };
     openQuestions?: Array<string>;
     questions?: Array<{
@@ -20416,7 +20540,15 @@ export type WorkspaceCalendarSourcesResponse = {
     /**
      * Calendar features this viewer may show. Web offers only these in the Show filter.
      */
-    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave'>;
+    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave' | 'meetings'>;
+    /**
+     * The team: the organization's members and the Company team rows without an account. Present for an interactive session in an organization workspace.
+     */
+    people: Array<CalendarTeamPerson>;
+    /**
+     * The caller owns or administers the organization and may read the Calendar as another member sees it
+     */
+    canViewAs: boolean;
 };
 
 export type WorkspaceCalendarSource = {
@@ -20440,6 +20572,97 @@ export type WorkspaceCalendarSource = {
      * Latest SCHEDULED or SENDING Newsletter issue in this Project and requested scope. Present only when Social posts are included (interactive Calendar).
      */
     latestScheduledNewsletterIssueAt?: Date | null;
+};
+
+export type CalendarTeamPerson = CalendarPerson & {
+    /**
+     * The member's e-mail, for inviting them to an event; null for a team row without an account
+     */
+    email: string | null;
+};
+
+export type CalendarConnection = {
+    id: string;
+    provider: 'googlecalendar' | 'outlook';
+    name: string;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    calendarVisibility: 'PRIVATE' | 'BUSY' | 'SHARED';
+    hiddenEventCount: number;
+    /**
+     * CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again
+     */
+    status: 'CONNECTED' | 'NEEDS_RECONNECT';
+    /**
+     * When the account was last connected
+     */
+    connectedAt: Date | null;
+};
+
+export type UpdateCalendarConnectionRequest = {
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    calendarVisibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    unhideEventId?: string;
+};
+
+export type HideCalendarEventRequest = {
+    eventId: string;
+};
+
+export type CalendarEventWriteResult = {
+    eventId: string;
+    /**
+     * Where the provider shows the event
+     */
+    link: string | null;
+};
+
+export type CreateCalendarEventRequest = {
+    /**
+     * One of the caller's own connected calendars
+     */
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
+};
+
+export type UpdateCalendarEventRequest = {
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
 };
 
 export type WorkspaceSocialPost = {
@@ -53274,7 +53497,7 @@ export type PostDriveTablesByIdQueryData = {
     body?: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -53600,7 +53823,7 @@ export type PostDriveTablesByIdViewsData = {
         definition: {
             filters?: Array<{
                 columnId: string;
-                operator: 'equals' | 'contains' | 'empty';
+                operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
                 value?: string | number | boolean | Array<string> | null;
             }>;
             sort?: {
@@ -71494,6 +71717,14 @@ export type GetProjectsByIdCalendarData = {
          * Only items whose Task has this status. Planned Runs have no Task yet, so they drop out; RUN_AT Tasks are QUEUED.
          */
         status?: TaskStatus & unknown;
+        /**
+         * `day`: the runs of one Task Schedule or Soko Bot schedule on one day (in `timeZone`) become one entry at the first run's time with `count`. For Month, Team and Agenda views.
+         */
+        collapse?: 'day';
+        /**
+         * Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.
+         */
+        viewAs?: string;
         /**
          * Opaque cursor for the next merged calendar page
          */
@@ -124688,6 +124919,14 @@ export type GetWorkspacesCalendarData = {
          */
         status?: TaskStatus & unknown;
         /**
+         * `day`: the runs of one Task Schedule or Soko Bot schedule on one day (in `timeZone`) become one entry at the first run's time with `count`. For Month, Team and Agenda views.
+         */
+        collapse?: 'day';
+        /**
+         * Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.
+         */
+        viewAs?: string;
+        /**
          * Opaque cursor for the next merged calendar page
          */
         cursor?: string;
@@ -124920,6 +125159,555 @@ export type GetWorkspacesCalendarSourcesResponses = {
 };
 
 export type GetWorkspacesCalendarSourcesResponse = GetWorkspacesCalendarSourcesResponses[keyof GetWorkspacesCalendarSourcesResponses];
+
+export type GetWorkspacesCalendarConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/workspaces/calendar/connections';
+};
+
+export type GetWorkspacesCalendarConnectionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarConnectionsError = GetWorkspacesCalendarConnectionsErrors[keyof GetWorkspacesCalendarConnectionsErrors];
+
+export type GetWorkspacesCalendarConnectionsResponses = {
+    /**
+     * The caller's calendar connections
+     */
+    200: {
+        data: Array<CalendarConnection>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarConnectionsResponse = GetWorkspacesCalendarConnectionsResponses[keyof GetWorkspacesCalendarConnectionsResponses];
+
+export type PatchWorkspacesCalendarConnectionsByIdData = {
+    body: UpdateCalendarConnectionRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}';
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdError = PatchWorkspacesCalendarConnectionsByIdErrors[keyof PatchWorkspacesCalendarConnectionsByIdErrors];
+
+export type PatchWorkspacesCalendarConnectionsByIdResponses = {
+    /**
+     * The connection
+     */
+    200: {
+        data: CalendarConnection;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdResponse = PatchWorkspacesCalendarConnectionsByIdResponses[keyof PatchWorkspacesCalendarConnectionsByIdResponses];
+
+export type PostWorkspacesCalendarConnectionsByIdHideData = {
+    body: HideCalendarEventRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}/hide';
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideError = PostWorkspacesCalendarConnectionsByIdHideErrors[keyof PostWorkspacesCalendarConnectionsByIdHideErrors];
+
+export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
+    /**
+     * The connection
+     */
+    200: {
+        data: CalendarConnection;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type PostWorkspacesCalendarEventsData = {
+    body: CreateCalendarEventRequest;
+    path?: never;
+    query?: never;
+    url: '/workspaces/calendar/events';
+};
+
+export type PostWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsError = PostWorkspacesCalendarEventsErrors[keyof PostWorkspacesCalendarEventsErrors];
+
+export type PostWorkspacesCalendarEventsResponses = {
+    /**
+     * The new event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsResponse = PostWorkspacesCalendarEventsResponses[keyof PostWorkspacesCalendarEventsResponses];
+
+export type DeleteWorkspacesCalendarEventsByIdData = {
+    body?: never;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The caller's connection the event lives in
+         */
+        connectionId: string;
+    };
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type DeleteWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdError = DeleteWorkspacesCalendarEventsByIdErrors[keyof DeleteWorkspacesCalendarEventsByIdErrors];
+
+export type DeleteWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * Deleted
+     */
+    200: {
+        data: {
+            ok: true;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdResponse = DeleteWorkspacesCalendarEventsByIdResponses[keyof DeleteWorkspacesCalendarEventsByIdResponses];
+
+export type PatchWorkspacesCalendarEventsByIdData = {
+    body: UpdateCalendarEventRequest;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type PatchWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdError = PatchWorkspacesCalendarEventsByIdErrors[keyof PatchWorkspacesCalendarEventsByIdErrors];
+
+export type PatchWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * The event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdResponse = PatchWorkspacesCalendarEventsByIdResponses[keyof PatchWorkspacesCalendarEventsByIdResponses];
 
 export type GetWorkspacesSocialPostsData = {
     body?: never;

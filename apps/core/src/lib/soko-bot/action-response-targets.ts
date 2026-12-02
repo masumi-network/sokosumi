@@ -285,7 +285,7 @@ export function actionTarget(
       : "";
   }
   if (TABLE_CAPABILITIES.has(call.capability))
-    return `([Open table](/drive/tables/${encodeURIComponent(id)}))`;
+    return `([Open table](/tables/${encodeURIComponent(id)}))`;
   if (CONTACT_CAPABILITIES.has(call.capability))
     return contactTarget(call.result);
   if (

@@ -642,6 +642,58 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /workspaces/calendar/sources": {
     argv: [...API, "workspaces", "calendar-sources"],
   },
+  "GET /workspaces/calendar/connections": {
+    argv: [...API, "workspaces", "calendar-connections"],
+  },
+  "PATCH /workspaces/calendar/connections/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "set-calendar-visibility",
+      "11111111-1111-7111-8111-111111111111",
+      "--input-json",
+      '{"calendarVisibility":"SHARED"}',
+    ],
+  },
+  "POST /workspaces/calendar/connections/{id}/hide": {
+    argv: [
+      ...API,
+      "workspaces",
+      "hide-calendar-event",
+      "11111111-1111-7111-8111-111111111111",
+      "--input-json",
+      '{"eventId":"evt_1"}',
+    ],
+  },
+  "POST /workspaces/calendar/events": {
+    argv: [
+      ...API,
+      "workspaces",
+      "create-calendar-event",
+      "--input-json",
+      '{"connectionId":"11111111-1111-7111-8111-111111111111","title":"Standup","startsAt":"2026-12-01T09:00:00.000Z","endsAt":"2026-12-01T09:30:00.000Z","timeZone":"Europe/Zurich"}',
+    ],
+  },
+  "PATCH /workspaces/calendar/events/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "update-calendar-event",
+      "evt_1",
+      "--input-json",
+      '{"connectionId":"11111111-1111-7111-8111-111111111111","title":"Standup","startsAt":"2026-12-01T09:00:00.000Z","endsAt":"2026-12-01T09:30:00.000Z","timeZone":"Europe/Zurich"}',
+    ],
+  },
+  "DELETE /workspaces/calendar/events/{id}": {
+    argv: [
+      ...API,
+      "workspaces",
+      "delete-calendar-event",
+      "evt_1",
+      "--query",
+      "connectionId=11111111-1111-7111-8111-111111111111",
+    ],
+  },
   "GET /workspaces/social-posts": {
     argv: [...API, "workspaces", "social-posts"],
   },

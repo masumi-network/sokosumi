@@ -12,6 +12,7 @@ import {
 import {
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   pageInMemory,
 } from "./read-shared.js";
 
@@ -37,6 +38,7 @@ export const readMarketing: CalendarReader = async (ctx) => {
       projectId: true,
       plan: true,
       project: { select: { name: true } },
+      approvedByUser: { select: { id: true, name: true, image: true } },
     },
   });
   const [zones, files] = await Promise.all([
@@ -94,6 +96,8 @@ export const readMarketing: CalendarReader = async (ctx) => {
                 workspaceId,
                 projectId: strategy.projectId,
               }),
+              // The plan is Cuso's; the member who approved it answers for it.
+              person: calendarPerson(strategy.approvedByUser),
             }),
           ];
         },

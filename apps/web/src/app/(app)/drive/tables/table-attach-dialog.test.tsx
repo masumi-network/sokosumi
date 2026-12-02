@@ -307,7 +307,7 @@ describe("TableAttachDialog", () => {
     expect(await screen.findByText("empty")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "openTables" })).toHaveAttribute(
       "href",
-      "/drive?view=tables",
+      "/tables",
     );
   });
 });

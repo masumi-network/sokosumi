@@ -533,6 +533,7 @@ export {
 } from "./versions/deferred-tools.js";
 export {
   applyAutoResultCardsSkill,
+  applyLeanCloseoutSkill,
   applyVersionCapabilities,
   BUILD_ON_RESULT_RULE,
   CMO_SOKO_BOT_VERSION_ID,
@@ -542,9 +543,11 @@ export {
   composeSystemPrompt,
   composeTurnPreamble,
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotSkillForVersion,
   getSokoBotVersion,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
   PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,

@@ -42,7 +42,7 @@ it("says a table from another workspace is gone at once, with a way back", async
   renderEditor();
 
   const back = await screen.findByRole("link", { name: "backToFiles" });
-  expect(back.getAttribute("href")).toBe("/drive?view=tables");
+  expect(back.getAttribute("href")).toBe("/tables");
   expect(screen.getByText("openFailed")).toBeTruthy();
   expect(screen.getByText("errors.missing")).toBeTruthy();
   // Asking again cannot bring it back, so nothing offers to.
