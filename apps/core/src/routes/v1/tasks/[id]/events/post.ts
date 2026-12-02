@@ -5,7 +5,6 @@ import {
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-import { getEnv } from "@/config/env";
 import {
   readWorkspaceOrganizationId,
   requireTaskCommentAccess,
@@ -350,7 +349,6 @@ function mountTaskEventRoute(
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
           scope: chargedScope,
-          deploymentNetwork: getEnv().NETWORK,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox

@@ -292,14 +292,21 @@ describe("CheckoutStep", () => {
     expect(cards()[2]).toContain("50,000 AI credits a month");
   });
 
-  it("frames Growth as the start and Scale as everything, Scale standing out unpicked", async () => {
+  it("frames Growth as the start and Scale as everything, keeping equal card styling", async () => {
     await render();
     await press("Starter");
     expect(cards()[0]).not.toMatch(/Strong start|Everything included/);
     expect(cards()[1]).toContain("Strong start");
     expect(cards()[2]).toContain("Everything included");
-    const top = container.querySelectorAll(".ob-plan-option")[2];
-    expect(top?.classList.contains("ob-plan-top")).toBe(true);
+    const optionButtons = container.querySelectorAll(".ob-plan-option");
+    expect(optionButtons).toHaveLength(3);
+    for (const option of optionButtons) {
+      expect(option.classList.contains("ob-plan-top")).toBe(false);
+    }
+    const top = optionButtons[2];
+    expect(top?.querySelector(".ob-plan-frame-top")?.textContent).toBe(
+      "Everything included",
+    );
     expect(top?.getAttribute("aria-pressed")).toBe("false");
     expect(text()).not.toMatch(/most popular|most picked/i);
   });

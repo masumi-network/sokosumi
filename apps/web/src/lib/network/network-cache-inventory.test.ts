@@ -405,6 +405,12 @@ src/app/(app)/account/components/use-push-devices.ts#usePushDevices|query-wrappe
 src/app/(app)/account/components/use-push-devices.ts#usePushDevices|query|useQuery|1
 src/app/(app)/ads/components/ads-new-campaign-dialog.tsx#AdsNewCampaignDialog|query|useQuery|1
 src/app/(app)/agents/page.tsx#SokoBotsSection|map|Map|1
+src/app/(app)/calendar/calendar-model.ts#foldCounts|map|Map|1
+src/app/(app)/calendar/calendar-model.ts#majorityMonth|map|Map|1
+src/app/(app)/calendar/calendar-model.ts#recurringMeetingIds|map|Map|1
+src/app/(app)/calendar/calendar-model.ts#stitchCollapsed|map|Map|1
+src/app/(app)/calendar/components/calendar-month.tsx#CalendarMonth|map|Map|1
+src/app/(app)/calendar/components/calendar-week.tsx#CalendarWeek|map|Map|1
 src/app/(app)/calendar/components/use-run-changes.ts#useRunChanges|map|Map|1
 src/app/(app)/calendar/components/workspace-calendar.tsx#WorkspaceCalendarView|map|Map|1
 src/app/(app)/chat/catch-up/components/catch-up-briefing.tsx#useMarkRead/onError|query-client|setQueryData|1

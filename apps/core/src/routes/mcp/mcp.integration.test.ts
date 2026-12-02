@@ -298,9 +298,10 @@ describe("Sokosumi MCP server", () => {
     ]);
     // SOKD-410: feature toolsets keep the default small. Growing it is a
     // deliberate edit here; the ceiling is 45 (docs/agents/agent-surface.md).
-    // UI tools count: 34 data tools, plus tasks_show_board, tasks_show and
+    // UI tools count: 38 data tools (four of them the Calendar's: connections
+    // and event write-back), plus tasks_show_board, tasks_show and
     // workspaces_show_social_posts (its twin is in workspaces).
-    expect(defaults).toHaveLength(34 + 3);
+    expect(defaults).toHaveLength(38 + 3);
     expect(defaults).toContain("tasks_show_board");
     expect(defaults).toContain("tasks_show");
     expect(defaults).toContain("workspaces_show_social_posts");

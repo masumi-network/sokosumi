@@ -281,6 +281,7 @@ describe("GET /workspaces/calendar", () => {
         {
           id: "00000000-0000-7000-8000-000000000001",
           kind: "RUN",
+          automation: true,
           scheduleId: SCHEDULE_ID,
           scheduleRevision: 4,
           canChangeRun: true,
@@ -297,6 +298,7 @@ describe("GET /workspaces/calendar", () => {
           sourceWorkspaceId: WORKSPACE_ID,
           sourceType: "PROJECT",
           sourceProjectId: PROJECT_ID,
+          person: null,
         },
       ],
       meta: expect.objectContaining({
@@ -807,6 +809,7 @@ describe("GET /workspaces/calendar", () => {
         sourceWorkspaceId: WORKSPACE_ID,
         sourceType: "WORKSPACE",
         sourceProjectId: null,
+        person: null,
       },
     ]);
     expect(body.meta.pagination.total).toBe(1);

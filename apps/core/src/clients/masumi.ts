@@ -5,18 +5,15 @@ import {
 import { err } from "neverthrow";
 import { getEnv } from "@/config/env";
 import { masumiConfiguration } from "@/config/masumi";
-import {
-  MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION,
-  masumiPaymentWritesAllowed,
-} from "@/helpers/mainnet-masumi-payment";
+import { masumiPaymentWritesAllowed } from "@/helpers/mainnet-masumi-payment";
+import { mainnetPaymentRefusal } from "@/lib/masumi-payment-runtime";
 import { type Network, requireNetworkOn } from "@/lib/network";
 
 type Payment = ReturnType<typeof createPaymentClient>;
 
 function readOnlyPayment(payment: Payment): Payment {
-  const message = MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION;
   const refusePurchase = async () =>
-    err({ kind: "permanent" as const, message });
+    err({ kind: "permanent" as const, message: mainnetPaymentRefusal() });
 
   function readiness(
     group: ReturnType<Payment["beginX402Readiness"]>,
@@ -26,7 +23,8 @@ function readOnlyPayment(payment: Payment): Payment {
       getX402KeySpendCaps: group.getX402KeySpendCaps,
       getX402PurchasingWallets: group.getX402PurchasingWallets,
       getX402WalletBalances: group.getX402WalletBalances,
-      payX402: async () => err({ kind: "refused" as const, message }),
+      payX402: async () =>
+        err({ kind: "refused" as const, message: mainnetPaymentRefusal() }),
     };
   }
 
@@ -40,7 +38,7 @@ function readOnlyPayment(payment: Payment): Payment {
     resolveMasumiTaskPaymentPurchase: payment.resolveMasumiTaskPaymentPurchase,
     createPurchase: refusePurchase,
     createPurchaseFromMasumiTaskPayment: refusePurchase,
-    requestRefund: async () => err(message),
+    requestRefund: async () => err(mainnetPaymentRefusal()),
   };
 }
 

@@ -1,6 +1,7 @@
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { isProductionPaymentRuntime } from "@/config/masumi-payment-writes";
 import { forbidden, unprocessableEntity } from "@/helpers/error";
+import { mainnetPaymentRefusal } from "@/lib/masumi-payment-runtime";
 import { isNetworkRoutingEnabled, type Network } from "@/lib/network";
 
 /** Jobs (ticket 25) and Coworker Task payments (ticket 29) still book on Mainnet. */
@@ -14,9 +15,6 @@ export function requireMainnetMasumiPayment(scope: {
   }
 }
 
-export const MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION =
-  "Mainnet payment writes require production";
-
 export function masumiPaymentWritesAllowed(scope: {
   readonly network: Network;
 }) {
@@ -28,6 +26,6 @@ export function requireMasumiPaymentWrites(scope: {
   readonly network: Network;
 }) {
   if (!masumiPaymentWritesAllowed(scope)) {
-    throw unprocessableEntity(MAINNET_PAYMENT_WRITES_REQUIRE_PRODUCTION);
+    throw unprocessableEntity(mainnetPaymentRefusal());
   }
 }

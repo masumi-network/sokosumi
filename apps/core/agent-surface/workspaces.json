@@ -29,6 +29,32 @@
       "cli": "workspaces calendar-sources",
       "mcp": "workspaces_calendar_sources"
     },
+    "GET /workspaces/calendar/connections": {
+      "cli": "workspaces calendar-connections",
+      "mcp": "workspaces_calendar_connections"
+    },
+    "PATCH /workspaces/calendar/connections/{id}": {
+      "cli": "workspaces set-calendar-visibility",
+      "mcp": false,
+      "reason": "What teammates see of a person's calendar is that person's own choice, like ad data consent."
+    },
+    "POST /workspaces/calendar/connections/{id}/hide": {
+      "cli": "workspaces hide-calendar-event",
+      "mcp": false,
+      "reason": "Hiding one of a person's own events is that person's own choice."
+    },
+    "POST /workspaces/calendar/events": {
+      "cli": "workspaces create-calendar-event",
+      "mcp": "workspaces_create_calendar_event"
+    },
+    "PATCH /workspaces/calendar/events/{id}": {
+      "cli": "workspaces update-calendar-event",
+      "mcp": "workspaces_update_calendar_event"
+    },
+    "DELETE /workspaces/calendar/events/{id}": {
+      "cli": "workspaces delete-calendar-event",
+      "mcp": "workspaces_delete_calendar_event"
+    },
     "POST /workspaces/{id}/calendar/identity-labels": {
       "cli": "workspaces calendar-labels",
       "mcp": "workspaces_calendar_labels"

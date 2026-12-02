@@ -84,6 +84,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     });
 
-    return created(c, jobSummarySchema.parse(flattenJob(job)));
+    return created(
+      c,
+      jobSummarySchema.parse(
+        flattenJob({ ...job, network: c.var.networkScope.network }),
+      ),
+    );
   });
 }

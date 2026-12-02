@@ -628,4 +628,5 @@ path	sha256	decision and effect	statement locations (I insert, I* upsert, U upda
 20261201071000_task_event_charge_catch_up/migration.sql	507b4ff9abcfe17f9402d536bb693af07605d9434f85be950afc669435bf88b0	Backfill. Skip. Repeat the tag/link backfill for intervening charges.	U taskEvent 44 · I task_event_charge 76
 20261201071001_history_reads_task_event_charge/migration.sql	71fa468cc6c94f62176aa6ad66138a7b01d8ccf8881641a54b6fffac65353622	Schema only. Skip.	—
 20261201102447_soko_bot_delegation_job_backfill/migration.sql	80e56837e1bf70d319bbb1fcf3bf6745c8202be889df9e86db0a0ca0b03909e5	Backfill. Skip. Copy legacy Mainnet delegation-to-Job references into the link table.	I soko_bot_delegation_job 7
+20261201150000_calendar_connection_visibility/migration.sql	068d6756dc89b87d60a32d3c40e31b5fccb2472bc0915a5ed60c1ca1d6064e61	Schema only. Skip.	—
 migration_lock.toml	99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900	Prisma provider metadata. Skip.	—

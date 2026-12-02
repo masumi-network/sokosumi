@@ -9,6 +9,7 @@ const leave = (
   to: string,
 ): CompanyLeaveCalendarItem => ({
   kind: "companyLeave",
+  person: null,
   id: `leave:${from}`,
   scheduledAt: new Date(`${from}T00:00:00.000Z`),
   leaveId: "22222222-2222-7222-8222-222222222222",

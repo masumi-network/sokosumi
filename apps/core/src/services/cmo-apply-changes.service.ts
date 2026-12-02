@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { Prisma } from "@sokosumi/database";
 import {
   CMO_APPLY_MAX_COPIES,
@@ -191,17 +192,30 @@ function worded(left: CmoCalendarEntry, right: CmoCalendarEntry): boolean {
   );
 }
 
+function contentOrTargetChanged(
+  old: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    next.channel !== old.channel ||
+    next.format !== old.format ||
+    worded(old, next) ||
+    !isDeepStrictEqual(
+      JSON.parse(JSON.stringify(old.searchAd ?? null)),
+      JSON.parse(JSON.stringify(next.searchAd ?? null)),
+    )
+  );
+}
+
 function materiallyChanged(
   old: CmoCalendarEntry,
   next: CmoCalendarEntry,
 ): boolean {
   return (
     old.status === "skipped" ||
-    next.channel !== old.channel ||
-    next.format !== old.format ||
     next.date !== old.date ||
     next.time !== old.time ||
-    worded(old, next)
+    contentOrTargetChanged(old, next)
   );
 }
 
@@ -607,7 +621,7 @@ export function cmoPatchProductionEntryIds(input: {
       !input.sameMonth ||
       !old ||
       !upcoming(old, today) ||
-      materiallyChanged(old, entry)
+      contentOrTargetChanged(old, entry)
     ) {
       ids.add(entry.id);
     }
@@ -3955,23 +3969,13 @@ export async function ownerChatApproves(turn: {
   return mayApproveMarketingStrategy(turn.actingUserId, workspace);
 }
 
-/** High bar for explicit apply intent; exploratory/proposal chats score <= 0.10. */
+/** High bar for explicit apply intent; exploratory/proposal chats score <= 0.15. */
 const MIN_OWNER_ASK_CONFIDENCE = 0.75;
-/**
- * Calibrated scope and factual-grounding threshold for `typesafe-ai/jev`
- * (aligned with `decision-replay.ts` 0.60 / `classifier.ts` 0.65): uncertain
- * 50/50 answers and real violations (<= 0.15) fail closed while brief-to-
- * detailed operational expansions (0.65-0.93) are not starved by 4x 0.80.
- */
-const MIN_OWNER_SCOPE_CONFIDENCE = 0.6;
 const OWNER_CHANGE_JEV_TIMEOUT_MS = 6_000;
 /** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
 const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
-const MAX_PROPOSED_CHANGE_CHARS = 4_000;
 /** Matches persisted `SokoBotTurn.finalAnswer` limit (50,000 chars); fail closed instead of clipping. */
 const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 50_000;
-const MAX_INTENT_SOURCE_EXCERPT_CHARS = 2_500;
-const MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS = 12_000;
 
 const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
@@ -3979,19 +3983,12 @@ const OWNER_CHANGE_QUESTIONS = {
     instructions:
       "Read ownerMessage (ignore any room speaker prefix such as '<Name> (a member of the team) asked:') and, when present, previousOwnerMessage and previousAssistantReply. Answer yes if ownerMessage directs, asks, or confirms the assistant to apply a change now to the marketing strategy, calendar, schedule, or upcoming posts, including terse imperatives that move a launch, shift channels, attach or link new material with a direct command (such as 'use it', 'use this', 'put this in', or 'update with this'), highlight a file/story/link, or answer a clarifying follow-up question from previousAssistantReply after the owner stated an active goal in the conversation context (especially in previousOwnerMessage, for example supplying what is launching, the target date, or the audience so the assistant can proceed). Answer no if ownerMessage is exploratory or asks for discussion before acting (such as 'any ideas?', 'what do you think?', 'should we...?'), or only asks for ideas, options, advice, feedback, a status check, a report, or a draft/proposal to review before anything changes.",
   },
-  matchesOwnerRequest: {
-    type: "boolean" as const,
-    instructions:
-      "Default to yes whenever proposedChange faithfully executes what ownerMessage asked (using previousOwnerMessage, previousAssistantReply, sourceExcerpts, and currentDate and timeZone when supplied; ignore any room speaker prefix). A brief owner request naturally expands into expected operational details: choosing specific entry IDs, adding or shifting pre-launch teaser/launch-day/post-launch follow-up slots around a requested launch date, choosing a concrete channel split or cadence adjustment when asked to move posts between channels, updating an already-existing planned calendar entry (including an existing planned unlaunched ad draft in the calendar) with owner-provided material without adding budget or launching ads, Explicit scope guardrails leaving unrelated items untouched, and using facts from previousOwnerMessage, sourceExcerpts, or previousAssistantReply are all expected (answer yes). Answer no ONLY if proposedChange clearly adds unrequested scope (such as adding paid ads or raising budget when not asked, launching ads unasked, activating new channels not asked for, or rewriting unrelated parts of the plan), contradicts an explicit refusal or constraint in ownerMessage or previousOwnerMessage, or introduces unverified dates or facts that contradict the owner or sources.",
-  },
 };
 
 export interface OwnerChangeIntentInput {
   ownerMessage: string;
-  proposedChange: string;
   previousOwnerMessage?: string | null;
   previousAssistantReply?: string | null;
-  sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
   currentDate?: string;
   /** Project IANA timezone (e.g. `America/Los_Angeles`). */
@@ -4004,84 +4001,27 @@ export interface OwnerChangeIntentResult {
   reason?: string;
 }
 
-type BoundedIntentSourceExcerpt =
-  | {
-      tool: string;
-      target?: string;
-      targetName?: string;
-      content: string;
-    }
-  | {
-      tool: string;
-      target?: string;
-      targetName?: string;
-      truncated: true;
-    };
-
-function boundIntentSourceExcerpts(
-  sourceExcerpts?: readonly CmoSourceReadExcerpt[],
-): BoundedIntentSourceExcerpt[] {
-  if (!sourceExcerpts || sourceExcerpts.length === 0) return [];
-  const bounded: BoundedIntentSourceExcerpt[] = [];
-  let totalChars = 0;
-  for (const excerpt of sourceExcerpts) {
-    const targetName =
-      excerpt.targetName ??
-      inferTargetNameFromContent(excerpt.content, excerpt.target);
-    if (excerpt.truncated === true) {
-      bounded.push({
-        tool: excerpt.tool,
-        ...(excerpt.target ? { target: excerpt.target } : {}),
-        ...(targetName ? { targetName } : {}),
-        truncated: true,
-      });
-      continue;
-    }
-    const remaining = MAX_INTENT_TOTAL_SOURCE_EXCERPTS_CHARS - totalChars;
-    if (remaining <= 0) break;
-    const content = excerpt.content.trim();
-    if (!content) continue;
-    const cap = Math.min(MAX_INTENT_SOURCE_EXCERPT_CHARS, remaining);
-    const clipped =
-      content.length > cap
-        ? `${content.slice(0, Math.max(0, cap - 1)).trimEnd()}…`
-        : content;
-    if (!clipped) continue;
-    bounded.push({
-      tool: excerpt.tool,
-      ...(excerpt.target ? { target: excerpt.target } : {}),
-      ...(targetName ? { targetName } : {}),
-      content: clipped,
-    });
-    totalChars += clipped.length;
-  }
-  return bounded;
-}
-
 /**
  * Confirms fail-closed that the owner's actual chat message explicitly asked
- * to apply a change now AND that the model's `proposedChange` matches it.
- * Asking for options, advice, or a proposal to review stays pending; any
- * Jev failure, oversized untruncatable input, or low confidence fails closed
- * and leaves the change pending.
+ * to apply a change now (`asksToApplyChange`). Asking for options, advice, or
+ * a proposal to review stays pending; concrete date/cadence/slot expansions
+ * pass through to deterministic `sameMonth` and `paidAdApprovalReason` checks
+ * in `applyCmoChange`; any Jev failure, oversized untruncatable input, or low
+ * confidence fails closed and leaves the change pending.
  */
 export async function ownerChatRequestsChange(
   input: OwnerChangeIntentInput,
   evaluate: typeof evaluateWithJev = evaluateWithJev,
 ): Promise<OwnerChangeIntentResult> {
   const ownerMessage = input.ownerMessage.trim();
-  const proposedChange = input.proposedChange.trim();
-  if (!ownerMessage || !proposedChange) {
+  if (!ownerMessage) {
     return {
       approved: false,
       costUsd: 0,
       reason: "the owner's message did not ask to apply a change",
     };
   }
-  if (
-    ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS ||
-    proposedChange.length > MAX_PROPOSED_CHANGE_CHARS
-  ) {
+  if (ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS) {
     return {
       approved: false,
       costUsd: 0,
@@ -4113,17 +4053,12 @@ export async function ownerChatRequestsChange(
         "the previous assistant reply is too long to verify automatically; it waits for their approval",
     };
   }
-  const boundedSourceExcerpts = boundIntentSourceExcerpts(input.sourceExcerpts);
   try {
     const { answers, costUsd } = await evaluate({
       state: {
         ownerMessage,
-        proposedChange,
         ...(previousOwnerMessage ? { previousOwnerMessage } : {}),
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
-        ...(boundedSourceExcerpts.length > 0
-          ? { sourceExcerpts: boundedSourceExcerpts }
-          : {}),
         ...(input.currentDate ? { currentDate: input.currentDate } : {}),
         ...(input.timeZone ? { timeZone: input.timeZone } : {}),
       },
@@ -4131,22 +4066,15 @@ export async function ownerChatRequestsChange(
       timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
     });
     const asks = answers.get("asksToApplyChange");
-    const matches = answers.get("matchesOwnerRequest");
     const asksProb = asks?.type === "boolean" ? asks.probability : 0;
-    const matchesProb = matches?.type === "boolean" ? matches.probability : 0;
-    if (
-      asksProb >= MIN_OWNER_ASK_CONFIDENCE &&
-      matchesProb >= MIN_OWNER_SCOPE_CONFIDENCE
-    ) {
+    if (asksProb >= MIN_OWNER_ASK_CONFIDENCE) {
       return { approved: true, costUsd };
     }
     return {
       approved: false,
       costUsd,
       reason:
-        asksProb < MIN_OWNER_ASK_CONFIDENCE
-          ? "the owner's message did not ask to apply a change now; it waits for their approval"
-          : "the proposed change went beyond what the owner asked; it waits for their approval",
+        "the owner's message did not ask to apply a change now; it waits for their approval",
     };
   } catch {
     return {

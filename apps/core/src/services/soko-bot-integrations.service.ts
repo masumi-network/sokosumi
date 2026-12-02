@@ -341,7 +341,44 @@ function normaliseEvent(
     description:
       str(pick(raw, "description", "bodyPreview")).slice(0, 500) || null,
     link: str(pick(raw, "htmlLink", "webLink")) || null,
+    joinUrl:
+      str(pick(raw, "hangoutLink")) ||
+      str(pick(pick(raw, "onlineMeeting"), "joinUrl")) ||
+      null,
+    ...eventKind(raw),
   };
+}
+
+const EVENT_TYPES = new Set([
+  "workingLocation",
+  "outOfOffice",
+  "focusTime",
+  "birthday",
+]);
+
+/** Google's `eventType` and Outlook's `showAs: "oof"`, and where a working location is. */
+function eventKind(
+  raw: unknown,
+): Pick<SokoBotCalendarEvent, "eventType" | "workingLocation"> {
+  const type = str(pick(raw, "eventType"));
+  if (EVENT_TYPES.has(type)) {
+    const props = pick(raw, "workingLocationProperties");
+    const kind = str(pick(props, "type"));
+    const workingLocation =
+      type !== "workingLocation"
+        ? null
+        : kind === "homeOffice"
+          ? "home"
+          : kind === "officeLocation"
+            ? str(pick(pick(props, "officeLocation"), "label")) || "office"
+            : str(pick(pick(props, "customLocation"), "label")) || "elsewhere";
+    return {
+      eventType: type as NonNullable<SokoBotCalendarEvent["eventType"]>,
+      workingLocation,
+    };
+  }
+  if (str(pick(raw, "showAs")) === "oof") return { eventType: "outOfOffice" };
+  return {};
 }
 
 /** Gmail's label ids for what the inbox tools change. */

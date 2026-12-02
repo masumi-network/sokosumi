@@ -6,7 +6,11 @@ import {
   getSokoBotVersion,
   isSokoBotSilentAnswer,
 } from "@sokosumi/soko-bot";
-import { withoutSokosumiLinks } from "@sokosumi/utils";
+import {
+  type SocialPostProvider,
+  socialPostProviderLabel,
+  withoutSokosumiLinks,
+} from "@sokosumi/utils";
 import { z } from "zod";
 import { getWebAppBaseUrl } from "@/config/env";
 import {
@@ -988,17 +992,16 @@ export async function buildActionResponse(
         assignedTaskIds,
         seoTasks,
       );
-      return {
-        head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
-          call.disposition === "ALREADY_SATISFIED"
-            ? "Already satisfied"
-            : actionLabel(call)
-        }`,
-        target: webOrigin
-          ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
-          : rawTarget,
-        key: rawTarget,
-      };
+      const strippedTarget = webOrigin
+        ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
+        : rawTarget;
+      return cmoSocialUpdateReceiptLine(
+        call,
+        rawTarget,
+        strippedTarget,
+        webOrigin,
+        turnId,
+      );
     }),
   );
   // Cuso reports through a card in the founder's chat. Once he filed one this
@@ -1271,4 +1274,154 @@ export async function buildActionResponse(
       ? withoutSokosumiLinks(checked, webOrigin)
       : linkCalendarContacts(checked, turnCalls),
   };
+}
+
+const CMO_SOCIAL_PROVIDERS: ReadonlyMap<string, SocialPostProvider> = new Map(
+  (
+    [
+      "x",
+      "linkedin",
+      "instagram",
+      "facebook",
+      "tiktok",
+      "youtube",
+    ] as const satisfies readonly SocialPostProvider[]
+  ).map((provider) => [provider, provider]),
+);
+
+const cmoSocialPostReceiptFieldsSchema = z.object({
+  provider: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  scheduledAt: z.union([z.string(), z.date()]).nullable().optional(),
+  timezone: z.string().nullable().optional(),
+});
+
+function firstNonEmptyString(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): string | undefined {
+  return a?.trim() || b?.trim() || undefined;
+}
+
+function firstNonEmptyScheduledAt(
+  a: string | Date | null | undefined,
+  b: string | Date | null | undefined,
+): string | Date | undefined {
+  if (a instanceof Date && !Number.isNaN(a.getTime())) return a;
+  if (typeof a === "string" && a.trim().length > 0) return a.trim();
+  if (b instanceof Date && !Number.isNaN(b.getTime())) return b;
+  if (typeof b === "string" && b.trim().length > 0) return b.trim();
+  return undefined;
+}
+
+function formatShortScheduledDate(
+  scheduledAt: string | Date | null | undefined,
+  timezone: string | null | undefined,
+): string | null {
+  if (!scheduledAt) return null;
+  const date =
+    scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt);
+  if (Number.isNaN(date.getTime())) return null;
+  const tz = timezone?.trim();
+  if (tz) {
+    try {
+      return new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: tz,
+      }).format(date);
+    } catch {
+      // Fall back to UTC below if an invalid timezone string was recorded.
+    }
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/**
+ * When `withoutSokosumiLinks` strips Sokosumi's `/social?...` link from a CMO
+ * `update_social_post` receipt, recover safe non-link identifiers (network
+ * provider and scheduled date) so the fallback receipt stays informative.
+ */
+function cmoSocialUpdateReceiptLine(
+  call: {
+    turnId: string;
+    targetId?: string | null;
+    capability: string;
+    disposition: string | null;
+    result: unknown;
+    input?: unknown;
+  },
+  rawTarget: string,
+  strippedTarget: string,
+  webOrigin: string | null,
+  turnId: string,
+): { head: string; target: string; key?: string } {
+  const turnPrefix = call.turnId !== turnId ? "Previously verified: " : "";
+  const defaultHead = `${turnPrefix}${
+    call.disposition === "ALREADY_SATISFIED"
+      ? "Already satisfied"
+      : actionLabel(call)
+  }`;
+  const key = rawTarget || call.targetId || undefined;
+  const line = (head: string, target: string) => ({
+    head,
+    target,
+    ...(key ? { key } : {}),
+  });
+  if (
+    !webOrigin ||
+    call.capability !== "update_social_post" ||
+    strippedTarget.length > 0
+  ) {
+    return line(defaultHead, strippedTarget);
+  }
+
+  const parsedResult = cmoSocialPostReceiptFieldsSchema.safeParse(call.result);
+  const parsedInput = cmoSocialPostReceiptFieldsSchema.safeParse(call.input);
+  const resultFields = parsedResult.success ? parsedResult.data : undefined;
+  const inputFields = parsedInput.success ? parsedInput.data : undefined;
+
+  const rawProvider = firstNonEmptyString(
+    resultFields?.provider,
+    inputFields?.provider,
+  );
+  const provider = rawProvider
+    ? CMO_SOCIAL_PROVIDERS.get(rawProvider.toLowerCase())
+    : undefined;
+  const providerLabel = provider ? socialPostProviderLabel(provider) : null;
+  const dateLabel = formatShortScheduledDate(
+    firstNonEmptyScheduledAt(
+      resultFields?.scheduledAt,
+      inputFields?.scheduledAt,
+    ),
+    firstNonEmptyString(resultFields?.timezone, inputFields?.timezone),
+  );
+
+  if (!providerLabel && !dateLabel) {
+    return line(defaultHead, "");
+  }
+
+  const rawStatus = firstNonEmptyString(
+    resultFields?.status,
+    inputFields?.status,
+  )?.toUpperCase();
+  const noun =
+    rawStatus === "DRAFT" || rawStatus === "NEEDS_APPROVAL" ? "draft" : "post";
+
+  if (call.disposition === "ALREADY_SATISFIED") {
+    const labelParts = [
+      providerLabel ? `${providerLabel} ${noun}` : "social post",
+      dateLabel ? `(${dateLabel})` : null,
+    ].filter((part): part is string => part !== null);
+    return line(defaultHead, labelParts.join(" "));
+  }
+
+  const head = providerLabel
+    ? `${turnPrefix}Updated ${providerLabel} ${noun}`
+    : defaultHead;
+  return line(head, dateLabel ? `(${dateLabel})` : "");
 }

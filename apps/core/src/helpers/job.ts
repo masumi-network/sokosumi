@@ -1323,7 +1323,7 @@ async function readSplitJobPage(
   return {
     jobs: ids.flatMap((id) => {
       const job = byId.get(id);
-      return job ? [flattenJob(job)] : [];
+      return job ? [flattenJob({ ...job, network: networkScope.network })] : [];
     }),
     count: Number(total.count),
     hasMore: selected.length === take + 1,
@@ -1443,7 +1443,9 @@ export async function getUserJobs(
     networkDb.job.count({ where }),
   ]);
   return {
-    jobs: jobs.slice(0, take).map(flattenJob),
+    jobs: jobs
+      .slice(0, take)
+      .map((job) => flattenJob({ ...job, network: networkScope.network })),
     count,
     hasMore: jobs.length === takePlusOne,
   };

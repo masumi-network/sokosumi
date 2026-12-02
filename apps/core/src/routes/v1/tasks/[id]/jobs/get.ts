@@ -38,7 +38,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const jobsList = await readTaskJobs(c.var.networkScope, id);
 
-    const jobs = jobsList.map((job) => flattenJob(job));
+    const jobs = jobsList.map((job) =>
+      flattenJob({ ...job, network: c.var.networkScope.network }),
+    );
 
     return ok(c, jobSummariesSchema.parse(jobs));
   });

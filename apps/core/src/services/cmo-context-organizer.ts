@@ -720,6 +720,17 @@ function calendarSpan(calendar: readonly Entry[]): string {
   return `${calendar.length} pieces from ${days[0]} to ${days.at(-1)}`;
 }
 
+/** Cap on the automatic `chat` rule pick for `brand:essentials` so it never crowds out calendar weeks. */
+const CHAT_RULE_BRAND_BUDGET_BYTES = 2_560;
+
+/** Turns that never draft content pieces from `writingSkills`. */
+const NON_WRITING_CORE_KINDS: ReadonlySet<CmoTurnKind> = new Set([
+  "strategy",
+  "brand",
+  "competitors",
+  "quiet",
+]);
+
 /** The fixed core every organized turn starts from. */
 export function cmoContextCore(input: {
   sources: CmoContextSources;
@@ -731,13 +742,26 @@ export function cmoContextCore(input: {
   const { sources, kind, items, now } = input;
   const strategy = sources.strategy;
   const version = getSokoBotVersion(sources.versionId);
-  const writingSkills = cmoWritingSkills(version.skills, {
+  const allWritingSkills = cmoWritingSkills(version.skills, {
     gtmChannelWeighting: cmoUsesGtmChannelWeighting(version),
     weeklyMetricsAdaptation: cmoUsesWeeklyMetricsAdaptation(version),
     trendRadar: cmoUsesTrendRadar(version),
     launchVideoStorytelling: cmoUsesLaunchVideoStorytelling(version),
     marketingCouncil: cmoUsesMarketingCouncil(version),
   });
+  // Non-writing turns (strategy already gets full.writingSkills, plus brand/competitors/quiet) omit them;
+  // keep channel writing-skill discovery on writing turns across frozen versions too.
+  const writingSkillsList = NON_WRITING_CORE_KINDS.has(kind)
+    ? []
+    : [
+        allWritingSkills
+          .filter((skill) => skill.channels.length)
+          .map((skill) => skill.id)
+          .join(", "),
+        ...allWritingSkills
+          .filter((skill) => !skill.channels.length)
+          .map((skill) => `${skill.id}: ${skill.description}`),
+      ].filter(Boolean);
   const calendar = strategy?.calendar ?? [];
   return {
     business: {
@@ -771,15 +795,9 @@ export function cmoContextCore(input: {
     connectedChannels: cmoConnectedChannelsContext(sources.channels),
     existingAccounts: sources.existingAccounts,
     // A network's skill is known by its id; a playbook by when to use it.
-    writingSkills: [
-      writingSkills
-        .filter((skill) => skill.channels.length)
-        .map((skill) => skill.id)
-        .join(", "),
-      ...writingSkills
-        .filter((skill) => !skill.channels.length)
-        .map((skill) => `${skill.id}: ${skill.description}`),
-    ],
+    ...(writingSkillsList.length > 0
+      ? { writingSkills: writingSkillsList }
+      : {}),
     map: items.map((item) => ({
       id: item.id,
       what: item.title,
@@ -845,6 +863,8 @@ export function cmoRulePicks(
         return ["competitorMoves", "brand:essentials"];
       case "seo":
         return ["sitePages", "brand:essentials"];
+      case "chat":
+        return ["brand:essentials"];
       default:
         return [];
     }
@@ -1040,6 +1060,15 @@ function render(
   return null;
 }
 
+const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
+  "business",
+  "strategy",
+  "subscriptionActive",
+  "connectedChannels",
+  "existingAccounts",
+  "writingSkills",
+]);
+
 /**
  * The organized context: the core, then the kind's own picks and Jev's in
  * order while they fit the budget. Never throws for Jev: a failed or slow
@@ -1082,23 +1111,28 @@ export async function organizeCmoContext(input: {
       : {}),
   };
   if (kind === "strategy") {
-    // A strategy turn rewrites the plan and its calendar, so it keeps the
-    // whole fitted context beside the core's map.
+    // `full` already carries business, channels, subscription, existingAccounts,
+    // writingSkills, and the full strategy; omit overlapping keys from `core`.
+    const strategyCore = Object.fromEntries(
+      Object.entries(core).filter(
+        ([key]) => !STRATEGY_FULL_OVERLAP_KEYS.has(key),
+      ),
+    );
     const full = fitCmoMarketingContext(
       fullCmoMarketingContext(sources, now),
       now,
-      32 * 1_024 - bytes(core),
+      32 * 1_024 - bytes(strategyCore),
     );
     const log: CmoContextLog = {
       kind,
-      coreBytes: bytes(core),
+      coreBytes: bytes(strategyCore),
       pickedBytes: bytes(full),
       picked: [{ id: "strategy:full", bytes: bytes(full), why: "rule" }],
       dropped: [],
       jev: null,
     };
     logOrganized(sources, log);
-    return { ...full, core, organizer: log };
+    return { ...full, core: strategyCore, organizer: log };
   }
   const wanted: { id: string; why: string }[] = cmoRulePicks(
     kind,
@@ -1201,11 +1235,15 @@ export async function organizeCmoContext(input: {
     if (!item) continue;
     const why = pick.why === "rule" ? "this kind of turn needs it" : pick.why;
     const reserved = brandPickIndex > index ? brandReserve : 0;
-    const room =
+    const availableRoom =
       budget -
       log.pickedBytes -
       reserved -
       bytes({ id: item.id, why, content: null });
+    const room =
+      kind === "chat" && item.id === "brand:essentials" && pick.why === "rule"
+        ? Math.min(availableRoom, CHAT_RULE_BRAND_BUDGET_BYTES)
+        : availableRoom;
     const shown = room > 0 ? render(item, room) : null;
     if (!shown) {
       log.dropped.push(item.id);

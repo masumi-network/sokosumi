@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { masumiEnvShape } from "@/config/masumi";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { setMasumiPaymentFixtures } from "@/test/masumi-payment-settings";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 
@@ -95,6 +95,13 @@ it.each([
     const { payment } = masumiClients("mainnet");
     expect(masumiClients("mainnet").payment).toBe(payment);
 
+    const expectedErrors = ci === undefined ? 0 : paymentWrites.length + 1;
+    const entries = expectCoreLog(
+      "error",
+      "Mainnet payment writes require production",
+      expectedErrors,
+    );
+    expect(coreLogEvents()).toHaveLength(0);
     for (const name of paymentWrites) {
       const result = await Reflect.apply(payment[name], undefined, []);
       expect(result.isErr()).toBe(true);
@@ -114,6 +121,9 @@ it.each([
     const fresh = payment.beginX402Readiness();
     const result = await Reflect.apply(fresh.payX402, undefined, []);
     expect(result.isErr() && result.error.kind).toBe("refused");
+    expect(entries).toHaveLength(expectedErrors);
+    for (const { event } of entries)
+      expect(event.operation).toBe("masumi_mainnet_payment_refused");
     expect(sdkWrite).toHaveBeenCalledTimes(0);
     expect(fetch).toHaveBeenCalledTimes(0);
     const http = stubMasumiSyncHttp();

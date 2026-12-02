@@ -3,7 +3,6 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import type { Context } from "hono";
 import { masumiClients } from "@/clients/masumi";
-import { getEnv } from "@/config/env";
 import { badGateway, internalServerError, notFound } from "@/helpers/error";
 import {
   type NetworkScope,
@@ -119,9 +118,9 @@ export async function resolveTaskSellerReceipt(
   const claim = scope
     ? await newestNetworkClaim(scope, taskId, coworkerId !== undefined)
     : await db.taskPaymentClaim.findFirst({
-        // Same network scope as the claim sync: only this deployment's node can
+        // Same network scope as the claim sync: only Mainnet's node can
         // resolve the claim.
-        where: { network: getEnv().NETWORK, taskEvent: { taskId } },
+        where: { network: "Mainnet", taskEvent: { taskId } },
         orderBy: { createdAt: "desc" },
         select: {
           blockchainIdentifier: true,

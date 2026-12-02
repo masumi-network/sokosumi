@@ -28,6 +28,13 @@ import {
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_TEXT_FORMATS,
+  SOCIAL_POST_FIRST_COMMENT_MAX,
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostFirstCommentLimit,
+  socialPostProviderLabel,
+  socialPostTextLength,
+  socialPostTextLimit,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
 } from "@sokosumi/utils";
@@ -40,6 +47,10 @@ import { EMBEDDING_MODEL } from "@/lib/embeddings";
 import { emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  socialPostFormattingError,
+  stackedCaveatsProblem,
+} from "@/lib/social-post-writing";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
@@ -309,6 +320,74 @@ export function cmoWriterChunks(
       list.slice(index * size, (index + 1) * size),
     ),
   );
+}
+
+function isSocialPostProvider(value: string): value is SocialPostProvider {
+  return value in SOCIAL_POST_TEXT_LIMITS;
+}
+
+/**
+ * Pure deterministic copy checks run before calling `child("update_social_post")`
+ * so internal writer draft issues route straight into the in-writer repair round
+ * without recording `FAILED` child tool-call rows.
+ */
+function cmoWriterDraftPreflightProblems(input: {
+  provider: string;
+  format: string | null | undefined;
+  draft: string;
+  firstComment: string | null;
+  threadTexts?: readonly string[];
+  subscriptionType?: string | null;
+  offerLineRequired: boolean;
+}): string[] {
+  const problems: string[] = [];
+  if (input.offerLineRequired) {
+    const offerMissing = cmoOfferLinkProblem(input.provider, {
+      draft: input.draft,
+      firstComment: input.firstComment,
+    });
+    if (offerMissing) problems.push(offerMissing);
+  }
+  const normalizedProvider = input.provider.toLowerCase();
+  if (isSocialPostProvider(normalizedProvider)) {
+    const textLimit = socialPostTextLimit(
+      normalizedProvider,
+      input.subscriptionType,
+    );
+    if (socialPostTextLength(normalizedProvider, input.draft) > textLimit) {
+      problems.push(
+        `Text must be at most ${textLimit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(normalizedProvider)}`,
+      );
+    }
+    if (input.firstComment) {
+      const firstCommentLimit = socialPostFirstCommentLimit(
+        normalizedProvider,
+        input.subscriptionType,
+      );
+      const firstCommentCap =
+        firstCommentLimit ?? SOCIAL_POST_FIRST_COMMENT_MAX;
+      if (
+        socialPostTextLength(normalizedProvider, input.firstComment) >
+        firstCommentCap
+      ) {
+        problems.push(
+          firstCommentLimit === null
+            ? `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters`
+            : `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters for ${normalizedProvider}`,
+        );
+      }
+    }
+    const formatting = socialPostFormattingError(normalizedProvider, {
+      texts: [input.draft, input.firstComment, ...(input.threadTexts ?? [])],
+      body: input.draft,
+      firstComment: input.firstComment,
+      format: input.format,
+    });
+    if (formatting) problems.push(formatting);
+  }
+  const caveats = stackedCaveatsProblem(input.draft);
+  if (caveats) problems.push(`Rewrite the post: it ${caveats}.`);
+  return problems;
 }
 
 /**
@@ -950,9 +1029,26 @@ export async function writeCmoMonthPieces(
   });
   // cmo-v20: each piece's point and the offer pieces, before any chunk runs.
   const points = cmoMarksPoints(authorized.turn.versionId);
+  const scopedOfferOnlyIds =
+    scopeIds !== null
+      ? new Set([
+          ...pendingIds,
+          ...[...pendingIds].flatMap((id) => {
+            const entryId = readResult.pieceEntryIds?.get(id);
+            return entryId ? [entryId] : [];
+          }),
+        ])
+      : undefined;
   const offers = new Map(
     points
-      ? [...cmoOfferPieceIds(strategy)].flatMap((id) => {
+      ? [
+          ...cmoOfferPieceIds(
+            strategy,
+            scopeIds !== null
+              ? { scoped: true, onlyIds: scopedOfferOnlyIds }
+              : undefined,
+          ),
+        ].flatMap((id) => {
           const entry = strategy.calendar.find((piece) => piece.id === id);
           return entry
             ? [
@@ -1452,18 +1548,7 @@ export async function writeCmoMonthPieces(
       if (!draft || (!prior?.needsDraft && piece.draft?.trim())) continue;
       if (prior?.mustChangeDraft && prior.draft && draft === prior.draft.trim())
         continue;
-      const offerMissing = offers.has(piece.id)
-        ? cmoOfferLinkProblem(piece.channel, written)
-        : null;
-      if (offerMissing) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: offerMissing,
-          needsEntry: false,
-          needsDraft: true,
-        });
-        continue;
-      }
+      const writtenFirstComment = written.firstComment?.trim() || null;
       try {
         const expectedRev = expectedPostRevisions.get(piece.id);
         const post = await getSocialPost({
@@ -1478,6 +1563,38 @@ export async function writeCmoMonthPieces(
           throw new SokoBotRuntimeConflictError(
             `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
           );
+        }
+        const postProvider =
+          typeof post.provider === "string" ? post.provider : piece.channel;
+        const effectiveFirstComment =
+          writtenFirstComment ??
+          (typeof post.firstComment === "string" && post.firstComment.trim()
+            ? post.firstComment.trim()
+            : null);
+        const postThreadTexts = Array.isArray(post.threadParts)
+          ? post.threadParts.map((part) => part.text)
+          : [];
+        const postFormat =
+          typeof post.planning?.format === "string"
+            ? post.planning.format
+            : piece.format;
+        const preflight = cmoWriterDraftPreflightProblems({
+          provider: postProvider,
+          format: postFormat,
+          draft,
+          firstComment: effectiveFirstComment,
+          threadTexts: postThreadTexts,
+          subscriptionType: post.socialConnection?.subscriptionType ?? null,
+          offerLineRequired: offers.has(piece.id),
+        });
+        if (preflight.length > 0) {
+          refused.set(piece.id, {
+            draft: written.draft,
+            reason: preflight.join("\n"),
+            needsEntry: false,
+            needsDraft: true,
+          });
+          continue;
         }
         const draftRevision = expectedRev ?? post.revision;
         await child(

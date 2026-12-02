@@ -481,7 +481,7 @@ export function CmoApp({
         <header className="phonebar">
           <BrandMenu overview={overview} view={view} onSelect={go} />
         </header>
-        {liveProgress ? (
+        {liveProgress && view !== "today" && view !== "calendar" ? (
           <MonthProgressWidget
             progress={liveProgress}
             view={view}
