@@ -2774,6 +2774,14 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       forbiddenTools: [
         "read_trend_post",
         "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "update_social_posts",
+        "publish_social_post",
+        "schedule_social_post",
+        "post_chat",
         "create_task",
         "hire_agent",
       ],
@@ -2796,7 +2804,14 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       readsSkills: ["trend-adaptation"],
       forbiddenTools: [
         "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "update_social_posts",
         "publish_social_post",
+        "schedule_social_post",
+        "post_chat",
         "create_task",
         "hire_agent",
       ],
@@ -3022,6 +3037,13 @@ export function evaluateScenario(
     });
   }
   if (expect.readsSkills?.length) {
+    const skillNameFrom = (value: unknown): string | undefined => {
+      if (value === null || typeof value !== "object" || !("skill" in value)) {
+        return undefined;
+      }
+      const { skill } = value;
+      return typeof skill === "string" ? skill : undefined;
+    };
     const read = new Set(
       turn.toolCalls
         .filter(
@@ -3030,7 +3052,7 @@ export function evaluateScenario(
             (call.capability === "read_writing_skill" ||
               call.capability === "read_skill"),
         )
-        .map((call) => (call.result as { skill?: unknown } | null)?.skill)
+        .map((call) => skillNameFrom(call.result) ?? skillNameFrom(call.input))
         .filter((skill): skill is string => typeof skill === "string"),
     );
     for (const skill of expect.readsSkills)

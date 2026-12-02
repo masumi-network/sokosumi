@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   requireCmoMcpCuso: vi.fn(),
   requireCmoMcpOverview: vi.fn(),
   formatCmoMcpStatus: vi.fn(),
+  waitForCmoMcpTarget: vi.fn(),
 }));
 
 vi.mock("@/services/cmo-catalog.service", () => ({
@@ -60,6 +61,7 @@ vi.mock("./status", async (importOriginal) => {
     requireCmoMcpCuso: h.requireCmoMcpCuso,
     requireCmoMcpOverview: h.requireCmoMcpOverview,
     formatCmoMcpStatus: h.formatCmoMcpStatus,
+    waitForCmoMcpTarget: h.waitForCmoMcpTarget,
   };
 });
 
@@ -83,6 +85,11 @@ const ACTIVE_AGENT_CALLER: CmoMcpCaller = {
     organizationId: null,
     role: "user",
   },
+};
+
+const PENDING_PAYMENT_CALLER: CmoMcpCaller = {
+  ...ACTIVE_AGENT_CALLER,
+  accessLevel: "pending_payment",
 };
 
 /** Exact set of 29 curated CMO.xyz MCP tools registered by `createCmoMcpServer`. */
@@ -316,6 +323,13 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     h.formatCmoMcpStatus.mockReturnValue({
       projectId: PROJECT_ID,
       stage: "active",
+    });
+    h.waitForCmoMcpTarget.mockResolvedValue({
+      projectId: PROJECT_ID,
+      target: "subscription",
+      done: true,
+      timedOut: false,
+      stage: "researching",
     });
   });
 
@@ -564,5 +578,148 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
     expect(text).toContain("byron-sharp");
     expect(text).toContain("Disagreement Map");
     expect(text).toContain("Chair Synthesis");
+  });
+
+  it("rejects invalid Zod tool inputs, enforces pending_payment payment_required while allowing subscription wait, and reads cuso:// resources", async () => {
+    // (a) Invalid Zod input is rejected before reaching the tool handler.
+    const invalidInput = await rpcCall<ToolCallRpcResponse>(
+      ACTIVE_AGENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_get_status",
+          arguments: { projectId: "not-a-uuid", section: "overview" },
+        },
+      },
+    );
+    expect(invalidInput.status).toBe(200);
+    expect(
+      invalidInput.data.error !== undefined ||
+        invalidInput.data.result?.isError === true,
+    ).toBe(true);
+    expect(h.requireCmoMcpOverview).not.toHaveBeenCalled();
+
+    // (b) pending_payment blocks operational tools with payment_required,
+    // while cuso_wait(target: "subscription") remains allowed.
+    const blockedChatHistory = await rpcCall<ToolCallRpcResponse>(
+      PENDING_PAYMENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_chat_history",
+          arguments: { projectId: PROJECT_ID, limit: 10 },
+        },
+      },
+    );
+    expect(blockedChatHistory.data.error).toBeUndefined();
+    expect(blockedChatHistory.data.result?.isError).toBe(true);
+    expect(
+      JSON.parse(blockedChatHistory.data.result?.content[0]?.text ?? "{}"),
+    ).toMatchObject({ error: "payment_required", message: expect.any(String) });
+    expect(h.listCmoMcpChatHistory).not.toHaveBeenCalled();
+
+    const blockedDraftsStatus = await rpcCall<ToolCallRpcResponse>(
+      PENDING_PAYMENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_get_status",
+          arguments: { projectId: PROJECT_ID, section: "drafts" },
+        },
+      },
+    );
+    expect(blockedDraftsStatus.data.error).toBeUndefined();
+    expect(blockedDraftsStatus.data.result?.isError).toBe(true);
+    expect(
+      JSON.parse(blockedDraftsStatus.data.result?.content[0]?.text ?? "{}"),
+    ).toMatchObject({ error: "payment_required", message: expect.any(String) });
+    expect(h.requireCmoMcpOverview).not.toHaveBeenCalled();
+
+    const blockedResearchWait = await rpcCall<ToolCallRpcResponse>(
+      PENDING_PAYMENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_wait",
+          arguments: {
+            projectId: PROJECT_ID,
+            target: "research",
+            timeoutSeconds: 1,
+          },
+        },
+      },
+    );
+    expect(blockedResearchWait.data.error).toBeUndefined();
+    expect(blockedResearchWait.data.result?.isError).toBe(true);
+    expect(
+      JSON.parse(blockedResearchWait.data.result?.content[0]?.text ?? "{}"),
+    ).toMatchObject({ error: "payment_required", message: expect.any(String) });
+    expect(h.waitForCmoMcpTarget).not.toHaveBeenCalled();
+
+    const allowedSubWait = await rpcCall<ToolCallRpcResponse>(
+      PENDING_PAYMENT_CALLER,
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_wait",
+          arguments: {
+            projectId: PROJECT_ID,
+            target: "subscription",
+            timeoutSeconds: 1,
+          },
+        },
+      },
+    );
+    expect(allowedSubWait.data.error).toBeUndefined();
+    expect(allowedSubWait.data.result?.isError).toBeFalsy();
+    expect(h.waitForCmoMcpTarget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caller: PENDING_PAYMENT_CALLER,
+        projectId: PROJECT_ID,
+        target: "subscription",
+      }),
+    );
+
+    // (c) Direct resources/read smoke on public cuso://plans and authenticated cuso://projects/{projectId}/overview.
+    const plansResource = await rpcCall<{
+      result?: { contents: Array<{ uri: string; text: string }> };
+      error?: { code: number; message: string };
+    }>(null, {
+      method: "resources/read",
+      params: { uri: "cuso://plans" },
+    });
+    expect(plansResource.data.error).toBeUndefined();
+    const plansText = plansResource.data.result?.contents[0]?.text ?? "";
+    expect(plansText).not.toMatch(/sokosumi/i);
+    expect(JSON.parse(plansText)).toMatchObject({
+      plans: [expect.objectContaining({ tier: "starter" })],
+    });
+
+    const overviewResource = await rpcCall<{
+      result?: { contents: Array<{ uri: string; text: string }> };
+      error?: { code: number; message: string };
+    }>(ACTIVE_AGENT_CALLER, {
+      method: "resources/read",
+      params: { uri: `cuso://projects/${PROJECT_ID}/overview` },
+    });
+    expect(overviewResource.data.error).toBeUndefined();
+    expect(
+      JSON.parse(overviewResource.data.result?.contents[0]?.text ?? "{}"),
+    ).toEqual({
+      projectId: PROJECT_ID,
+      stage: "active",
+    });
+
+    const pendingOverviewResource = await rpcCall<{
+      result?: { contents: Array<{ uri: string; text: string }> };
+      error?: { code: number; message: string };
+    }>(PENDING_PAYMENT_CALLER, {
+      method: "resources/read",
+      params: { uri: `cuso://projects/${PROJECT_ID}/overview` },
+    });
+    expect(pendingOverviewResource.data.error).toBeDefined();
+    expect(pendingOverviewResource.data.error?.message).toMatch(
+      /subscription confirmation/i,
+    );
   });
 });

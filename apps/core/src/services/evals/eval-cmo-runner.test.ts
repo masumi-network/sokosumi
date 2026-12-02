@@ -18,12 +18,20 @@ const prisma = vi.hoisted(() => {
     contactList: { deleteMany: ok() },
     sokoBotSchedule: { deleteMany: ok() },
     fileProjectLink: { deleteMany: ok() },
-    projectSocialConnection: { updateMany: ok() },
+    projectSocialConnection: {
+      updateMany: ok(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "conn-1" }),
+      update: ok(),
+    },
     socialComment: {
       deleteMany: ok(),
       create: vi.fn().mockResolvedValue({ id: "comment-1" }),
     },
-    socialPost: { create: vi.fn().mockResolvedValue({ id: "post-1" }) },
+    socialPost: {
+      deleteMany: ok(),
+      create: vi.fn().mockResolvedValue({ id: "post-1" }),
+    },
     sokoBotIntegration: { deleteMany: ok() },
     projectSeoResearch: { deleteMany: ok() },
     projectTrendSource: { deleteMany: ok() },
@@ -356,6 +364,46 @@ describe("prepareCmoChatCase", () => {
     ].filter((key) => data[key] != null);
     expect(creators).toEqual(["creatorSokoBotId"]);
     expect(data.creatorSokoBotId).toBe("cuso-bot-1");
+  });
+
+  it("ensures an active LinkedIn connection and clears stale posts for cmo-ab-linkedin", async () => {
+    vi.clearAllMocks();
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce(null);
+    const lane = {
+      lane: 2,
+      userId: "user-2",
+      workspaceId: "workspace-2",
+      cusoBotId: "cuso-bot-2",
+      cusoProjectId: "project-2",
+    } as EvalLaneRecord;
+
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.socialPost.deleteMany).toHaveBeenCalledWith({
+      where: { projectId: "project-2" },
+    });
+    expect(prisma.projectSocialConnection.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: "project-2",
+          provider: "linkedin",
+          status: "active",
+          externalAccountId: "eval-2-cuso-linkedin",
+        }),
+      }),
+    );
+
+    // Re-activates an existing disconnected LinkedIn connection instead of creating a duplicate.
+    vi.clearAllMocks();
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce({
+      id: "conn-disconnected",
+      status: "disconnected",
+    });
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.projectSocialConnection.create).not.toHaveBeenCalled();
+    expect(prisma.projectSocialConnection.update).toHaveBeenCalledWith({
+      where: { id: "conn-disconnected" },
+      data: { status: "active" },
+    });
   });
 });
 

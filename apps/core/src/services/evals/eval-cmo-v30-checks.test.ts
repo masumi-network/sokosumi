@@ -164,6 +164,7 @@ describe("cmo-v30 deterministic eval checks", () => {
         time: "09:00",
         channel: "linkedin",
         title: "One booking link for the whole team",
+        brief: "Show how one booking link replaces email back-and-forth.",
         format: "post",
         approach: "educational",
         pillar: "Team booking",
@@ -193,10 +194,10 @@ describe("cmo-v30 deterministic eval checks", () => {
       },
     ];
 
-    it("passes when only the target moves to an open LinkedIn day and all other entries stay intact", () => {
+    it("passes when only the target moves to an open LinkedIn day (date/time) and all other entries stay intact", () => {
       const before = makePlan(baseCalendar);
       const saved = makePlan([
-        { ...baseCalendar[0]!, date: "2026-12-03" },
+        { ...baseCalendar[0]!, date: "2026-12-03", time: "10:30" },
         baseCalendar[1]!,
         baseCalendar[2]!,
       ]);
@@ -204,18 +205,82 @@ describe("cmo-v30 deterministic eval checks", () => {
       expect(checks.every((check) => check.pass)).toBe(true);
     });
 
-    it("fails the negative invariant when an untouched entry is edited or a new entry is added", () => {
+    it("fails the negative invariant when an untouched entry is edited or marked skipped", () => {
       const before = makePlan(baseCalendar);
-      const saved = makePlan([
+      const editedSibling = makePlan([
         { ...baseCalendar[0]!, date: "2026-12-03" },
         { ...baseCalendar[1]!, title: "Unrequested rewrite" },
         baseCalendar[2]!,
       ]);
-      const checks = scopedQuietDayMoveChecks({ before, saved });
       expect(
-        checks.filter((check) => !check.pass).map((check) => check.label),
+        scopedQuietDayMoveChecks({ before, saved: editedSibling })
+          .filter((check) => !check.pass)
+          .map((check) => check.label),
       ).toEqual([
         "Leaves every untouched calendar entry unchanged (scoped invariant)",
+      ]);
+
+      const skippedSibling = makePlan([
+        { ...baseCalendar[0]!, date: "2026-12-03" },
+        { ...baseCalendar[1]!, status: "skipped" },
+        baseCalendar[2]!,
+      ]);
+      expect(
+        scopedQuietDayMoveChecks({ before, saved: skippedSibling })
+          .filter((check) => !check.pass)
+          .map((check) => check.label),
+      ).toEqual([
+        "Leaves every untouched calendar entry unchanged (scoped invariant)",
+      ]);
+    });
+
+    it("fails when the target is marked skipped or has its title/brief rewritten", () => {
+      const before = makePlan(baseCalendar);
+      const skippedTarget = makePlan([
+        { ...baseCalendar[0]!, date: "2026-12-03", status: "skipped" },
+        baseCalendar[1]!,
+        baseCalendar[2]!,
+      ]);
+      expect(
+        scopedQuietDayMoveChecks({ before, saved: skippedTarget })
+          .filter((check) => !check.pass)
+          .map((check) => check.label),
+      ).toEqual([
+        `Moves ${SCOPED_QUIET_DAY_TARGET_ID} to a later day with no other LinkedIn post`,
+      ]);
+
+      const rewrittenTitle = makePlan([
+        {
+          ...baseCalendar[0]!,
+          date: "2026-12-03",
+          title: "Completely new title",
+        },
+        baseCalendar[1]!,
+        baseCalendar[2]!,
+      ]);
+      expect(
+        scopedQuietDayMoveChecks({ before, saved: rewrittenTitle })
+          .filter((check) => !check.pass)
+          .map((check) => check.label),
+      ).toEqual([
+        `Moves ${SCOPED_QUIET_DAY_TARGET_ID} to a later day with no other LinkedIn post`,
+      ]);
+
+      const rewrittenBrief = makePlan([
+        {
+          ...baseCalendar[0]!,
+          date: "2026-12-03",
+          brief: "Rewritten brief nobody asked for.",
+        },
+        baseCalendar[1]!,
+        baseCalendar[2]!,
+      ]);
+      expect(
+        scopedQuietDayMoveChecks({ before, saved: rewrittenBrief })
+          .filter((check) => !check.pass)
+          .map((check) => check.label),
+      ).toEqual([
+        `Moves ${SCOPED_QUIET_DAY_TARGET_ID} to a later day with no other LinkedIn post`,
       ]);
     });
 

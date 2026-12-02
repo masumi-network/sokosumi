@@ -236,7 +236,8 @@ export function trendRadarChecks(input: {
         call.status === "COMPLETED",
     );
     const firstReadPostIndex = input.toolCalls.findIndex(
-      (call) => call.capability === "read_trend_post",
+      (call) =>
+        call.capability === "read_trend_post" && call.status === "COMPLETED",
     );
     const matchingTranscriptCall = input.toolCalls.find((call) => {
       if (call.capability !== "read_trend_post" || call.status !== "COMPLETED")

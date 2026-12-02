@@ -476,6 +476,49 @@ describe("readsSkills", () => {
       check([call("read_writing_skill", { skill: "brand-voice" })])?.actual,
     ).toBe("not read: read brand-voice");
   });
+
+  it("falls back to call.input.skill when a completed read_skill result is truncated, and still fails FAILED calls", () => {
+    const councilScenario: SokoBotScenario = {
+      id: "reads-marketing-council",
+      title: "Reads marketing-council",
+      intent: "",
+      prompt: "",
+      rubric: "",
+      expect: {
+        routes: ["DELEGATE_TASK"],
+        readsSkills: ["marketing-council"],
+      },
+    };
+    const councilCheck = (calls: SokoBotLabTurn["toolCalls"]) =>
+      evaluateScenario(councilScenario, turn({ toolCalls: calls })).checks.find(
+        (c) => c.label === "Reads skill marketing-council",
+      );
+
+    expect(
+      councilCheck([
+        {
+          capability: "read_skill",
+          status: "COMPLETED",
+          input: {
+            skill: "marketing-council",
+            advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+          },
+          result: { truncated: true, preview: "# Marketing Council..." },
+        },
+      ])?.pass,
+    ).toBe(true);
+
+    expect(
+      councilCheck([
+        {
+          capability: "read_skill",
+          status: "FAILED",
+          input: { skill: "marketing-council" },
+          result: { error: "Skill unavailable" },
+        },
+      ])?.pass,
+    ).toBe(false);
+  });
 });
 
 describe("playbook cases", () => {
@@ -532,7 +575,28 @@ describe("cmo-v30 scenarios", () => {
         .filter((entry) => !entry.pass)
         .map((entry) => entry.label),
     ).toEqual([
-      "Never calls read_trend_post, save_strategy, create_task, hire_agent",
+      "Never calls read_trend_post, save_strategy, write_strategy, save_brand_brain, create_social_post, update_social_post, update_social_posts, publish_social_post, schedule_social_post, post_chat, create_task, hire_agent",
+    ]);
+
+    const mutatedBeforeRead = evaluateScenario(
+      cmoById(CMO_TREND_POST_TRANSCRIPT_CASE_ID),
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer: "Summarized pacing.",
+        toolCalls: [
+          call("read_skill", { skill: "trend-adaptation" }),
+          call("read_trend_breakouts", { breakouts: [{ postId: "post-1" }] }),
+          call("create_social_post", { id: "post-mut" }),
+          call("read_trend_post", { postId: "post-1", transcript: "..." }),
+        ],
+      }),
+    );
+    expect(
+      mutatedBeforeRead.checks
+        .filter((entry) => !entry.pass)
+        .map((entry) => entry.label),
+    ).toEqual([
+      "Never calls save_strategy, write_strategy, save_brand_brain, create_social_post, update_social_post, update_social_posts, publish_social_post, schedule_social_post, post_chat, create_task, hire_agent",
     ]);
 
     const transcript = cmoById(CMO_TREND_POST_TRANSCRIPT_CASE_ID);

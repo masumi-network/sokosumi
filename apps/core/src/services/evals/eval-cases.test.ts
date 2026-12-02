@@ -222,7 +222,7 @@ describe("CMO chat setup", () => {
     expect(prepared(CMO_TREND_BREAKOUT_ADAPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
-    expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-brand");
+    expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");
   });
 
@@ -265,7 +265,7 @@ describe("CMO chat setup", () => {
       kind: "scenario",
       suite: "cmo",
       area: "Chat",
-      prepare: "cmo-brand",
+      prepare: "cmo-ab-linkedin",
     });
     expect(quietMove).toMatchObject({
       kind: "scenario",

@@ -569,6 +569,34 @@ export async function prepareCmoChatCase(
   if (setup === "cmo-trends") {
     return prepareCmoTrendsCase(lane);
   }
+  if (setup === "cmo-ab-linkedin") {
+    await prisma.socialComment.deleteMany({
+      where: { projectId: lane.cusoProjectId },
+    });
+    await prisma.socialPost.deleteMany({
+      where: { projectId: lane.cusoProjectId },
+    });
+    const existing = await prisma.projectSocialConnection.findFirst({
+      where: { projectId: lane.cusoProjectId, provider: "linkedin" },
+      select: { id: true, status: true },
+    });
+    if (!existing) {
+      await connectEvalSocialAccount({
+        projectId: lane.cusoProjectId,
+        connectorUserId: lane.userId,
+        network: "linkedin",
+        key: `eval-${lane.lane}-cuso-linkedin`,
+        handle: "calcom",
+        displayName: "Cal.com",
+      });
+    } else if (existing.status !== "active") {
+      await prisma.projectSocialConnection.update({
+        where: { id: existing.id },
+        data: { status: "active" },
+      });
+    }
+    return {};
+  }
   if (setup === "cmo-report") {
     await seedCmoReports(lane);
     return {};

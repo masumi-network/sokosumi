@@ -1,4 +1,5 @@
 import {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
@@ -289,9 +290,11 @@ export const EVAL_CASES: readonly EvalCase[] = [
                           : scenario.id === "cmo-weekly-review-last-week" ||
                               scenario.id === "cmo-daily-run-watch"
                             ? "cmo-weekly-review"
-                            : isCmoSeoReportCase(scenario.id)
-                              ? "cmo-seo-report"
-                              : "cmo-brand",
+                            : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
+                              ? "cmo-ab-linkedin"
+                              : isCmoSeoReportCase(scenario.id)
+                                ? "cmo-seo-report"
+                                : "cmo-brand",
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),

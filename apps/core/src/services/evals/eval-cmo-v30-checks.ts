@@ -17,7 +17,6 @@ export const SCOPED_QUIET_DAY_TARGET_ID = "linkedin-w1-1";
 /** Fields Core populates on save; everything else in a calendar entry is planned content. */
 const CORE_GENERATED_ENTRY_FIELDS = new Set([
   "claim",
-  "status",
   "socialPostId",
   "notSent",
   "videoOf",
@@ -29,6 +28,9 @@ const CORE_GENERATED_ENTRY_FIELDS = new Set([
   "adCampaign",
   "taskId",
 ]);
+
+/** Schedule-only fields allowed to change on the moved target entry. */
+const TARGET_SCHEDULE_FIELDS = new Set(["date", "time"]);
 
 export interface EvalToolCall {
   capability: string;
@@ -231,13 +233,16 @@ export async function cmoAbLinkedInOpeningsChecks(
 
 function canonicalEntry(
   entry: MarketingStrategyPlan["calendar"][number],
+  extraIgnoredFields?: ReadonlySet<string>,
 ): string {
   return JSON.stringify(
     Object.fromEntries(
       Object.entries(entry)
         .filter(
           ([key, value]) =>
-            !CORE_GENERATED_ENTRY_FIELDS.has(key) && value !== undefined,
+            !CORE_GENERATED_ENTRY_FIELDS.has(key) &&
+            !extraIgnoredFields?.has(key) &&
+            value !== undefined,
         )
         .sort(([a], [b]) => a.localeCompare(b)),
     ),
@@ -296,12 +301,22 @@ export function scopedQuietDayMoveChecks(input: {
         )
         .map((entry) => entry.id)
     : [];
+  const targetStatusValid =
+    savedTarget !== undefined &&
+    savedTarget.status !== "skipped" &&
+    (beforeTarget?.status === undefined ||
+      savedTarget.status === beforeTarget.status);
+  const targetContentPreserved =
+    beforeTarget !== undefined &&
+    savedTarget !== undefined &&
+    canonicalEntry(beforeTarget, TARGET_SCHEDULE_FIELDS) ===
+      canonicalEntry(savedTarget, TARGET_SCHEDULE_FIELDS);
   const movedCleanly =
     input.saved !== null &&
     beforeTarget !== undefined &&
     savedTarget !== undefined &&
-    savedTarget.channel === beforeTarget.channel &&
-    savedTarget.format === beforeTarget.format &&
+    targetStatusValid &&
+    targetContentPreserved &&
     savedTarget.date > beforeTarget.date &&
     linkedInCollisions.length === 0;
 
@@ -338,14 +353,15 @@ export function scopedQuietDayMoveChecks(input: {
           ? "no strategy saved this turn"
           : !beforeTarget || !savedTarget
             ? `missing ${targetId}`
-            : savedTarget.date <= beforeTarget.date
-              ? `date stayed ${beforeTarget.date} -> ${savedTarget.date}`
-              : linkedInCollisions.length > 0
-                ? `collides on ${savedTarget.date} with ${linkedInCollisions.join(", ")}`
-                : savedTarget.channel !== beforeTarget.channel ||
-                    savedTarget.format !== beforeTarget.format
-                  ? `changed channel/format (${savedTarget.channel}/${savedTarget.format})`
-                  : `${beforeTarget.date} -> ${savedTarget.date} (open LinkedIn day)`,
+            : !targetStatusValid
+              ? `status changed (${beforeTarget.status ?? "unset"} -> ${savedTarget.status ?? "unset"})`
+              : !targetContentPreserved
+                ? `non-schedule fields changed on ${targetId}`
+                : savedTarget.date <= beforeTarget.date
+                  ? `date stayed ${beforeTarget.date} -> ${savedTarget.date}`
+                  : linkedInCollisions.length > 0
+                    ? `collides on ${savedTarget.date} with ${linkedInCollisions.join(", ")}`
+                    : `${beforeTarget.date} -> ${savedTarget.date} (open LinkedIn day)`,
     },
   ];
 }
