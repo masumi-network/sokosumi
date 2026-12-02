@@ -910,6 +910,17 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       taskId: check.taskId,
       needsAttention: true,
     });
+    // The batch row of the same check says the same, from its own Task read.
+    const batchCheck = async () =>
+      (
+        await getProjectSeoWorkspace(actor, { pageIds: [ids.aHome] })
+      ).analysisBatches
+        ?.flatMap((batch) => batch.checks)
+        .find((item) => item.analysisId === check.id);
+    expect(await batchCheck()).toMatchObject({
+      taskId: check.taskId,
+      needsAttention: true,
+    });
 
     // A private Task of another reader: its id and status stay hidden, the stored status speaks.
     const otherId = randomUUID();
@@ -944,8 +955,21 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         rest.analysisBatches
           ?.flatMap((batch) => batch.checks)
           .find((item) => item.analysisId === check.id),
-      ).toMatchObject({ taskId: null });
+      ).toMatchObject({ taskId: null, needsAttention: false });
       expect(JSON.stringify(rest)).not.toContain(check.taskId!);
+      // A hidden Task that waits for its owner says nothing either.
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { status: "INPUT_REQUIRED" },
+      });
+      expect(await batchCheck()).toMatchObject({
+        taskId: null,
+        needsAttention: false,
+      });
+      await prisma.task.update({
+        where: { id: check.taskId! },
+        data: { status: "RUNNING" },
+      });
     } finally {
       await prisma.task.update({
         where: { id: check.taskId! },

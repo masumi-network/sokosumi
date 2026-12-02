@@ -407,6 +407,7 @@ describe("SEO first-run setup", () => {
             kind: "audit_full",
             status: "running",
             taskId: "task-2",
+            needsAttention: false,
             pageIds: ["page-b"],
             focusPageId: "page-b",
             savedAt: null,

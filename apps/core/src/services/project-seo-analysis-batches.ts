@@ -14,6 +14,7 @@ import type {
   ProjectSeoWorkspace,
   SeoActor,
 } from "@/schemas/project-seo.schema";
+import { SEO_ATTENTION_TASK_STATUSES } from "./project-seo-analysis-concurrency";
 import { SEO_ISSUE_SEVERITIES } from "./project-seo-check-identity";
 import { indexAuditFindings } from "./project-seo-index-projection";
 import {
@@ -211,13 +212,19 @@ export async function loadSeoAnalysisBatches(
         const pageUrls = new Set(
           row.pageIds.flatMap((pageId) => urlOf.get(pageId) ?? []),
         );
+        const task = row.taskId ? taskById.get(row.taskId) : undefined;
+        const status = checkStatus(
+          row,
+        ) as SeoAnalysisBatch["checks"][number]["status"];
         return {
           analysisId: row.id,
           kind: row.kind as SeoAnalysisBatch["checks"][number]["kind"],
-          status: checkStatus(
-            row,
-          ) as SeoAnalysisBatch["checks"][number]["status"],
-          taskId: row.taskId && taskById.has(row.taskId) ? row.taskId : null,
+          status,
+          // The same Task read as the status and the Task id: a Task the reader cannot see says nothing.
+          taskId: task ? task.id : null,
+          needsAttention:
+            (status === "requested" || status === "running") &&
+            SEO_ATTENTION_TASK_STATUSES.includes(task?.status ?? ""),
           pageIds: row.pageIds,
           focusPageId: storedSeoAnalysisBatch(row.request)?.focusPageId ?? null,
           savedAt: result ? result.observedAt.toISOString() : null,

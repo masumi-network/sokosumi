@@ -2184,6 +2184,7 @@ describe("SEO workspace integration", () => {
         kind: analysis.kind as "audit_full" | "page_check",
         status: analysis.status,
         taskId: analysis.taskId,
+        needsAttention: false,
         pageIds: analysis.pageIds,
         focusPageId: analysis.primaryPageId ?? null,
         savedAt: saved[analysis.taskId ?? ""]?.savedAt ?? null,

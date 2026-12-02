@@ -433,6 +433,7 @@ describe("seoRunBatches", () => {
       kind,
       status: "completed" as const,
       taskId: `task-${id}`,
+      needsAttention: false,
       pageIds,
       focusPageId,
       savedAt: new Date(savedAt),

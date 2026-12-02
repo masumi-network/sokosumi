@@ -14722,6 +14722,7 @@ export type ProjectSeoAnalysisBatch = {
         kind: 'audit_full' | 'page_check';
         status: 'requested' | 'running' | 'completed' | 'failed';
         taskId: string | null;
+        needsAttention: boolean;
         pageIds: Array<string>;
         focusPageId: string | null;
         savedAt: Date | null;

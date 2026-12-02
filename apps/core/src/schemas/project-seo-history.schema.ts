@@ -75,6 +75,8 @@ export const seoAnalysisBatchSchema = z
         kind: z.enum(["audit_full", "page_check"]),
         status: seoJobStatusSchema,
         taskId: z.string().nullable(),
+        /** The open check's Task waits for its owner (credits, an input, an approval, a sign-in). False where the reader cannot see that Task. */
+        needsAttention: z.boolean(),
         pageIds: z.array(seoIdSchema),
         /** The focus page of a full audit. Null for the page check. */
         focusPageId: z.union([seoIdSchema, z.null()]),

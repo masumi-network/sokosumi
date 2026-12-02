@@ -60286,6 +60286,9 @@ export const ProjectSeoAnalysisBatchSchema = {
                             'null'
                         ]
                     },
+                    needsAttention: {
+                        type: 'boolean'
+                    },
                     pageIds: {
                         type: 'array',
                         items: {
@@ -60333,6 +60336,7 @@ export const ProjectSeoAnalysisBatchSchema = {
                     'kind',
                     'status',
                     'taskId',
+                    'needsAttention',
                     'pageIds',
                     'focusPageId',
                     'savedAt',

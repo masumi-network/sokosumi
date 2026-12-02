@@ -20,7 +20,7 @@ export const SEO_INACTIVE_TASK_STATUSES: readonly TaskStatus[] = [
 ];
 
 /** An open Task that waits for its owner, not for the agent. */
-const SEO_ATTENTION_TASK_STATUSES: readonly string[] = [
+export const SEO_ATTENTION_TASK_STATUSES: readonly string[] = [
   TaskStatus.OUT_OF_CREDITS,
   TaskStatus.INPUT_REQUIRED,
   TaskStatus.APPROVAL_REQUIRED,
