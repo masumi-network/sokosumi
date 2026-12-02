@@ -489,7 +489,9 @@ describe("SEO audit list", () => {
 
   it("links the crawler page in a new tab, so a site behind bot protection can let the audit in", () => {
     show([], false);
-    const link = screen.getByRole("link", { name: "Let our crawler in" });
+    const link = screen.getByRole("link", {
+      name: "Let our crawler in (opens in a new tab)",
+    });
     expect(link).toHaveAttribute("href", "/bots/seo-bot");
     expect(link).toHaveAttribute("target", "_blank");
   });

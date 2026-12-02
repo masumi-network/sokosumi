@@ -95,7 +95,18 @@ for (const { name: size, ...viewport } of PROJECTS) {
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth,
         values: [...document.querySelectorAll("pre, code")]
-          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .filter((el) => {
+            // A block scrolls inside itself; inline code reports no width, so
+            // each line box of it must stay inside its paragraph.
+            if (el.scrollWidth > el.clientWidth + 1) return true;
+            const box = el.parentElement?.getBoundingClientRect();
+            return (
+              !!box &&
+              [...el.getClientRects()].some(
+                (r) => r.left < box.left - 1 || r.right > box.right + 1,
+              )
+            );
+          })
           .map((el) => el.textContent),
       }));
       await context.close();

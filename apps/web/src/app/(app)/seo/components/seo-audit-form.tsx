@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,12 @@ export function SeoAuditForm({
               className="text-foreground underline underline-offset-4"
             >
               {chunks}
+              {/* Seen as the arrow, heard as the words. */}
+              <ArrowUpRight
+                aria-hidden
+                className="ms-0.5 inline size-3.5 align-text-bottom"
+              />
+              <span className="sr-only">{t("audits.opensInNewTab")}</span>
             </Link>
           ),
         })}
