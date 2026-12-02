@@ -121,7 +121,7 @@ interface CrossingForeignKeyEntry {
   targetColumns: string[];
   onDelete: string;
   onUpdate: string;
-  status: "kept" | "retires in 54-7" | "retires in 54-13";
+  status: "kept" | "retires in 54-7";
 }
 
 function renderTemplate(
@@ -194,9 +194,6 @@ function retirementStatus(
 ): CrossingForeignKeyEntry["status"] {
   if (ownerModel === "TaskEvent" && fieldName === "transaction") {
     return "retires in 54-7";
-  }
-  if (ownerModel === "SokoBotDelegation" && fieldName === "job") {
-    return "retires in 54-13";
   }
   return "kept";
 }
@@ -500,21 +497,18 @@ function buildPositiveProbeSource(
         "  void db.taskEvent.create({",
         "    data: { workspaceId: ws.id, network: 'mainnet', transactionId: 'tx-1' },",
         "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', jobId: 'job-1' },",
-        "  });",
       );
     } else {
       lines.push(
         "  void db.taskEvent.create({",
         "    data: { workspaceId: ws.id, network: 'mainnet' },",
         "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet' },",
-        "  });",
       );
     }
     lines.push(
+      "  void db.sokoBotDelegation.create({",
+      "    data: { workspaceId: ws.id, network: 'mainnet' },",
+      "  });",
       "  const payloadCheck: Prisma.$WorkspacePayload | null = null;",
       "  void payloadCheck;",
     );
@@ -789,6 +783,19 @@ function buildNegativeProbeSource(
     }
   }
 
+  if (side === "shared") {
+    addCase(
+      "neg:shared:special:retired-delegation-job",
+      `export const retiredJob = { jobId: "job-1" } satisfies Prisma.SokoBotDelegationUncheckedCreateInput;`,
+      ["TS2353", "TS2561"],
+    );
+    addCase(
+      "neg:shared:special:retired-delegation-job-select",
+      `export const retiredJobSelect = { jobId: true } satisfies Prisma.SokoBotDelegationSelect;`,
+      ["TS2353", "TS2561"],
+    );
+  }
+
   // 4. Special cases: opposite enum type in Candidate 2, and CreateInput boundary
   if (candidate === "c2") {
     const oppositeEnum = side === "shared" ? "NetworkJobKind" : "SharedRole";
@@ -1052,10 +1059,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
       // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
-      const physicalOnlyForeignKeys = new Set([
-        "taskEvent_transactionId_fkey",
-        "soko_bot_delegation_jobId_fkey",
-      ]);
+      const physicalOnlyForeignKeys = new Set(["taskEvent_transactionId_fkey"]);
       const exposedForeignKeys = expectedRealCrossingFks.filter(
         (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
       );

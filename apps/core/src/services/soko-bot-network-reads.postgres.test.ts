@@ -1,7 +1,4 @@
-import {
-  createFixtureDelegation,
-  setHistoricalDelegationJob,
-} from "@/test-fixtures/delegation-job-writes";
+import { createFixtureDelegation } from "@/test-fixtures/delegation-job-writes";
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
@@ -1534,14 +1531,13 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(61), "preprod", id(12));
-        const outside = await createFixtureDelegation({
+        await createFixtureDelegation({
           network: "preprod",
           turnId: sharedTurn.id,
           toolCallId: "outside-job",
           kind: "JOB",
           action: "hire_agent",
         });
-        await setHistoricalDelegationJob(outside.id, OUTSIDE_JOB);
         const sharedScope = { sokoBotId: id(12), workspaceId, projectId: null };
         for (const jobId of [movedJob.id, OUTSIDE_JOB]) {
           await expect(

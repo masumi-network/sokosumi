@@ -767,16 +767,6 @@ describe.skipIf(!baseDatabaseUrl)(
             ...(phase === "current"
               ? [
                   {
-                    table: "soko_bot_delegation",
-                    sourceColumns: ["jobId"],
-                    notNull: [false],
-                    targetTable: "Job",
-                    targetColumns: ["id"],
-                    onDelete: "SET NULL",
-                    onUpdate: "CASCADE",
-                    validated: true,
-                  },
-                  {
                     table: "taskEvent",
                     sourceColumns: ["transactionId"],
                     notNull: [false],
@@ -1046,17 +1036,6 @@ describe.skipIf(!baseDatabaseUrl)(
             },
             ...(phase === "current"
               ? [
-                  {
-                    schema: "shared",
-                    table: "soko_bot_delegation",
-                    sourceColumns: ["jobId"],
-                    targetSchema: "mainnet",
-                    targetTable: "Job",
-                    targetColumns: ["id"],
-                    onDelete: "SET NULL",
-                    onUpdate: "CASCADE",
-                    validated: true,
-                  },
                   {
                     schema: "shared",
                     table: "taskEvent",

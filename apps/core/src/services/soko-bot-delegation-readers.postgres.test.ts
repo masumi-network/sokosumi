@@ -457,7 +457,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       } finally {
         trace.restore();
       }
-      await db.query(`UPDATE ${delegation} SET "jobId"=NULL WHERE id=$1`, [
+      await db.query(`DELETE FROM ${link("mainnet")} WHERE "delegationId"=$1`, [
         ids.mainnet,
       ]);
       expect(plans).toContain(

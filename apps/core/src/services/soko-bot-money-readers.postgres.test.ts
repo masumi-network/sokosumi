@@ -21,6 +21,12 @@ import {
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
 
+const useHistoricalColumn = await vi.hoisted(async () =>
+  (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy(),
+);
+
 vi.mock("@vercel/functions", async (original) => {
   const actual = await original<typeof import("@vercel/functions")>();
   const { observePool } = await import("@/test/spend-comparison");
@@ -232,7 +238,6 @@ async function moneyFixture() {
       },
       network === "mainnet" ? jobId : undefined,
     );
-    if (network !== "mainnet") await setHistoricalDelegationJob(row.id, jobId);
     return row;
   };
   await jobReceipt(legacyJob.id, null);
@@ -352,6 +357,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       (await sokoBotUsageTotals(f.bot.id)).delegatedCredits;
     const baseline = await spent();
     const row = await f.jobReceipt(a.id, "mainnet");
+    await useHistoricalColumn!();
     await setHistoricalDelegationJob(row.id, a.id);
     const key = {
       delegationId_network: { delegationId: row.id, network: "mainnet" },
