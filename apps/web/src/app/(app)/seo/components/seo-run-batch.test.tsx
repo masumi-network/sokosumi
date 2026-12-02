@@ -86,6 +86,87 @@ describe("SeoRunBatchSummary", () => {
     },
   );
 
+  it.each([
+    ["en", en],
+    ["de", de],
+    ["es", es],
+  ] as const)(
+    "keeps the failed status of a check whose Task holds the slot and names each Task link after its text (%s)",
+    (locale, messages) => {
+      const workspace = seoTestWorkspace();
+      const [home] = workspace.pages;
+      // Page x is not in the read: its audit has no site to name.
+      workspace.pages = [{ ...home, id: "a", url: "https://a.example.com/" }];
+      const failed = {
+        kind: "audit_full" as const,
+        status: "failed" as const,
+        needsAttention: true,
+        savedAt: null,
+        issues: null,
+      };
+      workspace.analysisBatches = [
+        {
+          id: "batch-1",
+          state: "failed",
+          startedAt: new Date("2026-11-20T23:50:00Z"),
+          checks: [
+            {
+              ...failed,
+              analysisId: "full-a",
+              taskId: "task-full-a",
+              pageIds: ["a"],
+              focusPageId: "a",
+            },
+            {
+              ...failed,
+              analysisId: "full-x",
+              taskId: "task-full-x",
+              pageIds: ["x"],
+              focusPageId: "x",
+            },
+          ],
+        },
+      ];
+      const [batch] = seoRunBatches(
+        workspace,
+        new Date("2026-11-21T00:00:00Z"),
+      );
+      render(
+        <NextIntlClientProvider
+          locale={locale}
+          timeZone="UTC"
+          messages={messages}
+          formats={createFormats()}
+        >
+          <SeoRunBatchSummary
+            batch={batch}
+            model={{ data: workspace, pending: false, execute: vi.fn() }}
+          />
+        </NextIntlClientProvider>,
+      );
+      const { batch: copy } = messages.App.Seo.runs;
+      const row = within(screen.getByRole("row", { name: /a\.example\.com/ }));
+      expect(
+        row.getByText(
+          `${copy.checkStatus.failed} · ${messages.App.Seo.setup.checkAttentionBadge}`,
+        ),
+      ).toBeVisible();
+      const link = row.getByRole("link", {
+        name: (name) => name.includes("a.example.com"),
+      });
+      expect(link).toHaveAttribute("href", "/tasks/task-full-a");
+      expect(link.getAttribute("aria-label")).toContain(
+        link.textContent?.trim(),
+      );
+      // No site: the link keeps the name it shows.
+      const unnamed = screen.getByRole("link", {
+        name: messages.App.Seo.openTask,
+      });
+      expect(unnamed).toHaveAttribute("href", "/tasks/task-full-x");
+      expect(unnamed).not.toHaveAttribute("aria-label");
+    },
+  );
+
   it("says a check waits for its owner, links to its Task, and does not call it late", () => {
     const workspace = seoTestWorkspace();
     const [home] = workspace.pages;

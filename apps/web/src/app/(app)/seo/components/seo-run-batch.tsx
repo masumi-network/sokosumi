@@ -40,7 +40,7 @@ function SeoBatchTaskLink({
       <Link
         href={taskHref({ id: check.taskId, identifier: null, name: "" })}
         className={SEO_TASK_LINK_CLASS}
-        aria-label={seo("runs.batch.openTaskFor", { site })}
+        aria-label={site ? seo("runs.batch.openTaskFor", { site }) : undefined}
       >
         {seo("openTask")}
       </Link>
@@ -69,10 +69,13 @@ export function SeoRunBatchSummary({
         ? t("noResultYet")
         : t("noResult");
   // Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
-  // for its owner says so instead: the owner moves it on.
+  // for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task holds the slot.
   const statusOf = (check: SeoRunBatchCheck) =>
     check.needsAttention
-      ? setup("checkAttentionBadge")
+      ? [
+          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
+          setup("checkAttentionBadge"),
+        ].join(" · ")
       : [
           t(`checkStatus.${check.status}`),
           ...(check.late ? [setup("checkLate")] : []),

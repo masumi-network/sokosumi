@@ -588,6 +588,17 @@ describe("seoRunBatches", () => {
     expect(ids([first], older("2026-11-19"))).toEqual([]);
     const running = { ...first, id: "batch-3", state: "running" as const };
     expect(ids([running, first], older("2026-11-19"))).toEqual(["batch-3"]);
+    // A failed check whose Task holds the slot waits for its owner: its batch stays in view.
+    const waiting = {
+      ...first,
+      id: "batch-4",
+      state: "failed" as const,
+      pageCheck: first.pageCheck && {
+        ...first.pageCheck,
+        needsAttention: true,
+      },
+    };
+    expect(ids([waiting, first], older("2026-11-19"))).toEqual(["batch-4"]);
     // A range of dates has no one day in view: it shows each batch with a day inside it.
     const range = (from: string, to: string | null) => ({
       day: undefined,
