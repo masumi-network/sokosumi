@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import {
   AGENDA_DAYS,
   addDays,
+  awayOn,
   dayKeyOf,
   dayKeys,
   entryDetail,
@@ -102,6 +103,7 @@ import { CalendarShow } from "./calendar-show";
 import { CalendarTeam } from "./calendar-team";
 import { CalendarWeek } from "./calendar-week";
 import type { ChangeableBotRun } from "./changeable-bot-run";
+import { HandOutNote } from "./hand-out-note";
 import { type ChangeableRun } from "./run-change";
 import { RunMoveDialog } from "./run-move-dialog";
 import {
@@ -1162,13 +1164,31 @@ function WorkspaceCalendarView({
         currentUserId={currentUserId}
         days={days}
         entries={visible}
-        onNewTask={(dayKey, userId) =>
+        onNewTask={(dayKey, userId, from) => {
+          // ponytail: Company leave only; an Outlook or Google out-of-office has no stretch to show.
+          const leave = awayOn(visible, dayKey, timeZone).find(
+            (item) => item.person?.id === userId,
+          )?.entry;
           handleOpenWithDefaults({
             projectId: projectId ?? undefined,
             assigneeUserId: userId,
             dueOn: dayKey,
-          })
-        }
+            returnFocus: from,
+            notice: (
+              <HandOutNote
+                away={
+                  leave?.kind === "companyLeave"
+                    ? { from: leave.from, to: leave.to }
+                    : undefined
+                }
+                day={dayKey}
+                name={people.find((person) => person.id === userId)?.name ?? ""}
+                userId={userId}
+                workspaceId={workspaceId}
+              />
+            ),
+          });
+        }}
         onOpenDay={(dayKey, personId) =>
           go({ view: "day", date: dayKey, people: [personId] })
         }

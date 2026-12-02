@@ -688,9 +688,13 @@ describe("WorkspaceCalendar", () => {
     expect(
       within(team).getAllByTestId("calendar-team-bar").length,
     ).toBeGreaterThan(0);
-    fireEvent.click(
-      team.querySelector('[data-day="2026-12-03"][data-person="user-2"]')!,
-    );
+    // A keyboard reaches the Day through the cell's own button.
+    within(team)
+      .getByRole("button", {
+        name: 'team.openDay {"name":"Albina","date":"Thu, Dec 3"}',
+      })
+      .focus();
+    fireEvent.click(document.activeElement!);
     await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
     expect(urlUpdates.at(-1)?.get("people")).toBe("user-2");
   });
@@ -701,17 +705,31 @@ describe("WorkspaceCalendar", () => {
     });
     const team = screen.getByTestId("calendar-team");
     const cell = team.querySelector(
-      '[data-day="2026-12-03"][data-person="user-2"]',
+      '[data-day="2026-12-02"][data-person="user-2"]',
     )!;
     fireEvent.click(
       within(cell as HTMLElement).getByRole("button", {
-        name: 'team.newTask {"name":"Albina","date":"Thu, Dec 3"}',
+        name: 'team.newTask {"name":"Albina","date":"Wed, Dec 2"}',
       }),
     );
-    expect(openWithDefaultsMock).toHaveBeenCalledWith({
-      projectId: undefined,
-      assigneeUserId: "user-2",
-      dueOn: "2026-12-03",
+    expect(openWithDefaultsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: undefined,
+        assigneeUserId: "user-2",
+        dueOn: "2026-12-02",
+        // Closing New task puts focus back on this +.
+        returnFocus: within(cell as HTMLElement).getByRole("button", {
+          name: /^team\.newTask/,
+        }),
+      }),
+    );
+    // Her leave over that day goes to the note above the form.
+    const { notice } = openWithDefaultsMock.mock.calls.at(-1)![0];
+    expect(notice.props).toMatchObject({
+      userId: "user-2",
+      name: "Albina",
+      day: "2026-12-02",
+      away: { from: "2026-12-02", to: "2026-12-04" },
     });
     // The click hands out work; it does not also open the person's Day.
     expect(urlUpdates.at(-1)?.get("view")).not.toBe("day");

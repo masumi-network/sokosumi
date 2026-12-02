@@ -206,6 +206,19 @@ describe("CreateTaskModal", () => {
     });
   });
 
+  it("shows a caller's note above the form and keeps it out of the form's values", async () => {
+    await openFromCalendar({
+      assigneeUserId: "user-2",
+      notice: <p>Away Dec 8 – Dec 12</p>,
+    });
+
+    expect(screen.getByText("Away Dec 8 – Dec 12")).toBeInTheDocument();
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: Record<string, unknown>;
+    };
+    expect(props.initialValues).not.toHaveProperty("notice");
+  });
+
   it("keeps the Workspace default when a caller omits the project", async () => {
     await openFromCalendar({});
 

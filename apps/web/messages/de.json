@@ -12248,7 +12248,9 @@
       },
       "team": {
         "person": "Person",
-        "newTask": "Neue Aufgabe für {name} am {date}"
+        "newTask": "Neue Aufgabe für {name} am {date}",
+        "openDay": "Tag von {name} öffnen, {date}",
+        "dueThatDay": "{name} hat an diesem Tag schon {count, plural, one {# offene Aufgabe} other {# offene Aufgaben}} fällig."
       },
       "detail": {
         "label": "Entry details",

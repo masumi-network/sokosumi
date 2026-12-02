@@ -74,7 +74,7 @@ export function CalendarTeam({
   onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   onOpenDay: (day: string, personId: string) => void;
   /** Only members: a Company team row without an account cannot hold a Task. */
-  onNewTask: (day: string, userId: string) => void;
+  onNewTask: (day: string, userId: string, from: HTMLElement) => void;
   compact: boolean;
 }) {
   const t = useTranslations("App.Calendar");
@@ -186,6 +186,12 @@ export function CalendarTeam({
                   // ponytail: no + on a phone, where a cell is ~26px; a tap opens the Day there.
                   const canHandOut =
                     !compact && !person.id.startsWith("person:");
+                  const date = format.dateTime(new Date(`${day}T12:00:00Z`), {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  });
                   return (
                     <td
                       className={cn(
@@ -211,7 +217,19 @@ export function CalendarTeam({
                           {label?.charAt(0)}
                         </button>
                       ) : (
-                        <>
+                        // The cell's own click for a keyboard: open that person's Day.
+                        <button
+                          aria-label={t("team.openDay", {
+                            name: person.name,
+                            date,
+                          })}
+                          className="block w-full rounded-sm"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenDay(day, person.id);
+                          }}
+                          type="button"
+                        >
                           <div
                             aria-hidden
                             className="bg-quinary h-1 overflow-hidden rounded-full"
@@ -227,26 +245,18 @@ export function CalendarTeam({
                               {cell.length}
                             </span>
                           ) : null}
-                        </>
+                        </button>
                       )}
                       {canHandOut ? (
                         <button
                           aria-label={t("team.newTask", {
                             name: person.name,
-                            date: format.dateTime(
-                              new Date(`${day}T12:00:00Z`),
-                              {
-                                weekday: "short",
-                                month: "short",
-                                day: "numeric",
-                                timeZone: "UTC",
-                              },
-                            ),
+                            date,
                           })}
                           className="bg-background border-border text-muted-foreground hover:text-foreground absolute end-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md border opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:border-transparent pointer-coarse:bg-transparent pointer-coarse:opacity-100"
                           onClick={(event) => {
                             event.stopPropagation();
-                            onNewTask(day, person.id);
+                            onNewTask(day, person.id, event.currentTarget);
                           }}
                           type="button"
                         >

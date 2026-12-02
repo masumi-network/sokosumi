@@ -1243,6 +1243,33 @@ describe("TaskForm", () => {
     expect(createTaskMock.mock.calls[0]?.[0]).not.toHaveProperty("name");
   });
 
+  it("creates a Team cell's hand-out for that member, due that day", async () => {
+    const user = userEvent.setup();
+    const createTaskMock = vi.mocked(createTask);
+    createTaskMock.mockResolvedValue(createTaskSuccess("task-1", "My task"));
+
+    render(
+      <TaskForm
+        mode="create"
+        showCancel={false}
+        labels={baseLabels}
+        coworkerOptions={coworkerOptions}
+        initialValues={{ assigneeUserId: "user-1", dueOn: "2030-01-03" }}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await user.type(screen.getByTestId("markdown-editor"), "Write docs");
+    await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+    expect(createTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assigneeUserId: "user-1",
+        dueOn: "2030-01-03",
+      }),
+    );
+  });
+
   describe("copy of a Task", () => {
     const bob = mockCoworkerOption({
       id: "user-2",
