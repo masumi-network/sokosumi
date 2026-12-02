@@ -1561,11 +1561,15 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       url: "https://a.example.test/about",
       relationship: "primary",
     });
-    // The same page in another encoding, attached to the home page's audit.
-    const encoded = await addProjectSeoPage(actor, {
-      url: "https://a.example.test/%61bout",
-      relationship: "related",
-      relatedToPageId: ids.aHome,
+    // The same page in another encoding, attached to the home page's audit. Saved before the add path reused
+    // such a page, so it is written directly.
+    const encoded = await prisma.projectSeoPage.create({
+      data: {
+        auditId,
+        url: "https://a.example.test/%61bout",
+        relationship: "related",
+        relatedToPageId: ids.aHome,
+      },
     });
     try {
       expect(encoded.id).not.toBe(about.id);
@@ -1586,6 +1590,62 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       await prisma.projectSeoPage.deleteMany({
         where: { id: { in: [about.id, encoded.id] } },
       });
+    }
+  });
+
+  it("refuses two focus pages that are one page in http and https", async () => {
+    // A twin saved before the add path reused one: the batch must not start and charge two audits of one page.
+    const twin = await prisma.projectSeoPage.create({
+      data: { auditId, url: "http://b.example.test/", relationship: "primary" },
+    });
+    try {
+      const response = await request(
+        fullAudit({
+          pageIds: [ids.aHome, ids.bHome, twin.id],
+          primaryPageIds: [ids.aHome, ids.bHome, twin.id],
+        }),
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).message).toBe(
+        "Select each audit page once, including equivalent URL encodings",
+      );
+      expect(await analyses()).toEqual([]);
+      expect(await prisma.task.count({ where: { workspaceId } })).toBe(0);
+    } finally {
+      await prisma.projectSeoPage.delete({ where: { id: twin.id } });
+    }
+  });
+
+  it("adds a page in the other scheme as the saved page", async () => {
+    const page = await addProjectSeoPage(actor, {
+      url: "http://b.example.test/",
+      relationship: "primary",
+    });
+    expect(page.id).toBe(ids.bHome);
+    expect(
+      await prisma.projectSeoPage.count({
+        where: { auditId, url: { contains: "b.example.test" } },
+      }),
+    ).toBe(1);
+  });
+
+  it("re-adds a saved URL as that page, not as an older twin", async () => {
+    const twin = await prisma.projectSeoPage.create({
+      data: {
+        auditId,
+        url: "http://b.example.test/",
+        relationship: "primary",
+        createdAt: new Date("2000-01-01T00:00:00.000Z"),
+      },
+    });
+    try {
+      const page = await addProjectSeoPage(actor, {
+        url: pages.bHome,
+        relationship: "primary",
+      });
+      expect(page.id).toBe(ids.bHome);
+    } finally {
+      await prisma.projectSeoPage.delete({ where: { id: twin.id } });
     }
   });
 
