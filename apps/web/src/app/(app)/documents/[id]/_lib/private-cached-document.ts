@@ -31,15 +31,29 @@ export async function getPrivateCachedDocument(
   const query = organizationId
     ? { scope: "org" as const, organizationId }
     : { scope: "me" as const };
-  const [meta, content] = await Promise.all([
-    getDriveResourcesById({ client, path: { id }, query }),
+  const readContent = () =>
     getDriveResourcesByIdContent({
       client,
       path: { id },
       query,
       parseAs: "text",
-    }),
+    });
+  const [meta, first] = await Promise.all([
+    getDriveResourcesById({ client, path: { id }, query }),
+    readContent(),
   ]);
+  // A name written again soon after a delete answers 404 from storage for
+  // up to ~15 s although the file exists. Wait that out rather than showing
+  // "not found" for a document that is there.
+  let content = first;
+  for (
+    let attempt = 1;
+    meta.data && content.response?.status === 404 && attempt < 8;
+    attempt += 1
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    content = await readContent();
+  }
   if (!meta.data || content.error || content.data === undefined) return null;
   const resource = meta.data.data;
   if (!(resource.mimeType ?? "text/plain").startsWith("text/")) return null;
