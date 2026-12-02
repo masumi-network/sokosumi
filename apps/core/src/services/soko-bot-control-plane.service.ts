@@ -184,6 +184,7 @@ import {
   shouldPersistSokoBotRuntimeEvent,
 } from "@/lib/soko-bot/runtime-stream";
 import { IN_PROCESS_RUNTIME_VERSION } from "@/lib/soko-bot/runtime-version";
+import { evaluateCustomScheduleTurnNovelty } from "@/lib/soko-bot/schedule-novelty";
 import {
   finishStaleSchedule,
   isTemporaryScheduleRefusal,
@@ -249,7 +250,10 @@ import {
   resolveSokoBotVersion,
 } from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
-import { enqueueSokoBotDelivery } from "./soko-bot-delivery.service";
+import {
+  enqueueSokoBotDelivery,
+  type SokoBotDeliverySuppressReason,
+} from "./soko-bot-delivery.service";
 
 /** Context for the control plane's standalone events. */
 const TURN_LOG = { operation: "soko_bot_turn" };
@@ -2398,6 +2402,7 @@ export class SokoBotControlPlane {
     providerCompletedAt?: Date;
     requireMissingEveSession?: boolean;
     staleNetwork?: true;
+    suppressReason?: SokoBotDeliverySuppressReason;
   }): Promise<boolean> {
     const billingScope = createNetworkScope("mainnet");
     // Set inside the transaction and read after it commits, because the
@@ -2646,7 +2651,13 @@ export class SokoBotControlPlane {
       // A stale Preprod turn failed: its outbox ends it as any failed turn
       // (a chat's placeholder fails), and no answer is published.
       if (!staleNetwork || turn.network === "preprod") {
-        await enqueueSokoBotDelivery(tx, input.turnId);
+        if (input.suppressReason) {
+          await enqueueSokoBotDelivery(tx, input.turnId, {
+            suppressReason: input.suppressReason,
+          });
+        } else {
+          await enqueueSokoBotDelivery(tx, input.turnId);
+        }
         deliver = true;
       }
 
@@ -4807,6 +4818,7 @@ export class SokoBotControlPlane {
 
     let pendingErrorKind = turn.errorKind ?? undefined;
     let pendingErrorDetail = turn.errorDetail ?? undefined;
+    let latestFinalAnswer = turn.finalAnswer;
     let boundEveTurnId = turn.eveTurnId;
     let candidateTurnStarted: IndexedRuntimeEvent | null = null;
 
@@ -4990,28 +5002,53 @@ export class SokoBotControlPlane {
         });
         return;
       }
+      const targetStatus: TerminalSokoBotTurnStatus =
+        type === "session.waiting"
+          ? (outcome.status ?? "COMPLETED")
+          : type === "session.failed"
+            ? "FAILED"
+            : (outcome.status ?? "COMPLETED");
+      let suppressReason: SokoBotDeliverySuppressReason | undefined;
+      if (
+        targetStatus === "COMPLETED" &&
+        turn.source === "SCHEDULE" &&
+        !turn.parentTurnId
+      ) {
+        const novelty = await evaluateCustomScheduleTurnNovelty({
+          scope: createNetworkScope("mainnet"),
+          turnId: turn.id,
+          source: turn.source,
+          parentTurnId: turn.parentTurnId,
+          finalAnswer: latestFinalAnswer,
+          responseContract: turn.responseContract,
+          clientTurnId: turn.clientTurnId,
+          versionId: turn.versionId,
+        });
+        if (!novelty.shouldPost) {
+          suppressReason = "NO_NEW_INFO";
+        }
+      }
       if (type === "session.waiting") {
         await this.settleOwnedTurn({
           turnId: turn.id,
-          status: outcome.status ?? "COMPLETED",
+          status: targetStatus,
           errorKind: outcome.errorKind,
           errorDetail: outcome.errorDetail,
           providerCompletedAt: outcome.completedAt,
           leaseToken,
+          ...(suppressReason ? { suppressReason } : {}),
         });
         return;
       }
       await this.settleOwnedTurn({
         turnId: turn.id,
-        status:
-          type === "session.failed"
-            ? "FAILED"
-            : (outcome.status ?? "COMPLETED"),
+        status: targetStatus,
         errorKind: outcome.errorKind,
         errorDetail: outcome.errorDetail,
         providerCompletedAt: outcome.completedAt,
         clearSession: true,
         leaseToken,
+        ...(suppressReason ? { suppressReason } : {}),
       });
     };
 
@@ -5118,7 +5155,8 @@ export class SokoBotControlPlane {
         }
         if (indexed.event.type === "message.completed") {
           if (typeof indexed.event.data.message === "string") {
-            turnData.finalAnswer = indexed.event.data.message.slice(0, 50_000);
+            latestFinalAnswer = indexed.event.data.message.slice(0, 50_000);
+            turnData.finalAnswer = latestFinalAnswer;
           }
         } else if (indexed.event.type === "turn.completed") {
           pendingStatus = "COMPLETED";

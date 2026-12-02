@@ -11,6 +11,7 @@ const {
   reconcileTurnMock,
   runCreateMock,
   runFindFirstMock,
+  runUpdateMock,
   runUpdateManyMock,
   scheduleUpdateMock,
   scheduleUpdateManyMock,
@@ -25,6 +26,7 @@ const {
   reconcileTurnMock: vi.fn(),
   runCreateMock: vi.fn(),
   runFindFirstMock: vi.fn(),
+  runUpdateMock: vi.fn(),
   runUpdateManyMock: vi.fn(),
   scheduleUpdateMock: vi.fn(),
   scheduleUpdateManyMock: vi.fn(),
@@ -63,7 +65,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     sokoBotScheduleRun: {
       findFirst: runFindFirstMock,
-      update: vi.fn(),
+      update: runUpdateMock,
       updateMany: runUpdateManyMock,
     },
     sokoBotTurn: { findUnique: turnFindUniqueMock },
@@ -98,6 +100,7 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
 import { conflict } from "@/helpers/error";
 import { CONCURRENCY_CONFLICT_KIND } from "@/lib/db/transaction";
 import { SokoBotRuntimeUnavailableError } from "@/lib/soko-bot/runtime-errors";
+import { buildCustomSchedulePrompt } from "@/lib/soko-bot/schedule-novelty";
 import { PERSON_SCHEDULE_CAPABILITIES } from "@/lib/soko-bot/system-routes";
 import {
   SokoBotBusyError,
@@ -611,7 +614,10 @@ describe("SokoBotSchedulesSyncService", () => {
       workspaceId: dueSchedule.workspaceId,
       sokoBotId: dueSchedule.sokoBotId,
       clientTurnId: sokoBotScheduleClientTurnId(dueSchedule.id, scheduledFor),
-      message: dueSchedule.prompt,
+      message: buildCustomSchedulePrompt({
+        schedulePrompt: dueSchedule.prompt,
+        lastDelivered: null,
+      }),
       source: "SCHEDULE",
       ownScheduleId: dueSchedule.id,
       presetRoute: expect.objectContaining({
@@ -1492,7 +1498,7 @@ describe("SokoBotSchedulesSyncService", () => {
       },
     });
     runFindFirstMock.mockImplementation(async ({ where }) =>
-      where.schedule.enabled === true ? null : occurrence,
+      where.turn ? null : where.schedule?.enabled === true ? null : occurrence,
     );
     dueScheduleFindFirstMock.mockResolvedValue(null);
 
@@ -1505,7 +1511,12 @@ describe("SokoBotSchedulesSyncService", () => {
 
     expect(result.claimed).toBe(1);
     expect(startTurnMock).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Original occurrence prompt" }),
+      expect.objectContaining({
+        message: buildCustomSchedulePrompt({
+          schedulePrompt: "Original occurrence prompt",
+          lastDelivered: null,
+        }),
+      }),
     );
   });
 
@@ -2070,7 +2081,10 @@ describe("SokoBotSchedulesSyncService", () => {
     });
     expect(startTurnMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: lockedPrompt,
+        message: buildCustomSchedulePrompt({
+          schedulePrompt: lockedPrompt,
+          lastDelivered: null,
+        }),
         ownerSchedule: {
           scheduleId: dueSchedule.id,
           allowedRoomIds: ["01960001-0001-7001-8001-000000000101"],
@@ -2100,6 +2114,121 @@ describe("SokoBotSchedulesSyncService", () => {
     expect(startTurnMock).toHaveBeenCalledTimes(1);
     expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
       "ownerSchedule",
+    );
+  });
+
+  it("wraps custom schedules with silence rules and last delivered update without expanding owner room permissions", async () => {
+    const everyoneRoomId = "01960001-0001-7001-8001-000000000101";
+    const financeRoomId = "01960001-0001-7001-8001-000000000102";
+    const lastSentAt = new Date("2026-08-17T11:40:00.000Z");
+    const lastSentText =
+      "Arvemo check: posted previous summary to #Finance; still waiting on budget.";
+    const ownerScheduleRow = {
+      ...dueSchedule,
+      prompt: "Post approved roundup to #Everyone.",
+      authority: {
+        version: 1,
+        grantId: "grant-owner-custom-1",
+        origin: "owner_ui",
+        sokoBotId: dueSchedule.sokoBotId,
+        workspaceId: dueSchedule.workspaceId,
+        ownerUserId: dueSchedule.requestedByUserId,
+        rootTurnId: null,
+        scheduleId: dueSchedule.id,
+        targetScope: { kind: "workspace" },
+        scope: "owner_writes",
+        socialMode: "draft_only",
+        stopRule: { mode: "never" },
+      },
+    };
+    const baseRunPrompt = scheduleRunPrompt(ownerScheduleRow, {
+      ownerAuthorization: { kind: "owner", grantId: "grant-owner-custom-1" },
+    });
+    const expectedWrapped = buildCustomSchedulePrompt({
+      schedulePrompt: baseRunPrompt,
+      lastDelivered: { scheduledFor: lastSentAt, text: lastSentText },
+    });
+
+    dueScheduleFindFirstMock.mockResolvedValue(ownerScheduleRow);
+    runCreateMock.mockImplementation(async ({ data }) => ({
+      ...claimedRun,
+      prompt: data.prompt,
+    }));
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turn: { finalAnswer: lastSentText },
+          }
+        : null,
+    );
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: everyoneRoomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+    ]);
+
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+
+    expect(runUpdateMock).toHaveBeenCalledWith({
+      where: { id: claimedRun.id },
+      data: { prompt: expectedWrapped },
+    });
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expectedWrapped,
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [everyoneRoomId],
+        },
+      }),
+    );
+    expect(scheduleUpdateMock).not.toHaveBeenCalled();
+
+    // Recovering an already-wrapped occurrence does not double-wrap or let
+    // the previous update's "#Finance" mention expand allowedRoomIds.
+    startTurnMock.mockClear();
+    runFindFirstMock.mockImplementation(async ({ where }) =>
+      where.turn
+        ? {
+            scheduledFor: lastSentAt,
+            turn: { finalAnswer: lastSentText },
+          }
+        : expiredClaimedRun({
+            prompt: expectedWrapped,
+            schedule: ownerScheduleRow,
+          }),
+    );
+    dueScheduleFindFirstMock.mockResolvedValue(null);
+    await new SokoBotSchedulesSyncService().syncDueSchedules(
+      testNetworkScope(),
+      { shouldContinue: continueFor(1) },
+    );
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expectedWrapped,
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [everyoneRoomId],
+        },
+      }),
     );
   });
 });
