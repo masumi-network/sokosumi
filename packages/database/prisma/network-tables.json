@@ -240,6 +240,7 @@
     "ReferenceImage": "reference_image",
     "SeoAudit": "seo_audit",
     "SeoAuditChatTurn": "seo_audit_chat_turn",
+    "SeoAlertHandled": "seo_alert_handled",
     "SeoConnection": "seo_connection",
     "SeoConnectionIntent": "seo_connection_intent",
     "Session": "session",

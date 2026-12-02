@@ -105,6 +105,14 @@ export const AdminSeoAlertsSchema = {
             type: 'integer',
             minimum: 0
         },
+        handled: {
+            type: 'integer',
+            minimum: 0
+        },
+        reopened: {
+            type: 'integer',
+            minimum: 0
+        },
         pageSize: {
             type: 'integer',
             minimum: 0
@@ -160,6 +168,36 @@ export const AdminSeoAlertsSchema = {
                             'null'
                         ],
                         format: 'uuid'
+                    },
+                    workspaceName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    workspaceOrganizationSlug: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    workspaceUserId: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    auditName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    siteUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
                     },
                     at: {
                         type: 'string',
@@ -376,6 +414,11 @@ export const AdminSeoAlertsSchema = {
                     'auditId',
                     'projectId',
                     'workspaceId',
+                    'workspaceName',
+                    'workspaceOrganizationSlug',
+                    'workspaceUserId',
+                    'auditName',
+                    'siteUrl',
                     'at',
                     'status',
                     'approvedMaxCredits',
@@ -422,8 +465,26 @@ export const AdminSeoAlertsSchema = {
                             'null'
                         ]
                     },
+                    workspaceName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
                     userId: {
                         type: 'string'
+                    },
+                    userName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    userEmail: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
                     },
                     provider: {
                         type: 'string',
@@ -442,6 +503,10 @@ export const AdminSeoAlertsSchema = {
                     at: {
                         type: 'string',
                         format: 'date-time'
+                    },
+                    auditCount: {
+                        type: 'integer',
+                        minimum: 0
                     }
                 },
                 required: [
@@ -449,10 +514,14 @@ export const AdminSeoAlertsSchema = {
                     'workspaceId',
                     'workspaceOrganizationSlug',
                     'workspaceUserId',
+                    'workspaceName',
                     'userId',
+                    'userName',
+                    'userEmail',
                     'provider',
                     'status',
-                    'at'
+                    'at',
+                    'auditCount'
                 ]
             }
         },
@@ -479,6 +548,12 @@ export const AdminSeoAlertsSchema = {
                         ]
                     },
                     workspaceUserId: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    workspaceName: {
                         type: [
                             'string',
                             'null'
@@ -552,6 +627,161 @@ export const AdminSeoAlertsSchema = {
                         },
                         minItems: 1
                     },
+                    runId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    runs: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                id: {
+                                    type: 'string',
+                                    format: 'uuid'
+                                },
+                                taskId: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                at: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                severity: {
+                                    type: 'string',
+                                    enum: [
+                                        'critical',
+                                        'warning',
+                                        'info'
+                                    ]
+                                },
+                                reasons: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        enum: [
+                                            'priceUnverified',
+                                            'priceUnpaid',
+                                            'dataBudgetExceeded',
+                                            'priceReceiptPending',
+                                            'priceNeedsCredits',
+                                            'priceRetry',
+                                            'workerOverdue',
+                                            'workerFailed',
+                                            'auditFailed',
+                                            'reportRejected',
+                                            'pageException',
+                                            'pageFailureRate',
+                                            'seasonalFailed',
+                                            'explorationFailed',
+                                            'investigationFailed',
+                                            'speedPagesFailed',
+                                            'editorialGemini',
+                                            'editorialCodex',
+                                            'editorialValidation',
+                                            'webRiskNotRun',
+                                            'webRiskFailed',
+                                            'lighthouseFailed',
+                                            'reportMissing',
+                                            'gscDisconnected',
+                                            'gscProperty',
+                                            'gscUnavailable',
+                                            'gscSkipped'
+                                        ]
+                                    },
+                                    minItems: 1
+                                }
+                            },
+                            required: [
+                                'id',
+                                'taskId',
+                                'at',
+                                'severity',
+                                'reasons'
+                            ]
+                        },
+                        minItems: 1
+                    },
+                    handled: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    at: {
+                                        type: 'string',
+                                        format: 'date-time'
+                                    },
+                                    byName: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ]
+                                    },
+                                    note: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 500
+                                    }
+                                },
+                                required: [
+                                    'at',
+                                    'byName',
+                                    'note'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    reopened: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    at: {
+                                        type: 'string',
+                                        format: 'date-time'
+                                    },
+                                    byName: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ]
+                                    },
+                                    note: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 500
+                                    },
+                                    cause: {
+                                        type: 'string',
+                                        enum: [
+                                            'newRun',
+                                            'newReason',
+                                            'newEvent'
+                                        ]
+                                    }
+                                },
+                                required: [
+                                    'at',
+                                    'byName',
+                                    'note',
+                                    'cause'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
                     failedPages: {
                         type: 'integer',
                         minimum: 0
@@ -559,6 +789,103 @@ export const AdminSeoAlertsSchema = {
                     attemptedPages: {
                         type: 'integer',
                         minimum: 0
+                    },
+                    auditName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    siteUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    requesterId: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    requesterName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    requesterEmail: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'full',
+                            'light'
+                        ]
+                    },
+                    startedAt: {
+                        type: 'string',
+                        format: 'date-time'
+                    },
+                    taskName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    taskStatus: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    failureReason: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 1000
+                    },
+                    workerMessage: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        maxLength: 1000
+                    },
+                    failedPageUrls: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        },
+                        maxItems: 10
+                    },
+                    searchConsole: {
+                        anyOf: [
+                            {
+                                type: 'object',
+                                properties: {
+                                    status: {
+                                        type: 'string'
+                                    },
+                                    since: {
+                                        type: 'string',
+                                        format: 'date-time'
+                                    }
+                                },
+                                required: [
+                                    'status',
+                                    'since'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
                     }
                 },
                 required: [
@@ -566,14 +893,32 @@ export const AdminSeoAlertsSchema = {
                     'workspaceId',
                     'workspaceOrganizationSlug',
                     'workspaceUserId',
+                    'workspaceName',
                     'auditId',
                     'projectId',
                     'taskId',
                     'at',
                     'severity',
                     'reasons',
+                    'runId',
+                    'runs',
+                    'handled',
+                    'reopened',
                     'failedPages',
-                    'attemptedPages'
+                    'attemptedPages',
+                    'auditName',
+                    'siteUrl',
+                    'requesterId',
+                    'requesterName',
+                    'requesterEmail',
+                    'kind',
+                    'startedAt',
+                    'taskName',
+                    'taskStatus',
+                    'failureReason',
+                    'workerMessage',
+                    'failedPageUrls',
+                    'searchConsole'
                 ]
             }
         }
@@ -583,6 +928,8 @@ export const AdminSeoAlertsSchema = {
         'critical',
         'warning',
         'info',
+        'handled',
+        'reopened',
         'pageSize',
         'failurePercent',
         'importGraceMinutes',
@@ -806,8 +1153,32 @@ export const AdminSeoActionImpactSchema = {
                             'null'
                         ]
                     },
+                    workspaceName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    auditName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    siteUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
                     userId: {
                         type: 'string'
+                    },
+                    userName: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
                     },
                     actions: {
                         type: 'array',
@@ -845,7 +1216,11 @@ export const AdminSeoActionImpactSchema = {
                     'workspaceId',
                     'workspaceOrganizationSlug',
                     'workspaceUserId',
+                    'workspaceName',
+                    'auditName',
+                    'siteUrl',
                     'userId',
+                    'userName',
                     'actions'
                 ],
                 additionalProperties: false

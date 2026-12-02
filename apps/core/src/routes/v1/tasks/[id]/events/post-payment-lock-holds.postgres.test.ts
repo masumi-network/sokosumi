@@ -9,8 +9,8 @@
  * transaction has Prisma's five-second limit, as on `origin/main`.
  *
  * Opt-in: a held lock blocks other test workers (RUN_HIRE_LOCK_HOLD=true).
- * The file runs unchanged on `origin/main`'s code; `LOCK_HOLD_OUTCOME_DIR`
- * keeps each run's answers.
+ * The original measurements on `origin/main` yielded 500 after expiry.
+ * `LOCK_HOLD_OUTCOME_DIR` keeps each run's answers, including the status.
  * RUN_HIRE_LOCK_HOLD=true RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-payment-lock-holds.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`, and the
@@ -286,8 +286,8 @@ describe.runIf(enabled)("a Task payment behind a held row", () => {
   ] as const)(
     "%s payment behind %s held 6.25 s after PostgreSQL reports the wait",
     async (kind, target) => {
-      // Prisma's transaction limit (P2028), which Core treats as transient.
-      expectCoreLog("warn", "Kept a transient external failure out of Sentry");
+      // Prisma's transaction limit (P2028) is recorded in Core's warning logs.
+      expectCoreLog("warn", "Serializable database transaction expired");
       const { userId, taskId } = await payerTask();
       const reference = randomBytes(20).toString("hex");
       const names = testSchemaNames();
@@ -339,7 +339,7 @@ describe.runIf(enabled)("a Task payment behind a held row", () => {
           }),
         ).then(async (response: Response) => ({
           status: response.status,
-          body: (await response.json()) as { message?: string },
+          body: (await response.json()) as { message?: string; kind?: string },
           at: Date.now(),
         }));
         const waitedAfter = await waiterOn(watch, self.pid as number);
@@ -356,6 +356,7 @@ describe.runIf(enabled)("a Task payment behind a held row", () => {
         const observed = {
           waited: waitedAfter !== null,
           status,
+          kind: answered.kind,
           message: answered.message,
           // Whole seconds from sending to the answer: the hold is 6.25 s.
           answeredAfterSeconds: Math.floor((at - sent) / 1_000),
@@ -365,11 +366,12 @@ describe.runIf(enabled)("a Task payment behind a held row", () => {
           node: [...outside.node],
         };
         outcomes[`${kind}, ${target}`] = observed;
-        // As on `origin/main`: the payment waits for the row past its
-        // transaction's five seconds, answers 500 and leaves nothing.
+        // The payment waits for the row past its transaction's five seconds,
+        // answers with a retryable conflict and leaves nothing behind.
         expect(observed).toMatchObject({
           waited: true,
-          status: 500,
+          status: 409,
+          kind: "concurrency_conflict",
           unchanged: true,
           node: [],
         });

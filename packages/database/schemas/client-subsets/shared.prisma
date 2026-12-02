@@ -8282,6 +8282,26 @@ model ProjectSeoResearch {
   @@map("project_seo_research")
 }
 
+
+/// Staff marked an SEO admin alert handled. The record covers the alert's newest
+/// run and the reasons staff saw; a newer run, a new reason or a new event opens the alert again.
+/// No foreign key: the alert id is an audit id, or an analysis id for a Project-only run.
+model SeoAlertHandled {
+  alertId   String   @id @db.Uuid
+  runId     String   @db.Uuid
+  reasons   String[]
+  note      String?
+  /// The admin's user id. The admin page reads the name from it.
+  handledBy String
+  createdAt DateTime @default(now())
+  /// The version a page sends back as seenAt. Every write moves it on by at least 1 ms.
+  updatedAt DateTime @updatedAt
+  /// The real save time: alert events after it reopen the alert.
+  handledAt DateTime @default(now())
+
+  @@map("seo_alert_handled")
+}
+
 /// A person whose personal Soko Bot follows a Task for them: it reports the
 /// Task's moments in their Soko Bot chat. Separate from Task Participant, so
 /// following never puts the person on the participant list, and leaving the
