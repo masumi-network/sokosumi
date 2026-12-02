@@ -79,6 +79,7 @@ import {
   advanceCmoMonthReview,
   type CmoPillarShare,
   cmoBrandFacts,
+  cmoMonthReviewNeedsFacts,
   cmoPillarShares,
   parseCmoMonthReview,
 } from "@/services/cmo-month-review.service";
@@ -1350,13 +1351,18 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
+    const needsReviewFacts = cmoMonthReviewNeedsFacts(
+      version.monthReview,
+      runs,
+    );
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
-    const [site, industry] = brain
-      ? await Promise.all([
-          readCmoSitePages(cuso.projectId).catch(() => null),
-          readCmoIndustry(cuso.projectId).catch(() => null),
-        ])
-      : [null, null];
+    const [site, industry] =
+      brain && needsReviewFacts
+        ? await Promise.all([
+            readCmoSitePages(cuso.projectId).catch(() => null),
+            readCmoIndustry(cuso.projectId).catch(() => null),
+          ])
+        : [null, null];
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
@@ -1365,10 +1371,12 @@ export async function advanceCmoProduction(
       strategy,
       voice: brain?.voice ?? null,
       facts: brain
-        ? cmoBrandFacts(brain, strategy.offer, {
-            sitePages: site?.pages,
-            industry: industry?.items,
-          })
+        ? needsReviewFacts
+          ? cmoBrandFacts(brain, strategy.offer, {
+              sitePages: site?.pages,
+              industry: industry?.items,
+            })
+          : cmoBrandFacts(brain, strategy.offer)
         : null,
       runs,
       runIdPrefix: approvalRunPrefix(cuso.sokoBotId, approvedAt),

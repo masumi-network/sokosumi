@@ -1158,6 +1158,56 @@ describe("advanceCmoProduction", () => {
     });
   });
 
+  it("skips eager site-page and industry reads when monthReview does not need facts (round 2 or running rewrite)", async () => {
+    getBrandBrain.mockResolvedValue({
+      body: {
+        summary: "Acme routes inbound leads.",
+        voice: { tone: "Clear", do: [], dont: [], examples: [] },
+        audience: [],
+        products: [],
+        competitors: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    });
+    const completedRun = [
+      {
+        clientTurnId: `${RUN}:1:0`,
+        status: "COMPLETED",
+        createdAt: hoursAgo(2),
+      },
+    ];
+    const baseCus = cuso([post({ draft: "Done." })], completedRun);
+    const baseStrategy = await approvedStrategy();
+
+    // Case 1: round 2 already complete.
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 2,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
+
+    // Case 2: round 1 completed review with no rewriteRunId (nothing to rewrite).
+    approvedStrategy.mockResolvedValueOnce({
+      ...baseStrategy,
+      monthReview: {
+        round: 1,
+        checkedAt: hoursAgo(1).toISOString(),
+        pieces: { e1: "Recipes" },
+      },
+    });
+    await advanceCmoProduction(baseCus, NOW);
+    expect(readCmoSitePages).not.toHaveBeenCalled();
+    expect(readCmoIndustry).not.toHaveBeenCalled();
+  });
+
   it("shows the pillars Jev read beside the plan's", async () => {
     const owner = cuso(
       [post({ draft: "Done." })],

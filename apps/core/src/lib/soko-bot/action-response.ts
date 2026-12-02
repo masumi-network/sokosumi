@@ -1290,11 +1290,29 @@ const CMO_SOCIAL_PROVIDERS: ReadonlyMap<string, SocialPostProvider> = new Map(
 );
 
 const cmoSocialPostReceiptFieldsSchema = z.object({
-  provider: z.string().optional(),
-  status: z.string().optional(),
+  provider: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
   scheduledAt: z.union([z.string(), z.date()]).nullable().optional(),
   timezone: z.string().nullable().optional(),
 });
+
+function firstNonEmptyString(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): string | undefined {
+  return a?.trim() || b?.trim() || undefined;
+}
+
+function firstNonEmptyScheduledAt(
+  a: string | Date | null | undefined,
+  b: string | Date | null | undefined,
+): string | Date | undefined {
+  if (a instanceof Date && !Number.isNaN(a.getTime())) return a;
+  if (typeof a === "string" && a.trim().length > 0) return a.trim();
+  if (b instanceof Date && !Number.isNaN(b.getTime())) return b;
+  if (typeof b === "string" && b.trim().length > 0) return b.trim();
+  return undefined;
+}
 
 function formatShortScheduledDate(
   scheduledAt: string | Date | null | undefined,
@@ -1331,6 +1349,7 @@ function formatShortScheduledDate(
 function cmoSocialUpdateReceiptLine(
   call: {
     turnId: string;
+    targetId?: string | null;
     capability: string;
     disposition: string | null;
     result: unknown;
@@ -1340,19 +1359,25 @@ function cmoSocialUpdateReceiptLine(
   strippedTarget: string,
   webOrigin: string | null,
   turnId: string,
-): { head: string; target: string; key: string } {
+): { head: string; target: string; key?: string } {
   const turnPrefix = call.turnId !== turnId ? "Previously verified: " : "";
   const defaultHead = `${turnPrefix}${
     call.disposition === "ALREADY_SATISFIED"
       ? "Already satisfied"
       : actionLabel(call)
   }`;
+  const key = rawTarget || call.targetId || undefined;
+  const line = (head: string, target: string) => ({
+    head,
+    target,
+    ...(key ? { key } : {}),
+  });
   if (
     !webOrigin ||
     call.capability !== "update_social_post" ||
     strippedTarget.length > 0
   ) {
-    return { head: defaultHead, target: strippedTarget, key: rawTarget };
+    return line(defaultHead, strippedTarget);
   }
 
   const parsedResult = cmoSocialPostReceiptFieldsSchema.safeParse(call.result);
@@ -1360,44 +1385,43 @@ function cmoSocialUpdateReceiptLine(
   const resultFields = parsedResult.success ? parsedResult.data : undefined;
   const inputFields = parsedInput.success ? parsedInput.data : undefined;
 
-  const rawProvider = resultFields?.provider ?? inputFields?.provider;
+  const rawProvider = firstNonEmptyString(
+    resultFields?.provider,
+    inputFields?.provider,
+  );
   const provider = rawProvider
-    ? CMO_SOCIAL_PROVIDERS.get(rawProvider.trim().toLowerCase())
+    ? CMO_SOCIAL_PROVIDERS.get(rawProvider.toLowerCase())
     : undefined;
   const providerLabel = provider ? socialPostProviderLabel(provider) : null;
   const dateLabel = formatShortScheduledDate(
-    resultFields?.scheduledAt ?? inputFields?.scheduledAt,
-    resultFields?.timezone ?? inputFields?.timezone,
+    firstNonEmptyScheduledAt(
+      resultFields?.scheduledAt,
+      inputFields?.scheduledAt,
+    ),
+    firstNonEmptyString(resultFields?.timezone, inputFields?.timezone),
   );
 
   if (!providerLabel && !dateLabel) {
-    return { head: defaultHead, target: "", key: rawTarget };
+    return line(defaultHead, "");
   }
 
-  const rawStatus = (resultFields?.status ?? inputFields?.status)
-    ?.trim()
-    .toUpperCase();
+  const rawStatus = firstNonEmptyString(
+    resultFields?.status,
+    inputFields?.status,
+  )?.toUpperCase();
   const noun =
-    rawStatus === "SCHEDULED" || rawStatus === "PUBLISHED" ? "post" : "draft";
+    rawStatus === "DRAFT" || rawStatus === "NEEDS_APPROVAL" ? "draft" : "post";
 
   if (call.disposition === "ALREADY_SATISFIED") {
     const labelParts = [
       providerLabel ? `${providerLabel} ${noun}` : "social post",
       dateLabel ? `(${dateLabel})` : null,
     ].filter((part): part is string => part !== null);
-    return {
-      head: defaultHead,
-      target: labelParts.join(" "),
-      key: rawTarget,
-    };
+    return line(defaultHead, labelParts.join(" "));
   }
 
   const head = providerLabel
     ? `${turnPrefix}Updated ${providerLabel} ${noun}`
     : defaultHead;
-  return {
-    head,
-    target: dateLabel ? `(${dateLabel})` : "",
-    key: rawTarget,
-  };
+  return line(head, dateLabel ? `(${dateLabel})` : "");
 }

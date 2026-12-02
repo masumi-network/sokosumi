@@ -1499,7 +1499,7 @@ describe("finishTurn", () => {
     ]);
   });
 
-  it("includes write_strategy strategyChanges and toOwner in confirmedChanges for applied non-social updates", async () => {
+  it("includes deterministic write_strategy strategyChanges without LLM toOwner in confirmedChanges for applied non-social updates", async () => {
     const versionId = "0196a000-0000-7000-8000-0000000000aa";
     toolCallFind.mockResolvedValue([
       {
@@ -1518,7 +1518,8 @@ describe("finishTurn", () => {
             },
             calendar: { added: 0, modified: 1, removedOrSkipped: 0 },
           },
-          toOwner: "Updated Google Search Ad brief and $500/mo budget note.",
+          toOwner:
+            "Unverified LLM-authored claim that should never grant evidence.",
           postsChanged: [],
         },
       },
@@ -1534,7 +1535,6 @@ describe("finishTurn", () => {
         "Updated strategy fields: channels, budget",
         'Updated strategy channels: from "Search Ads paused" to "Google Search Ads brief targeting $500/mo"',
         "Strategy calendar updates: 1 modified",
-        "Applied strategy update: Updated Google Search Ad brief and $500/mo budget note.",
       ],
     );
     const narrative = buildActionResponseMock.mock.calls[0]?.[5];
@@ -1544,9 +1544,55 @@ describe("finishTurn", () => {
     expect(narrative.replyCheck).toBeUndefined();
   });
 
-  it("marks strategyChanges and toOwner as pending approval when write_strategy version is unapproved", async () => {
+  it("recovers strategyChanges from cmo.strategy_step.ended when a truncated write_strategy row omitted them", async () => {
+    const versionId = "0196a000-0000-7000-8000-0000000000ac";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId,
+          approved: true,
+          postsChanged: [],
+        },
+      },
+    ]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId,
+          apply: {
+            applied: true,
+            receipts: [],
+            strategyChanges: {
+              fields: ["offer"],
+              updates: {
+                offer: { from: "7-day trial", to: "14-day trial" },
+              },
+              calendar: { added: 1, modified: 0, removedOrSkipped: 0 },
+            },
+          },
+        },
+      },
+    ]);
+    await finish("Updated the trial offer to 14 days.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Updated the trial offer to 14 days.",
+      [
+        "Saved marketing strategy",
+        "Updated strategy fields: offer",
+        'Updated strategy offer: from "7-day trial" to "14-day trial"',
+        "Strategy calendar updates: 1 added",
+      ],
+    );
+  });
+
+  it("fails closed to pending approval from result fields even without a DB pending row and omits Updated wording unless approved is true", async () => {
     const versionId = "0196a000-0000-7000-8000-0000000000ab";
-    strategyFind.mockResolvedValue([{ id: versionId }]);
+    // DB query returns no pending rows; result signals must still keep it pending.
+    strategyFind.mockResolvedValue([]);
     toolCallFind.mockResolvedValue([
       {
         capability: "write_strategy",
@@ -1559,8 +1605,9 @@ describe("finishTurn", () => {
             updates: {
               offer: { from: "Free 7-day trial", to: "Free 14-day trial" },
             },
+            calendar: { added: null, modified: 0, removedOrSkipped: 1 },
           },
-          toOwner: "Drafted 14-day trial offer update for review.",
+          toOwner: "Claimed it went live",
           postsChanged: [],
         },
       },
@@ -1572,9 +1619,68 @@ describe("finishTurn", () => {
         PENDING_STRATEGY_LABEL,
         "Proposed strategy fields (pending approval): offer",
         'Proposed strategy update for offer (pending approval): from "Free 7-day trial" to "Free 14-day trial"',
-        "Proposed strategy summary (pending approval): Drafted 14-day trial offer update for review.",
+        "Proposed strategy calendar changes (pending approval): 1 removed or skipped",
       ],
     );
+
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId,
+          notApplied: "Waiting for approval.",
+          strategyChanges: { fields: ["channels"] },
+        },
+      },
+    ]);
+    await finish("Prepared channel changes.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("Prepared channel changes.", [
+      PENDING_STRATEGY_LABEL,
+      "Proposed strategy fields (pending approval): channels",
+    ]);
+
+    claimsActionMock.mockClear();
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId,
+          upcomingPosts: "Existing upcoming posts remain untouched.",
+          strategyChanges: { fields: ["goal"] },
+        },
+      },
+    ]);
+    await finish("Prepared goal update.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("Prepared goal update.", [
+      PENDING_STRATEGY_LABEL,
+      "Proposed strategy fields (pending approval): goal",
+    ]);
+  });
+
+  it("ignores unwritten or still-writing write_strategy results even when strategyChanges or toOwner are present", async () => {
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: false,
+          strategyChanges: { fields: ["offer"] },
+          toOwner: "Updated offer",
+        },
+      },
+      {
+        capability: "write_strategy",
+        result: {
+          writing: true,
+          strategyChanges: { fields: ["channels"] },
+          toOwner: "Updated channels",
+        },
+      },
+    ]);
+    await finish("Nothing saved yet.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("Nothing saved yet.", []);
   });
 
   describe("when the check cannot run", () => {

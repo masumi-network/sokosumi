@@ -435,6 +435,120 @@ describe("readCmoMonth", () => {
     expect(read.writing).toEqual({});
   });
 
+  it("asks no factual-grounding question when facts is null and includes approved brief/claim/story context for grounding", async () => {
+    jevReads({ skill: 0.9 });
+    await readCmoMonth({
+      pillars: [],
+      voice: null,
+      facts: null,
+      pieces: [made("a")],
+    });
+    const [noFactsCall] = evaluateWithJev.mock.calls[0] ?? [];
+    expect(noFactsCall.questions.facts0).toBeUndefined();
+
+    evaluateWithJev.mockClear();
+    jevReads({ skill: 0.9, facts: 0.95 });
+    const facts = {
+      summary: "Acme routes leads.",
+      products: ["Router"],
+      offers: [],
+      customerQuotes: [],
+      proof: undefined,
+      pricing: undefined,
+      customers: undefined,
+      reputation: undefined,
+      planOffer: undefined,
+    };
+    await readCmoMonth({
+      pillars: [],
+      voice: null,
+      facts,
+      pieces: [
+        {
+          ...made("story-1"),
+          brief: "Share customer Northwind onboarding in 4 hours.",
+          claim: "Customer onboarding completed in 4 hours.",
+          story: "Northwind migrated 2,000 seats in one afternoon.",
+        },
+      ],
+    });
+    const [withBriefCall] = evaluateWithJev.mock.calls[0] ?? [];
+    expect(withBriefCall.state.pieces[0]).toMatchObject({
+      approvedBrief: "Share customer Northwind onboarding in 4 hours.",
+      approvedClaim: "Customer onboarding completed in 4 hours.",
+      approvedStory: "Northwind migrated 2,000 seats in one afternoon.",
+    });
+    expect(withBriefCall.questions.facts0?.instructions).toMatch(
+      /approvedBrief\/approvedClaim\/approvedStory/i,
+    );
+    expect(CMO_FACTUAL_GROUNDING_RULE).not.toContain("brandFacts");
+  });
+
+  it("forwards approved brief/claim/story from calendar entries and skips duplicate site/industry reads in advanceCmoMonthReview", async () => {
+    const sitePagesMod = await import("@/services/cmo-site-pages.service");
+    const industryMod = await import("@/services/cmo-industry.service");
+    const siteSpy = vi
+      .spyOn(sitePagesMod, "readCmoSitePages")
+      .mockResolvedValue(null);
+    const industrySpy = vi
+      .spyOn(industryMod, "readCmoIndustry")
+      .mockResolvedValue(null);
+    try {
+      const brain: BrandBrain = {
+        summary: "Acme routes leads.",
+        voice: VOICE,
+        audience: [],
+        competitors: [],
+        alternatives: [],
+        channels: [],
+        questions: [],
+        products: [],
+        offers: [],
+        voiceOfCustomer: [],
+        profile: {},
+      };
+      const emptyCheckedFacts = cmoBrandFacts(brain, undefined, {
+        sitePages: [],
+        industry: [],
+      });
+      jevReads({ pillar: "p0" });
+      await advanceCmoMonthReview({
+        sokoBotId: "bot-1",
+        projectId: "proj-1",
+        businessName: "acme.io",
+        voice: VOICE,
+        facts: emptyCheckedFacts,
+        strategy: {
+          pillars: PILLARS,
+          calendar: [
+            entry("a", {
+              brief: "Announce Beta release for Ops teams.",
+              claim: "Ops teams ship routing rules in 10 minutes.",
+              story: "Ops pilot cut queue time by 40%.",
+            }),
+          ],
+        },
+        version: { id: "v-brief", monthReview: null },
+        runs: [],
+        runIdPrefix: "cmo-production:bot-1:1:",
+        ready: 1,
+        now: NOW,
+        startRewrite: vi.fn(),
+      });
+      const [jevCall] = evaluateWithJev.mock.calls[0] ?? [];
+      expect(jevCall.state.pieces[0]).toMatchObject({
+        approvedBrief: "Announce Beta release for Ops teams.",
+        approvedClaim: "Ops teams ship routing rules in 10 minutes.",
+        approvedStory: "Ops pilot cut queue time by 40%.",
+      });
+      expect(siteSpy).not.toHaveBeenCalled();
+      expect(industrySpy).not.toHaveBeenCalled();
+    } finally {
+      siteSpy.mockRestore();
+      industrySpy.mockRestore();
+    }
+  });
+
   it("asks no voice question without a Brand Brain voice, and no pillar without pillars", async () => {
     jevReads({ skill: 0.9 });
     const read = await readCmoMonth({

@@ -1484,9 +1484,9 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
       isTruncatedStrategyResult(call.result),
   )
     ? await loadWriteStrategyEventReceipts(turnId)
-    : new Map<string, string[]>();
+    : new Map<string, WriteStrategyEventReceipt>();
   const hasUpcomingPostChanges =
-    [...fullWriteReceipts.values()].some((lines) => lines.length > 0) ||
+    [...fullWriteReceipts.values()].some((entry) => entry.posts.length > 0) ||
     calls.some(
       (call) =>
         DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability) ||
@@ -1525,16 +1525,34 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     if (save) {
       if (save.confirmed && !save.confirmed(call.result)) return [];
       const versionId = savedVersionId(call.result);
-      const isPending = pending.has(versionId ?? "");
-      const changed =
-        call.capability === "write_strategy" &&
-        versionId &&
-        fullWriteReceipts.has(versionId)
-          ? (fullWriteReceipts.get(versionId) ?? [])
-          : postsChanged(call.result);
+      const pendingCheck = strategyResultPendingFieldsSchema.safeParse(
+        call.result,
+      );
+      const resultApproved = pendingCheck.success
+        ? pendingCheck.data.approved
+        : undefined;
+      const resultIsPending =
+        pendingCheck.success &&
+        (pendingCheck.data.approved === false ||
+          typeof pendingCheck.data.notApplied === "string" ||
+          (typeof pendingCheck.data.upcomingPosts === "string" &&
+            pendingCheck.data.approved !== true));
+      const isPending = pending.has(versionId ?? "") || resultIsPending;
+      const eventReceipt =
+        call.capability === "write_strategy" && versionId
+          ? fullWriteReceipts.get(versionId)
+          : undefined;
+      const changed = eventReceipt?.hasApplyReceipts
+        ? eventReceipt.posts
+        : postsChanged(call.result);
+      const isAppliedLive = !isPending && resultApproved === true;
       const strategyChanges =
         call.capability === "write_strategy"
-          ? strategyChangeReceipts(call.result, isPending)
+          ? strategyChangeReceipts(
+              call.result,
+              eventReceipt?.strategyChanges,
+              isAppliedLive,
+            )
           : [];
       return [
         isPending ? pendingStrategyLabel : save.label,
@@ -1592,16 +1610,22 @@ function isTruncatedStrategyResult(result: unknown): boolean {
   );
 }
 
+interface WriteStrategyEventReceipt {
+  hasApplyReceipts: boolean;
+  posts: string[];
+  strategyChanges?: unknown;
+}
+
 /**
  * When a large `write_strategy` audit row had to omit receipts past the 16 KB
- * cap, recover the complete `apply.receipts` list from the turn's un-truncated
- * `cmo.strategy_step.ended` runtime event so reply verification never misses
- * confirmed post changes.
+ * cap, recover the complete `apply.receipts` and deterministic `strategyChanges`
+ * from the turn's un-truncated `cmo.strategy_step.ended` runtime event so reply
+ * verification never misses confirmed strategy or post changes.
  */
 async function loadWriteStrategyEventReceipts(
   turnId: string,
-): Promise<Map<string, string[]>> {
-  const byVersion = new Map<string, string[]>();
+): Promise<Map<string, WriteStrategyEventReceipt>> {
+  const byVersion = new Map<string, WriteStrategyEventReceipt>();
   if (typeof prisma.sokoBotRuntimeEvent?.findMany !== "function") {
     return byVersion;
   }
@@ -1614,21 +1638,33 @@ async function loadWriteStrategyEventReceipts(
     const data = event.data as {
       state?: unknown;
       versionId?: unknown;
-      apply?: { applied?: unknown; receipts?: unknown };
+      strategyChanges?: unknown;
+      apply?: {
+        applied?: unknown;
+        receipts?: unknown;
+        strategyChanges?: unknown;
+      };
     } | null;
     if (
       data?.state === "saved" &&
       typeof data.versionId === "string" &&
-      !byVersion.has(data.versionId) &&
-      data.apply?.applied === true &&
-      Array.isArray(data.apply.receipts)
+      !byVersion.has(data.versionId)
     ) {
-      byVersion.set(
-        data.versionId,
-        data.apply.receipts.filter(
-          (line): line is string => typeof line === "string",
-        ),
-      );
+      const rawReceipts = data.apply?.receipts;
+      const hasApplyReceipts =
+        data.apply?.applied === true && Array.isArray(rawReceipts);
+      const posts = hasApplyReceipts
+        ? rawReceipts.filter((line): line is string => typeof line === "string")
+        : [];
+      const strategyChanges =
+        data.apply?.strategyChanges ?? data.strategyChanges;
+      if (hasApplyReceipts || strategyChanges !== undefined) {
+        byVersion.set(data.versionId, {
+          hasApplyReceipts,
+          posts,
+          ...(strategyChanges !== undefined ? { strategyChanges } : {}),
+        });
+      }
     }
   }
   return byVersion;
@@ -1642,79 +1678,95 @@ function postsChanged(result: unknown): string[] {
     : [];
 }
 
-const writeStrategyChangeSummarySchema = z.object({
-  toOwner: z.string().optional(),
-  strategyChanges: z
+const strategyResultPendingFieldsSchema = z.object({
+  approved: z.boolean().nullish(),
+  notApplied: z.string().nullish(),
+  upcomingPosts: z.string().nullish(),
+});
+
+const strategyChangesPayloadSchema = z.object({
+  fields: z.array(z.string()).nullish(),
+  updates: z
+    .record(
+      z.string(),
+      z.object({
+        from: z.string().nullish(),
+        to: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  calendar: z
     .object({
-      fields: z.array(z.string()).optional(),
-      updates: z
-        .record(z.string(), z.object({ from: z.string(), to: z.string() }))
-        .optional(),
-      calendar: z
-        .object({
-          added: z.number(),
-          modified: z.number(),
-          removedOrSkipped: z.number(),
-        })
-        .optional(),
+      added: z.number().nullish(),
+      modified: z.number().nullish(),
+      removedOrSkipped: z.number().nullish(),
     })
-    .optional(),
+    .nullish(),
+});
+
+const writeStrategyChangeSummarySchema = z.object({
+  strategyChanges: strategyChangesPayloadSchema.nullish(),
 });
 
 /**
- * Surfaces structured non-social strategy edits and owner summaries from a
- * `write_strategy` result so `replyCheck` treats them as confirmed actions.
+ * Surfaces deterministic Core-computed non-social strategy edits from
+ * `strategyChanges` (with runtime-event fallback across 16 KB truncation) so
+ * `replyCheck` treats them as confirmed actions without trusting LLM prose.
  */
-function strategyChangeReceipts(result: unknown, isPending: boolean): string[] {
-  const parsed = writeStrategyChangeSummarySchema.safeParse(result);
-  if (!parsed.success) return [];
+function strategyChangeReceipts(
+  result: unknown,
+  fallbackStrategyChanges: unknown,
+  isAppliedLive: boolean,
+): string[] {
+  const parsedResult = writeStrategyChangeSummarySchema.safeParse(result);
+  const directChanges = parsedResult.success
+    ? parsedResult.data.strategyChanges
+    : undefined;
+  const fallbackParsed = strategyChangesPayloadSchema.safeParse(
+    fallbackStrategyChanges,
+  );
+  const strategyChanges =
+    directChanges ?? (fallbackParsed.success ? fallbackParsed.data : undefined);
+  if (!strategyChanges) return [];
   const receipts: string[] = [];
-  const { strategyChanges, toOwner } = parsed.data;
-  if (strategyChanges) {
-    const fields =
-      strategyChanges.fields?.map((field) => field.trim()).filter(Boolean) ??
-      [];
-    if (fields.length > 0) {
+  const fields =
+    strategyChanges.fields?.map((field) => field.trim()).filter(Boolean) ?? [];
+  if (fields.length > 0) {
+    receipts.push(
+      isAppliedLive
+        ? `Updated strategy fields: ${fields.join(", ")}`
+        : `Proposed strategy fields (pending approval): ${fields.join(", ")}`,
+    );
+  }
+  if (strategyChanges.updates) {
+    for (const [field, diff] of Object.entries(strategyChanges.updates)) {
+      const name = field.trim();
+      if (!name) continue;
+      const from = diff.from ?? "";
+      const to = diff.to ?? "";
       receipts.push(
-        isPending
-          ? `Proposed strategy fields (pending approval): ${fields.join(", ")}`
-          : `Updated strategy fields: ${fields.join(", ")}`,
+        isAppliedLive
+          ? `Updated strategy ${name}: from "${from}" to "${to}"`
+          : `Proposed strategy update for ${name} (pending approval): from "${from}" to "${to}"`,
       );
     }
-    if (strategyChanges.updates) {
-      for (const [field, diff] of Object.entries(strategyChanges.updates)) {
-        const name = field.trim();
-        if (!name) continue;
-        receipts.push(
-          isPending
-            ? `Proposed strategy update for ${name} (pending approval): from "${diff.from}" to "${diff.to}"`
-            : `Updated strategy ${name}: from "${diff.from}" to "${diff.to}"`,
-        );
-      }
-    }
-    if (strategyChanges.calendar) {
-      const { added, modified, removedOrSkipped } = strategyChanges.calendar;
-      const parts = [
-        added > 0 ? `${added} added` : null,
-        modified > 0 ? `${modified} modified` : null,
-        removedOrSkipped > 0 ? `${removedOrSkipped} removed or skipped` : null,
-      ].filter((part): part is string => part !== null);
-      if (parts.length > 0) {
-        receipts.push(
-          isPending
-            ? `Proposed strategy calendar changes (pending approval): ${parts.join(", ")}`
-            : `Strategy calendar updates: ${parts.join(", ")}`,
-        );
-      }
-    }
   }
-  const ownerSummary = toOwner?.trim();
-  if (ownerSummary) {
-    receipts.push(
-      isPending
-        ? `Proposed strategy summary (pending approval): ${ownerSummary}`
-        : `Applied strategy update: ${ownerSummary}`,
-    );
+  if (strategyChanges.calendar) {
+    const added = strategyChanges.calendar.added ?? 0;
+    const modified = strategyChanges.calendar.modified ?? 0;
+    const removedOrSkipped = strategyChanges.calendar.removedOrSkipped ?? 0;
+    const parts = [
+      added > 0 ? `${added} added` : null,
+      modified > 0 ? `${modified} modified` : null,
+      removedOrSkipped > 0 ? `${removedOrSkipped} removed or skipped` : null,
+    ].filter((part): part is string => part !== null);
+    if (parts.length > 0) {
+      receipts.push(
+        isAppliedLive
+          ? `Strategy calendar updates: ${parts.join(", ")}`
+          : `Proposed strategy calendar changes (pending approval): ${parts.join(", ")}`,
+      );
+    }
   }
   return receipts;
 }
