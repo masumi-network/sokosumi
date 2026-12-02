@@ -26,14 +26,14 @@ CMO.xyz (`app.cmo.xyz`, `www.cmo.xyz`, and `mcp.cmo.xyz`) is an autonomous AI Ch
 
 - **All 16 Brand Brain sections:** Inspect and maintain structured profiles across `company` (Company basics), `offer` (Products and services), `problems` (Customer problems), `customers` (Target customers), `buyers` (Buyers and users), `value` (Value proposition), `pricing` (Pricing and business model), `positioning` (Positioning and messaging), `competition` (Competitors and alternatives), `sales` (Sales process), `marketing` (Marketing and distribution), `content` (Content and search), `proof` (Customer evidence), `reputation` (Brand and reputation), `momentum` (Strategy and momentum), and `opportunities` (Constraints and opportunities).
 - **Brand Reveal and site evidence:** Review your one-line positioning promise, three sharpest insights, buyer profiles, competitive positioning map, captured desktop and mobile site screenshots, and extracted brand colors and fonts.
-- **Direct edits and AI fixes:** Edit any section directly or click "Fix this" to ask Cuso to correct a section in plain words; fixes queue cleanly and flow through into the strategy automatically.
+- **Direct edits and AI fixes:** Edit any section directly with "Edit", or open a section and use "Tell Cuso what's off" ("Send") to ask Cuso to correct it in plain words; fixes queue cleanly and flow through into the strategy automatically.
 - **Presenter profile:** Upload a presenter photo and grant consent so Cuso can produce on-brand talking-head videos when planned.
 
 ### 3. Strategy and Calendar (`/strategy`, `/calendar`, `/`)
 
 - **Four-week marketing strategy:** Inspect the core idea, goal, buyer-weighted channels and cadences, funnel plays (Awareness, Interest, Desire, Action), recurring content pillars, example posts, and weekly focus.
 - **Strategy check and Paid Ads toggle:** Answer Cuso's strategy check questions one at a time in the unified question card, click "Update strategy" whenever a "No" needs a refit, toggle Paid Ads on or off, and set a monthly ad budget.
-- **Versions and mid-month steering:** Switch between or revert strategy versions, request a brand-new strategy, or edit the active month from chat (clear zero-spend edits apply directly to upcoming unsent posts with 1-click Undo; anything adding paid spend waits for explicit approval).
+- **Versions and mid-month steering:** Switch between or revert strategy versions, request a brand-new strategy, or edit the active month from chat (clear zero-spend edits apply directly to the strategy and upcoming unsent posts, creating a new strategy version you can roll back by approving an earlier version in `/strategy` or via the Core revert API; anything adding paid spend waits for explicit approval).
 - **Today home (`/`) and live production progress:** Follow live month creation (`Plan -> Write -> Visuals -> Schedule`) right inside "This month" and calm "Being planned" / "Generating..." markers on upcoming empty days of "This week", handle urgent items under "Needs you", and review recently answered or escalated comments.
 - **Calendar (`/calendar`):** Browse the full month in a color-coded weekly grid with channel and pillar filters, open any finished piece to read or edit its text, pause upcoming posts, and approve standalone drafts waiting for your OK.
 
@@ -53,26 +53,26 @@ CMO.xyz (`app.cmo.xyz`, `www.cmo.xyz`, and `mcp.cmo.xyz`) is an autonomous AI Ch
 ### 6. SEO (`/seo`)
 
 - **Weekly SEO audit reports:** Review structured weekly reports with before/after page comparisons and measured impact tracking once changes go live.
-- **Keyword tracking and fresh ideas:** Add and track target keywords and request fresh SEO page-fix or article ideas on demand.
+- **Keyword research and fresh ideas:** Run on-demand keyword research and request fresh SEO page-fix or article ideas.
 - **Article drafting and workflow:** Review proposed page fixes and article ideas, ask Cuso to draft a full article, mark shipped fixes live for impact tracking, or approve and dismiss suggestions.
 
 ### 7. Competitors (`/competitors`)
 
 - **Tracked competitor roster:** Start from competitors automatically populated out of your Brand Brain, then add, edit, or remove competitors at any time.
 - **Weekly competitor moves:** Review sourced weekly updates covering website changes, product launches, social activity, and Ad Library ads (when configured).
-- **Turn moves into action:** Click "Use in strategy" on any competitor move to send it directly to Cuso for a counter-angle or campaign adjustment.
+- **Turn moves into action:** Click "Add to strategy" on any competitor move to send it directly to Cuso for a counter-angle or campaign adjustment.
 
 ### 8. Trend Radar (`/trends`)
 
 - **Watchlist management:** Start from an auto-seeded watchlist tailored to your market, add or remove accounts, and trigger a manual refresh whenever you want fresh signals.
 - **Breakout detection:** Scan breakout posts and rising format clusters across social networks and Meta Ads, ranked with breakout multiples and extracted structural patterns.
-- **Inspect and adapt:** Open the full pattern breakdown and transcript for any breakout and adapt it for your own brand with one click.
+- **Inspect and adapt:** Open the full pattern breakdown and transcript for any breakout and click "Use in strategy" to adapt it for your own brand.
 
 ### 9. Results and Measurement (`/results`)
 
 - **Analytics connections:** Connect Google Analytics (GA4) and Google Search Console to feed real traffic and search metrics into Cuso's reviews.
 - **Performance tracking:** Monitor published posts, social engagement, SEO clicks and impressions, and active experiments in one view.
-- **Report cards and chat handoffs:** Review weekly and monthly update cards (each with 1-click Undo/Revert for changes Cuso applied) and launch quick-action analysis prompts straight into Chat.
+- **Report cards and chat handoffs:** Review weekly report headlines with "Open in chat" (jumping to the full weekly and monthly update cards in `/chat`, which include "Revert these changes" when Cuso modified your plan) and launch quick-action analysis prompts straight into Chat.
 
 ### 10. Chat and Marketing Council (`/chat`)
 
@@ -84,13 +84,13 @@ CMO.xyz (`app.cmo.xyz`, `www.cmo.xyz`, and `mcp.cmo.xyz`) is an autonomous AI Ch
 - **Subscription and credits:** Manage your Polar subscription tier and billing interval, open the Polar Billing Portal, and purchase one-time AI credit top-ups when needed.
 - **Business preferences:** Configure your business timezone (used for scheduling and daily greetings) and switch between Light, Dark, and System themes.
 - **Workspace collaboration:** Work with teammates in a shared room while reserving strategy approvals and billing changes for owners and admins.
-- **Connected AI agents:** View, create, and revoke MCP agent tokens directly in Settings.
+- **Connect an AI agent:** Copy the `https://mcp.cmo.xyz` endpoint URL, client setup snippets (Claude Code, Cursor, Codex, OpenClaw), and a brand-aware starter prompt, or open the `/connect` setup guide.
 
 ### 12. Headless / Bring-Your-Own-Agent MCP (`mcp.cmo.xyz` and `/connect`)
 
 - **Zero-website onboarding and operation:** Connect Claude, OpenClaw, Codex, Cursor, or any MCP-compatible host to `https://mcp.cmo.xyz` without ever opening `app.cmo.xyz`.
 - **Curated MCP surface:** Access 29 MCP tools, 13 live `cuso://` resources and resource templates, 6 operational prompts, and bundled SEP-2640 skills.
-- **Safe human-in-the-loop primitives:** Register Polar-first via `cuso_register`, fetch checkout links via `cuso_get_checkout_link`, poll state cleanly via `cuso_wait`, route strategy approvals and social OAuth through single-use signed callback links (`/callbacks/approve`, `/callbacks/social`), manage drafts, competitors, SEO, Trends, and chat, and rotate or revoke tokens with `cuso_agent_tokens`.
+- **Safe human-in-the-loop primitives:** Register Polar-first via `cuso_register`, fetch checkout links via `cuso_get_checkout_link`, poll state cleanly via `cuso_wait`, route strategy approvals and social OAuth through single-use signed callback links (`/callbacks/approve`, `/callbacks/social`), manage drafts, competitors, SEO, Trends, and chat, and list or revoke tokens with `cuso_agent_tokens_list` and `cuso_agent_tokens_revoke`.
 
 ---
 
@@ -103,9 +103,9 @@ Here are 20 realistic prompts founders send to Cuso and what Cuso does in respon
 ### Strategy and Calendar Steering
 
 1. **"Move all LinkedIn posts next week to Tuesday and Thursday mornings, and drop Friday's X thread."**
-   Cuso applies the zero-spend calendar edit directly to the affected upcoming unsent posts, posts a concise change summary with 1-click Undo, and leaves already-published posts untouched.
+   Cuso applies the zero-spend calendar edit directly to the affected upcoming unsent posts (saving a new strategy version you can roll back by approving an earlier version in `/strategy` or via the Core revert API), posts a concise change summary in chat, and leaves already-published posts untouched.
 2. **"We're focusing on mid-market operations teams this month instead of solo founders. Shift the next two weeks of posts to match."**
-   Cuso updates the targeting angle across upcoming unsent posts in the next two weeks, reports exact old vs new topics and dates, and provides 1-click Undo on the update card.
+   Cuso updates the targeting angle across upcoming unsent posts in the next two weeks (saving a new strategy version you can roll back in `/strategy` or via the Core revert API) and reports exact old vs new topics and dates in chat.
 3. **"Should we add TikTok to our mix next month, or double down on LinkedIn and YouTube Shorts?"**
    Cuso checks your connected channels and current performance first, lays out the trade-off without changing the live plan, and asks whether you want to connect TikTok, preview drafts for it, or focus on connected channels.
 
@@ -149,8 +149,8 @@ Here are 20 realistic prompts founders send to Cuso and what Cuso does in respon
 
 16. **"What worked best across our channels over the last two weeks, and what should we do more or less of next week?"**
     Cuso reads your recent post performance, GA4, and Search Console metrics, separates clear winners from underperformers, and recommends concrete next-week format and topic shifts.
-17. **"Draft the comparison guide from this week's SEO report targeting 'automated inventory forecasting for small warehouses' and save it in Files."**
-    Cuso reads the latest SEO report and Brand Brain facts, writes a structured, search-ready article grounded in real product capabilities, and saves the finished document to Files.
+17. **"Draft the comparison guide from this week's SEO report targeting 'automated inventory forecasting for small warehouses'."**
+    Cuso reads the latest SEO report and Brand Brain facts, writes a structured, search-ready article grounded in real product capabilities, and saves the finished draft on the SEO tab (under Articles) and inline in Chat ("Read it" / "Download").
 18. **"Show me the proposed Google Search Ad keywords and headlines for our current strategy, and remove any broad terms that could attract students."**
     Cuso inspects the current search ad entries, tightens keyword match focus and copy around commercial buyers, and keeps the updated campaign ready for your review before launch.
 
@@ -186,7 +186,7 @@ Once hired and subscribed, Cuso runs six autonomous pillars in the background wi
 ### 4. Scheduled Autonomous Rhythms and Memory
 
 - **`cmo-daily-run`:** Daily operational watch covering publishing health, comments, timely opportunities, and blockers.
-- **`cmo-weekly-review`:** Weekly performance review that adapts upcoming creative mix around measured winners (`weeklyMetricsAdaptation`) and posts a summary report card with 1-click Undo.
+- **`cmo-weekly-review`:** Weekly performance review that adapts upcoming creative mix around measured winners (`weeklyMetricsAdaptation`) and posts a summary report card in `/chat` with "Revert these changes".
 - **`cmo-monthly-strategy`:** Month-end review, refreshed industry research, and next-month strategy proposal.
 - **`cmo-brand-refresh`:** Periodic re-check of your website and positioning to keep the Brand Brain current.
 - **`cmo-strategy-nudge`:** Proactive nudges when an approved or pending strategy needs attention.
@@ -196,7 +196,7 @@ Once hired and subscribed, Cuso runs six autonomous pillars in the background wi
 
 - **Weekly `competitors` tracking:** Monitors tracked competitors for site updates, launches, social moves, and Ad Library creatives.
 - **Continuous `trend-radar` ingestion:** Tracks watchlist accounts for breakout posts, rising formats, and reusable creative patterns.
-- **Weekly `seo-impact` tracking:** Re-audits your site, compares before/after page changes, and tracks organic impact over time.
+- **Weekly SEO audit and daily `seo-impact` tracking:** Re-audits your site weekly, compares before/after page changes, and runs daily `seo-impact` checks to measure organic lift after fixes go live.
 
 ### 6. Built-In Safety and Truthfulness Guardrails
 
