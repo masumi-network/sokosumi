@@ -1475,6 +1475,26 @@ a.cuso-says:focus-visible {
   background: var(--warn);
 }
 
+/* Keep muted copy, notes, legal links, and ghost buttons readable on the strip. */
+.banner
+  :is(
+    .muted,
+    .note,
+    .legal-notice,
+    .legal-notice a,
+    .note a,
+    .muted a,
+    .button-ghost,
+    .button-ghost:hover
+  ) {
+  color: var(--strip-foreground);
+}
+
+.banner :is(.button, a):focus-visible {
+  outline: 2px solid var(--strip-foreground);
+  outline-offset: 2px;
+}
+
 /* ── Chat: rows like Sokosumi's chat rooms, no bubbles ── */
 /* The chat scrolls right down to the composer: no empty band above it. */
 .scroll.chat {

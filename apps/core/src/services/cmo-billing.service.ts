@@ -2,7 +2,11 @@ import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, netType, sharedTable } from "@sokosumi/database/sql-tables";
 import { cmoMayExecute, getSokoBotVersion } from "@sokosumi/soko-bot";
-import { type CmoVolumeLevel, cmoVolumeLevelForTier } from "@sokosumi/utils";
+import {
+  CMO_PLAN_CREDITS,
+  type CmoVolumeLevel,
+  cmoVolumeLevelForTier,
+} from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
 import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
@@ -275,8 +279,11 @@ export async function cmoPlanLevel(
   return cmoVolumeLevelForTier(paid.testerCreditsLeft ? null : paid.tier);
 }
 
-/** What a tester's skip gives a Cuso, as a hire before CMO plans got. */
-export const CMO_TESTER_CREDITS = 10_000;
+/**
+ * What a tester's skip gives a Cuso: Scale (`all_in`) monthly credits, because
+ * `cmoPlanLevel` runs a Cuso on Tester credits at Scale volume.
+ */
+export const CMO_TESTER_CREDITS = CMO_PLAN_CREDITS.all_in;
 
 /**
  * Whether this person may continue the Cuso without a subscription: on

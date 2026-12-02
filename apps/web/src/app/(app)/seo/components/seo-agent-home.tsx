@@ -137,7 +137,8 @@ function SeoAgentPanel({
   // Before the first check the setup card leads; a filtered view has its own empty state.
   const setup = model.setup;
   const checkRunning = seoCheckRunning(model.data);
-  const checkQueued = seoRunningCheck(model.data)?.status === "requested";
+  const inFlight = seoRunningCheck(model.data);
+  const checkQueued = inFlight?.status === "requested";
   // A check that ran during this visit: its end is news for a screen reader.
   const [checkSeen, setCheckSeen] = useState(checkRunning);
   if (checkRunning && !checkSeen) setCheckSeen(true);
@@ -410,13 +411,15 @@ function SeoAgentPanel({
         </h2>
         {/* Present before a check starts, so its start and end are announced. */}
         <p role="status" className="sr-only">
-          {checkQueued
-            ? t("runs.queued")
-            : checkRunning
-              ? t("setup.checkRunningBadge")
-              : checkSeen
-                ? t("setup.checkEnded")
-                : ""}
+          {inFlight?.needsAttention
+            ? t("setup.checkAttentionBadge")
+            : checkQueued
+              ? t("runs.queued")
+              : checkRunning
+                ? t("setup.checkRunningBadge")
+                : checkSeen
+                  ? t("setup.checkEnded")
+                  : ""}
         </p>
         {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
         {setup || !message ? null : hasPlanFigures ? (

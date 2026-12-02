@@ -5,7 +5,7 @@ import {
   seoReportFileFormat,
 } from "@sokosumi/utils";
 
-interface SeoReportVersion {
+export interface SeoReportVersion {
   taskId: string;
   at: Date;
   kind: string;

@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   seoFullAuditCostDetailSchema,
   seoFullAuditCostSchema,
+  seoFullAuditRecoverySchema,
 } from "./seo-audit-price.schema";
 
 export const SEO_ALERTS_PAGE_SIZE = 25;
@@ -72,6 +73,7 @@ export const adminSeoBillingRow = z.object({
   chargedCredits: z.number().nonnegative().nullable(),
   cost: seoFullAuditCostSchema.nullable(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
+  recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),
 });
 
 export const adminSeoAlerts = z

@@ -77,7 +77,7 @@ export function useSeoMonitor(
           ...decision,
         },
         t("done.runNow"),
-        (kind) => {
+        ({ kind }) => {
           const reason = seoSearchConsoleWarning(kind);
           if (!reason || monitor.kind !== "audit_full") return false;
           coverageRefused = true;

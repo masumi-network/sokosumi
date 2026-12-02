@@ -500,34 +500,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   position: absolute;
   inset: 0 -100vw;
   z-index: -1;
-  background: var(--strip);
-}
-
-/* The bar is a strip: its words and its buttons' lines take the strip's ink. */
-.ob-main .ob-bar,
-.ob-main .ob-bar :is(.note, .button-ghost) {
-  color: var(--strip-foreground);
-}
-
-.ob-main .ob-bar > .button:not(.button-ghost, :disabled) {
-  border-color: var(--strip-foreground);
-  box-shadow: var(--shadow-on-strip);
-}
-
-/* A second choice on the strip stands on Iris, so its edge shows. */
-.ob-main .ob-bar > .button-secondary:not(.button-ghost, :disabled) {
-  box-shadow: var(--shadow-iris);
-}
-
-.ob-main .ob-bar > .button:active:not(:disabled) {
-  box-shadow: none;
-}
-
-/* A button that waits is quiet on the strip: no fill, only its line and words. */
-.ob-main .ob-bar > .button:disabled:not(.button-ghost) {
-  border-color: var(--muted);
-  background: transparent;
-  color: var(--strip-foreground);
+  border-top: 1px solid var(--border);
+  background: var(--background);
 }
 
 .ob-bar > p {
@@ -655,7 +629,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 .ob-textarea:focus-visible,
-.ob-note-form input:focus-visible,
 .ob-change-row input:focus-visible,
 .ob-hire-row input:focus-visible {
   outline: 2px solid var(--foreground);
@@ -739,44 +712,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   .working > .ob-box .ob-box-dot {
     animation: none;
   }
-}
-
-.ob-found-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ob-found-list li {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--radius-control);
-  background: var(--card);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ob-found-list li {
-    animation: ob-settle 450ms var(--ob-settle) backwards;
-  }
-}
-
-.ob-found-list b {
-  font-weight: 500;
-}
-
-.ob-found-list .ob-tile-source {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.ob-skeletons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
 }
 
 .ob-skeleton {
@@ -1052,86 +987,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   outline-offset: 2px;
 }
 
-/* Plan wait: the live plan as Cuso saves idea, channels and pillars. */
-.ob-feed {
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  padding: 6px;
-  width: 100%;
-  text-align: left;
-}
-
-.ob-feed-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.ob-live {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.ob-live.on {
-  border: 1px solid var(--line);
-  background: var(--ok);
-}
-
-.ob-feed-empty {
-  margin: 0;
-  padding: 24px 10px;
-  color: var(--muted);
-}
-
-.ob-feed-list {
-  display: grid;
-  gap: 2px;
-  max-height: 320px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.ob-feed-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--background);
-  border: 1px solid var(--border);
-}
-
-.ob-feed-item.done .ob-feed-state,
-.ob-feed-item.failed .ob-feed-state {
-  color: var(--foreground);
-}
-
-.ob-feed-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ob-feed-item.wrap .ob-feed-label {
-  white-space: normal;
-}
-
-.ob-feed-state {
-  display: grid;
-  color: var(--muted);
-}
-
 .ob-side-body {
   display: grid;
   gap: 16px;
@@ -1183,16 +1038,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   gap: 6px;
 }
 
-.ob-chip .ob-note-form {
-  grid-column: 1 / -1;
-}
-
-.ob-note-form {
-  display: flex;
-  gap: 8px;
-}
-
-.ob-note-form input,
 .ob-change-row input,
 .ob-hire-row input {
   flex: 1;
@@ -1204,12 +1049,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: 1rem;
-}
-
-.ob-note-form input {
-  min-height: 32px;
-  padding: 0 12px;
   font-size: 1rem;
 }
 
@@ -1493,10 +1332,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 /* ── Step 3: Plan ── */
-.ob-wait .ob-feed {
-  margin-top: 12px;
-}
-
 .ob-plan-body {
   display: grid;
   /* One column no wider than the page, however wide a child's content is. */
@@ -1649,6 +1484,15 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-checks > * {
   background: var(--surface);
+}
+
+.ob-checks-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 14px 20px;
 }
 
 .ob-checks h2 {

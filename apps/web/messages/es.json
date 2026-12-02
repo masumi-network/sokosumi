@@ -7945,6 +7945,7 @@
         "costDetail": "Desglose de costes",
         "costByModel": "Por modelo",
         "costByDataForSeo": "Por endpoint de DataForSEO",
+        "costByOtherApi": "Por proveedor de API",
         "costByStep": "Por paso de la auditoría",
         "detailModel": "Modelo",
         "detailProvider": "Proveedor",
@@ -7960,6 +7961,17 @@
         "unattributed": "Sin asignar",
         "unpriced": "Sin precio",
         "providerUnknown": "Desconocido",
+        "recoverySummary": "Recuperación de páginas",
+        "recoveryBrightData": "Bright Data",
+        "recoveryArchive": "Internet Archive",
+        "recoveryCounts": "{succeeded, number} recuperadas, {failed, number} fallidas, {skipped, number} omitidas",
+        "recoveryUnresolved": "Sin recuperar",
+        "recoveryLimitSkipped": "Omitidas por límite",
+        "recoveryFailureUrls": "URLs sin recuperar ({count, number})",
+        "recoveryReason": {
+          "unresolved": "Ninguna fuente recuperó la página",
+          "limit": "Se alcanzó el límite de recuperación"
+        },
         "runId": "ID de ejecución",
         "taskId": "ID de tarea",
         "receiptsPending": "Pendiente de recibos",
@@ -15059,6 +15071,7 @@
           "notConnected": "Conecta Search Console para comprobar la indexación y consultar las estadísticas de búsqueda de estas páginas.",
           "reconnect": "Elige una cuenta de Google o vuelve a conectarla para usar Search Console con estas páginas.",
           "property": "Elige un sitio de Search Console al que tengas acceso. Debe incluir todas las páginas seleccionadas.",
+          "focusProperty": "Elige el sitio de Search Console para la auditoría de {site}. Debe incluir todas las páginas de esa auditoría.",
           "unavailable": "Sokosumi no ha podido verificar el acceso a Search Console. Inténtalo de nuevo.",
           "retry": "Volver a comprobar e iniciar la auditoría",
           "retryMonitor": "Volver a comprobar y crear la programación",
@@ -15095,10 +15108,9 @@
         "htmlOnly": "Revisa el HTML de cada página seleccionada para detectar problemas como la falta de un título. No usa datos de búsqueda de pago ni modelos de IA.",
         "freePrice": "Gratis, 0 créditos",
         "freePricePerRun": "Gratis, 0 créditos por ejecución",
-        "fullNeedsOneHost": "Para iniciar una auditoría completa, selecciona páginas del mismo host.",
+        "fullNeedsOneHost": "Para programar una auditoría completa, selecciona páginas del mismo host.",
         "maxCredits": "Hasta {credits, plural, =1 {# crédito} other {# créditos}}",
         "maxCreditsPerRun": "Hasta {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
-        "fullAuditCredits": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
         "fullAuditCreditsPerRun": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "htmlService": "Este servicio admite comprobaciones de páginas HTML. Los datos de búsqueda y las auditorías completas no están disponibles aquí.",
         "queued": "Comprobación solicitada",
@@ -15134,7 +15146,22 @@
         "lightCreditsPerRun": "Desde {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "includeGoogle": "Incluir datos de búsqueda de Google",
         "googleShared": "Quienes vean el informe también podrán ver los datos de Search Console incluidos.",
-        "paidUnavailable": "Esta comprobación necesita datos de búsqueda de pago, que el servicio de comprobaciones de este espacio de trabajo no ofrece. No se envió nada."
+        "paidUnavailable": "Esta comprobación necesita datos de búsqueda de pago, que el servicio de comprobaciones de este espacio de trabajo no ofrece. No se envió nada.",
+        "runFullAudits": "{count, plural, =1 {Iniciar auditoría completa} other {Iniciar # auditorías completas}}",
+        "fullAuditsPrice": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}} · aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
+        "focus": {
+          "label": "Páginas de enfoque",
+          "help": "Cada página de enfoque recibe su propia auditoría completa. Pagas lo que usa cada auditoría, como mínimo {credits} créditos por auditoría. Las comprobaciones de página son gratis.",
+          "choose": "Elegir páginas de enfoque",
+          "search": "Buscar páginas",
+          "empty": "No se encontró ninguna página.",
+          "limit": "Hasta {count} páginas de enfoque",
+          "remove": "Quitar {page}",
+          "checked": "+ {count, plural, =1 {# página en la comprobación de página gratuita} other {# páginas en la comprobación de página gratuita}}",
+          "status": "Páginas de enfoque: {pages}",
+          "show": "Mostrar",
+          "hide": "Ocultar"
+        }
       },
       "statistics": {
         "title": "Conexiones de Google",
@@ -15309,6 +15336,7 @@
       },
       "historyLimited": "Se muestran las últimas {limit} comprobaciones y las últimas {limit} sincronizaciones de estas páginas. El historial anterior no se incluye.",
       "audits": {
+        "searchTruncated": "Se muestran las {count} mejores coincidencias. Afina tu búsqueda para ver más.",
         "archive": "Archivar auditoría",
         "archiveTitle": "¿Archivar «{name}»?",
         "archiveDescription": "Se archivarán la auditoría, todas sus comprobaciones y resultados, y las tareas creadas para ella. Este cambio afecta a todo el espacio de trabajo. Puedes restaurarla desde «Auditorías archivadas». Las tareas que estaban a la espera de ejecutarse se restauran como borradores sin programar.",
@@ -15335,7 +15363,7 @@
         "created": "Creada",
         "lastCheck": "Última comprobación: {kind}",
         "checkFailed": "La última comprobación falló",
-        "checkUnfinished": "La última comprobación no terminó",
+        "checkLate": "La última comprobación tarda más",
         "projectWorkspace": "Espacio SEO del proyecto",
         "emptyBody": "Crea una auditoría y añade su primera página. Puedes añadir páginas relacionadas después.",
         "createHelp": "Añade la URL de una página pública. Puedes añadir páginas relacionadas después.",
@@ -15704,7 +15732,35 @@
         "shown": "Mostrando {range}.",
         "shownUntil": "Mostrando hasta {day}.",
         "scheduled": "Programada",
-        "next": "Próxima comprobación"
+        "next": "Próxima comprobación",
+        "batch": {
+          "title": "{count, plural, one {# auditoría completa} other {# auditorías completas}}",
+          "state": {
+            "running": "En curso",
+            "completed": "{audits, plural, one {Terminada} other {Terminadas}}",
+            "partial": "{audits, plural, one {Terminada en parte} other {Terminadas en parte}}: {count, plural, one {una comprobación falló} other {# comprobaciones fallaron}}",
+            "failed": "{audits, plural, one {Falló} other {Fallaron}}"
+          },
+          "checkStatus": {
+            "requested": "Esperando para empezar",
+            "running": "En curso",
+            "completed": "Terminada",
+            "failed": "Falló"
+          },
+          "partial": "Terminada en parte",
+          "site": "Sitio",
+          "status": "Estado",
+          "issues": "Problemas",
+          "report": "Informe",
+          "issueCount": "{count, plural, one {# problema} other {# problemas}}",
+          "noResult": "Sin resultado",
+          "noResultYet": "Aún sin resultado",
+          "pageCheck": "Comprobación de página gratuita",
+          "page": "Página",
+          "openReport": "Abrir informe",
+          "openReportFor": "Abrir informe de {site}",
+          "openTaskFor": "Abrir tarea de {site}"
+        }
       },
       "runDiff": {
         "title": "Desde la comprobación del {day}",
@@ -15852,6 +15908,10 @@
         "checkEnded": "La comprobación terminó.",
         "checkLeft": "Quedan unos {minutes, plural, one {# minuto} other {# minutos}} (estimación).",
         "checkLate": "Tarda más de lo habitual.",
+        "checkAttentionBadge": "Requiere atención",
+        "checkAttention": "Su tarea te espera.",
+        "checkRejected": "El último informe fue rechazado. Su tarea sigue abierta: espera a que termine o cancélala para iniciar otra comprobación.",
+        "checkRejectedHidden": "El último informe fue rechazado. Su tarea sigue abierta: podrás iniciar otra comprobación cuando termine.",
         "checkProgress": "Progreso de la comprobación (estimación)",
         "googleTitle": "Estadísticas de búsqueda"
       },
@@ -16630,6 +16690,8 @@
         "action": "Comprobar corrección",
         "checking": "Comprobando esta página",
         "running": "Hay una comprobación en curso",
+        "checkAttention": "Tu última comprobación espera en su tarea. Termínala para comprobar esta corrección.",
+        "openCheckTask": "Abrir tarea de comprobación",
         "queued": "Se solicitó una nueva comprobación gratuita de la página.",
         "help": "Vuelve a comprobar el HTML de esta página para detectar el problema indicado. Cuesta 0 créditos.",
         "fixed": "Corregido en la comprobación del {day}",

@@ -23,32 +23,38 @@ const states = (
 
 describe("workChecklist", () => {
   it("shows the first phase working as soon as the work runs, before Core reports a step", () => {
-    expect(states([], true)).toEqual(["working", "next", "next", "next"]);
+    expect(states([], true)).toEqual(["working", "next", "next"]);
   });
 
-  it("moves on to the next phase once the first is done and nothing has started yet", () => {
+  it("keeps reviewing brand and channels working until strategy writing starts", () => {
     expect(states([step("other", "done")], true)).toEqual([
-      "done",
       "working",
       "next",
       "next",
     ]);
     expect(
       states([step("other", "done")], true, EXAMPLE_PLANNING_PHASES),
-    ).toEqual(["done", "working", "next", "next"]);
+    ).toEqual(["working", "next", "next"]);
     expect(
       states([step("other", "done")], true, INITIAL_PLANNING_PHASES),
-    ).toEqual(["done", "working", "next", "next"]);
+    ).toEqual(["working", "next", "next"]);
   });
 
-  it("keeps the planning first phase done if accounts are checked again", () => {
+  it("keeps the planning first phase done once strategy writing starts even if other steps run later", () => {
     expect(
-      states([step("other", "done"), step("other", "running")], true),
-    ).toEqual(["done", "working", "next", "next"]);
+      states(
+        [
+          step("other", "done"),
+          step("strategy", "running"),
+          step("other", "running"),
+        ],
+        true,
+      ),
+    ).toEqual(["done", "working", "next"]);
   });
 
   it("keeps everything next while nothing runs", () => {
-    expect(states([], false)).toEqual(["next", "next", "next", "next"]);
+    expect(states([], false)).toEqual(["next", "next", "next"]);
   });
 
   it("follows a running step when Core reports one", () => {
@@ -56,28 +62,24 @@ describe("workChecklist", () => {
       "done",
       "working",
       "next",
-      "next",
     ]);
   });
 
-  it("defines four clear phases for initial, full-month, and example-only strategy waits", () => {
+  it("defines three paced phases for initial, full-month, and example-only strategy waits", () => {
     expect(INITIAL_PLANNING_PHASES.map((phase) => phase.label)).toEqual([
-      "Reviewing your channels",
-      "Mapping your positioning and topics",
-      "Writing your posts",
-      "Checking the strategy against your brand",
+      "Reviewing your brand and channels",
+      "Writing your strategy and example posts",
+      "Final checks against your brand",
     ]);
     expect(PLANNING_PHASES.map((phase) => phase.label)).toEqual([
-      "Reviewing your channels",
-      "Mapping your positioning and topics",
-      "Planning four weeks, day by day",
-      "Checking the strategy against your brand",
+      "Reviewing your brand and channels",
+      "Writing your four-week strategy",
+      "Final checks against your brand",
     ]);
     expect(EXAMPLE_PLANNING_PHASES.map((phase) => phase.label)).toEqual([
-      "Reviewing your channels",
-      "Mapping your positioning and topics",
-      "Writing example posts",
-      "Checking the strategy against your brand",
+      "Reviewing your brand and channels",
+      "Writing your strategy and example posts",
+      "Final checks against your brand",
     ]);
   });
 

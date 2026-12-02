@@ -2,7 +2,7 @@ import { globSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "@typescript/typescript6";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import router from "@/routes/v1/index";
 
 const core = fileURLToPath(new URL("../..", import.meta.url));
@@ -120,7 +120,7 @@ const callers = [
   ],
 ] as const;
 
-function program(extra?: string) {
+function program(extra?: string, oldProgram?: ts.Program) {
   const configPath = resolve(core, "tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   const { options } = ts.parseJsonConfigFileContent(
@@ -133,6 +133,12 @@ function program(extra?: string) {
   );
   const roots = sources.sort().map((file) => resolve(core, file));
   const host = ts.createCompilerHost(options);
+  if (oldProgram) {
+    // Hand back the base program's parsed files so only the probe is parsed.
+    const read = host.getSourceFile.bind(host);
+    host.getSourceFile = (name, ...args) =>
+      oldProgram.getSourceFile(name) ?? read(name, ...args);
+  }
   if (extra) {
     const path = resolve(core, "src/job-network-probe.ts");
     const original = host.getSourceFile.bind(host);
@@ -147,7 +153,7 @@ function program(extra?: string) {
         : original(name, ...args);
     roots.push(path);
   }
-  return ts.createProgram(roots, options, host);
+  return ts.createProgram(roots, options, host, oldProgram);
 }
 
 function discover(sourceProgram: ts.Program) {
@@ -310,41 +316,60 @@ function discover(sourceProgram: ts.Program) {
   return found;
 }
 
-describe("Job response producer contract", () => {
-  it("classifies every compiler-resolved mapper call, alias and callback by its owning scope", () => {
-    const found = discover(program());
-    const expected = callers.map(
-      ([path, mapper, scope, _schema, _proof, owner, input]) => ({
-        path,
-        mapper,
-        scope,
-        owner,
-        input,
-      }),
-    );
-    const sort = (items: typeof found) =>
-      items.map((item) => JSON.stringify(item)).sort();
-    expect(sort(found)).toEqual(sort(expected));
-    for (const [, , , schema, proof] of callers) {
-      expect(["Job", "JobSummary"]).toContain(schema);
-      expect(proof.endsWith(".test.ts")).toBe(true);
-    }
-  }, 30_000);
+// One compile: 4 s here, about 24 s on a loaded CI runner (6x, from the 64 s failing runs); limit is three times that.
+const compileLimit = 75_000;
 
-  it("requires classification for an imported alias used as an array callback", () => {
-    const found = discover(
-      program(`import { flattenJob as renamed } from "./types/job";
-export function extra(rows: Parameters<typeof renamed>[0][]) { return rows.map(renamed); }`),
-    );
-    expect(found).toContainEqual({
-      path: "job-network-probe.ts",
-      mapper: "flattenJob",
-      scope: "unclassified callback",
-      owner: "extra",
-      input: "callback",
-    });
-    expect(found.length).toBe(callers.length + 1);
-  }, 30_000);
+describe("Job response producer contract", () => {
+  let base: ts.Program;
+  beforeAll(() => {
+    base = program();
+  }, compileLimit);
+
+  it(
+    "classifies every compiler-resolved mapper call, alias and callback by its owning scope",
+    () => {
+      const found = discover(base);
+      const expected = callers.map(
+        ([path, mapper, scope, _schema, _proof, owner, input]) => ({
+          path,
+          mapper,
+          scope,
+          owner,
+          input,
+        }),
+      );
+      const sort = (items: typeof found) =>
+        items.map((item) => JSON.stringify(item)).sort();
+      expect(sort(found)).toEqual(sort(expected));
+      for (const [, , , schema, proof] of callers) {
+        expect(["Job", "JobSummary"]).toContain(schema);
+        expect(proof.endsWith(".test.ts")).toBe(true);
+      }
+    },
+    compileLimit,
+  );
+
+  it(
+    "requires classification for an imported alias used as an array callback",
+    () => {
+      const found = discover(
+        program(
+          `import { flattenJob as renamed } from "./types/job";
+export function extra(rows: Parameters<typeof renamed>[0][]) { return rows.map(renamed); }`,
+          base,
+        ),
+      );
+      expect(found).toContainEqual({
+        path: "job-network-probe.ts",
+        mapper: "flattenJob",
+        scope: "unclassified callback",
+        owner: "extra",
+        input: "callback",
+      });
+      expect(found.length).toBe(callers.length + 1);
+    },
+    compileLimit,
+  );
 
   it("reconciles all mounted Job DTO operations with the reviewed response table", () => {
     const document = router.getOpenAPI31Document({
