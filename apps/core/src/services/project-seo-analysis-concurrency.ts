@@ -198,6 +198,11 @@ export async function reviveSeoAnalysisOfReopenedTask(
   tx: Prisma.TransactionClient,
   taskId: string,
 ): Promise<void> {
+  // A Serializable reopen whose snapshot predates the ended-Task sweep fails here with 40001 and retries.
+  await tx.$queryRaw`
+    SELECT id FROM ${sharedTable("project_seo_analysis")} WHERE "taskId" = ${taskId} AND status = 'requested'
+    FOR NO KEY UPDATE
+  `;
   await tx.projectSeoAnalysis.updateMany({
     where: {
       taskId,

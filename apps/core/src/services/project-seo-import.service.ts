@@ -558,20 +558,16 @@ export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
   if (taskIds.length === 0) return 0;
   // The Task row is locked and its status read again at write time: a Task reopened since does not fail its check.
   // Task and analysis rows another writer holds are skipped until the next run, so this sweep never waits on
-  // them and cannot deadlock with archive, reopen or import, whatever order they lock in. The no-op write (as
-  // `touchTaskRow`) makes a Serializable reopen whose snapshot predates this sweep retry, so it revives the check.
+  // them and cannot deadlock with archive, reopen or import, whatever order they lock in. It writes no Task row,
+  // so no Task trigger takes History locks. A reopen locks the analysis row, so an older snapshot retries.
   return prisma.$executeRaw`
     WITH ended AS MATERIALIZED (
       SELECT id FROM ${sharedTable("task")}
       WHERE id = ANY(${taskIds}::text[]) AND status::text IN ('FAILED', 'CANCELED')
       FOR UPDATE SKIP LOCKED
-    ), touched AS (
-      UPDATE ${sharedTable("task")} t SET "position" = t."position"
-      FROM ended WHERE t.id = ended.id
-      RETURNING t.id
     ), open AS MATERIALIZED (
       SELECT a.id FROM ${sharedTable("project_seo_analysis")} a
-      WHERE a.status = 'requested' AND a."taskId" IN (SELECT id FROM touched)
+      WHERE a.status = 'requested' AND a."taskId" IN (SELECT id FROM ended)
       FOR UPDATE OF a SKIP LOCKED
     )
     UPDATE ${sharedTable("project_seo_analysis")}

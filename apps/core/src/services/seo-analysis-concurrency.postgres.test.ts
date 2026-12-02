@@ -15,6 +15,7 @@ import { lockTaskRows } from "@/helpers/calendar-locks";
 import { SEO_REPORT_IMPORT_REJECTED } from "@/helpers/project-seo-public-report";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
 import { moveTask } from "@/helpers/task-subtask-move";
+import { applyUserRules } from "@/helpers/user-deletion-crossing-rules";
 import prisma from "@/lib/db/prisma";
 import {
   retriedTransaction,
@@ -765,6 +766,140 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
       }),
     ).toBe(0);
   });
+  it.each(["debit deletion", "account deletion"])(
+    "does not wait on a %s that holds Task History rows",
+    async (writer) => {
+      // Seeded Z, A, M: the old sweep wrote Z then A, and its History trigger locked them in that order.
+      const tasks = new Map<string, { id: string; analysisId: string }>();
+      for (const [name, status] of [
+        ["Z", "CANCELED"],
+        ["A", "FAILED"],
+        ["M", "COMPLETED"],
+      ] as const) {
+        const check = await requestProjectSeoAnalysis(actor, request());
+        const id = `seo-history-${name}-${randomUUID()}`;
+        await prisma.task.update({
+          where: { id: check.taskId! },
+          data: { id, status },
+        });
+        await prisma.projectSeoAnalysis.update({
+          where: { id: check.id },
+          data: { taskId: id },
+        });
+        tasks.set(name, { id, analysisId: check.id });
+      }
+      const payer = randomUUID();
+      // Account deletion removes the user first; its debits then go in `applyUserRules`.
+      if (writer === "account deletion")
+        await prisma.user.create({
+          data: {
+            id: payer,
+            name: "SEO History payer",
+            email: `${payer}@example.test`,
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+      // The writer's event triggers lock History A, M, Z in this order.
+      for (const name of ["A", "M", "Z"]) {
+        const taskId = tasks.get(name)!.id;
+        const eventId = randomUUID();
+        if (writer === "debit deletion") {
+          const debitId = randomUUID();
+          await prisma.$transaction([
+            prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+            prisma.$executeRaw`
+            INSERT INTO "Transaction" (id, amount, "updatedAt", "userId") VALUES (${debitId}, -1, now(), ${payer})
+          `,
+          ]);
+          await prisma.$executeRaw`
+          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", cents, "transactionId", network)
+          VALUES (${eventId}, now(), ${taskId}, 1, ${debitId}, 'mainnet')
+        `;
+          await prisma.$executeRaw`
+          INSERT INTO task_event_charge ("taskEventId", network, "transactionId") VALUES (${eventId}, 'mainnet', ${debitId})
+        `;
+        } else {
+          await prisma.$executeRaw`
+          INSERT INTO "taskEvent" (id, "updatedAt", "taskId", "userId", comment)
+          VALUES (${eventId}, now(), ${taskId}, ${payer}, 'Comment')
+        `;
+        }
+      }
+      const gateHeld = barrier(),
+        release = barrier(),
+        writing = barrier();
+      let gatePid = 0,
+        writerPid = 0;
+      const gate = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`
+          SELECT id FROM history WHERE kind = 'TASK' AND "entityId" = ${tasks.get("M")!.id} FOR NO KEY UPDATE
+        `;
+          [{ pid: gatePid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+          gateHeld.resolve();
+          await release.promise;
+        },
+        { timeout: 10_000 },
+      );
+      await gateHeld.promise;
+      const deletion = prisma.$transaction(
+        async (tx) => {
+          [{ pid: writerPid }] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+          writing.resolve();
+          if (writer === "debit deletion")
+            await applyUserRules(tx, payer, {
+              taskIds: [],
+              taskEventIds: [],
+              projectIds: [],
+              sokoBotIds: [],
+            });
+          else await tx.$executeRaw`DELETE FROM "user" WHERE id = ${payer}`;
+        },
+        { timeout: 10_000 },
+      );
+      let run: Awaited<ReturnType<typeof sweepWithoutWaitingOn>> | undefined;
+      try {
+        await writing.promise;
+        // The writer holds History A and waits for the gate on History M.
+        const until = performance.now() + 5_000;
+        let writerWaits = false;
+        while (!writerWaits && performance.now() < until) {
+          const [{ blocked }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+          SELECT ${gatePid}::int = ANY(pg_blocking_pids(${writerPid}::int)) AS blocked
+        `;
+          writerWaits = blocked;
+        }
+        expect(writerWaits).toBe(true);
+        run = await sweepWithoutWaitingOn(writerPid);
+      } finally {
+        release.resolve();
+        await gate;
+      }
+      const [swept, deleted] = await Promise.allSettled([run.sweep, deletion]);
+      await prisma.$executeRaw`DELETE FROM "Transaction" WHERE "userId" = ${payer}`;
+      await prisma.user.deleteMany({ where: { id: payer } });
+      expect(run.waiting).toBe(false);
+      expect(swept).toEqual({ status: "fulfilled", value: 2 });
+      expect(deleted).toMatchObject({ status: "fulfilled" });
+      expect(
+        await prisma.projectSeoAnalysis.count({
+          where: {
+            id: {
+              in: [tasks.get("A")!.analysisId, tasks.get("Z")!.analysisId],
+            },
+            status: "failed",
+          },
+        }),
+      ).toBe(2);
+    },
+    15_000,
+  );
   it("revives a check when a reopen read before the sweep failed it", async () => {
     const check = await requestProjectSeoAnalysis(actor, request());
     await prisma.task.update({

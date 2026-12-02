@@ -269,6 +269,8 @@ interface TaskEventRecord {
 interface TransactionMock {
   /** The charge's link (`linkTaskEventCharge`): the only raw statement. */
   $executeRaw?: ReturnType<typeof vi.fn>;
+  /** A reopen's lock on its SEO check row (`reviveSeoAnalysisOfReopenedTask`). */
+  $queryRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
     updateMany: ReturnType<typeof vi.fn>;
@@ -413,6 +415,7 @@ function enrichTaskEventRowForResponse(record: TaskEventRecord) {
 
 function mockTransaction(tx: TransactionMock) {
   tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
+  tx.$queryRaw ??= vi.fn().mockResolvedValue([]);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
