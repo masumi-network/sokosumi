@@ -391,8 +391,8 @@ export async function saveFileText(input: {
   const row = await findAuthorizedVersion(input);
   await input.authorizeWrite(row.objectKey);
   const mime = row.mimeType ?? "";
-  if (!mime.startsWith("text/")) {
-    throw unprocessableEntity("Only text files can be edited");
+  if (!mime.startsWith("text/") || !row.objectKey.startsWith("drive/")) {
+    throw unprocessableEntity("Only text files in Files can be edited");
   }
   const sizeBytes = Buffer.byteLength(input.text, "utf8");
   const key = {

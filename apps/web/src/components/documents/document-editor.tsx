@@ -4,6 +4,7 @@ import {
   defaultKeymap,
   history,
   historyKeymap,
+  indentMore,
   indentWithTab,
 } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -19,6 +20,7 @@ import { tags } from "@lezer/highlight";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
+import { AccessoryBar } from "./accessory-bar";
 import {
   documentTheme,
   livePreview,
@@ -381,6 +383,21 @@ export default function DocumentEditor(props: Props) {
           onPick={apply}
         />
       )}
+      <AccessoryBar
+        label={props.labels.accessory ?? ""}
+        names={{
+          heading: props.labels.tool_heading ?? "",
+          list: props.labels.slash_bullet ?? "",
+          task: props.labels.slash_task ?? "",
+          link: props.labels.tool_link ?? "",
+          indent: props.labels.tool_indent ?? "",
+        }}
+        onHeading={() => viewRef.current && linePrefix(viewRef.current, "## ")}
+        onList={() => viewRef.current && linePrefix(viewRef.current, "- ")}
+        onTask={() => viewRef.current && linePrefix(viewRef.current, "- [ ] ")}
+        onLink={() => viewRef.current && link(viewRef.current)}
+        onIndent={() => viewRef.current && indentMore(viewRef.current)}
+      />
       {bar && viewRef.current && !slash && (
         <SelectionToolbar
           x={bar.x}

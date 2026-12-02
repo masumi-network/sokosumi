@@ -11179,6 +11179,7 @@
         "tool_code": "Code",
         "tool_link": "Link",
         "tool_heading": "Heading",
+        "tool_indent": "Indent",
         "tool_quote": "Quote",
         "accessory": "Formatting"
       }

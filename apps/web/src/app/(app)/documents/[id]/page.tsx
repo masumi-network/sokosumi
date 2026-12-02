@@ -34,6 +34,7 @@ export default async function DocumentRoute({ params }: Props) {
       pathname={doc.resource.pathname}
       initialText={doc.text}
       initialEtag={doc.etag}
+      readOnly={doc.resource.sourceKind !== "DRIVE_UPLOAD"}
     />
   );
 }

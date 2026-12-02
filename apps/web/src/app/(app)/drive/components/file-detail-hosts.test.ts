@@ -90,7 +90,8 @@ describe("one component, two hosts", () => {
     // An <a href> keeps copy-link, middle-click and cmd-click working and
     // announces a link to a document. A button would have been less code and
     // would have removed the ability to share a file.
-    expect(row).toContain("href={`/drive/files/${item.id}`}");
+    // Markdown and text files link to their Document instead; the rest to the file page.
+    expect(row).toContain(": `/drive/files/${item.id}`");
     // And the modifier keys the reader pressed are honoured rather than eaten.
     for (const key of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
       expect(row, `${key} must fall through to real navigation`).toContain(key);

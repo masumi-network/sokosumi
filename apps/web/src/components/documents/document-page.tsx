@@ -50,6 +50,8 @@ interface Props {
   pathname: string | null;
   initialText: string;
   initialEtag: string;
+  /** Not a Files upload (a job output, say): the same page, no editor. */
+  readOnly?: boolean;
 }
 
 function download(name: string, type: string, body: string) {
@@ -72,7 +74,7 @@ export function DocumentPage(props: Props) {
 
   const [text, setText] = useState(props.initialText);
   const [etag, setEtag] = useState(props.initialEtag);
-  const [save, setSave] = useState<Save>("saved");
+  const [save, setSave] = useState<Save>(props.readOnly ? "readonly" : "saved");
   const [source, setSource] = useState(
     props.initialText.length > LARGE_FILE_CHARS,
   );

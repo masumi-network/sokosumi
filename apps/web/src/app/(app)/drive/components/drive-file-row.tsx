@@ -178,7 +178,7 @@ export function DriveFileRow({
             onFocus={isDocumentFile(item) ? prefetchDocumentEditor : undefined}
             className="focus-visible:ring-ring min-w-0 truncate text-sm leading-6 font-medium focus-visible:outline-none focus-visible:ring-2"
             onClick={(event) => {
-              if (!onOpen || isDocumentFile(item)) return;
+              if (!onOpen) return;
               // Anything the reader did to ask for a new tab or window is
               // theirs to keep.
               if (
