@@ -52365,9 +52365,10 @@
       "answer": {
         "first": {
           "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2028",
-            "message": "Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however more than 5000 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction."
+            "name": "Error",
+            "message": "The database transaction timed out. Please retry.",
+            "status": 409,
+            "kind": "concurrency_conflict"
           }
         },
         "second": {
@@ -54384,9 +54385,10 @@
       "answer": {
         "first": {
           "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2028",
-            "message": "Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however more than 5000 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction."
+            "name": "Error",
+            "message": "The database transaction timed out. Please retry.",
+            "status": 409,
+            "kind": "concurrency_conflict"
           }
         },
         "second": {
@@ -62857,9 +62859,10 @@
       "answer": {
         "first": {
           "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2028",
-            "message": "Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however more than 5000 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction."
+            "name": "Error",
+            "message": "The database transaction timed out. Please retry.",
+            "status": 409,
+            "kind": "concurrency_conflict"
           }
         },
         "second": {
@@ -64868,9 +64871,10 @@
       "answer": {
         "first": {
           "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2028",
-            "message": "Transaction API error: A commit cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however more than 5000 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction."
+            "name": "Error",
+            "message": "The database transaction timed out. Please retry.",
+            "status": 409,
+            "kind": "concurrency_conflict"
           }
         },
         "second": {

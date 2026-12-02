@@ -92,7 +92,11 @@ describe("readAdminSeoAlerts", () => {
     id: string,
     hoursAgo: number,
     severity: "critical" | "warning" = "critical",
-  ) => ({ id, taskId: null, severity, at: at(hoursAgo) });
+  ) => ({
+    severity,
+    at: at(hoursAgo),
+    runs: [{ id, taskId: null as string | null, severity, at: at(hoursAgo) }],
+  });
   /** Serves the rows 25 to a page, as the list does, and records the pages asked for. */
   const pagesOf = (rows: ReturnType<typeof row>[]) => {
     const asked: number[] = [];
@@ -144,6 +148,32 @@ describe("readAdminSeoAlerts", () => {
     expect((await readAdminSeoAlerts(readPage, NOW)).capped).toBe(false);
   });
 
+  it("reads every new critical run of one audit, also behind a newer run", async () => {
+    const run = (
+      id: string,
+      hoursAgo: number,
+      severity: "critical" | "warning",
+    ) => ({
+      id,
+      taskId: `task-${id}`,
+      severity,
+      at: at(hoursAgo),
+    });
+    const audit = {
+      severity: "critical" as const,
+      at: at(1),
+      runs: [
+        run("newest", 1, "warning"),
+        run("older", 2, "critical"),
+        run("oldest", 30, "critical"),
+      ],
+    };
+    const { readPage } = pagesOf([audit]);
+    const result = await readAdminSeoAlerts(readPage, NOW);
+    expect(result.alerts.map((alert) => alert.taskId)).toEqual(["task-older"]);
+    expect(result).toMatchObject({ critical: 1, old: 0 });
+  });
+
   it("skips and counts a critical alert older than 24 hours", async () => {
     const { readPage } = pagesOf([row("new", 23), row("old", 25)]);
     const result = await readAdminSeoAlerts(readPage, NOW);
@@ -166,5 +196,20 @@ describe("readAdminSeoAlerts", () => {
       (await readAdminSeoAlerts(warning.readPage, NOW)).alerts,
     ).toHaveLength(24);
     expect(warning.asked).toEqual([1]);
+  });
+
+  it("does not read a second page when the last alert is fresh only from a warning run", async () => {
+    const stale = {
+      severity: "critical" as const,
+      at: at(1),
+      runs: [
+        { id: "w", taskId: null, severity: "warning" as const, at: at(1) },
+        { id: "c", taskId: null, severity: "critical" as const, at: at(30) },
+      ],
+    };
+    const { asked, readPage } = pagesOf([...rows(24), stale, ...rows(5, 30)]);
+    const result = await readAdminSeoAlerts(readPage, NOW);
+    expect(asked).toEqual([1]);
+    expect(result.alerts).toHaveLength(24);
   });
 });

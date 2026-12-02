@@ -2,6 +2,8 @@ import { Prisma } from "@sokosumi/database";
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
+
 import {
   CONCURRENCY_CONFLICT_KIND,
   retriedTransaction,
@@ -158,5 +160,61 @@ describe("serializableTransaction", () => {
     await expect(
       serializableTransaction(vi.fn(), "Conflict message"),
     ).rejects.toBe(error);
+  });
+
+  it.each(["query", "commit"])(
+    "maps an expired %s to a retryable 409 after one attempt",
+    async (operation) => {
+      expectCoreLog("warn", "Serializable database transaction expired");
+      prismaTransactionMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            `Transaction API error: A ${operation} cannot be executed on an expired transaction.`,
+          ),
+          { code: "P2028" },
+        ),
+      );
+
+      await expect(
+        serializableTransaction(vi.fn(), "Resource changed. Please retry."),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: "The database transaction timed out. Please retry.",
+        cause: { kind: CONCURRENCY_CONFLICT_KIND },
+      });
+      expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("rethrows expiry unchanged when the caller supplied timing", async () => {
+    const error = Object.assign(
+      new Error(
+        "Transaction API error: A commit cannot be executed on an expired transaction.",
+      ),
+      { code: "P2028" },
+    );
+    prismaTransactionMock.mockRejectedValueOnce(error);
+
+    await expect(
+      serializableTransaction(vi.fn(), "Conflict message", {
+        maxWait: 10_000,
+        timeout: 30_000,
+      }),
+    ).rejects.toBe(error);
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["P2028", "Unable to start a transaction in the given time."],
+    ["P2028", "A commit cannot be executed on a committed transaction."],
+    ["P2010", "A query cannot be executed on an expired transaction."],
+  ])("rethrows %s %s unchanged", async (code, message) => {
+    const error = Object.assign(new Error(message), { code });
+    prismaTransactionMock.mockRejectedValueOnce(error);
+
+    await expect(
+      serializableTransaction(vi.fn(), "Conflict message"),
+    ).rejects.toBe(error);
+    expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,6 +13,8 @@ import networksRouter from "./networks/index.js";
 import organizationsRouter from "./organizations/index.js";
 import searchRouter from "./search/index.js";
 import mountSeoActionImpact from "./seo-action-impact/get.js";
+import mountReopenSeoAlert from "./seo-alerts/[id]/handled/delete.js";
+import mountMarkSeoAlertHandled from "./seo-alerts/[id]/handled/put.js";
 import mountSeoAlerts from "./seo-alerts/get.js";
 import mountSeoImpact from "./seo-impact/get.js";
 import sokoBotsRouter from "./soko-bots/index.js";
@@ -41,6 +43,8 @@ const app = new OpenAPIHonoWithAuth({
 
 app.use("*", requireAdmin);
 mountSeoAlerts(app);
+mountMarkSeoAlertHandled(app);
+mountReopenSeoAlert(app);
 mountSeoActionImpact(app);
 mountSeoImpact(app);
 app.route("/agents", agentsRouter);

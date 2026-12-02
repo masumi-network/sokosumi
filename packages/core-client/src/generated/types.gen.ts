@@ -45,6 +45,8 @@ export type AdminSeoAlerts = {
     critical: number;
     warning: number;
     info: number;
+    handled: number;
+    reopened: number;
     pageSize: number;
     failurePercent: number;
     importGraceMinutes: number;
@@ -56,6 +58,11 @@ export type AdminSeoAlerts = {
         auditId: string | null;
         projectId: string | null;
         workspaceId: string | null;
+        workspaceName: string | null;
+        workspaceOrganizationSlug: string | null;
+        workspaceUserId: string | null;
+        auditName: string | null;
+        siteUrl: string | null;
         at: Date;
         status: 'inProgress' | 'receiptsPending' | 'needsCredits' | 'retrying' | 'settled' | 'closed' | 'abandoned' | 'unverified';
         approvedMaxCredits: number | null;
@@ -97,24 +104,64 @@ export type AdminSeoAlerts = {
         workspaceId: string | null;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
         userId: string;
+        userName: string | null;
+        userEmail: string | null;
         provider: 'ga4' | 'search_console';
         status: 'NEEDS_RECONNECT' | 'DISCONNECTED';
         at: Date;
+        auditCount: number;
     }>;
     items: Array<{
         id: string;
         workspaceId: string | null;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
         auditId: string | null;
         projectId: string | null;
         taskId: string | null;
         at: Date;
         severity: 'critical' | 'warning' | 'info';
         reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        runId: string;
+        runs: Array<{
+            id: string;
+            taskId: string | null;
+            at: Date;
+            severity: 'critical' | 'warning' | 'info';
+            reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        }>;
+        handled: {
+            at: Date;
+            byName: string | null;
+            note: string | null;
+        } | null;
+        reopened: {
+            at: Date;
+            byName: string | null;
+            note: string | null;
+            cause: 'newRun' | 'newReason' | 'newEvent';
+        } | null;
         failedPages: number;
         attemptedPages: number;
+        auditName: string | null;
+        siteUrl: string | null;
+        requesterId: string | null;
+        requesterName: string | null;
+        requesterEmail: string | null;
+        kind: 'full' | 'light';
+        startedAt: Date;
+        taskName: string | null;
+        taskStatus: string | null;
+        failureReason: string | null;
+        workerMessage: string | null;
+        failedPageUrls: Array<string>;
+        searchConsole: {
+            status: string;
+            since: Date;
+        } | null;
     }>;
 };
 
@@ -168,7 +215,11 @@ export type AdminSeoActionImpact = {
         workspaceId: string;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
+        auditName: string | null;
+        siteUrl: string | null;
         userId: string;
+        userName: string | null;
         actions: Array<{
             id: string;
             pageUrl: string;
@@ -666,7 +717,16 @@ export type AdminCmoSpend = {
         ownerEmail: string;
         turns: number;
         totalUsd: number;
+        llmUsd: number;
         overheadUsd: number;
+        picturesCredits: number;
+        picturesUsd: number;
+        shortVideosCredits: number;
+        shortVideosUsd: number;
+        talkingVideosCredits: number;
+        talkingVideosUsd: number;
+        mediaCredits: number;
+        mediaUsd: number;
         imagesCredits: number;
         chargedCredits: number;
         bySource: Array<{
@@ -20983,6 +21043,10 @@ export type ListAdminSeoAlertsData = {
         view?: 'counts' | 'connections' | 'billing';
         period?: '7' | '30' | '90' | 'all';
         page?: number;
+        severity?: 'critical' | 'warning' | 'info';
+        sort?: 'at' | 'severity' | 'customer' | 'pages' | 'status' | 'provider' | 'charged' | 'cost';
+        order?: 'asc' | 'desc';
+        state?: 'open' | 'handled' | 'reopened';
     };
     url: '/admin/seo-alerts';
 };
@@ -21037,6 +21101,200 @@ export type ListAdminSeoAlertsResponses = {
 };
 
 export type ListAdminSeoAlertsResponse = ListAdminSeoAlertsResponses[keyof ListAdminSeoAlertsResponses];
+
+export type ReopenAdminSeoAlertData = {
+    body?: never;
+    path: {
+        /**
+         * Alert id: the audit id, or the analysis id of a Project-only run
+         */
+        id: string;
+    };
+    query: {
+        seenAt: Date;
+    };
+    url: '/admin/seo-alerts/{id}/handled';
+};
+
+export type ReopenAdminSeoAlertErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the alert handling changed after the page loaded
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReopenAdminSeoAlertError = ReopenAdminSeoAlertErrors[keyof ReopenAdminSeoAlertErrors];
+
+export type ReopenAdminSeoAlertResponses = {
+    /**
+     * Alert is open
+     */
+    204: void;
+};
+
+export type ReopenAdminSeoAlertResponse = ReopenAdminSeoAlertResponses[keyof ReopenAdminSeoAlertResponses];
+
+export type MarkAdminSeoAlertHandledData = {
+    body: {
+        runId: string;
+        reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        note?: string | null;
+        seenAt?: Date | null;
+    };
+    path: {
+        /**
+         * Alert id: the audit id, or the analysis id of a Project-only run
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/handled';
+};
+
+export type MarkAdminSeoAlertHandledErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - the run is not part of this alert
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the alert handling changed after the page loaded
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type MarkAdminSeoAlertHandledError = MarkAdminSeoAlertHandledErrors[keyof MarkAdminSeoAlertHandledErrors];
+
+export type MarkAdminSeoAlertHandledResponses = {
+    /**
+     * Alert marked handled
+     */
+    204: void;
+};
+
+export type MarkAdminSeoAlertHandledResponse = MarkAdminSeoAlertHandledResponses[keyof MarkAdminSeoAlertHandledResponses];
 
 export type ListAdminSeoActionImpactData = {
     body?: never;

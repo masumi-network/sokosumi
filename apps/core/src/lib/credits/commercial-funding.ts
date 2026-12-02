@@ -66,15 +66,46 @@ export function turnCharges(scope: NetworkScope, sokoBotId: string) {
 }
 
 // A quote only counts once it was charged, in the period it was charged.
-export function projectImageCharges(
+export function projectMediaCharges(
   scope: NetworkScope,
   projects: string[],
   since: Date,
 ) {
   return scope.sharedDb.$queryRaw<
-    { projectId: string; cents: bigint | null }[]
+    {
+      projectId: string;
+      picturesCents: bigint;
+      shortVideosCents: bigint;
+      talkingVideosCents: bigint;
+    }[]
   >`
-      SELECT j."projectId", SUM(COALESCE(j."chargedCents", 0)) AS cents
+      SELECT
+        j."projectId",
+        COALESCE(SUM(
+          CASE WHEN j.kind IN ('GENERATE', 'EDIT')
+            THEN COALESCE(j."chargedCents", 0)
+            ELSE 0
+          END
+        ), 0)::bigint AS "picturesCents",
+        COALESCE(SUM(
+          CASE
+            WHEN j.kind IN ('TEXT_TO_VIDEO', 'IMAGE_TO_VIDEO')
+              OR (
+                j.kind = 'TALKING_VIDEO'
+                AND NULLIF(BTRIM(COALESCE(j.settings->>'format', '')), '') IS NOT NULL
+              )
+              THEN COALESCE(j."chargedCents", 0)
+            ELSE 0
+          END
+        ), 0)::bigint AS "shortVideosCents",
+        COALESCE(SUM(
+          CASE
+            WHEN j.kind = 'TALKING_VIDEO'
+              AND NULLIF(BTRIM(COALESCE(j.settings->>'format', '')), '') IS NULL
+              THEN COALESCE(j."chargedCents", 0)
+            ELSE 0
+          END
+        ), 0)::bigint AS "talkingVideosCents"
       FROM ${sharedTable("project_image_job")} j
       JOIN ${scope.networkTable("Transaction")} t ON t.id = j."transactionId"
       WHERE j."projectId" = ANY(${projects}::uuid[]) AND t."createdAt" >= ${since}
