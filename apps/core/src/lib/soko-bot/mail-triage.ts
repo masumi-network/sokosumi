@@ -282,7 +282,7 @@ export async function triageMail(input: {
       })),
     },
   });
-  return { mail, failed, log };
+  return { mail, failed, costUsd, log };
 }
 
 /**

@@ -241,9 +241,10 @@ describe("triageMail", () => {
       answers: { mail0: choice(0.03, 0.12, 0.85) },
       providerMetadata: { gateway: { cost: "0.0004" } },
     });
-    await triage([
+    const { costUsd } = await triage([
       mail("a", "Secret subject", "Ana <ana@x.com>", ["CATEGORY_PROMOTIONS"]),
     ]);
+    expect(costUsd).toBe(0.0004);
     const logged = logSetMock.mock.calls[0][0];
     expect(logged).toEqual({
       sokoBot: { id: "bot-1" },
@@ -341,8 +342,32 @@ describe("triageMail", () => {
   });
 
   it("asks nothing for an empty inbox", async () => {
-    expect((await triage([])).mail).toEqual([]);
+    const result = await triage([]);
+    expect(result.mail).toEqual([]);
+    expect(result.costUsd).toBe(0);
     expect(evaluateMock).not.toHaveBeenCalled();
+  });
+
+  it("sums Jev triage and rule-check gateway costs across batches", async () => {
+    memoryMock.mockResolvedValue({
+      markdown: "# Soko Bot memory\n\n## Decisions\n\n- Save invoices.\n",
+    });
+    evaluateMock.mockImplementation(async ({ questions }) => ({
+      answers: Object.fromEntries(
+        Object.keys(questions).map((key) => [
+          key,
+          key.startsWith("rule")
+            ? { type: "boolean", probability: 0.9 }
+            : choice(0, 0, 1),
+        ]),
+      ),
+      providerMetadata: {
+        gateway: { cost: "rule0" in questions ? "0.0003" : "0.0007" },
+      },
+    }));
+    const inbox = Array.from({ length: 26 }, (_, i) => mail(`m${i}`, "Hi"));
+    const result = await triage(inbox);
+    expect(result.costUsd).toBeCloseTo(0.002, 10);
   });
 });
 

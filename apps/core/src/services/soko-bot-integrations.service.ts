@@ -346,6 +346,43 @@ function normaliseEvent(
       str(pick(pick(raw, "onlineMeeting"), "joinUrl")) ||
       null,
     ...eventKind(raw),
+    ...eventPrivacyAndStatus(raw),
+  };
+}
+
+function eventPrivacyAndStatus(
+  raw: unknown,
+): Pick<SokoBotCalendarEvent, "visibility" | "status" | "declined"> {
+  const visibility =
+    str(pick(raw, "visibility", "sensitivity"))
+      .trim()
+      .toLowerCase() || null;
+  const rawStatus = str(pick(raw, "status")).trim().toLowerCase();
+  const isCancelled =
+    pick(raw, "isCancelled") === true ||
+    rawStatus === "cancelled" ||
+    rawStatus === "canceled";
+  const status = isCancelled ? "cancelled" : rawStatus || null;
+  const topResponse = (
+    str(pick(pick(raw, "responseStatus"), "response")) ||
+    str(pick(raw, "responseStatus"))
+  )
+    .trim()
+    .toLowerCase();
+  const selfAttendeeDeclined = asList(pick(raw, "attendees")).some(
+    (entry) =>
+      pick(entry, "self") === true &&
+      (str(pick(entry, "responseStatus")).trim().toLowerCase() === "declined" ||
+        str(pick(pick(entry, "status"), "response"))
+          .trim()
+          .toLowerCase() === "declined"),
+  );
+  const declined =
+    isCancelled || topResponse === "declined" || selfAttendeeDeclined;
+  return {
+    ...(visibility ? { visibility } : {}),
+    ...(status ? { status } : {}),
+    ...(declined ? { declined: true } : {}),
   };
 }
 

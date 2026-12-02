@@ -148,6 +148,50 @@ describe("stand-up text", () => {
   it("posts nothing for an agent with nothing done, due or blocked", () => {
     expect(recordIsEmpty(emptyRecord(soko.agent))).toBe(true);
     expect(recordIsEmpty(soko)).toBe(false);
+    expect(
+      recordIsEmpty({
+        ...emptyRecord(soko.agent),
+        ownerCalls: ["10:00 Partner call with Acme on pilot rollout"],
+      }),
+    ).toBe(false);
+    expect(
+      recordIsEmpty({
+        ...emptyRecord(soko.agent),
+        ownerEmails: ["following up on Q4 launch deck"],
+      }),
+    ).toBe(false);
+    expect(
+      recordIsEmpty({
+        ...emptyRecord(soko.agent),
+        ownerActive: ["Finalize onboarding checklist"],
+      }),
+    ).toBe(false);
+    expect(
+      recordIsEmpty({
+        ...emptyRecord(soko.agent),
+        ownerFinished: ["Published Q4 pricing sheet"],
+      }),
+    ).toBe(false);
+  });
+
+  it("includes owner calls, finished/active tasks, and email follow-ups first in fallback messages", () => {
+    const text = botFallbackMessage({
+      ...emptyRecord(soko.agent),
+      ownerCalls: ["10:00 Partner call with Acme on pilot rollout"],
+      ownerFinished: ["Published Q4 pricing sheet"],
+      ownerActive: ["Review onboarding checklist"],
+      ownerEmails: ["following up on Q4 launch deck"],
+      counts: ["1 file saved"],
+    });
+    expect(text).toBe(
+      [
+        "Robin Keller's calls today: 10:00 Partner call with Acme on pilot rollout.",
+        "Robin Keller finished: Published Q4 pricing sheet.",
+        "Robin Keller is working on: Review onboarding checklist.",
+        "Robin Keller's email follow-ups: following up on Q4 launch deck.",
+        "Since the last stand-up: 1 file saved.",
+      ].join("\n"),
+    );
   });
 
   it("keeps the week's words: counts for bots, quoted names for Coworkers", () => {

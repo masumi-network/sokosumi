@@ -651,7 +651,17 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           let target: Client | undefined,
             seen = 0,
             fired = false,
-            atFailure: unknown;
+            atFailure: unknown,
+            sampled: Promise<void> | undefined;
+          const captureAtFailure = () =>
+            (sampled ??= db
+              .query(
+                `SELECT outcome,"jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
+                [call.key.turnId, call.key.toolCallId],
+              )
+              .then((rows) => {
+                atFailure = rows.rows[0];
+              }));
           const spy = vi
             .spyOn(Client.prototype, "query")
             .mockImplementation(function (this: Client, ...args: unknown[]) {
@@ -664,6 +674,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                   : (args[0] as { text: string }).text;
               if (this === db) return execute.apply(this, args);
               if (
+                !fired &&
                 sql === "BEGIN" &&
                 (writer !== "W1" ||
                   vi.mocked(ssrfSafeFetch).mock.calls.length > 0)
@@ -673,6 +684,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               if (this !== target || sql === "BEGIN") return result;
               if (sql === "ROLLBACK" || sql === "COMMIT") {
                 target = undefined;
+                if (sql === "ROLLBACK" && fired && writer === "W1") {
+                  // Hold ROLLBACK until the failure-time read finishes so
+                  // overlapping include queries cannot unwind into
+                  // applyDecision's catch and mark the row ambiguous first.
+                  return result.then(async (value) => {
+                    await captureAtFailure();
+                    return value;
+                  });
+                }
                 return result;
               }
               if (++seen === fault) {
@@ -680,12 +700,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 return result
                   .then(() => execute.call(this, "SELECT 1 / 0"))
                   .catch(async (error: unknown) => {
-                    atFailure = (
-                      await db.query(
-                        `SELECT outcome,"jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
-                        [call.key.turnId, call.key.toolCallId],
-                      )
-                    ).rows[0];
+                    if (writer === "W1") await captureAtFailure();
                     throw error;
                   });
               }

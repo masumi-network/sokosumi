@@ -74,6 +74,16 @@ export interface AgentRecord {
   waiting: StandupWait[];
   /** Coworkers working on Tasks this bot handed out or its person owns. */
   coworkers: CoworkerWork[];
+  /** Sanitized work calls/meetings on the owner's calendar today (#Stand-up only). */
+  ownerCalls: string[];
+  /** Sanitized work email follow-ups for the owner (#Stand-up only). */
+  ownerEmails: string[];
+  /** Public Tasks assigned to the owner that are currently active. */
+  ownerActive: string[];
+  /** Public Tasks the owner finished since the last stand-up. */
+  ownerFinished: string[];
+  /** Sanitized topics from today's calls/emails where teammates or Coworkers could help. */
+  ownerNeeds: string[];
 }
 
 export interface StandupMatch {
@@ -93,6 +103,11 @@ export function emptyRecord(agent: StandupAgent): AgentRecord {
     open: [],
     waiting: [],
     coworkers: [],
+    ownerCalls: [],
+    ownerEmails: [],
+    ownerActive: [],
+    ownerFinished: [],
+    ownerNeeds: [],
   };
 }
 
@@ -104,7 +119,11 @@ export function recordIsEmpty(record: AgentRecord): boolean {
     record.working.length === 0 &&
     record.open.length === 0 &&
     record.waiting.length === 0 &&
-    record.coworkers.length === 0
+    record.coworkers.length === 0 &&
+    record.ownerCalls.length === 0 &&
+    record.ownerEmails.length === 0 &&
+    record.ownerActive.length === 0 &&
+    record.ownerFinished.length === 0
   );
 }
 
@@ -191,7 +210,44 @@ function waitLines(waiting: StandupWait[], short: (task: string) => string) {
 /** A bot's message when its own words cannot be shown: the record, in the first person. */
 export function botFallbackMessage(record: AgentRecord): string {
   const did = [...record.counts];
+  const owner = record.agent.ownerName;
   const lines = [
+    ...(record.ownerCalls.length
+      ? [
+          sentence(
+            owner ? `${owner}'s calls today: ` : "Calls today: ",
+            record.ownerCalls,
+            4,
+          ),
+        ]
+      : []),
+    ...(record.ownerFinished.length
+      ? [
+          sentence(
+            owner ? `${owner} finished: ` : "Finished: ",
+            record.ownerFinished,
+            4,
+          ),
+        ]
+      : []),
+    ...(record.ownerActive.length
+      ? [
+          sentence(
+            owner ? `${owner} is working on: ` : "Working on: ",
+            record.ownerActive,
+            4,
+          ),
+        ]
+      : []),
+    ...(record.ownerEmails.length
+      ? [
+          sentence(
+            owner ? `${owner}'s email follow-ups: ` : "Email follow-ups: ",
+            record.ownerEmails,
+            4,
+          ),
+        ]
+      : []),
     ...(did.length ? [sentence(`Since the last stand-up: `, did, 4)] : []),
     ...(record.working.length
       ? [sentence(`Handed out, still running: `, record.working)]
