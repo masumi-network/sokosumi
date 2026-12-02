@@ -11,4 +11,4 @@
 - Each connection returns to CMO, in one go.
 - Launch is clear about what's still missing and why.
 - Right after Launch: the month starts being made, the first competitor check and SEO audit start.
-- From cmo-v22, right after payment: "Cuso is planning your month" on the Launch success screen, Today, in chat, and in a collapsible live progress panel across app pages (collapsed to a compact pill on arrival, expandable with one tap) while Cuso plans and makes the month, with an active working pose in the sidebar. Never a dead state: a failed plan is retried and we are alerted.
+- From cmo-v22, right after payment: Launch shows "Planning your month, topic by topic" with the plan's stage stepper and floor; Today opens with the full live creation card inside "This month" and calm "Being planned" / "Generating…" labels on upcoming empty days of "This week"; Calendar shows the live creation banner at the top; other app pages keep the collapsible top-right progress pill (collapsed by default so it never duplicates the inline banners on Today and Calendar), with an active working pose in the sidebar. Never a dead state: a failed plan is retried and we are alerted.

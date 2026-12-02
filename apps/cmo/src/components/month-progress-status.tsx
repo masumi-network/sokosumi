@@ -95,7 +95,34 @@ function ProgressTrack({ progress }: { progress: LiveMonthGeneration }) {
 }
 
 /**
- * Inline live generation status box shown on the Launch success page while
+ * Shared live progress body (header, stage stepper, progress bar, and detail)
+ * rendered inside Launch, Today, and Calendar.
+ */
+export function MonthProgressContent({
+  progress,
+}: {
+  progress: LiveMonthGeneration;
+}) {
+  return (
+    <div className="live-gen-body">
+      <div className="live-gen-head">
+        <span className="live-gen-title">
+          <span className="live-gen-dot" aria-hidden="true" />
+          <b>{progress.title}</b>
+        </span>
+        {progress.countLabel ? (
+          <span className="live-gen-count num">{progress.countLabel}</span>
+        ) : null}
+      </div>
+      <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
+      <ProgressTrack progress={progress} />
+      <p className="note live-gen-detail">{progress.detail}</p>
+    </div>
+  );
+}
+
+/**
+ * Inline live generation status card shown on Launch success and Calendar while
  * Cuso plans or makes the month.
  */
 export function MonthProgressBox({
@@ -105,18 +132,7 @@ export function MonthProgressBox({
 }) {
   return (
     <div className="card live-gen-inline" role="status">
-      <div className="live-gen-head">
-        <span className="live-gen-title">
-          <span className="live-gen-dot" aria-hidden="true" />
-          <b>{progress.title}</b>
-        </span>
-        {progress.countLabel ? (
-          <span className="ob-small muted num">{progress.countLabel}</span>
-        ) : null}
-      </div>
-      <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
-      <ProgressTrack progress={progress} />
-      <p className="ob-small muted">{progress.detail}</p>
+      <MonthProgressContent progress={progress} />
     </div>
   );
 }
