@@ -28,6 +28,10 @@ export const seoAuditSummarySchema = z
       description:
         "A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.",
     }),
+    activeCheckNeedsAttention: z.boolean().openapi({
+      description:
+        "A check that holds the slot waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.",
+    }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })

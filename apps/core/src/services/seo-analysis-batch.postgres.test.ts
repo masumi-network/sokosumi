@@ -881,6 +881,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     expect(await listed()).toMatchObject({
       lastCheck: { status: "completed" },
       hasActiveCheck: true,
+      activeCheckNeedsAttention: false,
     });
     await prisma.task.update({
       where: { id: running.taskId! },
@@ -1314,7 +1315,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
       (await listSeoAudits(actor, {})).audits.find(
         (audit) => audit.id === auditId,
       ),
-    ).toMatchObject({ hasActiveCheck: true });
+    ).toMatchObject({ hasActiveCheck: true, activeCheckNeedsAttention: true });
     const refused = await request(fullAudit());
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({

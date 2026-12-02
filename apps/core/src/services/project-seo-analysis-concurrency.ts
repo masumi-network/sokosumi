@@ -120,24 +120,24 @@ export async function hasActiveSeoAnalysis(
   return (await activeSeoAnalyses(db, actor, ignoreTaskId)).length > 0;
 }
 
-/** The Audits among `auditIds` that hold a check slot, by the rule of `requireNoActiveSeoAnalysis`, in one read. */
-export async function seoAuditsWithActiveCheck(
+/** The checks that hold their Audit's slot, by the rule of `requireNoActiveSeoAnalysis`, per Audit among `auditIds`. */
+export async function seoAuditSlotChecks(
   db: Pick<Prisma.TransactionClient, "$queryRaw">,
   auditIds: string[],
-): Promise<Set<string>> {
-  if (!auditIds.length) return new Set();
-  // One probe per listed Audit that stops at its first open Task, not a join over every check of the page.
-  const rows = await db.$queryRaw<Array<{ auditId: string }>>`
-    SELECT o.id AS "auditId"
+): Promise<Map<string, { status: string; taskId: string }[]>> {
+  if (!auditIds.length) return new Map();
+  // Every slot holder, not the first: the list says whether one of them waits for its owner. An Audit without an open
+  // Task reads each of its checks either way.
+  const rows = await db.$queryRaw<
+    Array<{ auditId: string; status: string; taskId: string }>
+  >`
+    SELECT a."auditId", a.status, a."taskId"
     FROM unnest(${auditIds}::uuid[]) AS o(id)
-    WHERE EXISTS (
-      SELECT 1
-      FROM ${sharedTable("project_seo_analysis")} a
-      JOIN ${sharedTable("task")} t ON t.id = a."taskId"
-      WHERE a."auditId" = o.id AND a."projectId" IS NULL AND ${SEO_SLOT_TASK}
-    )
+    JOIN ${sharedTable("project_seo_analysis")} a ON a."auditId" = o.id
+    JOIN ${sharedTable("task")} t ON t.id = a."taskId"
+    WHERE a."projectId" IS NULL AND ${SEO_SLOT_TASK}
   `;
-  return new Set(rows.map((row) => row.auditId));
+  return Map.groupBy(rows, (row) => row.auditId);
 }
 
 /**

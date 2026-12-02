@@ -15235,6 +15235,10 @@ export type SeoAuditSummary = {
      * A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.
      */
     hasActiveCheck: boolean;
+    /**
+     * A check that holds the slot waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.
+     */
+    activeCheckNeedsAttention: boolean;
     createdAt: Date;
     updatedAt: Date;
 };

@@ -42,6 +42,7 @@ const AUDIT: SeoAuditSummary = {
   pageCount: 1,
   lastCheck: null,
   hasActiveCheck: false,
+  activeCheckNeedsAttention: false,
   createdAt: new Date("2026-01-02T12:00:00Z"),
   updatedAt: new Date("2026-01-02T12:00:00Z"),
 };

@@ -18,7 +18,10 @@ import {
   seoAuditWorkspaceMappingSchema,
 } from "@/schemas/seo-audit.schema";
 import { getProjectSeoWorkspace } from "./project-seo.service";
-import { seoAuditsWithActiveCheck } from "./project-seo-analysis-concurrency";
+import {
+  seoAuditSlotChecks,
+  seoCheckNeedsAttention,
+} from "./project-seo-analysis-concurrency";
 import {
   normalizeSeoUrl,
   requireSeoWorkspace,
@@ -113,11 +116,16 @@ export async function listSeoAudits(
         ) c`)
     : [];
   const checkByAudit = new Map(checks.map((check) => [check.auditId, check]));
-  const active = await seoAuditsWithActiveCheck(
+  const slotChecks = await seoAuditSlotChecks(
     prisma,
     page.map(({ id }) => id),
   );
-  const taskIds = checks.flatMap(({ taskId }) => (taskId ? [taskId] : []));
+  const taskIds = [
+    ...new Set([
+      ...checks.flatMap(({ taskId }) => (taskId ? [taskId] : [])),
+      ...[...slotChecks.values()].flat().map(({ taskId }) => taskId),
+    ]),
+  ];
   // The reader sees a Task's status only where the audit page would show that Task.
   const taskById = new Map(
     taskIds.length
@@ -131,6 +139,7 @@ export async function listSeoAudits(
   );
   const audits = page.map(({ _count, ...row }) => {
     const check = checkByAudit.get(row.id);
+    const holders = slotChecks.get(row.id) ?? [];
     return seoAuditSummarySchema.parse({
       ...row,
       pageCount: _count.pages,
@@ -145,7 +154,15 @@ export async function listSeoAudits(
             updatedAt: check.updatedAt,
           }
         : null,
-      hasActiveCheck: active.has(row.id),
+      hasActiveCheck: holders.length > 0,
+      activeCheckNeedsAttention: holders.some((holder) => {
+        const task = taskById.get(holder.taskId);
+        return seoCheckNeedsAttention(
+          seoAnalysisStatus(holder.status, task),
+          task,
+          true,
+        );
+      }),
     });
   });
   return {
