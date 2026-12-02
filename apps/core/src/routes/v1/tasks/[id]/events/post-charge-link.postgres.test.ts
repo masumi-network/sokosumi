@@ -70,6 +70,7 @@ const outside = vi.hoisted(() => ({
   isLink: (_sql: string): boolean => false,
   /** The next link insert is followed by a statement PostgreSQL fails. */
   failAfterLink: false,
+  beforeSerializableWork: undefined as (() => Promise<void>) | undefined,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -93,6 +94,14 @@ vi.mock("@vercel/functions", async (importOriginal) => {
               ? first
               : ((first as { text?: string } | undefined)?.text ?? "");
           const result = await run(...args);
+          if (
+            outside.beforeSerializableWork &&
+            text === "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+          ) {
+            const beforeWork = outside.beforeSerializableWork;
+            outside.beforeSerializableWork = undefined;
+            await beforeWork();
+          }
           if (outside.failAfterLink && outside.isLink(text)) {
             outside.failAfterLink = false;
             // PostgreSQL fails it: 22012, and the transaction is aborted.
@@ -163,6 +172,7 @@ import {
   withEventColumnPrivileges,
   withoutChargeLinks,
 } from "@/test/charge-link";
+import { expectCoreLog } from "@/test/core-log";
 import { observing, plain, statements } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import { createCoreApp, ORIGIN } from "@/test-fixtures/core-session";
@@ -880,6 +890,47 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       expect(before).toMatchObject({ events: 0, links: NO_LINKS, node: [] });
     },
     RETRIED_CASE_TIMEOUT,
+  );
+
+  it(
+    "answers 409 and writes nothing when a Task lock outlasts the transaction",
+    async () => {
+      expectCoreLog("warn", "Serializable database transaction expired");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const before = await written(payer.id, taskId);
+      const db = await client();
+      let release: Promise<unknown> | undefined;
+      try {
+        outside.beforeSerializableWork = async () => {
+          await db.query("BEGIN");
+          await db.query(
+            `LOCK TABLE "${names.DATABASE_SCHEMA_SHARED}"."task" IN ACCESS EXCLUSIVE MODE`,
+          );
+          // Hold the lock past Prisma's default 5-second transaction budget.
+          release = db.query("SELECT pg_sleep(7); ROLLBACK");
+        };
+        const answer = await post(taskId, { credits: 1 });
+        expect(release).toBeDefined();
+        await release;
+        expect([answer.status, answer.body.kind, answer.body.message]).toEqual([
+          409,
+          "concurrency_conflict",
+          "The database transaction timed out. Please retry.",
+        ]);
+        expect(await written(payer.id, taskId)).toEqual(before);
+
+        expect((await post(taskId, { credits: 1 })).status).toBe(201);
+        expect(await written(payer.id, taskId)).toMatchObject({
+          events: 1,
+          money: { mainnet: { debits: 1, consumptions: 1 } },
+        });
+      } finally {
+        outside.beforeSerializableWork = undefined;
+        await db.end();
+      }
+    },
+    CASE_TIMEOUT,
   );
 
   it(
