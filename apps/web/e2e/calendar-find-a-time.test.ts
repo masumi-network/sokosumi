@@ -72,10 +72,13 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       const label = await first.innerText();
       await first.click();
       assert.equal(await first.getAttribute("aria-pressed"), "true");
-      // The chip reads "Thu, Dec 3, 08:00"; Start is the first time field.
+      // The chip reads "Thu, Dec 3, 8:00 AM" (or 08:00); Start holds 24-hour time.
+      const [, hour = "0", minute = "00", half] =
+        label.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?$/) ?? [];
+      const hours = (Number(hour) % 12) + (half === "PM" ? 12 : 0);
       assert.equal(
         await owner.locator('input[type="time"]').first().inputValue(),
-        label.slice(-5),
+        `${String(half ? hours : Number(hour)).padStart(2, "0")}:${minute}`,
       );
 
       const overflow = await owner.evaluate(
