@@ -12,7 +12,7 @@ import {
 
 /** Non-blocking: the document stays editable while this is shown. */
 export function ConflictBar(props: {
-  mine: string;
+  mine: () => string;
   loadTheirs(): Promise<string>;
   onReload(): void;
   onKeepMine(): void;
@@ -42,7 +42,7 @@ export function ConflictBar(props: {
             import("diff"),
             props.loadTheirs(),
           ]);
-          setDiff(diffLines(theirs, props.mine));
+          setDiff(diffLines(theirs, props.mine()));
         }}
       >
         {t("compare")}

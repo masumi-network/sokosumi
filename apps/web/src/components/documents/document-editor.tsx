@@ -58,7 +58,7 @@ interface Props {
   text: string;
   source: boolean;
   focusMode: boolean;
-  onChange(text: string): void;
+  onChange(): void;
   onSave(): void;
   onToggleSource(): void;
   onToggleFocus(): void;
@@ -282,7 +282,7 @@ export default function DocumentEditor(props: Props) {
         ]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {
-            p().onChange(u.state.sliceDoc());
+            p().onChange();
             p().onTyping();
           }
           if (!u.docChanged && !u.selectionSet) return;

@@ -99,11 +99,22 @@ export function DocumentPage(props: Props) {
   const conflictRef = useRef(false);
   const latest = useRef({ text, etag });
   latest.current = { text, etag };
+  /** Counts edits, so a save can tell whether more arrived while it ran. */
+  const edits = useRef(0);
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const derivedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The editor owns the text. Copying it out on every keystroke is O(file),
+  // so it is read only when something needs it: a save, a draft, an export.
+  const getText = useCallback(
+    () => editor.current?.view?.state.sliceDoc() ?? latest.current.text,
+    [],
+  );
   const draft = draftKey(props.id, props.initialEtag);
 
   useDocumentDraftRestore(draft, props.initialText, (saved) => {
     setText(saved);
     editor.current?.setText(saved);
+    edits.current += 1;
     dirty.current = true;
     setSave("offline");
     void flush();
@@ -118,7 +129,9 @@ export function DocumentPage(props: Props) {
       return;
     }
     saving.current = "busy";
-    const { text: body, etag: tag } = latest.current;
+    const body = getText();
+    const at = edits.current;
+    const tag = latest.current.etag;
     setSave("saving");
     try {
       const res = await putDriveResourcesByIdContent({
@@ -141,7 +154,8 @@ export function DocumentPage(props: Props) {
         throw new Error("save failed");
       if (!res.data) throw new Error("save failed");
       setEtag(res.data.data.entityTag);
-      if (latest.current.text === body) {
+      latest.current.etag = res.data.data.entityTag;
+      if (edits.current === at) {
         dirty.current = false;
         setSave("saved");
         void clearDraft(draft);
@@ -157,20 +171,23 @@ export function DocumentPage(props: Props) {
       saving.current = false;
       if (again && !conflictRef.current) void flush();
     }
-  }, [props.id, draft]);
+  }, [props.id, draft, getText]);
 
-  const onChange = useCallback(
-    (next: string) => {
-      setText(next);
-      latest.current.text = next;
-      dirty.current = true;
-      setSave("saving");
-      void saveDraft(draft, next);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(flush, AUTOSAVE_MS);
-    },
-    [draft, flush],
-  );
+  const onChange = useCallback(() => {
+    edits.current += 1;
+    dirty.current = true;
+    setSave("saving");
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(
+      () => void saveDraft(draft, getText()),
+      300,
+    );
+    // Word count and outline follow a moment after typing stops.
+    clearTimeout(derivedTimer.current);
+    derivedTimer.current = setTimeout(() => setText(getText()), 500);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, AUTOSAVE_MS);
+  }, [draft, flush, getText]);
 
   useEventListener("window", "online", () => dirty.current && void flush());
   useEventListener("window", "beforeunload", (e) => {
@@ -264,7 +281,9 @@ export function DocumentPage(props: Props) {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onSelect={() => download(props.name, "text/markdown", text)}
+                onSelect={() =>
+                  download(props.name, "text/markdown", getText())
+                }
               >
                 {t("exportMarkdown")}
               </DropdownMenuItem>
@@ -276,7 +295,7 @@ export function DocumentPage(props: Props) {
                   download(
                     props.name.replace(/\.\w+$/, "") + ".html",
                     "text/html",
-                    `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{text}</Markdown>)}`,
+                    `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{getText()}</Markdown>)}`,
                   );
                 }}
               >
@@ -288,7 +307,7 @@ export function DocumentPage(props: Props) {
               <DropdownMenuItem
                 onSelect={() =>
                   navigator.clipboard
-                    .writeText(text)
+                    .writeText(getText())
                     .then(() => toast.success(t("copied")))
                 }
               >
@@ -304,7 +323,7 @@ export function DocumentPage(props: Props) {
 
       {conflict && (
         <ConflictBar
-          mine={text}
+          mine={getText}
           loadTheirs={async () => (remote ?? (await fetchRemote())).text}
           onReload={async () => {
             const r = await fetchRemote();
@@ -331,9 +350,11 @@ export function DocumentPage(props: Props) {
       <div className="flex flex-1 justify-center gap-12 px-4 pt-8 pb-40 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
           {/* Read view paints first; the editor takes its place under the same padding. */}
-          <div hidden={editorReady} data-testid="document-read-view">
-            <Markdown>{text}</Markdown>
-          </div>
+          {editorReady ? null : (
+            <div data-testid="document-read-view">
+              <Markdown>{props.initialText}</Markdown>
+            </div>
+          )}
           {save !== "readonly" ? (
             <div hidden={!editorReady}>
               <DocumentEditor
