@@ -24,13 +24,17 @@ export const SEO_TASK_LINK_CLASS =
 function SeoBatchTaskLink({ check }: { check: SeoRunBatchCheck }) {
   const seo = useTranslations("App.Seo");
   if (!check.needsAttention || !check.taskId) return null;
+  // The space sits with the link, so a status without a link keeps its own text.
   return (
-    <Link
-      href={taskHref({ id: check.taskId, identifier: null, name: "" })}
-      className={SEO_TASK_LINK_CLASS}
-    >
-      {seo("openTask")}
-    </Link>
+    <>
+      {" "}
+      <Link
+        href={taskHref({ id: check.taskId, identifier: null, name: "" })}
+        className={SEO_TASK_LINK_CLASS}
+      >
+        {seo("openTask")}
+      </Link>
+    </>
   );
 }
 
@@ -101,7 +105,8 @@ export function SeoRunBatchSummary({
                     {site}
                   </TableCell>
                   <TableCell>
-                    {statusOf(audit)} <SeoBatchTaskLink check={audit} />
+                    {statusOf(audit)}
+                    <SeoBatchTaskLink check={audit} />
                   </TableCell>
                   <TableCell>{issuesOf(audit)}</TableCell>
                   <TableCell className="text-end">
@@ -123,7 +128,7 @@ export function SeoRunBatchSummary({
           <caption className="text-muted-foreground px-2 pb-1 text-start text-xs">
             {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
               " · ",
-            )}{" "}
+            )}
             <SeoBatchTaskLink check={pageCheck} />
           </caption>
           <TableHeader>
