@@ -552,7 +552,12 @@ export function SeoActionDetail({
             loading={model.pending}
             // Not the disabled attribute: that drops focus from the button and skips it when tabbing.
             aria-disabled={check.blocked || undefined}
-            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            // Loading sets aria-disabled too; it keeps the Button's own progress look.
+            className={
+              model.pending
+                ? undefined
+                : "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
+            }
             onClick={() => {
               if (!check.blocked) void check.request();
             }}
