@@ -48,10 +48,7 @@ async function openTeamView(page: Page, isPhone: boolean) {
   if (isPhone) {
     const tabs = page.getByRole("navigation", { name: "Main navigation" });
     await tabs.getByRole("link", { name: "You", exact: true }).click();
-    await page
-      .getByRole("navigation", { name: "You" })
-      .getByRole("link", { name: "Calendar", exact: true })
-      .click();
+    await page.getByTestId("you-calendar").click();
   } else {
     await page
       .getByRole("navigation", { name: "Main navigation" })
@@ -94,15 +91,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await joinByInviteLink(await teammateContext.newPage(), inviteLink);
 
       await openTeamView(owner, name === "phone");
-      // Everyone in the organization is a row once ticked in People.
-      const person = owner.getByRole("checkbox", { name: /Jonas Weber/ });
-      if (!(await person.isChecked())) await person.click();
-      const hands = owner.getByRole("button", {
-        name: /^New task for Jonas Weber on /,
-      });
 
       if (name === "phone") {
-        assert.equal(await hands.count(), 0, "a phone cell has no +");
+        // No + anywhere on a phone; a tap on a cell opens that person's Day.
+        await owner.getByText("Ada Tester").first().waitFor();
+        const anyHand = owner.getByRole("button", { name: /^New task for / });
+        assert.equal(await anyHand.count(), 0, "a phone cell has no +");
         await assertNoOverflow(owner);
         await owner.screenshot({
           path: `${RESULTS_DIR}team-view-hand-out-${name}.png`,
@@ -111,6 +105,18 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         await teammateContext.close();
         return;
       }
+
+      // Everyone in the organization is a row once ticked in People, which
+      // sits in the sidebar; on a tablet the sidebar opens as a sheet.
+      const showSidebar = owner.getByRole("button", { name: "Show sidebar" });
+      const sheet = await showSidebar.isVisible();
+      if (sheet) await showSidebar.click();
+      const person = owner.getByRole("checkbox", { name: /Jonas Weber/ });
+      if (!(await person.isChecked())) await person.click();
+      if (sheet) await owner.keyboard.press("Escape");
+      const hands = owner.getByRole("button", {
+        name: /^New task for Jonas Weber on /,
+      });
 
       // Next week's Wednesday: always ahead of today.
       const hand = hands.nth(7);
@@ -132,6 +138,9 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       });
 
       await newTask.getByRole("textbox", { name: "Task name" }).fill(TASK);
+      // A Calendar Task needs a home; the first choice is "No project".
+      await newTask.getByRole("combobox", { name: "Project" }).click();
+      await owner.keyboard.press("Enter");
       await newTask.getByRole("button", { name: "Create task" }).click();
       await newTask
         .getByRole("button", { name: "Bring me to the task" })
