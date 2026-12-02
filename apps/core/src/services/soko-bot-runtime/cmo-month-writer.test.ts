@@ -7,7 +7,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { type CmoPiece } from "@/services/cmo-production.service";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 const m = vi.hoisted(() => ({
   generateText: vi.fn(),
@@ -402,23 +402,40 @@ describe("writeCmoMonthPieces", () => {
       usage: { inputTokens: 1_000, outputTokens: 200 },
       providerMetadata: { gateway: { cost: "0.001" } },
     });
-    await writeCmoMonthPieces(runtime() as never, input, {
-      turn: { ...(authorized as any).turn, versionId: "cmo-v8" },
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v8",
+      },
     } as never);
 
     const [first, second] = m.findStyleReferences.mock.calls.map(
       ([query]) => query,
     );
     // After a poster on x, a how-to piece takes neither a poster nor an
-    // infographic; a piece of numbers may take one, but not the label
-    // its neighbour just took.
+    // infographic; a piece of numbers may take an infographic. Both prefetch
+    // in parallel against the initial exclude set and pick in date order.
     expect(first).toMatchObject({ purpose: "how-to", exclude: ["ref-used"] });
     expect(first.kinds).not.toContain("poster");
     expect(first.kinds).not.toContain("infographic");
-    expect(second).toMatchObject({ purpose: "data" });
+    expect(second).toMatchObject({ purpose: "data", exclude: ["ref-used"] });
     expect(second.kinds).toContain("infographic");
-    expect(second.kinds).not.toContain("label");
-    expect(second.exclude).toEqual(["ref-used", "ref-label"]);
+    expect(m.findStyleReferences).toHaveBeenCalledTimes(2);
+    const saved = tools.executeTool.mock.calls.find(
+      ([call]) => call.capability === "save_strategy",
+    )?.[0].input.strategy.calendar;
+    expect(
+      saved.map((entry: { id: string; styleReferenceId?: string }) => [
+        entry.id,
+        entry.styleReferenceId,
+      ]),
+    ).toEqual([
+      ["v1", "ref-label"],
+      ["v2", "ref-chart"],
+    ]);
   });
 
   it("leaves a cmo-v7 Cuso's search as it was", async () => {
@@ -3355,5 +3372,451 @@ describe("GTM channel-weighting injection in cmoWriterSystem and cmoChunkPrompt"
     );
     expect(localChunk).toContain("Channel instagram (primary):");
     expect(localChunk).not.toContain("Business model");
+  });
+});
+
+describe("batch sizing, parallel save prefetches, and structured telemetry", () => {
+  it("caps each call at 24 pieces across eight 3-piece chunks and leaves the rest pending", async () => {
+    const month = Array.from({ length: 30 }, (_, index) =>
+      piece(`b${index + 1}`, {
+        date: `2026-11-${String((index % 28) + 1).padStart(2, "0")}`,
+      }),
+    );
+    const remaining = month.slice(24);
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: month,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: remaining,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: remaining,
+        failedMedia: new Set(),
+      });
+    const named = (id: string, prompt: string) =>
+      new RegExp(`\\b${id}\\b`).test(prompt);
+    m.generateText.mockImplementation(
+      async ({ prompt }: { prompt: string }) => ({
+        output: {
+          pieces: month
+            .filter((each) => named(each.id, prompt))
+            .map((each) => written(each.id)),
+        },
+      }),
+    );
+
+    const result = await writeCmoMonthPieces(
+      runtime() as never,
+      input,
+      authorized,
+    );
+
+    expect(m.generateText).toHaveBeenCalledTimes(8);
+    expect(result).toMatchObject({ written: 24, refused: [], left: 6 });
+    const summary = coreLogEvents().find(
+      (event) => event.operation === "cmo_month_writer",
+    );
+    expect(summary).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 24,
+      chunks: 8,
+      chunkErrors: 0,
+      written: 24,
+      refused: 0,
+      droppedOnDeadline: 0,
+      left: 6,
+      repaired: 0,
+    });
+    expect(typeof summary?.durationMs).toBe("number");
+  });
+
+  it("prefetches style references in parallel and falls back with updated neighbor constraints when an earlier neighbor claims all prefetched candidates", async () => {
+    const pieces = [
+      piece("s1", { format: "image", date: "2026-11-21", time: "09:00" }),
+      piece("s2", { format: "image", date: "2026-11-22", time: "09:00" }),
+      piece("s3", { format: "image", date: "2026-11-23", time: "09:00" }),
+    ];
+    m.referenceFindMany.mockResolvedValue([{ id: "ref-used", kind: "poster" }]);
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: {
+          ...strategy,
+          calendar: [
+            ...pieces,
+            {
+              ...piece("s0", { format: "image", date: "2026-11-20" }),
+              styleReferenceId: "ref-used",
+            },
+          ],
+        },
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let callNumber = 0;
+    m.findStyleReferences.mockImplementation(async () => {
+      callNumber += 1;
+      const current = callNumber;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      // Prefetch 1 (s1): claims ref-label (kind: label)
+      if (current === 1) return [{ id: "ref-label", kind: "label" }];
+      // Prefetch 2 (s2): only returned candidates invalidated by s1 (same ID + neighbor kind "label") -> triggers fallback!
+      if (current === 2)
+        return [
+          { id: "ref-label", kind: "label" },
+          { id: "ref-other-label", kind: "label" },
+        ];
+      // Prefetch 3 (s3): first candidate is already claimed by s1, second is valid magazine-cover -> no fallback needed!
+      if (current === 3)
+        return [
+          { id: "ref-label", kind: "label" },
+          { id: "ref-magazine", kind: "magazine-cover" },
+        ];
+      // Fallback 4 (s2): called sequentially after s1 claimed ref-label & kind "label"
+      return [{ id: "ref-chart", kind: "infographic" }];
+    });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("s1", {
+            visual: "Three steps of a mint",
+            styleLook: "steps",
+            purpose: "how-to",
+          }),
+          written("s2", {
+            visual: "Fees by plan",
+            styleLook: "a chart",
+            purpose: "data",
+          }),
+          written("s3", {
+            visual: "Founder quote",
+            styleLook: "editorial",
+            purpose: "story",
+          }),
+        ],
+      },
+    });
+
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, {
+      turn: {
+        id: "turn-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "cmo-v8",
+      },
+    } as never);
+
+    // Initial 3 lookups ran concurrently without mutating usedStyles.
+    expect(maxInFlight).toBe(3);
+    expect(m.findStyleReferences).toHaveBeenCalledTimes(4);
+    // Fallback query (4th call) carries s1's claimed ID in exclude and removes s1's kind ("label").
+    const fallbackQuery = m.findStyleReferences.mock.calls[3]?.[0];
+    expect(fallbackQuery).toMatchObject({
+      purpose: "data",
+      exclude: ["ref-used", "ref-label"],
+    });
+    expect(fallbackQuery.kinds).toContain("infographic");
+    expect(fallbackQuery.kinds).not.toContain("label");
+
+    const saved = tools.executeTool.mock.calls.find(
+      ([call]) => call.capability === "save_strategy",
+    )?.[0].input.strategy.calendar;
+    expect(
+      saved.map((entry: { id: string; styleReferenceId?: string }) => [
+        entry.id,
+        entry.styleReferenceId,
+      ]),
+    ).toEqual([
+      ["s1", "ref-label"],
+      ["s2", "ref-chart"],
+      ["s3", "ref-magazine"],
+    ]);
+  });
+
+  it("prefetches getSocialPost in parallel while keeping update_social_post writes sequential", async () => {
+    const pieces = [piece("p1"), piece("p2"), piece("p3")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: pieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
+    m.generateText.mockResolvedValue({
+      output: { pieces: pieces.map((each) => written(each.id)) },
+    });
+
+    let readsInFlight = 0;
+    let maxReadsInFlight = 0;
+    m.getSocialPost.mockImplementation(async () => {
+      readsInFlight += 1;
+      maxReadsInFlight = Math.max(maxReadsInFlight, readsInFlight);
+      await Promise.resolve();
+      readsInFlight -= 1;
+      return { revision: 3 };
+    });
+
+    let writesInFlight = 0;
+    let maxWritesInFlight = 0;
+    const executeTool = vi.fn(async (call: { capability: string }) => {
+      if (call.capability === "update_social_post") {
+        writesInFlight += 1;
+        maxWritesInFlight = Math.max(maxWritesInFlight, writesInFlight);
+        await Promise.resolve();
+        writesInFlight -= 1;
+      }
+      return {};
+    });
+
+    const result = await writeCmoMonthPieces(
+      { executeTool } as never,
+      input,
+      authorized,
+    );
+
+    expect(result).toMatchObject({ written: 3, refused: [], left: 0 });
+    expect(maxReadsInFlight).toBe(3);
+    expect(maxWritesInFlight).toBe(1);
+  });
+
+  it("emits cmo_month_writer summary telemetry covering chunkErrors, repaired, and droppedOnDeadline", async () => {
+    // 1) Partial chunk error + repair count
+    const sixPieces = Array.from({ length: 6 }, (_, index) =>
+      piece(`m${index + 1}`),
+    );
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: sixPieces,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: sixPieces.slice(3),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: sixPieces.slice(3),
+        failedMedia: new Set(),
+      });
+    m.generateText
+      .mockResolvedValueOnce({
+        output: { pieces: [written("m1"), written("m2"), written("m3")] },
+      })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("The operation was aborted due to timeout"), {
+          name: "TimeoutError",
+        }),
+      )
+      .mockResolvedValueOnce({
+        output: { pieces: [written("m1", { draft: "Fixed m1" })] },
+      });
+    expectCoreLog("warn", "A chunk of the month wrote nothing", 1);
+    const tools = runtime((capability, body) =>
+      capability === "update_social_post" && body.text === "Words of m1"
+        ? "Rewrite m1."
+        : null,
+    );
+    const partial = await writeCmoMonthPieces(
+      tools as never,
+      input,
+      authorized,
+    );
+
+    expect(partial).toMatchObject({ written: 3, refused: [], left: 3 });
+    const partialSummary = coreLogEvents().find(
+      (event) => event.operation === "cmo_month_writer" && event.batch === 6,
+    );
+    expect(partialSummary).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 6,
+      chunks: 3,
+      chunkErrors: 1,
+      chunkErrorDetails: [{ errorName: "TimeoutError" }],
+      written: 3,
+      refused: 0,
+      droppedOnDeadline: 0,
+      left: 3,
+      repaired: 1,
+    });
+
+    // 2) Deadline hit mid-save records droppedOnDeadline
+    let now = Date.parse("2026-12-02T10:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const three = [piece("d1"), piece("d2"), piece("d3")];
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy,
+          pending: three,
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy,
+          pending: three.slice(1),
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: three.map((each) => written(each.id)) },
+      });
+      const slowTools = {
+        executeTool: vi.fn(async (call: { capability: string }) => {
+          if (call.capability === "update_social_post") {
+            now += 110_000;
+          }
+          return {};
+        }),
+      };
+      const dropped = await writeCmoMonthPieces(
+        slowTools as never,
+        input,
+        authorized,
+      );
+
+      expect(dropped).toMatchObject({ written: 1, refused: [], left: 2 });
+      const droppedSummary = coreLogEvents().find(
+        (event) => event.operation === "cmo_month_writer" && event.batch === 3,
+      );
+      expect(droppedSummary).toMatchObject({
+        operation: "cmo_month_writer",
+        project: { id: "project-1" },
+        turn: { id: "turn-1" },
+        batch: 3,
+        chunks: 1,
+        chunkErrors: 0,
+        written: 1,
+        refused: 0,
+        droppedOnDeadline: 2,
+        left: 2,
+        repaired: 0,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("emits cmo_month_writer with failure and rethrows unchanged when post-cuso work throws", async () => {
+    const two = [piece("e1"), piece("e2")];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy,
+        pending: two,
+        failedMedia: new Set(),
+      })
+      .mockResolvedValueOnce({
+        strategy,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: { pieces: [written("e1"), written("e2")] },
+    });
+    const boom = new Error("startCmoProduction boom");
+    m.startCmoProduction.mockRejectedValueOnce(boom);
+
+    await expect(
+      writeCmoMonthPieces(runtime() as never, input, authorized),
+    ).rejects.toBe(boom);
+
+    const events = coreLogEvents().filter(
+      (event) => event.operation === "cmo_month_writer",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 2,
+      chunks: 1,
+      chunkErrors: 0,
+      written: 0,
+      refused: 0,
+      left: 2,
+      failure: {
+        errorName: "Error",
+      },
+    });
+    expect(typeof events[0]?.durationMs).toBe("number");
+  });
+
+  it("lets sibling style prefetches finish cleanly when one rejects, then rethrows with failure telemetry", async () => {
+    const styledPieces = [
+      piece("s1", { date: "2026-11-10", format: "image" }),
+      piece("s2", { date: "2026-11-12", format: "image" }),
+    ];
+    m.readCmoProduction.mockResolvedValueOnce({
+      strategy: { ...strategy, calendar: styledPieces },
+      pending: styledPieces,
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: styledPieces.map((each) =>
+          written(each.id, {
+            visual: `Visual for ${each.id}`,
+            styleLook: `Look for ${each.id}`,
+            headline: `Headline ${each.id}`,
+          }),
+        ),
+      },
+    });
+
+    const styleBoom = new Error("style lookup failed");
+    let siblingSettled = false;
+    let releaseSibling!: () => void;
+    const siblingGate = new Promise<void>((resolve) => {
+      releaseSibling = resolve;
+    });
+    m.findStyleReferences.mockImplementation(
+      async ({ about }: { about: string }) => {
+        if (about.includes("s1")) {
+          releaseSibling();
+          throw styleBoom;
+        }
+        await siblingGate;
+        await Promise.resolve();
+        siblingSettled = true;
+        return [{ id: "ref-s2", kind: "poster" }];
+      },
+    );
+
+    await expect(
+      writeCmoMonthPieces(runtime() as never, input, authorized),
+    ).rejects.toBe(styleBoom);
+
+    expect(siblingSettled).toBe(true);
+    expect(m.findStyleReferences).toHaveBeenCalledTimes(2);
+    const events = coreLogEvents().filter(
+      (event) => event.operation === "cmo_month_writer",
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      operation: "cmo_month_writer",
+      project: { id: "project-1" },
+      turn: { id: "turn-1" },
+      batch: 2,
+      chunks: 1,
+      failure: {
+        errorName: "Error",
+      },
+    });
   });
 });
