@@ -23,7 +23,7 @@ import {
   useTranslations,
 } from "next-intl";
 import { useQueryStates } from "nuqs";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -34,6 +34,7 @@ import {
   entryDetail,
   entryEnd,
   entryTitle,
+  HOUR_PX,
   hourOf,
   isMarker,
   loopIds,
@@ -161,6 +162,22 @@ type Panel =
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
 const addressOf = (guest: string) => guest.match(/<([^>]+)>/)?.[1] ?? guest;
+
+/** Whether the browser says it is online; the server and the first paint assume so. */
+function useOnline() {
+  return useSyncExternalStore(
+    (listener) => {
+      window.addEventListener("online", listener);
+      window.addEventListener("offline", listener);
+      return () => {
+        window.removeEventListener("online", listener);
+        window.removeEventListener("offline", listener);
+      };
+    },
+    () => navigator.onLine,
+    () => true,
+  );
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (hour: number) =>
@@ -331,6 +348,9 @@ function WorkspaceCalendarView({
         };
   };
   const swipe = useRef<{ x: number; y: number } | null>(null);
+  const wheelX = useRef(0);
+  const wheelLock = useRef(false);
+  const online = useOnline();
   const [shownItems, changeShownRun] = useRunChanges(items);
   // A moved meeting shows at its new time at once; the refresh confirms it.
   // Deleted meetings leave the grid at once; Core's cache catches up.
@@ -1305,7 +1325,28 @@ function WorkspaceCalendarView({
               </Button>
               <Button
                 className="h-7 px-2 text-sm max-md:h-10"
-                onClick={() => go({ date: todayKey })}
+                onClick={() => {
+                  // Already on today's week: glide to now instead of reloading it.
+                  const grid = document.querySelector<HTMLElement>(
+                    "[data-testid=calendar-week]",
+                  );
+                  if (
+                    (view === "week" || view === "day") &&
+                    grid &&
+                    days.includes(todayKey)
+                  ) {
+                    const now = hourOf(new Date(), timeZone);
+                    grid.scrollTo({
+                      top: Math.max(
+                        0,
+                        now * HOUR_PX + 72 - grid.clientHeight / 3,
+                      ),
+                      behavior: "smooth",
+                    });
+                    return;
+                  }
+                  go({ date: todayKey });
+                }}
                 size="sm"
                 variant="ghost"
               >
@@ -1473,6 +1514,14 @@ function WorkspaceCalendarView({
           </div>
         ) : null}
         <div className="border-border relative flex min-h-0 flex-1 flex-col border-t">
+          {!online ? (
+            <p
+              className="bg-muted text-muted-foreground px-4 py-1.5 text-center text-xs"
+              role="status"
+            >
+              {t("offline")}
+            </p>
+          ) : null}
           {gridEmpty ? (
             <div
               className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 text-center text-sm"
@@ -1494,6 +1543,20 @@ function WorkspaceCalendarView({
           <div
             className="calendar-in flex min-h-0 flex-1 flex-col"
             key={view}
+            onWheel={(event) => {
+              // A sideways two-finger swipe turns the page; vertical scroll is left alone.
+              if (view === "agenda") return;
+              if (Math.abs(event.deltaX) < Math.abs(event.deltaY) * 2) return;
+              wheelX.current += event.deltaX;
+              if (Math.abs(wheelX.current) > 160 && !wheelLock.current) {
+                wheelLock.current = true;
+                step(wheelX.current > 0 ? 1 : -1);
+                wheelX.current = 0;
+                setTimeout(() => {
+                  wheelLock.current = false;
+                }, 700);
+              }
+            }}
             onTouchEnd={(event) => {
               const start = swipe.current;
               swipe.current = null;

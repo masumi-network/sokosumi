@@ -12427,7 +12427,8 @@
         "tasks": "Aufgaben mit Startzeit und Zeitplan-Läufe",
         "sokoBot": "Was deine Soko Bots wann ausführen",
         "social": "Geplante und veröffentlichte Posts"
-      }
+      },
+      "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist."
     },
     "You": {
       "Metadata": {
