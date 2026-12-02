@@ -12,7 +12,11 @@ import { auditedSeoPageKey } from "./project-seo-site-findings";
 export function seoReportPageScope(
   raw: unknown,
   reportedUrls: string[],
-  request: { pageUrls: string[]; autoPages?: number },
+  request: {
+    pageUrls: string[];
+    autoPages?: number;
+    excludePageUrls?: string[];
+  },
   fullAudit: boolean,
 ): { scope: string[]; reported: string[] } {
   const frozen = request.pageUrls.map(auditedSeoPageKey),
@@ -21,10 +25,12 @@ export function seoReportPageScope(
   const added = [...new Set([...reported, ...skipped])].filter(
     (url) => !frozen.includes(url),
   );
+  const excluded = (request.excludePageUrls ?? []).map(auditedSeoPageKey);
   // Every frozen page is reported or named as skipped, never both.
   if (
     new Set(reported).size !== reported.length ||
     added.length > (fullAudit ? (request.autoPages ?? 0) : 0) ||
+    added.some((url) => excluded.includes(url)) ||
     frozen.some((url) => !reported.includes(url) && !skipped.includes(url)) ||
     skipped.some((url) => reported.includes(url))
   )

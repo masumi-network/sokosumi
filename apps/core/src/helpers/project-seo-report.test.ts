@@ -754,7 +754,11 @@ describe("public SEO report trust boundary", () => {
       pages: urls.map((url) => ({ ...legacyReport(), request: { url } })),
       selection: { pages: [], skipped, picked: [] },
     });
-    const check = (raw: ReturnType<typeof site>, autoPages?: number) =>
+    const check = (
+      raw: ReturnType<typeof site>,
+      autoPages?: number,
+      excludePageUrls?: string[],
+    ) =>
       assertSeoArtifactMatchesRequest(raw, parsePublicSeoArtifact(raw), {
         id: SEO_TEST_REQUEST_ID,
         kind: "audit_full",
@@ -763,6 +767,7 @@ describe("public SEO report trust boundary", () => {
           countryCode: "US",
           languageCode: "en",
           ...(autoPages ? { autoPages } : {}),
+          ...(excludePageUrls ? { excludePageUrls } : {}),
         },
       });
     const one = site([SEO_TEST_PAGE, added]),
@@ -782,6 +787,10 @@ describe("public SEO report trust boundary", () => {
     expect(() => check(one)).toThrow("frozen page scope");
     // The selected page stays required, with or without added pages.
     expect(() => check(site([added]), 4)).toThrow("frozen page scope");
+    // A sibling audit of the batch reads an excluded page: this audit may not add it, read or skipped.
+    expect(() => check(one, 1, [added])).toThrow("frozen page scope");
+    expect(() => check(failed, 2, [other])).toThrow("frozen page scope");
+    expect(() => check(one, 1, [other])).not.toThrow();
   });
 
   it("keeps a site audit's strategy results: page per keyword group, and only web links as targets", () => {

@@ -34,6 +34,7 @@ export function seoTaskPacket(
   requestId: string,
   context?: PublicPageGoals,
   lightAuditPrice: SeoLightAuditPrice = SEO_LIGHT_AUDIT_PRICE,
+  excludePageUrls: string[] = [],
 ): Prisma.InputJsonObject {
   if (
     Boolean(input.sharedBrief) !== Boolean(context) ||
@@ -64,6 +65,10 @@ export function seoTaskPacket(
           ...(price ? { price, inspectRelated: true } : {}),
           // The worker adds pages only with this count. The stored request freezes it for the import.
           ...(price && autoPages ? { autoPages } : {}),
+          // A page that a sibling audit of the batch reads is never added here too, so no page is paid for twice.
+          ...(price && autoPages && excludePageUrls.length
+            ? { excludePageUrls }
+            : {}),
           ...auditSitemapInput(input, pageUrls),
           ...(input.keywords[0] ? { keyword: input.keywords[0] } : {}),
           countryCode: input.countryCode,

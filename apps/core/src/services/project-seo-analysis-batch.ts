@@ -47,6 +47,8 @@ type BatchChild = {
   pages: BatchPage[];
   /** Absent for the page check. */
   focusPageId?: string;
+  /** The pages of this host that the other audits of the batch read: this audit never adds them. */
+  excludePageUrls?: string[];
 };
 
 /**
@@ -99,9 +101,16 @@ export function seoAnalysisBatchChildren(
     const chosen = input.focusSearchConsoleProperties?.find(
       (entry) => entry.pageId === focusPageId,
     )?.propertyId;
+    const host = pages[0] && new URL(pages[0].url).host;
+    const excludePageUrls = scopePages
+      .filter(
+        (page) => !pageIds.includes(page.id) && new URL(page.url).host === host,
+      )
+      .map((page) => page.url);
     return {
       focusPageId,
       pages,
+      ...(excludePageUrls.length && { excludePageUrls }),
       input: {
         ...audit,
         pageIds,
@@ -317,6 +326,7 @@ export async function requestProjectSeoAnalysisBatch(
                 : access.get(child.focusPageId),
             }),
             pages: child.pages,
+            excludePageUrls: child.excludePageUrls,
             ...(input.scopeId && { frozenScopeVersion: scope.version }),
             batch: {
               id,

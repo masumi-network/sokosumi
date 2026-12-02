@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { TaskStatus } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
-import { CORE_API_ERROR_KINDS, seoFullAuditPrice } from "@sokosumi/utils";
+import {
+  CORE_API_ERROR_KINDS,
+  seoFullAuditPrice,
+  seoTaskRequestPacket,
+} from "@sokosumi/utils";
 import {
   afterAll,
   beforeAll,
@@ -336,6 +340,46 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         ),
       ),
     );
+  });
+
+  it("tells each audit of one host to leave the other focus pages of that host to their own audit", async () => {
+    await setBalance(2_250n);
+    const response = await request(
+      fullAudit({ primaryPageIds: [ids.aHome, ids.aPricing, ids.bHome] }),
+    );
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(
+      200,
+    );
+    const rows = await analyses();
+    const excludedBy = async (pageId: string) => {
+      const row = rows.find(
+        (item) =>
+          (item.request as { batch?: { focusPageId?: string } }).batch
+            ?.focusPageId === pageId,
+      );
+      const task = await prisma.task.findUniqueOrThrow({
+        where: { id: row!.taskId! },
+      });
+      const packet = seoTaskRequestPacket(task.description ?? "", "seo_audit");
+      return {
+        stored: (row!.request as { excludePageUrls?: string[] })
+          .excludePageUrls,
+        sent: (packet as { excludePageUrls?: string[] }).excludePageUrls,
+      };
+    };
+    // The worker would add the sibling focus page by itself, and the owner would pay for it twice.
+    expect(await excludedBy(ids.aHome)).toEqual({
+      stored: [pages.aPricing],
+      sent: [pages.aPricing],
+    });
+    expect(await excludedBy(ids.aPricing)).toEqual({
+      stored: [pages.aHome],
+      sent: [pages.aHome],
+    });
+    expect(await excludedBy(ids.bHome)).toEqual({
+      stored: undefined,
+      sent: undefined,
+    });
   });
 
   it("lets the worker start and settle every child Task of a batch", async () => {
