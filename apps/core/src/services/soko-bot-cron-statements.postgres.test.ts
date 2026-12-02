@@ -1,6 +1,7 @@
 /**
  * Drive recovery, claim, settlement and purge paths through the real schedule
- * cron. PostgreSQL enforces Network/shared relation ownership; business outcomes
+ * cron. PostgreSQL checks qualification on public and relation ownership on split;
+ * business outcomes
  * below guard the work independently of the number or order of unrelated reads.
  */
 import { randomUUID } from "node:crypto";
@@ -307,7 +308,7 @@ describe.skipIf(!enabled)("the schedule cron's statements", () => {
       { status: "COMPLETED", attempt: 1, errorKind: null, leaseToken: null },
     ]);
     expect(await scheduleOf(due.id)).toMatchObject({ completedRuns: 1 });
-  });
+  }, 20_000);
 
   it("row 2: a recovery whose run changed after the pick claims nothing", async () => {
     const due = await schedule({ nextRunAt: new Date(NOW.getTime() + HOUR) });

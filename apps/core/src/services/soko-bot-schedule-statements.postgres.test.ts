@@ -1,7 +1,7 @@
 /**
  * Schedule updates and claims keep their row-lock fences; claim acquisition
  * precedes the turn and settlement releases the lease. PostgreSQL plans every
- * distinct statement to check its Network and shared relations on both layouts.
+ * distinct statement: qualification on public, Network/shared ownership on split.
  */
 
 import { randomUUID } from "node:crypto";
@@ -299,9 +299,15 @@ describe.skipIf(!enabled)("Soko Bot schedule raw statements", () => {
     expect(
       await scheduleDb().sokoBotScheduleRun.findMany({
         where: { scheduleId },
-        select: { scheduledFor: true },
+        select: { scheduledFor: true, leaseToken: true, leaseExpiresAt: true },
       }),
-    ).toEqual([{ scheduledFor: new Date("2030-01-07T01:00:00.000Z") }]);
+    ).toEqual([
+      {
+        scheduledFor: new Date("2030-01-07T01:00:00.000Z"),
+        leaseToken: null,
+        leaseExpiresAt: null,
+      },
+    ]);
   });
 
   it("S4: an account deletion deletes the schedules of the Jobs it removed", async () => {

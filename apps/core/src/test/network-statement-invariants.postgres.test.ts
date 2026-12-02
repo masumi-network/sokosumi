@@ -5,6 +5,7 @@ import {
   networkStatementInspector,
 } from "./network-statement-invariants";
 import { onSplitLayout, testSchemaNames } from "./split-layout";
+import { planOf } from "./statement-log";
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
 const inspect = networkStatementInspector();
@@ -38,6 +39,40 @@ async function check(recording: ReturnType<typeof claimRecording>) {
 describe.skipIf(!enabled)(
   "Network statement invariants survive recording changes",
   () => {
+    it("refuses a destructive second statement without executing it", async () => {
+      const client = new Client({ connectionString: process.env.DATABASE_URL });
+      await client.connect();
+      try {
+        await client.query(
+          "CREATE TEMP TABLE planner_side_effect_probe (id integer)",
+        );
+        await client.query("INSERT INTO planner_side_effect_probe VALUES (1)");
+        await expect(
+          planOf(
+            process.env.DATABASE_URL!,
+            "SELECT 1; DELETE FROM pg_temp.planner_side_effect_probe",
+            { client },
+          ),
+        ).rejects.toThrow("send one preparable statement at a time");
+        const { rows } = await client.query(
+          "SELECT count(*)::int AS count FROM pg_temp.planner_side_effect_probe",
+        );
+        expect(rows[0].count).toBe(1);
+      } finally {
+        await client.end();
+      }
+    });
+
+    it("accepts two claims and their turns in one tick", async () => {
+      const first = claimRecording();
+      const second = claimRecording();
+      await check({
+        texts: [...first.texts, ...second.texts],
+        statements: [...first.statements, ...second.statements],
+        clients: [...first.clients, ...second.clients],
+      });
+    });
+
     it.each(["extra SELECT", "independent reorder", "redundant read removed"])(
       "accepts a harmless %s",
       async (change) => {
@@ -55,7 +90,7 @@ describe.skipIf(!enabled)(
       const recording = claimRecording();
       recording.texts.push("SELECT id FROM soko_bot_schedule");
       await expect(check(recording)).rejects.toThrow(
-        'relation "soko_bot_schedule" does not exist',
+        "Cannot classify statement",
       );
     });
 

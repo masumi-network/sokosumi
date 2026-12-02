@@ -357,14 +357,20 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
 
   const inspectStatements = networkStatementInspector();
 
-  function capture<T>(operation: () => Promise<T>) {
+  // Recorded application paths measured up to 1.2 s; their 20 s limits allow a ten-times slower runner.
+  function capture<T>(
+    operation: () => Promise<T>,
+    network: "mainnet" | "preprod" = "mainnet",
+  ) {
     const recorder = recordStatements();
     return operation()
       .finally(recorder.restore)
       .then(async (result) => {
-        expect(recorder.statements.flat()).not.toContain(keys()[0]);
-        expect(recorder.statements.flat()).not.toContain(keys()[1]);
-        await inspectStatements(recorder, "mainnet");
+        if (network === "mainnet") {
+          expect(recorder.statements.flat()).not.toContain(keys()[0]);
+          expect(recorder.statements.flat()).not.toContain(keys()[1]);
+        }
+        await inspectStatements(recorder, network);
         return { result };
       });
   }
@@ -403,8 +409,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         serviceUnavailable("Blob storage is not configured"),
       );
       const run = () => tick(fixture.schedule.network, fixture.schedule.id);
-      const measured = network === "mainnet" ? await capture(run) : null;
-      const result = measured?.result ?? (await run());
+      const { result } = await capture(run, network);
       expect(result).toMatchObject({ claimed: 1, failed: 1, deferred: 0 });
       expect(start).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining(
@@ -435,6 +440,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       await expectNoCharges(fixture);
       // The split layout's pick is an id read, then the row and its bot.
     },
+    20_000,
   );
 
   it("refuses an untagged Job-linked schedule in every pickup path", async () => {
@@ -534,6 +540,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         ]);
       await expectNoCharges(fixture);
     },
+    20_000,
   );
 
   it.each([null, "mainnet"] as const)(
@@ -584,6 +591,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         ]);
       await expectNoCharges(fixture);
     },
+    20_000,
   );
 
   it.skipIf(!onSplitLayout).each([false, true])(

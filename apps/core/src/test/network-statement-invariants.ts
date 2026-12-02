@@ -1,4 +1,5 @@
-import { expect } from "vitest";
+import { Client } from "pg";
+import { afterAll, expect } from "vitest";
 import tables from "../../../../packages/database/prisma/network-tables.json" with {
   type: "json",
 };
@@ -24,9 +25,18 @@ type Recording = Pick<
   "texts" | "statements" | "clients"
 >;
 
-/** Plan each distinct SQL text once, in this file's own database, without executing it. */
+/**
+ * Plan each distinct SQL text once, in this file's own database, without executing it.
+ * Function bodies and reads hidden inside functions need separate review.
+ */
 export function networkStatementInspector() {
   const cache = new Map<string, Awaited<ReturnType<typeof planOf>>>();
+  let client: Client | undefined;
+  let connected: Promise<Client> | undefined;
+  afterAll(async () => {
+    await connected;
+    await client?.end();
+  });
   return async (recording: Recording, network: "mainnet" | "preprod") => {
     const names = testSchemaNames();
     const networkSchema =
@@ -37,18 +47,23 @@ export function networkStatementInspector() {
     let nextTransaction = 0;
     const entries = [];
     for (const [index, text] of recording.texts.entries()) {
-      const client = recording.clients[index];
+      const recordedClient = recording.clients[index];
       const control = text.trim().toUpperCase();
-      if (control === "BEGIN") open.set(client, nextTransaction++);
+      if (control === "BEGIN") open.set(recordedClient, nextTransaction++);
       if (controls.has(control)) {
-        if (control === "COMMIT" || control === "ROLLBACK") open.delete(client);
+        if (control === "COMMIT" || control === "ROLLBACK")
+          open.delete(recordedClient);
         continue;
       }
       let plan = cache.get(text);
       if (!plan) {
         try {
+          client ??= new Client({ connectionString: process.env.DATABASE_URL });
+          connected ??= client.connect();
+          await connected;
           plan = await planOf(process.env.DATABASE_URL!, text, {
             requireQualified: true,
+            client,
           });
         } catch (cause) {
           throw new Error(
@@ -77,7 +92,7 @@ export function networkStatementInspector() {
       }
       entries.push({
         index,
-        transaction: open.get(client),
+        transaction: open.get(recordedClient),
         values: recording.statements[index] ?? [],
         ...plan,
       });
@@ -158,8 +173,10 @@ export function expectScheduleLease(
       releases.some((release) => release.index > claim.index),
       `Lease release precedes claim on ${runTable}`,
     ).toBe(true);
-    const firstTurn = entries.find((entry) =>
-      entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
+    const firstTurn = entries.find(
+      (entry) =>
+        entry.index > claim.index &&
+        entry.writes.some((table) => table.endsWith(".soko_bot_turn")),
     );
     expect(firstTurn, "Missing turn protected by schedule lease").toBeDefined();
     expect(

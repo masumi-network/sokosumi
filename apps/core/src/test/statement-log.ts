@@ -110,6 +110,8 @@ export function concurrencyOf(log: readonly Sent[]) {
     });
 }
 
+const qualifiedPlanners = new WeakSet<Client>();
+
 /**
  * What PostgreSQL plans for a statement: the tables it writes and reads, and
  * each write's operation.
@@ -117,12 +119,25 @@ export function concurrencyOf(log: readonly Sent[]) {
 export async function planOf(
   url: string,
   text: string,
-  { requireQualified = false } = {},
+  {
+    requireQualified = false,
+    client: suppliedClient,
+  }: { requireQualified?: boolean; client?: Client } = {},
 ) {
-  const client = new Client({ connectionString: url });
-  await client.connect();
+  const client = suppliedClient ?? new Client({ connectionString: url });
+  if (!suppliedClient) await client.connect();
   try {
-    if (requireQualified) await client.query("SET search_path TO ''");
+    if (requireQualified && !qualifiedPlanners.has(client)) {
+      await client.query("SET search_path TO ''");
+      qualifiedPlanners.add(client);
+    }
+    // PREPARE in extended protocol rejects multiple commands without binding the inner parameters.
+    const query = {
+      text: `PREPARE __sokosumi_plan_check AS ${text}`,
+      queryMode: "extended",
+    };
+    await client.query(query);
+    await client.query("DEALLOCATE __sokosumi_plan_check");
     const { rows } = await client.query(
       `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
     );
@@ -147,8 +162,13 @@ export async function planOf(
     for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
       walk(entry.Plan as Record<string, unknown>);
     return { writes, reads, modifies, locks };
+  } catch (cause) {
+    throw new Error(
+      `Cannot plan SQL: send one preparable statement at a time. ${String(cause)}`,
+      { cause },
+    );
   } finally {
-    await client.end();
+    if (!suppliedClient) await client.end();
   }
 }
 

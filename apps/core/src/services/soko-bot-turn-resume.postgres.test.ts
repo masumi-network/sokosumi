@@ -258,7 +258,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     expect(
       await mainnet.networkDb.sokoBotUsage.count({ where: { userId } }),
     ).toBe(0);
-  });
+  }, 20_000);
 
   it("keeps the Mainnet expiry settlement and charge", async () => {
     await control("open", "8");
@@ -321,7 +321,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
           : [],
       );
     }
-  });
+  }, 20_000);
 
   it("refuses a missing turn Network after the catch-up gate", async () => {
     const { turn, sessionId } = await seed(null);
@@ -703,7 +703,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     },
   );
 
-  it("keeps the Mainnet cron on its own tables with Preprod off", async () => {
+  it("keeps Mainnet cron pickup and avoids Preprod control reads", async () => {
     flag.on = false;
     onTestFinished(() => {
       flag.on = onSplitLayout;
@@ -734,7 +734,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       status: "RUNNING",
       leaseToken: expect.not.stringMatching(/^fixture$/),
     });
-  });
+  }, 20_000);
 
   it.skipIf(!onSplitLayout).each(["off", "paused"] as const)(
     "makes progress in all four Mainnet queues behind 20 %s Preprod turns",

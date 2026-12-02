@@ -1,6 +1,7 @@
 /**
  * Drive CMO and eval schedule callers against their real database. PostgreSQL
- * plans every distinct statement to enforce Mainnet/shared ownership, allowing
+ * plans each distinct statement: qualification on public, Mainnet/shared ownership
+ * on split, allowing
  * harmless reads and statement reordering without preserving an old recording.
  *
  * Private sites are driven through the exported caller named beside each
@@ -65,6 +66,9 @@ afterAll(async () => {
   }
 });
 
+vi.mock("@/lib/ably/client", async () =>
+  (await import("@/test/ably-client")).fakeAblyClientModule(),
+);
 vi.mock("@vercel/blob", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/blob")>()),
   del: vi.fn(async () => undefined),
@@ -152,7 +156,7 @@ async function recorded<T>(
   } finally {
     recorder.restore();
   }
-  // Every Network relation must belong to Mainnet; Preprod relations are forbidden.
+  // Public checks qualification; split additionally forbids every Preprod relation.
   await inspectStatements(recorder, "mainnet");
   return outcome;
 }
