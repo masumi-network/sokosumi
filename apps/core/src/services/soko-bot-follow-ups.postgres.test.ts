@@ -744,9 +744,12 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       });
     }
 
-    it("leaves zero rows behind after 200 one-time follow-ups fire and settle", async () => {
+    it("leaves zero rows behind after many one-time follow-ups fire and settle", async () => {
+      // Four claim ticks of five. Each run costs about 19 statements: 200 runs
+      // were 3,800 and ran past the 5 s limit on a slow runner (#8925).
+      const followUps = 20;
       await mainnetSchedules.sokoBotSchedule.createMany({
-        data: Array.from({ length: 200 }, (_, index) => ({
+        data: Array.from({ length: followUps }, (_, index) => ({
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,
@@ -822,7 +825,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         await mainnetSchedules.sokoBotScheduleRun.count({
           where: { ...ours, status: "COMPLETED" },
         }),
-      ).toBe(200);
+      ).toBe(followUps);
       expect(
         await mainnetSchedules.sokoBotSchedule.count({
           where: { sokoBotId: botId, runOnce: true, enabled: true },
@@ -861,7 +864,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
         createNetworkScope("mainnet"),
         later,
       );
-      expect(first.spentOneTime + second.spentOneTime).toBe(200);
+      expect(first.spentOneTime + second.spentOneTime).toBe(followUps);
       expect(
         await mainnetSchedules.sokoBotSchedule.findMany({
           where: { sokoBotId: botId },
@@ -1755,6 +1758,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
       ]);
     });
 
+    // About 930 statements, each check distinct: 9.5 s measured with 10 ms added per statement (#8925).
     it("enforces SokoBotSchedule.authority on scheduled runs and admin retries across draft_only, schedule_posts, Project scope, and expiry on PostgreSQL", async () => {
       const { failedRetryInput, loadAdminScheduleRun, scheduleRetryInput } =
         await import("@/services/soko-bot-admin-retry.service");
@@ -2316,8 +2320,9 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           },
         ),
       ).rejects.toThrow(SCHEDULE_AUTHORITY_UNAVAILABLE_MESSAGE);
-    });
+    }, 20_000);
 
+    // About 2,100 statements, each check distinct: 20 s measured with 10 ms added per statement (#8925).
     it("refuses recurring write schedules whose first run cannot perform the write while allowing direct personal writes and read-only checks", async () => {
       const fireScheduleRun = async (
         targetBotId: string,
@@ -3315,7 +3320,7 @@ describe.skipIf(!enabled)("Soko Bot follow-ups", () => {
           await tx.user.deleteMany({ where: { id: teammateId } });
         });
       }
-    });
+    }, 30_000);
 
     it("enforces SokoBotWatch social authority and watch/schedule media limits across occurrences and admin retries on PostgreSQL", async () => {
       const rootChatTurn = await prisma.sokoBotTurn.create({
