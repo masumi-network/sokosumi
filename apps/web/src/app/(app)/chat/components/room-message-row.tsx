@@ -154,7 +154,10 @@ import {
   ChatMessageSenderName,
   ChatParticipantHoverCard,
 } from "./chat-participant-hover-card";
-import { MessageClampToggle } from "./message-clamp-toggle";
+import {
+  MESSAGE_CLAMP_TOGGLE_CLASS,
+  MessageClampToggle,
+} from "./message-clamp-toggle";
 import { MessageEditComposer } from "./message-edit-composer";
 import { participantDirectKey } from "./open-direct-with-participant";
 import { OutboundPendingSpinner } from "./outbound-pending-spinner";
@@ -481,7 +484,7 @@ function MessageQuoteBlock({
       {expanded || overflows ? (
         <button
           type="button"
-          className="text-foreground press inline-flex min-h-6 items-center underline underline-offset-4 text-xs font-medium rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={MESSAGE_CLAMP_TOGGLE_CLASS}
           onClick={toggleExpanded}
         >
           {expanded ? t("showLess") : t("showMore")}
