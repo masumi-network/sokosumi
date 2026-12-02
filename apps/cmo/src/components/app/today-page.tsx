@@ -5,7 +5,11 @@ import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
-import { planningLine } from "../../lib/production";
+import {
+  type LiveMonthStage,
+  liveMonthGeneration,
+  planningLine,
+} from "../../lib/production";
 import {
   dayIn,
   greeting,
@@ -18,6 +22,7 @@ import {
 } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
+import { MonthProgressContent } from "../month-progress-status";
 
 type Entry = ReturnType<typeof monthEntries>[number];
 
@@ -44,6 +49,7 @@ export function TodayPage({
 }: TodayPageProps) {
   const needs = needsYou(overview);
   const entries = monthEntries(overview);
+  const liveProgress = liveMonthGeneration(overview);
   const today = dayIn(overview.timeZone, now);
   return (
     <div className="today">
@@ -55,7 +61,7 @@ export function TodayPage({
         <p className="today-says">{todayLine(overview, needs.length)}</p>
       </header>
 
-      {entries.length > 0 ? (
+      {liveProgress !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
             <h2 id="today-month">This month</h2>
@@ -67,7 +73,14 @@ export function TodayPage({
               Results
             </button>
           </div>
-          {planningLine(overview.production) ? (
+          {liveProgress ? (
+            <div className="today-live" role="status">
+              <MonthProgressContent progress={liveProgress} />
+              {entries.length > 0 && liveProgress.stage !== "planning" ? (
+                <MonthBar entries={entries} />
+              ) : null}
+            </div>
+          ) : planningLine(overview.production) ? (
             <p className="month-lead muted">
               {planningLine(overview.production)}
             </p>
@@ -96,7 +109,12 @@ export function TodayPage({
             Whole month
           </button>
         </div>
-        <WeekStrip entries={entries} today={today} openEntry={openEntry} />
+        <WeekStrip
+          entries={entries}
+          today={today}
+          openEntry={openEntry}
+          generatingStage={liveProgress?.stage ?? null}
+        />
       </section>
 
       <NeedsYouList items={needs} open={open} openEntry={openEntry} />
@@ -224,10 +242,12 @@ export function WeekStrip({
   entries,
   today,
   openEntry,
+  generatingStage = null,
 }: {
   entries: Entry[];
   today: string;
   openEntry: (entryId: string) => void;
+  generatingStage?: LiveMonthStage | null;
 }) {
   const [openDay, setOpenDay] = useState<string | null>(null);
   const days = weekOf(today);
@@ -241,6 +261,7 @@ export function WeekStrip({
         const shown = isOpen ? posts : posts.slice(0, DAY_SHOWS);
         const more = posts.length - shown.length;
         const name = formatDay(day, { weekday: "long", day: "numeric" });
+        const upcomingEmpty = generatingStage !== null && day >= today;
         return (
           <li
             key={day}
@@ -264,7 +285,19 @@ export function WeekStrip({
               </span>
             </button>
             {posts.length === 0 ? (
-              <span className="week-none note">Nothing</span>
+              <span
+                className={
+                  upcomingEmpty
+                    ? "week-none week-generating note"
+                    : "week-none note"
+                }
+              >
+                {upcomingEmpty
+                  ? generatingStage === "planning"
+                    ? "Being planned"
+                    : "Generating…"
+                  : "Nothing"}
+              </span>
             ) : (
               <>
                 <NetworkCounts posts={posts} />

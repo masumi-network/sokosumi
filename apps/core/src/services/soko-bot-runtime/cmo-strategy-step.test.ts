@@ -7,6 +7,11 @@ import {
   marketingStrategyPlanSchema,
   SOKO_BOT_SKILLS,
 } from "@sokosumi/soko-bot";
+import {
+  CMO_CHANNELS,
+  CMO_SHAPED_VIDEO_TARGETS,
+  cmoOfferedFormats,
+} from "@sokosumi/utils";
 import { type ModelMessage, ToolChoiceViolationError } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
@@ -48,6 +53,7 @@ import {
   type SaveOutcome,
   type StrategyAnswer,
   selectOwnerChatMessageForBrief,
+  stripUntouchedPatchDefaults,
   syncChildSaveStrategyToolCalls,
   synchronizedSaveStrategyResult,
   withOwnerApply,
@@ -402,7 +408,8 @@ describe("Core's strategy step", () => {
     expect(built.brief).toContain("offer.what");
     expect(built.brief).toContain("offer.action");
     expect(built.brief).toContain("offer.proof");
-    expect(built.brief).toContain("stale sibling claims");
+    expect(built.brief).toContain("only claims directly contradicted");
+    expect(built.brief).toContain("preserve uncontradicted trial terms");
   });
 
   it("tells a second repair what is left or came with the fix", () => {
@@ -984,9 +991,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
 
   it("keeps the same owner's options/advice chat pending while applying an explicit change request", async () => {
     const approves = vi.fn(async () => true);
-    const previousReply = vi.fn(async () => null);
-    const emptySources = { excerpts: [], truncated: false };
-    const loadSourceExcerpts = vi.fn(async () => emptySources);
+    const previousExchange = vi.fn(async () => null);
 
     const optionsGate = await resolveOwnerApplyGate(
       {
@@ -997,8 +1002,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves,
-        previousReply,
-        loadSourceExcerpts,
+        previousExchange,
         requestsChange: vi.fn(async () => ({
           approved: false,
           costUsd: 0.00001,
@@ -1039,8 +1043,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves,
-        previousReply,
-        loadSourceExcerpts,
+        previousExchange,
         requestsChange: vi.fn(async () => ({
           approved: true,
           costUsd: 0.00001,
@@ -1053,20 +1056,14 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     });
   });
 
-  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and reloads fresh sourceExcerpts in withOwnerApply", async () => {
-    const preGenSources = {
+  it("loads and forwards previousOwnerMessage, previousAssistantReply, and currentDate/timeZone in resolveOwnerApplyGate (without untrusted sourceExcerpts or proposedChange), and loads fresh sourceExcerpts in withOwnerApply", async () => {
+    const postGenSources = {
       excerpts: [
         {
           tool: "read_calendar",
           target: "calendar",
           content: "Entry e-1 on 2026-12-05.",
         },
-      ],
-      truncated: false,
-    };
-    const postGenSources = {
-      excerpts: [
-        ...preGenSources.excerpts,
         {
           tool: "read_file",
           target: "file-1",
@@ -1076,10 +1073,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       ],
       truncated: false,
     };
-    const loadSourceExcerpts = vi
-      .fn()
-      .mockResolvedValueOnce(preGenSources)
-      .mockResolvedValueOnce(postGenSources);
+    const loadSourceExcerpts = vi.fn().mockResolvedValueOnce(postGenSources);
     const loadTimeZone = vi.fn(async () => "America/Los_Angeles");
     const requestsChange = vi.fn(async () => ({
       approved: true,
@@ -1097,8 +1091,10 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
       {
         approves: vi.fn(async () => true),
-        previousReply: vi.fn(async () => "Which file should I use?"),
-        loadSourceExcerpts,
+        previousExchange: vi.fn(async () => ({
+          previousOwnerMessage: "Add a launch campaign using our brief.",
+          previousAssistantReply: "Which file should I use?",
+        })),
         loadTimeZone,
         requestsChange,
       },
@@ -1106,16 +1102,16 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
 
     expect(gate).toEqual({
       apply: true,
+      previousOwnerMessage: "Add a launch campaign using our brief.",
       previousAssistantReply: "Which file should I use?",
       costUsd: 0.00002,
     });
-    expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
+    expect(loadSourceExcerpts).not.toHaveBeenCalled();
     expect(loadTimeZone).toHaveBeenCalledWith("bot-cuso");
     expect(requestsChange).toHaveBeenCalledWith({
       ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
-      proposedChange: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
+      previousOwnerMessage: "Add a launch campaign using our brief.",
       previousAssistantReply: "Which file should I use?",
-      sourceExcerpts: preGenSources.excerpts,
       currentDate: "2026-12-03 (Thursday)",
       timeZone: "America/Los_Angeles",
     });
@@ -1178,12 +1174,14 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
     );
 
-    // Reloads fresh sourceExcerpts post-generation so concurrent reads completing
-    // during strategy generation are never missed by candidate verification.
-    expect(loadSourceExcerpts).toHaveBeenCalledTimes(2);
+    // Loads fresh sourceExcerpts post-generation in withOwnerApply so concurrent reads
+    // completing during strategy generation are verified by candidate verification.
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
     expect(applyChange).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerAuthorization: expect.objectContaining({
+          previousOwnerMessage: "Add a launch campaign using our brief.",
+          previousAssistantReply: "Which file should I use?",
           sourceExcerpts: postGenSources.excerpts,
           sourceExcerptsTruncated: false,
         }),
@@ -3459,38 +3457,29 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(built.brief.isWellFormed()).toBe(true);
   });
 
-  it("forwards priorPendingDraft and knownBrandUrls from StepEnd into applyCmoChange ownerAuthorization", async () => {
-    let capturedAuth:
-      | {
-          priorPendingDraft?: unknown;
-          knownBrandUrls?: readonly string[];
-        }
-      | undefined;
-    const priorPendingDraft = {
-      versionId: "ver-pending-1",
-      entries: [
-        {
-          id: "cal-launch-1",
-          date: "2026-12-08",
-          channel: "linkedin",
-          format: "post",
-          title: "Launch day",
+  it("forwards ownerMessage and surfaces deterministic strategyChanges from applyCmoChange in cmoStrategyStepAnswer", async () => {
+    let capturedAuth: { ownerMessage?: string } | undefined;
+    const strategyChanges = {
+      fields: ["offer"],
+      updates: {
+        offer: {
+          from: '{"what":"Starter $19/mo"}',
+          to: '{"what":"Starter $29/mo"}',
         },
-      ],
+      },
+      calendar: { added: 0, modified: 1, removedOrSkipped: 0 },
     };
     const result = await withOwnerApply(
       {
         state: "saved",
         versionId: "ver-cand-2",
-        toOwner: "Moved the launch to Thursday.",
+        toOwner: "Updated Starter pricing to $29/mo.",
         fixed: 0,
         left: [],
         base: {
           versionId: "ver-live-1",
           updatedAt: "2026-12-01T00:00:00.000Z",
         },
-        priorPendingDraft,
-        knownBrandUrls: ["https://orbitworks.example"],
       },
       {
         authorized: {
@@ -3507,14 +3496,14 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
           input: {},
         },
         strategyTurn: false,
-        ownerMessage: "Push the launch to Thursday.",
+        ownerMessage: "Update Starter pricing to $29/mo.",
         gate: { apply: true, costUsd: 0 },
       },
       {
         loadSourceExcerpts: async () => ({ excerpts: [], truncated: false }),
         applyChange: async (args) => {
           capturedAuth = args.ownerAuthorization;
-          return { applied: true, receipts: [], refused: [] };
+          return { applied: true, receipts: [], refused: [], strategyChanges };
         },
         syncChildSaveStrategyCalls: async () => 0,
         loadVersion: async () => ({
@@ -3526,10 +3515,88 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
     );
     expect(result.state).toBe("saved");
-    expect(capturedAuth?.priorPendingDraft).toEqual(priorPendingDraft);
-    expect(capturedAuth?.knownBrandUrls).toEqual([
-      "https://orbitworks.example",
-    ]);
+    expect(capturedAuth?.ownerMessage).toBe(
+      "Update Starter pricing to $29/mo.",
+    );
+    const toolReply = cmoStrategyStepAnswer(result, false, false);
+    expect(toolReply.strategyChanges).toEqual(strategyChanges);
+  });
+
+  it("strips untouched Zod-defaulted empty arrays and literal undefined strings on patch saves and preserves uncontradicted offer claims in prompt guidance", () => {
+    const cleaned = stripUntouchedPatchDefaults({
+      summary: "undefined",
+      mix: [],
+      weeks: [],
+      funnel: [],
+      measurement: {
+        primary: "Demo bookings",
+        supporting: [],
+        tracking: [],
+        rules: [],
+        sourceOfTruth: "undefined",
+      },
+      offer: {
+        what: "Starter at $29/mo",
+        why: "Simple setup",
+        action: "Start trial",
+        proof: [],
+      },
+      calendar: [
+        {
+          id: "cal-1",
+          date: "2026-12-10",
+          channel: "x",
+          format: "post",
+          title: "Pricing update",
+          status: "idea",
+          hook: "undefined",
+          visualFileIds: [],
+        },
+      ],
+    } as StrategyAnswer);
+    expect(cleaned).toEqual({
+      measurement: { primary: "Demo bookings" },
+      offer: {
+        what: "Starter at $29/mo",
+        why: "Simple setup",
+        action: "Start trial",
+      },
+      calendar: [
+        {
+          id: "cal-1",
+          date: "2026-12-10",
+          channel: "x",
+          format: "post",
+          title: "Pricing update",
+          status: "idea",
+          visualFileIds: [],
+        },
+      ],
+    });
+
+    const changeBrief = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Update Starter price to $29/mo",
+      [],
+    );
+    expect(changeBrief.brief).toContain(
+      "update or remove only claims directly contradicted",
+    );
+    expect(changeBrief.brief).toContain(
+      "preserve uncontradicted trial terms, customer quotes, and sibling offer.proof items",
+    );
+    const promptWithSource = cmoStrategyStepPrompt(changeBrief.brief, null, {
+      sourceExcerpts: [
+        {
+          tool: "web_fetch",
+          target: "https://acme.example/pricing",
+          content: "Starter $29/mo",
+        },
+      ],
+    });
+    expect(promptWithSource).toContain(
+      "update or remove only claims that these sources directly contradict",
+    );
   });
 
   it("gates ownerMessage to direct top-level CHAT turns, marks clipped ownerMessage without single-channel override, sanitizes pending fields, and aligns pending chatSummaryNote", () => {
@@ -3681,5 +3748,79 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       alreadyPresentPrompt.split(CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST)
         .length - 1,
     ).toBe(1);
+  });
+
+  it("uses a lean mid-month patch system prompt (<15k chars) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {
+    const cmoV30 = getSokoBotVersion("cmo-v30");
+    const fullSystem = cmoStrategyStepSystem(cmoV30);
+    expect(cmoStrategyStepSystem(cmoV30, { patch: false })).toBe(fullSystem);
+    expect(fullSystem.length).toBeGreaterThan(50_000);
+    expect(fullSystem).toContain("# Marketing strategy");
+
+    const leanPatch = cmoStrategyStepSystem(cmoV30, {
+      patch: true,
+      gtmChannelWeighting: false,
+    });
+    expect(leanPatch.length).toBeLessThan(15_000);
+    expect(leanPatch.length).toBeLessThan(fullSystem.length / 4);
+    expect(leanPatch).not.toContain("# Marketing strategy");
+    expect(leanPatch).toContain("answer_strategy");
+    expect(leanPatch).toContain('status "skipped"');
+    expect(leanPatch).toContain(
+      "status (idea/draft/scheduled/published/skipped)",
+    );
+    expect(leanPatch).not.toContain("idea/drafted/published/skipped");
+    expect(leanPatch).toContain(
+      "linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo",
+    );
+    expect(leanPatch).toContain("never generic 'social' or 'email'");
+    expect(leanPatch).not.toContain("'seo'");
+    expect(leanPatch).toContain(
+      'prefix an unconnected network\'s channels[].why with "New: "',
+    );
+    expect(leanPatch).toContain("keep funnel plays synced");
+    for (const [channel] of Object.entries(CMO_CHANNELS)) {
+      expect(leanPatch).toContain(channel);
+      for (const format of cmoOfferedFormats(channel)) {
+        expect(leanPatch).toContain(format);
+      }
+    }
+    expect(leanPatch).toContain("Video shapes (alsoOn):");
+    for (const target of Object.keys(CMO_SHAPED_VIDEO_TARGETS)) {
+      expect(leanPatch).toContain(target);
+    }
+    expect(leanPatch).toContain("never as created drafts or ad drafts");
+    expect(leanPatch).toContain("Quiet-day / no-publishing-day rule");
+    expect(leanPatch).toContain(
+      "search_ad, article, newsletter issue, page_fix",
+    );
+    expect(leanPatch).not.toContain("page_change");
+    expect(leanPatch).toContain("Preserve branching, routing, escalation");
+    expect(leanPatch).toContain("preserve uncontradicted trial terms");
+
+    const v25LeanPatch = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"), {
+      patch: true,
+      gtmChannelWeighting: false,
+    });
+    expect(v25LeanPatch).not.toContain("Video shapes (alsoOn):");
+
+    const leanPatchWithGtm = cmoStrategyStepSystem(cmoV30, {
+      patch: true,
+      gtmChannelWeighting: true,
+    });
+    expect(leanPatchWithGtm.length).toBeLessThan(15_000);
+    expect(leanPatchWithGtm).toContain("Channel weighting by business model");
+
+    const brief = buildCmoStrategyChangeBrief(
+      "OrbitWorks",
+      "Make Sundays quiet days across the calendar.",
+      [{ entry: entry("cal-sun-1", "Weekend post") }],
+    );
+    expect(brief.brief).toContain("planned non-social entries");
+    expect(brief.brief).toContain(
+      "search_ad, article, newsletter issue, and page_fix",
+    );
+    expect(brief.brief).not.toContain("page_change");
+    expect(brief.brief).toContain("Preserve branching, routing, tier");
   });
 });

@@ -49,15 +49,13 @@ describe("TasksPage", () => {
     const url = redirectMock.mock.calls[0]?.[0] as string;
     expect(url.startsWith("/calendar?")).toBe(true);
     const params = new URLSearchParams(url.split("?")[1]);
+    // The Calendar filters by layer and person now; Task filters have no home there.
     expect(Object.fromEntries(params)).toEqual({
       types: "social",
       projectId: "project-1",
       date: "2026-06-01",
       view: "week",
       timezone: "Europe/Berlin",
-      assigneeId: "coworker-1",
-      status: "READY",
-      scope: "owned",
     });
   });
 });

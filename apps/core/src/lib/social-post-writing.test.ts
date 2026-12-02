@@ -339,6 +339,27 @@ describe("the copy rules code checks", () => {
     expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
   });
 
+  it("narrows bare details filler so concrete phrases pass while vague CTAs still fail", () => {
+    for (const concrete of [
+      "Reviewers see those answers alongside the meeting details.",
+      "Read the invoice details before approving the batch.",
+      "Check the booking details in the calendar view.",
+    ]) {
+      expect(bannedCopyProblems(concrete)).toEqual([]);
+    }
+    for (const vague of [
+      "Check the details on our site.",
+      "See product details below.",
+      "Read for details before buying.",
+      "Check our site for full details.",
+      "See the guide for more details.",
+      "Compare the product page before deciding.",
+      "Read product information online.",
+    ]) {
+      expect(bannedCopyProblems(vague)).toHaveLength(1);
+    }
+  });
+
   it("refuses emoji bullets and 4+ line broetry while allowing normal 3-part captions", () => {
     expect(bannedCopyProblems("Why:\n✅ Fast\n✅ Cheap\n✅ Simple")).toEqual([
       "uses emoji as bullets; start lines with words or '-'",

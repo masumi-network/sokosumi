@@ -320,6 +320,7 @@ describe("GET /workspaces/calendar types", () => {
         sourceWorkspaceId: WORKSPACE_ID,
         sourceType: "PROJECT",
         scheduledAt: "2026-06-02T08:00:00.000Z",
+        person: null,
       },
       expect.objectContaining({
         id: `newsletter:${ISSUE_ID}`,
@@ -370,6 +371,7 @@ describe("GET /workspaces/calendar types", () => {
         sourceType: "WORKSPACE",
         sourceProjectId: null,
         sourceWorkspaceId: WORKSPACE_ID,
+        person: null,
         scheduledAt: TIE,
       },
     ]);
@@ -452,6 +454,7 @@ describe("GET /workspaces/calendar types", () => {
         sourceWorkspaceId: WORKSPACE_ID,
         sourceType: "PROJECT",
         scheduledAt: "2026-06-03T14:30:00.000Z",
+        person: null,
       },
       expect.objectContaining({
         entryId: "default-time",
@@ -610,6 +613,7 @@ describe("GET /workspaces/calendar types", () => {
     const { body } = await get("types=sokoBot");
     expect(body.data[0]).toEqual({
       kind: "sokoBotRun",
+      automation: true,
       id: `sokobot:${BOT_SCHEDULE_ID}:2026-06-02T07:00:00.000Z`,
       scheduleId: BOT_SCHEDULE_ID,
       name: "Morning brief",
@@ -625,6 +629,7 @@ describe("GET /workspaces/calendar types", () => {
       sourceProjectId: null,
       sourceWorkspaceId: WORKSPACE_ID,
       scheduledAt: "2026-06-02T07:00:00.000Z",
+      person: null,
     });
     expect(
       body.data.find(

@@ -146,6 +146,19 @@ const optInDbRun = cliSelectsOptInDbFile(process.argv);
  */
 const integrationFiles = ["src/**/*.integration.test.ts"];
 
+// Run TypeScript inventories in fresh workers so their syntax trees and
+// type graphs stay off the shared unit heap.
+const isolatedFiles = [
+  ...integrationFiles,
+  "src/lib/db/__tests__/credits-network-branch.test.ts",
+  "src/lib/db/__tests__/delegation-job-sites.test.ts",
+  "src/lib/db/__tests__/network-old-path.test.ts",
+  "src/lib/db/__tests__/prepare-raw-sql.test.ts",
+  "src/lib/hono-openapi-headers.test.ts",
+  "src/test/owner-filter-guard.test.ts",
+  "src/types/job-network-contract.test.ts",
+];
+
 /**
  * File order is shuffled across projects or not at all (Vitest has no
  * per-project file shuffle), so a run that selects an integration file
@@ -220,7 +233,11 @@ export default defineConfig({
           name: "unit",
           include:
             splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
-          exclude: integrationFiles,
+          exclude: [
+            ...isolatedFiles,
+            // The guard exercises the shared-worker setup installed below.
+            ...(optInDbRun ? ["src/test/reset-per-file.test.ts"] : []),
+          ],
           // Reuses workers across files, so each file must clean up after
           // itself: `src/test/reset-per-file.ts`. Shuffled file order makes
           // a file that leans on another's leftovers fail.
@@ -235,7 +252,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "integration",
-          include: integrationFiles,
+          include: isolatedFiles,
           setupFiles: ["src/test/setup.ts"],
         },
       },

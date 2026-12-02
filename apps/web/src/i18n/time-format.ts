@@ -107,6 +107,8 @@ export function createFormats(hourCycle?: HourCycle) {
   return {
     dateTime: {
       time: { hour: "numeric", minute: "2-digit", ...clock },
+      /** A bare hour, for a grid's gutter. */
+      hour: { hour: "numeric", ...clock },
       timeWithSeconds: {
         hour: "numeric",
         minute: "2-digit",

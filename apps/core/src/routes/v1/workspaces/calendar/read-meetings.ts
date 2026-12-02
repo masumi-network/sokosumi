@@ -1,0 +1,236 @@
+import { CalendarVisibility, MemberRole } from "@sokosumi/database";
+import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
+
+import { forbidden } from "@/helpers/error";
+import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { meetingCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
+import {
+  type ActiveIntegration,
+  fetchCalendarEvents,
+  resolveProvider,
+} from "@/services/soko-bot-integrations.service";
+
+import {
+  type CalendarEntry,
+  type CalendarReader,
+  calendarEntrySource,
+  calendarPerson,
+  pageInMemory,
+} from "./read-shared.js";
+
+/** The Composio toolkits whose events the Calendar shows as meetings. */
+export const CALENDAR_PROVIDERS = ["googlecalendar", "outlook"] as const;
+export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number];
+
+export function isCalendarProvider(value: string): value is CalendarProvider {
+  return (CALENDAR_PROVIDERS as readonly string[]).includes(value);
+}
+
+const CACHE_TTL_MS = 5 * 60 * 1000;
+/** Google and Outlook both page; one page of this size covers a 90-day range for most calendars. */
+const EVENTS_PER_READ = 250;
+
+// ponytail: per-instance cache keyed by connection and range; a shared cache
+// (Redis, Global Config) when several Core instances serve one workspace.
+const eventCache = new Map<
+  string,
+  { at: number; events: Promise<SokoBotCalendarEvent[]> }
+>();
+
+/** Forget what was read, for one connection after a write or for all. */
+export function clearMeetingsCache(connectionId?: string) {
+  if (!connectionId) {
+    eventCache.clear();
+    return;
+  }
+  for (const key of eventCache.keys()) {
+    if (key.startsWith(`${connectionId}:`)) eventCache.delete(key);
+  }
+}
+
+interface CalendarConnectionRow {
+  id: string;
+  sokoBotId: string;
+  provider: string;
+  composioAccountId: string;
+  connectorUserId: string | null;
+  cursor: ActiveIntegration["cursor"];
+  /** Bumped by every write to the connection; part of the cache key. */
+  updatedAt: Date;
+  calendarVisibility: CalendarVisibility;
+  hiddenCalendarEventIds: string[];
+}
+
+/** One connection's events in the range, read at most once per five minutes. */
+function cachedEvents(
+  row: CalendarConnectionRow,
+  from: Date,
+  to: Date,
+): Promise<SokoBotCalendarEvent[]> {
+  // The row's updatedAt is in the key: a write touches the row, so every
+  // Core instance reads fresh, not only the one whose cache was cleared.
+  const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
+  const hit = eventCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
+  const integration: ActiveIntegration = {
+    id: row.id,
+    sokoBotId: row.sokoBotId,
+    provider: resolveProvider(row.provider),
+    composioAccountId: row.composioAccountId,
+    connectorUserId: row.connectorUserId,
+    cursor: row.cursor,
+  };
+  const events = fetchCalendarEvents(integration, {
+    from,
+    to,
+    limit: EVENTS_PER_READ,
+  }).catch((error: unknown) => {
+    eventCache.delete(key);
+    recordCoreWarning(
+      { operation: "calendar_meetings_read", connectionId: row.id },
+      {
+        message: "A connected calendar could not be read for the Calendar",
+        why: "The provider refused or did not answer the events request",
+        fix: "Reconnect the calendar in Settings if it keeps failing",
+        cause: error,
+      },
+    );
+    return [] as SokoBotCalendarEvent[];
+  });
+  eventCache.set(key, { at: Date.now(), events });
+  return events;
+}
+
+/**
+ * What a viewer may see of one event: everything on their own calendar; on
+ * a teammate's, a busy block or the title too, as the owner chose, and never
+ * an event the owner hid. Guests, notes, location and link stay with the
+ * owner whatever the setting.
+ */
+export function meetingAsSeen(
+  row: Pick<
+    CalendarConnectionRow,
+    "id" | "provider" | "calendarVisibility" | "hiddenCalendarEventIds"
+  >,
+  owner: { id: string; name: string; image: string | null },
+  event: SokoBotCalendarEvent,
+  viewerId: string,
+  workspaceId: string,
+): CalendarEntry | null {
+  const own = owner.id === viewerId;
+  if (!own && row.calendarVisibility === CalendarVisibility.PRIVATE)
+    return null;
+  if (!own && row.hiddenCalendarEventIds.includes(event.id)) return null;
+  // Focus time and birthdays are the owner's business; a working location
+  // is the owner's day chip, not something a teammate plans around.
+  if (event.eventType === "focusTime" || event.eventType === "birthday")
+    return null;
+  if (event.eventType === "workingLocation" && !own) return null;
+  const busy = !own && row.calendarVisibility === CalendarVisibility.BUSY;
+  // A teammate's plain all-day event blocks no time; busy-only shows timed ones.
+  if (busy && event.allDay && event.eventType !== "outOfOffice") return null;
+  if (!isCalendarProvider(row.provider)) return null;
+  const eventType =
+    event.eventType === "workingLocation" || event.eventType === "outOfOffice"
+      ? event.eventType
+      : "meeting";
+  return meetingCalendarItemSchema.parse({
+    kind: "meeting",
+    id: `meeting:${row.id}:${event.id}`,
+    scheduledAt: event.startsAt,
+    endsAt: event.endsAt,
+    allDay: event.allDay,
+    connectionId: row.id,
+    provider: row.provider,
+    eventId: event.id,
+    busy,
+    eventType,
+    workingLocation: event.workingLocation ?? null,
+    title: busy ? null : event.title,
+    own,
+    visibility: own ? row.calendarVisibility : null,
+    location: own ? event.location : null,
+    guests: own ? event.attendees : [],
+    description: own ? event.description : null,
+    link: own ? event.link : null,
+    joinUrl: own ? (event.joinUrl ?? null) : null,
+    person: calendarPerson(owner),
+    ...calendarEntrySource({ workspaceId, projectId: null }),
+  });
+}
+
+/**
+ * Meetings from each member's connected Google Calendar or Outlook, read
+ * through the connection their personal Soko Bot already has. The owner's
+ * visibility is applied here, before anything leaves Core.
+ */
+export const readMeetings: CalendarReader = async (ctx) => {
+  const { workspaceId, userId, query } = ctx;
+  const viewerId = query.viewAs ?? userId;
+  const connections = await prisma.sokoBotIntegration.findMany({
+    where: {
+      status: "ACTIVE",
+      provider: { in: [...CALENDAR_PROVIDERS] },
+      sokoBot: {
+        workspaceId,
+        userId: { not: null },
+        archivedAt: null,
+        deletedAt: null,
+      },
+    },
+    select: {
+      id: true,
+      sokoBotId: true,
+      provider: true,
+      composioAccountId: true,
+      connectorUserId: true,
+      cursor: true,
+      updatedAt: true,
+      calendarVisibility: true,
+      hiddenCalendarEventIds: true,
+      sokoBot: {
+        select: { user: { select: { id: true, name: true, image: true } } },
+      },
+    },
+  });
+  const perConnection = await Promise.all(
+    connections.map(async (row) => {
+      const owner = row.sokoBot.user;
+      if (!owner) return [];
+      // A private calendar is not even read for a teammate.
+      if (
+        owner.id !== viewerId &&
+        row.calendarVisibility === CalendarVisibility.PRIVATE
+      )
+        return [];
+      const events = await cachedEvents(row, query.from, query.to);
+      return events.flatMap((event) => {
+        const seen = meetingAsSeen(row, owner, event, viewerId, workspaceId);
+        return seen ? [seen] : [];
+      });
+    }),
+  );
+  return pageInMemory(perConnection.flat(), ctx);
+};
+
+/** Owners and admins may read the Calendar as another member sees it. */
+export async function assertCanViewAs(
+  userId: string,
+  organizationId: string | null,
+): Promise<void> {
+  const member = organizationId
+    ? await prisma.member.findUnique({
+        where: { userId_organizationId: { userId, organizationId } },
+        select: { role: true },
+      })
+    : null;
+  if (
+    !member ||
+    (member.role !== MemberRole.OWNER && member.role !== MemberRole.ADMIN)
+  ) {
+    throw forbidden(
+      "Only the organization's owner or an admin may view as someone else",
+    );
+  }
+}

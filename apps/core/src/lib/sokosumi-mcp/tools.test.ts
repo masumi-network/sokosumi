@@ -332,6 +332,7 @@ const DESTRUCTIVE_TOOLS = [
   "vendors_remove_member",
   "vendors_revoke_invite",
   "vendors_unassign",
+  "workspaces_delete_calendar_event",
 ];
 
 describe("isDestructive", () => {

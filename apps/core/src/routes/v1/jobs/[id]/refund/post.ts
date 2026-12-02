@@ -228,7 +228,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         throw notFound("Job not found");
       }
 
-      return serializeJobDetails(mapJobWithStatus(updated));
+      return serializeJobDetails(
+        mapJobWithStatus(updated),
+        networkScope.network,
+      );
     });
 
     return ok(c, jobSchema.parse(job));

@@ -6145,7 +6145,6 @@
           "back": "Back",
           "chat": "Chat",
           "sokoBot": "Soko Bots",
-          "calendar": "Calendar",
           "contentStudio": "Content Studio",
           "tiktokStudio": "TikTok Studio",
           "schedules": "Schedules",
@@ -6158,7 +6157,8 @@
             "work": "Work",
             "records": "Records",
             "company": "Company",
-            "marketing": "Marketing"
+            "marketing": "Marketing",
+            "calendar": "Calendar"
           },
           "seo": "SEO",
           "companyOverview": "Overview",
@@ -6167,6 +6167,8 @@
           "companyHolidays": "Holidays",
           "companyFundraising": "Fundraising",
           "companyProfile": "Profile",
+          "calendarPage": "Calendar",
+          "calendarConnections": "Connected calendars",
           "tables": "Tables"
         },
         "ChatLists": {
@@ -12127,40 +12129,20 @@
       "previous": "Previous period",
       "next": "Next period",
       "today": "Today",
-      "weekNumber": "Week {week}",
       "view": {
         "label": "View",
         "month": "Month",
         "week": "Week",
-        "agenda": "Agenda"
-      },
-      "showAndFilter": "Show & filter",
-      "activeFilters": "{count, plural, one {# active filter} other {# active filters}}",
-      "show": {
-        "label": "Show",
-        "tasks": "Tasks",
-        "social": "Social posts",
-        "newsletter": "Newsletter",
-        "contacts": "Follow-ups",
-        "marketing": "Marketing strategy",
-        "sokoBot": "Soko Bot",
-        "leave": "Holidays",
-        "canceled": "Show canceled events"
-      },
-      "source": {
-        "WORKSPACE": "Workspace",
-        "PROJECT": "Project"
+        "agenda": "Agenda",
+        "team": "Team",
+        "day": "Day"
       },
       "event": {
-        "accessibleName": "{task}, {source}",
-        "moveNotAllowed": "Only upcoming runs of your own active schedules can be moved.",
         "moveRun": "Move run",
         "skipRun": "Skip run",
         "restoreRun": "Restore run",
         "runSkipped": "Skipped the {name} run.",
         "undo": "Undo",
-        "openSchedule": "Open schedule",
-        "allDay": "All day",
         "runStale": "This schedule changed somewhere else. The calendar is reloading; try again.",
         "runInvalidTime": "Choose a time in the future, within the next 90 days.",
         "runError": "Couldn't change this run. Try again."
@@ -12173,75 +12155,20 @@
         "cancel": "Cancel",
         "invalid": "Choose a valid date and time."
       },
-      "create": {
-        "fab": "Schedule a task"
-      },
-      "status": {
-        "label": "Task status",
-        "all": "All statuses",
-        "DRAFT": "Draft",
-        "QUEUED": "Scheduled",
-        "READY": "Ready",
-        "GRANT_PENDING": "Grant pending",
-        "INPUT_REQUIRED": "Input required",
-        "APPROVAL_REQUIRED": "Approval required",
-        "AUTHENTICATION_REQUIRED": "Authentication required",
-        "OUT_OF_CREDITS": "Paused: credits needed",
-        "CREDITS_TOPPED_UP": "Credits topped up",
-        "RUNNING": "Running",
-        "AWAITING_EXTERNAL": "Awaiting external",
-        "COMPLETED": "Completed",
-        "FAILED": "Failed",
-        "CANCELED": "Canceled"
-      },
-      "coworker": {
-        "label": "Coworker",
-        "all": "All coworkers"
-      },
-      "timezone": {
-        "label": "Time zone",
-        "showing": "Times in {zone}"
-      },
       "empty": {
-        "title": "{view, select, month {Nothing scheduled this month} week {Nothing scheduled this week} other {Nothing coming up}}",
-        "filtered": "Nothing scheduled matches these filters.",
-        "hint": "Tasks with a start time, schedule runs and dated posts show up here.",
-        "createHint": "{view, select, agenda {Use Schedule a task to add one.} other {Use Schedule a task, or click a day to start on that date.}}",
-        "createHintMobile": "Tap <plus>+</plus> to schedule a task.",
-        "socialOnly": "No social posts are scheduled in this period."
-      },
-      "schedules": {
-        "link": "Schedules"
-      },
-      "pagination": {
-        "error": "Unable to load more events."
+        "filtered": "Nothing here with these filters.",
+        "socialOnly": "No social posts are scheduled in this period.",
+        "nothingComing": "Nothing planned. Press C to add something.",
+        "noLeave": "No days away yet.",
+        "connect": "Connect a calendar"
       },
       "agenda": {
-        "upcoming": "Coming up next",
-        "loading": "Loading…",
-        "loadMore": "Load more"
+        "leftOut": "{count, plural, one {# automated run or post in these two weeks is not listed here. See it in Week or Month.} other {# automated runs and posts in these two weeks are not listed here. See them in Week or Month.}}"
       },
       "socialPost": {
-        "mediaOnly": "Media post",
-        "project": "Project: {name}",
-        "projectLabel": "Project: ",
-        "scheduledBy": "Scheduled by {name}",
-        "unknownScheduler": "unknown user",
-        "attachments": "{count, plural, one {# attachment} other {# attachments}}",
-        "compactLabel": "{media, select, image {{count, plural, one {{provider} post with image} other {{provider} post with # images}}} gif {{provider} post with GIF} video {{provider} post with video} other {{provider} post}}",
-        "platform": "Platform",
-        "more": "+{count} more",
-        "moreHint": "Show {count, plural, one {# more post} other {# more posts}} on this day",
-        "newOnDay": "New post on {date}",
-        "newPost": "New post",
-        "dragHint": "Drag to another day to reschedule.",
-        "dayEmpty": "Nothing scheduled on this day.",
-        "dayCount": "{count, plural, =0 {no posts} one {# post} other {# posts}}",
         "statusFilter": "Show posts by status",
         "postCount": "{count, plural, =0 {No posts in this period} one {# post} other {# posts}}",
-        "dayAttention": "{count, plural, one {# needs attention} other {# need attention}}",
-        "reschedule": "Reschedule",
-        "rescheduleNamed": "Reschedule the {time} post: {text}"
+        "mediaOnly": "Media post"
       },
       "socialMove": {
         "title": "Reschedule post",
@@ -12252,17 +12179,256 @@
         "invalid": "Choose a valid date and time.",
         "past": "Choose a time in the future."
       },
-      "botRun": {
-        "running": "Running",
-        "done": "Done",
-        "failed": "Failed"
-      },
       "leaveKind": {
         "HOLIDAY": "Holiday",
         "SICK": "Sick leave",
         "OTHER": "Other leave",
         "AWAY": "Away"
-      }
+      },
+      "toolbar": {
+        "search": "Search",
+        "nextTwoWeeks": "Next two weeks",
+        "newEvent": "New event",
+        "clearSearch": "Clear search"
+      },
+      "rail": {
+        "people": "People",
+        "you": "you",
+        "viewAs": "View as",
+        "previousMonth": "Previous month",
+        "nextMonth": "Next month",
+        "calendars": "Calendars",
+        "connect": "Connect a calendar",
+        "manage": "Manage",
+        "showAll": "Show all {count}",
+        "showFewer": "Show fewer",
+        "searchPeople": "Search people",
+        "hint": {
+          "none": "Not connected",
+          "BUSY": "Busy only",
+          "SHARED": "Shared"
+        }
+      },
+      "layer": {
+        "tasks": "Tasks",
+        "sokoBot": "Soko Bot runs",
+        "social": "Social posts",
+        "newsletter": "Newsletter",
+        "marketing": "Marketing plan",
+        "contacts": "Follow-ups",
+        "leave": "Time away",
+        "meetings": "Meetings"
+      },
+      "visibility": {
+        "title": "Who sees this calendar",
+        "PRIVATE": "Private",
+        "BUSY": "Busy only",
+        "SHARED": "Shared",
+        "PRIVATE_hint": "Only you see these events. Teammates see nothing, not even busy time.",
+        "BUSY_hint": "Teammates see a hatched “Busy” block with the time. No title, no guests.",
+        "SHARED_hint": "Teammates see the title and time. Guests and notes stay with you.",
+        "saved": "This calendar is now {visibility} for teammates.",
+        "failed": "Couldn't change the calendar. Try again."
+      },
+      "meeting": {
+        "busy": "Busy"
+      },
+      "entry": {
+        "run": "run",
+        "runs": "{count, plural, one {# run} other {# runs}}"
+      },
+      "chips": {
+        "viewingAs": "Viewing as {name}"
+      },
+      "week": {
+        "allDay": "all day"
+      },
+      "month": {
+        "moreAria": "{count, plural, one {# more entry} other {# more entries}}"
+      },
+      "team": {
+        "person": "Person"
+      },
+      "detail": {
+        "label": "Entry details",
+        "close": "Close",
+        "when": "When",
+        "status": "Status",
+        "person": "Person",
+        "source": "Source",
+        "dates": "Dates",
+        "guests": "Guests",
+        "notes": "Notes",
+        "visibleAs": "Visible as",
+        "setBy": "{visibility} · set by {name}",
+        "visibleTo": "Visible to",
+        "everyone": "Everyone in the workspace",
+        "openTask": "Open task",
+        "openSchedule": "Open schedule",
+        "openBot": "Open bot",
+        "openPost": "Open post",
+        "openIssue": "Open issue",
+        "openContact": "Open contact",
+        "openPiece": "Open piece",
+        "openHolidays": "Open in Holidays",
+        "openIn": "Open in {provider}",
+        "reschedule": "Reschedule",
+        "hideOne": "Hide this one",
+        "hidden": "Hidden from teammates.",
+        "ownMeetingNote": "Synced with {provider}.",
+        "busyNote": "{name} shares busy time only.",
+        "sharedNote": "{name} shares title and time.",
+        "where": "Where",
+        "calendar": "Calendar",
+        "join": "Join",
+        "edit": "Edit",
+        "duplicate": "Duplicate",
+        "delete": "Delete",
+        "more": "More"
+      },
+      "quickAdd": {
+        "label": "New entry",
+        "placeholder": "What should happen, and when?  e.g. “Lunch with Jana tomorrow 12:30”",
+        "hint": "Type a sentence. The calendar works out what it is and where it goes.",
+        "creates": "Creates",
+        "title": "Title",
+        "when": "When",
+        "for": "For",
+        "person": "Person",
+        "foot": "Enter creates · Esc closes",
+        "lands": "Lands where it belongs: a schedule, a post, a calendar event, a follow-up or a holiday",
+        "repeats": "repeats every {day}",
+        "daily": "repeats every weekday",
+        "kind": {
+          "tasks": "Task schedule",
+          "taskOnce": "Task",
+          "social": "Draft post",
+          "contacts": "Follow-up",
+          "leave": "Days away",
+          "meetings": "Event"
+        },
+        "dest": {
+          "tasks": "Schedules › new task schedule",
+          "taskOnce": "Schedules › one-off task",
+          "social": "Social › draft post",
+          "contacts": "Contacts › next step",
+          "leave": "Company › Holidays",
+          "noCalendar": "a calendar you connect first",
+          "meetings": "Your calendar"
+        },
+        "added": "Added. It now lives in {destination}.",
+        "failed": "Couldn't create that. Try again.",
+        "noContact": "No contact named {name}.",
+        "noProject": "Pick a project first to draft a post."
+      },
+      "weekday": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      },
+      "keys": {
+        "title": "Keyboard",
+        "today": "Today",
+        "prevNext": "Previous / next",
+        "views": "Day · Week · Month · Team · Agenda",
+        "new": "New event",
+        "search": "Search",
+        "rail": "Toggle rail",
+        "close": "Close panel",
+        "help": "This help"
+      },
+      "connections": {
+        "title": "Connected calendars",
+        "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
+        "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
+        "connect": "Open your Soko Bot",
+        "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
+        "note": "Hide a single event from its popover on the Calendar. What teammates see is your choice.",
+        "connected": "Connected",
+        "needsReconnect": "Needs reconnect",
+        "usedBy": "Soko Bot, Calendar",
+        "reconnect": "Reconnect",
+        "showInCalendar": "Show in the calendar",
+        "disconnect": "Disconnect",
+        "disconnectTitle": "Disconnect {name}?",
+        "disconnectBody": "Your Soko Bot stops reading and writing this calendar, and your meetings leave the Calendar. You can connect it again any time.",
+        "connectTitle": "Connect a calendar",
+        "connectAction": "Connect",
+        "provider": {
+          "googlecalendar": "Google calendar",
+          "outlook": "Outlook calendar"
+        },
+        "manageAll": "Manage all connections",
+        "connectFailed": "Could not start the sign-in.",
+        "disconnectFailed": "Could not disconnect.",
+        "disconnected": "Disconnected {name}."
+      },
+      "fold": {
+        "label": "Folded runs",
+        "runs": "{count, plural, one {# run} other {# runs}}",
+        "posts": "{count, plural, one {# post} other {# posts}}",
+        "onDay": "{count} on {day}",
+        "spread": "Spread on the grid",
+        "openSchedules": "Open Schedules",
+        "openSocial": "Open Social"
+      },
+      "header": {
+        "workingLocation": "Working location, from Google",
+        "home": "Home",
+        "office": "Office",
+        "outOfOffice": "Out of office"
+      },
+      "form": {
+        "newEvent": "New event",
+        "editEvent": "Edit event",
+        "title": "Title",
+        "titlePlaceholder": "Title, or a sentence: “Lunch with Jana tomorrow 12:30”",
+        "destEvent": "Event in {provider}",
+        "date": "Date",
+        "start": "Start",
+        "end": "End",
+        "calendar": "Calendar",
+        "noCalendar": "No calendar connected yet. Connect Google or Outlook to create events here.",
+        "guests": "Guests",
+        "addEmail": "Add an e-mail address",
+        "add": "Add",
+        "removeGuest": "Remove {guest}",
+        "where": "Where or link",
+        "wherePlaceholderGoogle": "Google Meet is added for Google calendars",
+        "wherePlaceholderOutlook": "A Teams link is added for Outlook calendars",
+        "notes": "Notes",
+        "create": "Create",
+        "save": "Save",
+        "cancel": "Cancel",
+        "writtenTo": "Written to {provider}.",
+        "reconnect": "Reconnect {provider} to create events here. The connection can read your calendar but not write to it.",
+        "created": "Created in {provider}.",
+        "createdInvited": "Created in {provider} · invitations sent by {provider}.",
+        "saved": "Saved to {provider}.",
+        "deleted": "Deleted from your calendar. Guests are told by {provider}.",
+        "deleteTitle": "Delete “{title}”?",
+        "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
+        "guestSearch": "Add a name or e-mail",
+        "addNotes": "Add notes",
+        "undo": "Undo"
+      },
+      "show": {
+        "title": "Show",
+        "sokosumi": "Sokosumi"
+      },
+      "layerHint": {
+        "contacts": "Next steps and follow-up dates from Contacts",
+        "marketing": "Planned pieces from the marketing plan",
+        "newsletter": "Issues of your newsletter",
+        "tasks": "Tasks with a start time and schedule runs",
+        "sokoBot": "What your Soko Bots run and when",
+        "social": "Scheduled and published posts"
+      },
+      "offline": "You're offline. Changes won't save until you're back."
     },
     "You": {
       "Metadata": {

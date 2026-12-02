@@ -1,6 +1,9 @@
 import {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_PLAYBOOKS_SKILL,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   cmoReadsPlaybooks,
   cmoUsesGtmChannelWeighting,
   cmoUsesLaunchVideoStorytelling,
@@ -98,6 +101,12 @@ import {
   cmoStrategyRequestChecks,
   STRATEGY_REQUEST_CASE_IDS,
 } from "./eval-cmo-strategy-request";
+import { isCmoTrendCase, trendRadarChecks } from "./eval-cmo-trends";
+import {
+  cmoAbLinkedInOpeningsChecks,
+  cmoScopedQuietDayMoveChecks,
+  marketingCouncilChecks,
+} from "./eval-cmo-v30-checks";
 import { CMO_CORRECTION_CASE_ID, correctionChecks } from "./eval-cmo-variety";
 import {
   CMO_WEEKLY_REVIEW_CASE_ID,
@@ -569,6 +578,48 @@ async function pollScenario(
   }
   if (scenario.id === CMO_POST_WITH_PICTURE_SCENARIO_ID) {
     const extra = await styledPictureChecks(lane, context.startedAt);
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (isCmoTrendCase(scenario.id)) {
+    const trendPostId =
+      state !== null &&
+      typeof state === "object" &&
+      "trendPostId" in state &&
+      typeof state.trendPostId === "string"
+        ? state.trendPostId
+        : undefined;
+    const extra = trendRadarChecks({
+      caseId: scenario.id,
+      toolCalls: turn.toolCalls,
+      trendPostId,
+    });
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (scenario.id === CMO_MARKETING_COUNCIL_CASE_ID) {
+    const extra = marketingCouncilChecks({
+      toolCalls: turn.toolCalls,
+      finalAnswer: turn.finalAnswer ?? "",
+    });
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID) {
+    const extra = await cmoAbLinkedInOpeningsChecks(
+      lane,
+      context.startedAt,
+      turn.toolCalls,
+    );
+    result.checks.push(...extra);
+    result.total += extra.length;
+    result.passed += extra.filter((check) => check.pass).length;
+  }
+  if (scenario.id === CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID) {
+    const extra = await cmoScopedQuietDayMoveChecks(lane, turnId);
     result.checks.push(...extra);
     result.total += extra.length;
     result.passed += extra.filter((check) => check.pass).length;

@@ -19,6 +19,7 @@ import {
   type CalendarEntry,
   type CalendarReader,
   calendarEntrySource,
+  calendarPerson,
   pageInMemory,
 } from "./read-shared.js";
 
@@ -56,6 +57,8 @@ const BOT_FIELDS = {
   status: true,
   proactivePaused: true,
   project: { select: { name: true } },
+  user: { select: { id: true, name: true, image: true } },
+  createdByUser: { select: { id: true, name: true, image: true } },
 } as const satisfies Prisma.SokoBotSelect;
 
 /**
@@ -162,6 +165,7 @@ export const readSokoBot: CalendarReader = async (ctx) => {
       CMO_SOKO_BOT_VERSION_IDS.includes(bot.versionId);
     return sokoBotRunCalendarItemSchema.parse({
       kind: "sokoBotRun",
+      automation: true,
       id: `sokobot:${schedule.id}:${at.toISOString()}`,
       scheduledAt: at.toISOString(),
       scheduleId: schedule.id,
@@ -174,6 +178,8 @@ export const readSokoBot: CalendarReader = async (ctx) => {
       originalAt: originalAt.toISOString(),
       canChange: runState === "upcoming" && !cuso && at > now && at <= horizon,
       ...calendarEntrySource({ workspaceId, projectId: bot.projectId }),
+      // A personal bot runs for its owner; a shared one for whoever set it up.
+      person: calendarPerson(bot.user ?? bot.createdByUser),
     });
   }
 

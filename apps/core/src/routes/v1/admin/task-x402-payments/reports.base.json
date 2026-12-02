@@ -1,0 +1,200 @@
+{
+  "?limit=2": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"id\":\"01a05cd7-2a00-7000-8000-0c0000000000\",\"createdAt\":\"2026-09-01T12:00:00.000Z\",\"updatedAt\":\"2026-09-01T12:00:00.000Z\",\"status\":\"REFUNDED\",\"taskId\":\"01a05cd7-2a00-7000-8003-2c0000000000\",\"agentId\":\"b\",\"caip2Network\":\"eip155:8453\",\"asset\":\"fixture asset\",\"amount\":\"25000\",\"payTo\":\"fixture seller\",\"creditsCharged\":1,\"failureReason\":null,\"attemptId\":null,\"signAttemptCount\":0,\"signRiskExpiresAt\":null,\"validBefore\":null,\"taskEventId\":null,\"transactionId\":\"01a05cd7-2a00-7000-8001-9c0000000000\",\"refundTransactionId\":null,\"refundKind\":null},{\"id\":\"01a05cd7-2a00-7000-8000-080000000000\",\"createdAt\":\"2026-09-01T12:00:00.000Z\",\"updatedAt\":\"2026-09-01T12:00:00.000Z\",\"status\":\"FAILED\",\"taskId\":\"01a05cd7-2a00-7000-8003-280000000000\",\"agentId\":\"a\",\"caip2Network\":\"eip155:8453\",\"asset\":\"fixture asset\",\"amount\":\"25000\",\"payTo\":\"fixture seller\",\"creditsCharged\":0,\"failureReason\":null,\"attemptId\":null,\"signAttemptCount\":0,\"signRiskExpiresAt\":null,\"validBefore\":null,\"taskEventId\":null,\"transactionId\":\"01a05cd7-2a00-7000-8001-980000000000\",\"refundTransactionId\":null,\"refundKind\":null}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\",\"pagination\":{\"cursor\":null,\"limit\":2,\"total\":4,\"nextCursor\":\"01a05cd7-2a00-7000-8000-080000000000\"}}}",
+    "log": [
+      {
+        "sql": "BEGIN",
+        "values": [],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"task_x402_payment\".\"id\", \"public\".\"task_x402_payment\".\"createdAt\", \"public\".\"task_x402_payment\".\"updatedAt\", \"public\".\"task_x402_payment\".\"status\"::text, \"public\".\"task_x402_payment\".\"taskId\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"caip2Network\", \"public\".\"task_x402_payment\".\"asset\", \"public\".\"task_x402_payment\".\"amount\", \"public\".\"task_x402_payment\".\"payTo\", \"public\".\"task_x402_payment\".\"failureReason\", \"public\".\"task_x402_payment\".\"attemptId\", \"public\".\"task_x402_payment\".\"signAttemptCount\", \"public\".\"task_x402_payment\".\"signRiskExpiresAt\", \"public\".\"task_x402_payment\".\"validBefore\", \"public\".\"task_x402_payment\".\"taskEventId\", \"public\".\"task_x402_payment\".\"transactionId\", \"public\".\"task_x402_payment\".\"refundTransactionId\", \"public\".\"task_x402_payment\".\"refundKind\"::text FROM \"public\".\"task_x402_payment\" WHERE 1=1 ORDER BY \"public\".\"task_x402_payment\".\"createdAt\" DESC, \"public\".\"task_x402_payment\".\"id\" DESC LIMIT $1 OFFSET $2",
+        "values": ["3", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1,$2,$3) OFFSET $4",
+        "values": [
+          "01a05cd7-2a00-7000-8001-9c0000000000",
+          "01a05cd7-2a00-7000-8001-980000000000",
+          "01a05cd7-2a00-7000-8001-940000000000",
+          "0"
+        ],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE 1=1 OFFSET $1) AS \"sub\"",
+        "values": ["0"],
+        "backend": 0
+      },
+      {
+        "sql": "COMMIT",
+        "values": [],
+        "backend": 0
+      }
+    ]
+  },
+  "?limit=2&cursor=01a05cd7-2a00-7000-8000-080000000000": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"id\":\"01a05cd7-2a00-7000-8000-040000000000\",\"createdAt\":\"2026-09-01T12:00:00.000Z\",\"updatedAt\":\"2026-09-01T12:00:00.000Z\",\"status\":\"VERIFIED\",\"taskId\":\"01a05cd7-2a00-7000-8003-240000000000\",\"agentId\":\"b\",\"caip2Network\":\"eip155:8453\",\"asset\":\"fixture asset\",\"amount\":\"25000\",\"payTo\":\"fixture seller\",\"creditsCharged\":2,\"failureReason\":null,\"attemptId\":null,\"signAttemptCount\":0,\"signRiskExpiresAt\":null,\"validBefore\":null,\"taskEventId\":null,\"transactionId\":\"01a05cd7-2a00-7000-8001-940000000000\",\"refundTransactionId\":null,\"refundKind\":null},{\"id\":\"01a05cd7-2a00-7000-8000-000000000000\",\"createdAt\":\"2026-09-01T12:00:00.000Z\",\"updatedAt\":\"2026-09-01T12:00:00.000Z\",\"status\":\"PENDING\",\"taskId\":\"01a05cd7-2a00-7000-8003-200000000000\",\"agentId\":\"a\",\"caip2Network\":\"eip155:8453\",\"asset\":\"fixture asset\",\"amount\":\"25000\",\"payTo\":\"fixture seller\",\"creditsCharged\":3,\"failureReason\":null,\"attemptId\":null,\"signAttemptCount\":0,\"signRiskExpiresAt\":null,\"validBefore\":null,\"taskEventId\":null,\"transactionId\":\"01a05cd7-2a00-7000-8001-900000000000\",\"refundTransactionId\":null,\"refundKind\":null}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\",\"pagination\":{\"cursor\":\"01a05cd7-2a00-7000-8000-080000000000\",\"limit\":2,\"total\":4,\"nextCursor\":null}}}",
+    "log": [
+      {
+        "sql": "BEGIN",
+        "values": [],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"task_x402_payment\".\"id\", \"public\".\"task_x402_payment\".\"createdAt\", \"public\".\"task_x402_payment\".\"updatedAt\", \"public\".\"task_x402_payment\".\"status\"::text, \"public\".\"task_x402_payment\".\"taskId\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"caip2Network\", \"public\".\"task_x402_payment\".\"asset\", \"public\".\"task_x402_payment\".\"amount\", \"public\".\"task_x402_payment\".\"payTo\", \"public\".\"task_x402_payment\".\"failureReason\", \"public\".\"task_x402_payment\".\"attemptId\", \"public\".\"task_x402_payment\".\"signAttemptCount\", \"public\".\"task_x402_payment\".\"signRiskExpiresAt\", \"public\".\"task_x402_payment\".\"validBefore\", \"public\".\"task_x402_payment\".\"taskEventId\", \"public\".\"task_x402_payment\".\"transactionId\", \"public\".\"task_x402_payment\".\"refundTransactionId\", \"public\".\"task_x402_payment\".\"refundKind\"::text FROM \"public\".\"task_x402_payment\" WHERE ((\"public\".\"task_x402_payment\".\"createdAt\" = (SELECT \"public\".\"task_x402_payment\".\"createdAt\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($1)) AND \"public\".\"task_x402_payment\".\"id\" <= (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($2))) OR (\"public\".\"task_x402_payment\".\"createdAt\" < (SELECT \"public\".\"task_x402_payment\".\"createdAt\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($3)))) ORDER BY \"public\".\"task_x402_payment\".\"createdAt\" DESC, \"public\".\"task_x402_payment\".\"id\" DESC LIMIT $4 OFFSET $5",
+        "values": [
+          "01a05cd7-2a00-7000-8000-080000000000",
+          "01a05cd7-2a00-7000-8000-080000000000",
+          "01a05cd7-2a00-7000-8000-080000000000",
+          "3",
+          "1"
+        ],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1,$2) OFFSET $3",
+        "values": [
+          "01a05cd7-2a00-7000-8001-940000000000",
+          "01a05cd7-2a00-7000-8001-900000000000",
+          "0"
+        ],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE 1=1 OFFSET $1) AS \"sub\"",
+        "values": ["0"],
+        "backend": 0
+      },
+      {
+        "sql": "COMMIT",
+        "values": [],
+        "backend": 0
+      }
+    ]
+  },
+  "?limit=2&cursor=missing": {
+    "status": 200,
+    "bytes": "{\"data\":[],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\",\"pagination\":{\"cursor\":\"missing\",\"limit\":2,\"total\":4,\"nextCursor\":null}}}",
+    "log": [
+      {
+        "sql": "BEGIN",
+        "values": [],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"task_x402_payment\".\"id\", \"public\".\"task_x402_payment\".\"createdAt\", \"public\".\"task_x402_payment\".\"updatedAt\", \"public\".\"task_x402_payment\".\"status\"::text, \"public\".\"task_x402_payment\".\"taskId\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"caip2Network\", \"public\".\"task_x402_payment\".\"asset\", \"public\".\"task_x402_payment\".\"amount\", \"public\".\"task_x402_payment\".\"payTo\", \"public\".\"task_x402_payment\".\"failureReason\", \"public\".\"task_x402_payment\".\"attemptId\", \"public\".\"task_x402_payment\".\"signAttemptCount\", \"public\".\"task_x402_payment\".\"signRiskExpiresAt\", \"public\".\"task_x402_payment\".\"validBefore\", \"public\".\"task_x402_payment\".\"taskEventId\", \"public\".\"task_x402_payment\".\"transactionId\", \"public\".\"task_x402_payment\".\"refundTransactionId\", \"public\".\"task_x402_payment\".\"refundKind\"::text FROM \"public\".\"task_x402_payment\" WHERE ((\"public\".\"task_x402_payment\".\"createdAt\" = (SELECT \"public\".\"task_x402_payment\".\"createdAt\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($1)) AND \"public\".\"task_x402_payment\".\"id\" <= (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($2))) OR (\"public\".\"task_x402_payment\".\"createdAt\" < (SELECT \"public\".\"task_x402_payment\".\"createdAt\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"id\") = ($3)))) ORDER BY \"public\".\"task_x402_payment\".\"createdAt\" DESC, \"public\".\"task_x402_payment\".\"id\" DESC LIMIT $4 OFFSET $5",
+        "values": ["missing", "missing", "missing", "3", "1"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN (NULL) OFFSET $1",
+        "values": ["0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE 1=1 OFFSET $1) AS \"sub\"",
+        "values": ["0"],
+        "backend": 0
+      },
+      {
+        "sql": "COMMIT",
+        "values": [],
+        "backend": 0
+      }
+    ]
+  },
+  "?status=FAILED&agentId=a&caip2Network=eip155:8453": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"id\":\"01a05cd7-2a00-7000-8000-080000000000\",\"createdAt\":\"2026-09-01T12:00:00.000Z\",\"updatedAt\":\"2026-09-01T12:00:00.000Z\",\"status\":\"FAILED\",\"taskId\":\"01a05cd7-2a00-7000-8003-280000000000\",\"agentId\":\"a\",\"caip2Network\":\"eip155:8453\",\"asset\":\"fixture asset\",\"amount\":\"25000\",\"payTo\":\"fixture seller\",\"creditsCharged\":0,\"failureReason\":null,\"attemptId\":null,\"signAttemptCount\":0,\"signRiskExpiresAt\":null,\"validBefore\":null,\"taskEventId\":null,\"transactionId\":\"01a05cd7-2a00-7000-8001-980000000000\",\"refundTransactionId\":null,\"refundKind\":null}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\",\"pagination\":{\"cursor\":null,\"limit\":20,\"total\":1,\"nextCursor\":null}}}",
+    "log": [
+      {
+        "sql": "BEGIN",
+        "values": [],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"task_x402_payment\".\"id\", \"public\".\"task_x402_payment\".\"createdAt\", \"public\".\"task_x402_payment\".\"updatedAt\", \"public\".\"task_x402_payment\".\"status\"::text, \"public\".\"task_x402_payment\".\"taskId\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"caip2Network\", \"public\".\"task_x402_payment\".\"asset\", \"public\".\"task_x402_payment\".\"amount\", \"public\".\"task_x402_payment\".\"payTo\", \"public\".\"task_x402_payment\".\"failureReason\", \"public\".\"task_x402_payment\".\"attemptId\", \"public\".\"task_x402_payment\".\"signAttemptCount\", \"public\".\"task_x402_payment\".\"signRiskExpiresAt\", \"public\".\"task_x402_payment\".\"validBefore\", \"public\".\"task_x402_payment\".\"taskEventId\", \"public\".\"task_x402_payment\".\"transactionId\", \"public\".\"task_x402_payment\".\"refundTransactionId\", \"public\".\"task_x402_payment\".\"refundKind\"::text FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\") AND \"public\".\"task_x402_payment\".\"agentId\" = $2 AND \"public\".\"task_x402_payment\".\"caip2Network\" = $3) ORDER BY \"public\".\"task_x402_payment\".\"createdAt\" DESC, \"public\".\"task_x402_payment\".\"id\" DESC LIMIT $4 OFFSET $5",
+        "values": ["FAILED", "a", "eip155:8453", "21", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" IN ($1) OFFSET $2",
+        "values": ["01a05cd7-2a00-7000-8001-980000000000", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_x402_payment\".\"id\" FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\") AND \"public\".\"task_x402_payment\".\"agentId\" = $2 AND \"public\".\"task_x402_payment\".\"caip2Network\" = $3) OFFSET $4) AS \"sub\"",
+        "values": ["FAILED", "a", "eip155:8453", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "COMMIT",
+        "values": [],
+        "backend": 0
+      }
+    ]
+  },
+  "/aggregate": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"agentId\":\"erased\",\"total\":0,\"pending\":0,\"verified\":0,\"failed\":0,\"refunded\":0,\"failureCount\":0,\"goodwillRefundCount\":1,\"operatorResolveCount\":0},{\"agentId\":\"a\",\"total\":2,\"pending\":1,\"verified\":0,\"failed\":1,\"refunded\":0,\"failureCount\":1,\"goodwillRefundCount\":0,\"operatorResolveCount\":0},{\"agentId\":\"b\",\"total\":2,\"pending\":0,\"verified\":1,\"failed\":0,\"refunded\":1,\"failureCount\":0,\"goodwillRefundCount\":0,\"operatorResolveCount\":1}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\"}}",
+    "log": [
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\"::text FROM \"public\".\"task_x402_payment\" WHERE 1=1 GROUP BY \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\" OFFSET $1",
+        "values": ["0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" FROM \"public\".\"task_x402_payment_action\" WHERE \"public\".\"task_x402_payment_action\".\"action\" IN ($1,$2,$3) GROUP BY \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" OFFSET $4",
+        "values": ["failure", "refund", "resolve", "0"],
+        "backend": 1
+      }
+    ]
+  },
+  "/aggregate?status=VERIFIED": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"agentId\":\"b\",\"total\":1,\"pending\":0,\"verified\":1,\"failed\":0,\"refunded\":0,\"failureCount\":0,\"goodwillRefundCount\":0,\"operatorResolveCount\":0}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\"}}",
+    "log": [
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\"::text FROM \"public\".\"task_x402_payment\" WHERE \"public\".\"task_x402_payment\".\"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\") GROUP BY \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\" OFFSET $2",
+        "values": ["VERIFIED", "0"],
+        "backend": 0
+      }
+    ]
+  },
+  "/aggregate?status=FAILED&agentId=a&caip2Network=eip155:8453": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"agentId\":\"a\",\"total\":1,\"pending\":0,\"verified\":0,\"failed\":1,\"refunded\":0,\"failureCount\":1,\"goodwillRefundCount\":0,\"operatorResolveCount\":0}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\"}}",
+    "log": [
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\"::text FROM \"public\".\"task_x402_payment\" WHERE (\"public\".\"task_x402_payment\".\"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\") AND \"public\".\"task_x402_payment\".\"agentId\" = $2 AND \"public\".\"task_x402_payment\".\"caip2Network\" = $3) GROUP BY \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\" OFFSET $4",
+        "values": ["FAILED", "a", "eip155:8453", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" FROM \"public\".\"task_x402_payment_action\" WHERE (\"public\".\"task_x402_payment_action\".\"action\" IN ($1) AND \"public\".\"task_x402_payment_action\".\"agentId\" = $2 AND \"public\".\"task_x402_payment_action\".\"caip2Network\" = $3) GROUP BY \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" OFFSET $4",
+        "values": ["failure", "a", "eip155:8453", "0"],
+        "backend": 1
+      }
+    ]
+  },
+  "/aggregate?status=REFUNDED": {
+    "status": 200,
+    "bytes": "{\"data\":[{\"agentId\":\"erased\",\"total\":0,\"pending\":0,\"verified\":0,\"failed\":0,\"refunded\":0,\"failureCount\":0,\"goodwillRefundCount\":1,\"operatorResolveCount\":0},{\"agentId\":\"b\",\"total\":1,\"pending\":0,\"verified\":0,\"failed\":0,\"refunded\":1,\"failureCount\":0,\"goodwillRefundCount\":0,\"operatorResolveCount\":1}],\"meta\":{\"timestamp\":\"2026-09-01T12:00:00.000Z\",\"requestId\":\"x402-report\"}}",
+    "log": [
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\"::text FROM \"public\".\"task_x402_payment\" WHERE \"public\".\"task_x402_payment\".\"status\" = CAST($1::text AS \"public\".\"TaskX402PaymentStatus\") GROUP BY \"public\".\"task_x402_payment\".\"agentId\", \"public\".\"task_x402_payment\".\"status\" OFFSET $2",
+        "values": ["REFUNDED", "0"],
+        "backend": 0
+      },
+      {
+        "sql": "SELECT COUNT(*) AS \"_count$_all\", \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" FROM \"public\".\"task_x402_payment_action\" WHERE \"public\".\"task_x402_payment_action\".\"action\" IN ($1,$2) GROUP BY \"public\".\"task_x402_payment_action\".\"agentId\", \"public\".\"task_x402_payment_action\".\"action\" OFFSET $3",
+        "values": ["refund", "resolve", "0"],
+        "backend": 1
+      }
+    ]
+  }
+}

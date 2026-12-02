@@ -909,6 +909,116 @@ export async function setCmoApplyState(
   });
 }
 
+export type CmoUndoStart =
+  | { started: true; baseVersionId: string }
+  | { started: false; reason: string };
+
+/**
+ * Atomically opens a 1-click Undo under the Project + candidate row locks:
+ * verifies the candidate is still approved, has an `"applied"` applyLog (or a
+ * stale crashed `"undoing"` log), no other apply/undo is open on the Project,
+ * and `log.baseVersionId` still exists before transitioning to `"undoing"`.
+ */
+export async function beginCmoChangeUndo(input: {
+  candidateId: string;
+  now?: Date;
+}): Promise<CmoUndoStart> {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const candidate = await lockCandidate(tx, input.candidateId);
+    if (!candidate) return { started: false, reason: "no such version" };
+    if (!candidate.approvedAt) {
+      return { started: false, reason: "version is no longer approved" };
+    }
+    const log = candidate.plan.applyLog;
+    if (!log) {
+      return { started: false, reason: "no applied change log to undo" };
+    }
+    if (log.state === "undoing") {
+      const updatedAt = Date.parse(log.updatedAt);
+      if (
+        Number.isFinite(updatedAt) &&
+        updatedAt >= now.getTime() - CMO_APPLY_STALE_MS
+      ) {
+        return {
+          started: false,
+          reason: "this change is already being undone",
+        };
+      }
+    } else if (log.state !== "applied") {
+      return { started: false, reason: "no applied change log to undo" };
+    }
+    if (await otherOpenApply(tx, candidate.projectId, candidate.id)) {
+      return {
+        started: false,
+        reason: "another change is currently being applied to this strategy",
+      };
+    }
+    const base = await tx.marketingStrategy.findFirst({
+      where: { id: log.baseVersionId, projectId: candidate.projectId },
+      select: { id: true },
+    });
+    if (!base) {
+      return {
+        started: false,
+        reason: "previous strategy version no longer exists",
+      };
+    }
+    await writeLog(tx, candidate, { ...log, state: "undoing" }, now);
+    return { started: true, baseVersionId: log.baseVersionId };
+  });
+}
+
+export type CmoUndoCommit =
+  | "undone"
+  | "not_undoing"
+  | "not_approved"
+  | "base_missing";
+
+/**
+ * Finishes a 1-click Undo of an applied mid-month strategy once every applyLog
+ * op has been rolled back: demotes the candidate, marks its applyLog undone,
+ * restores approval on `baseVersionId`, and returns unpublished posts owned by
+ * the candidate back to `baseVersionId` in one locked transaction.
+ */
+export async function commitCmoChangeUndo(input: {
+  candidateId: string;
+  userId: string | null;
+  now?: Date;
+}): Promise<CmoUndoCommit> {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const candidate = await lockCandidate(tx, input.candidateId);
+    const log = candidate?.plan.applyLog;
+    if (!candidate || log?.state !== "undoing") return "not_undoing";
+    if (!candidate.approvedAt) return "not_approved";
+    const base = await tx.marketingStrategy.findFirst({
+      where: { id: log.baseVersionId, projectId: candidate.projectId },
+      select: { id: true },
+    });
+    if (!base) return "base_missing";
+    await writeLog(
+      tx,
+      candidate,
+      { ...log, state: "undone", endedAt: now.toISOString() },
+      now,
+      { approvedAt: null, approvedByUserId: null },
+    );
+    await tx.marketingStrategy.update({
+      where: { id: base.id },
+      data: { approvedAt: now, approvedByUserId: input.userId },
+    });
+    await tx.socialPost.updateMany({
+      where: {
+        marketingStrategyId: candidate.id,
+        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      },
+      data: { marketingStrategyId: base.id },
+    });
+    return "undone";
+  });
+}
+
 /**
  * Versions whose apply is still applying or undoing but whose log has not
  * moved past its limit: a change or a Go back (whose version is still

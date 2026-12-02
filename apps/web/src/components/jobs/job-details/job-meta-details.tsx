@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { CopyableValue } from "@/components/copyable-value";
 import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { MiddleTruncate } from "@/components/middle-truncate";
-import { getEnvPublicConfig } from "@/config/env.public";
 import { cn } from "@/lib/utils";
 import { formatCreditsForDisplay } from "@/lib/utils/credits";
 import { buildJobTransactionUrl } from "@/lib/utils/url";
@@ -21,7 +20,7 @@ export interface JobMetaDetailsProps {
 export function JobMetaDetails({ job, projectName }: JobMetaDetailsProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Meta");
   const formatter = useFormatter();
-  const isMainnet = getEnvPublicConfig().NEXT_PUBLIC_NETWORK === "Mainnet";
+  const isMainnet = (job.network ?? "mainnet") === "mainnet";
   const taskHref = job.taskId ? `/tasks/${job.taskId}` : null;
 
   return (

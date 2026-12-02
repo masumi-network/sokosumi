@@ -18,7 +18,7 @@ import type {
   TaskWorkspace,
   UserWritableTaskLinkRelation,
   WorkspaceCalendarEntry,
-  WorkspaceCalendarSource,
+  WorkspaceCalendarSourcesResponse,
 } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
 import { coreClient } from "@/lib/clients/core.client";
@@ -212,10 +212,9 @@ export const taskService = (() => {
 
   async function getWorkspaceCalendarSources(
     query?: GetWorkspacesCalendarSourcesData["query"],
-  ): Promise<WorkspaceCalendarSource[]> {
+  ): Promise<WorkspaceCalendarSourcesResponse> {
     const result = await coreClient.getWorkspaceCalendarSources(query);
-    // Core returns { sources, features }; Web's Show filter (PR 2) will use features.
-    return result.data.sources;
+    return result.data;
   }
 
   async function getTaskById(taskId: string): Promise<Task | null> {

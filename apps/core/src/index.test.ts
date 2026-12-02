@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { expectCoreLogWhys } from "@/test/core-log";
+import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 
 const {
   createMarkdownFromOpenApiMock,
@@ -124,6 +124,34 @@ describe("core index", () => {
       },
     });
     serveMock.mockImplementation(() => undefined);
+  });
+
+  it("logs the payment runtime once during startup before requests", async () => {
+    const logged = Symbol.for("sokosumi.core.masumi-payment-runtime-logged");
+    const scope = globalThis as { [logged]?: true };
+    const loggedBefore = scope[logged];
+    delete scope[logged];
+
+    try {
+      const fetchHandler = await loadFetchHandler();
+      const runtimeEvents = () =>
+        coreLogEvents().filter(
+          (event) => event.operation === "masumi_payment_runtime",
+        );
+      expect(runtimeEvents()).toHaveLength(1);
+
+      for (let request = 0; request < 2; request++) {
+        const response = await fetchHandler(
+          new Request("http://localhost/robots.txt"),
+        );
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("User-Agent: *\nDisallow: /\n");
+      }
+      expect(runtimeEvents()).toHaveLength(1);
+    } finally {
+      if (loggedBefore) scope[logged] = loggedBefore;
+      else delete scope[logged];
+    }
   });
 
   it("serves robots.txt that disallows all crawlers", async () => {

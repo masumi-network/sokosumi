@@ -287,6 +287,53 @@ describe("persistedToolResult", () => {
     });
   });
 
+  it("preserves compact strategyChanges, notApplied, and upcomingPosts across 16 KB truncation", () => {
+    const versionId = "11111111-2222-4333-8444-555555555566";
+    const stored = persistedToolResult(
+      {
+        written: true,
+        versionId,
+        approved: false,
+        notApplied: "Awaiting owner approval in workspace.",
+        upcomingPosts: "No upcoming posts were modified.",
+        strategyChanges: {
+          fields: ["channels", "budget"],
+          updates: {
+            channels: {
+              from: "Search Ads paused",
+              to: "Google Search Ads brief",
+            },
+          },
+          calendar: { added: 1, modified: 2, removedOrSkipped: 0 },
+        },
+        postsChanged: [],
+        blob: "字".repeat(8_000),
+      },
+      "write_strategy",
+    );
+    expect(
+      Buffer.byteLength(JSON.stringify(stored), "utf8"),
+    ).toBeLessThanOrEqual(16_384);
+    expect(stored).toMatchObject({
+      truncated: true,
+      written: true,
+      versionId,
+      approved: false,
+      notApplied: "Awaiting owner approval in workspace.",
+      upcomingPosts: "No upcoming posts were modified.",
+      strategyChanges: {
+        fields: ["channels", "budget"],
+        updates: {
+          channels: {
+            from: "Search Ads paused",
+            to: "Google Search Ads brief",
+          },
+        },
+        calendar: { added: 1, modified: 2, removedOrSkipped: 0 },
+      },
+    });
+  });
+
   it("keeps 55-char Han entry IDs intact when compacting and counts omitted overflow without slicing IDs", () => {
     const versionId = "01960001-0001-7001-8001-000000000099";
     const hanId = `${"计划条目".repeat(13)}一二三`; // 55 Han chars = 165 UTF-8 bytes

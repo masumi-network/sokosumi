@@ -242,3 +242,67 @@ it("shows the four AIDA steps, each drawn as its slice", () => {
     "sc-segment green",
   ]);
 });
+
+it("renders measurement.experiments cleanly alongside measurement.experiment in ResultsPanel", () => {
+  const single = renderToStaticMarkup(
+    <ResultsPanel
+      strategy={{
+        ...richPlan,
+        measurement: {
+          primary: "Qualified trials",
+          supporting: ["Pricing clicks"],
+          tracking: ["UTM links"],
+          rules: [],
+          experiment: {
+            change: "Test shorter headline on landing page.",
+            expect: "More trial signups.",
+            judge: "Compare over 14 days.",
+          },
+        },
+      }}
+      approved
+    />,
+  );
+  expect(single).toContain("This month&#x27;s test");
+  expect(single).not.toContain("This month&#x27;s tests");
+  expect(single).toContain("Test shorter headline on landing page.");
+
+  const multiple = renderToStaticMarkup(
+    <ResultsPanel
+      strategy={{
+        ...richPlan,
+        measurement: {
+          primary: "Qualified trials",
+          supporting: ["Pricing clicks"],
+          tracking: ["UTM links"],
+          rules: [],
+          experiment: {
+            change: "Test shorter headline on landing page.",
+            expect: "More trial signups.",
+            judge: "Compare over 14 days.",
+          },
+          experiments: [
+            {
+              change: "Lead two social posts with customer metrics.",
+              expect: "Higher link clicks.",
+              judge: "Compare first 48 hours of clicks.",
+            },
+            // Duplicate of primary should deduplicate cleanly.
+            {
+              change: "Test shorter headline on landing page.",
+              expect: "More trial signups.",
+              judge: "Compare over 14 days.",
+            },
+          ],
+        },
+      }}
+      approved
+    />,
+  );
+  expect(multiple).toContain("This month&#x27;s tests");
+  expect(multiple).toContain("Test 1");
+  expect(multiple).toContain("Test 2");
+  expect(multiple).not.toContain("Test 3");
+  expect(multiple).toContain("Test shorter headline on landing page.");
+  expect(multiple).toContain("Lead two social posts with customer metrics.");
+});

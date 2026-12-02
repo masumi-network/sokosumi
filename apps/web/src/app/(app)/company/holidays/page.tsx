@@ -22,8 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Days away as records, and the same days on the workspace Calendar below
- * them: one calendar, filtered to leave, that moves with `?date=` and
- * `?view=` like the Calendar page does.
+ * them: the one calendar with its leave layer on, opening on the Team view,
+ * that moves with `?date=` and `?view=` like the Calendar page does.
  */
 export default async function CompanyHolidaysPage({
   searchParams,
@@ -36,15 +36,9 @@ export default async function CompanyHolidaysPage({
   ]);
   if (!company) return <PersonalWorkspaceNotice title={t("tabs.holidays")} />;
   const calendar = await loadWorkspaceCalendarPage({
-    searchParams: searchParams.then((params) => ({
-      ...params,
-      // Task filters would hide leave on the Core read; the agenda list has no leave.
-      assigneeId: undefined,
-      assigneeUserId: undefined,
-      status: undefined,
-      view: params.view === "agenda" ? undefined : params.view,
-    })),
+    searchParams,
     types: LEAVE_CALENDAR_TYPES,
+    defaultView: "team",
   });
   return (
     <HolidaysPanel
@@ -52,17 +46,19 @@ export default async function CompanyHolidaysPage({
       calendar={
         <WorkspaceCalendar
           activeOrganizationId={calendar.activeOrganizationId}
-          coworkers={calendar.coworkerOptions}
+          calendarKey={calendar.calendarKey}
+          canViewAs={false}
           currentUserId={calendar.currentUserId}
+          defaultView="team"
           initialDate={calendar.initialDate}
           items={calendar.items}
-          key={calendar.calendarKey}
           latestDate={calendar.latestDate}
-          pagination={calendar.pagination}
-          range={calendar.range}
+          loadedView={calendar.view}
+          people={calendar.people}
+          preset="leave"
           renderedTimezone={calendar.renderedTimezone}
           sources={calendar.sources}
-          types={LEAVE_CALENDAR_TYPES}
+          todayKey={calendar.todayKey}
           workspaceId={calendar.workspaceId}
         />
       }

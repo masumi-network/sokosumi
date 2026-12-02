@@ -915,8 +915,6 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
   "A Coworker's payments on a deployment with NETWORK=%s, Preprod off",
   (deploymentNetwork) => {
     let loaded: Loaded;
-    const otherNetwork =
-      deploymentNetwork === "Mainnet" ? "Preprod" : "Mainnet";
     const baseKey = (route: string) => `NETWORK=${deploymentNetwork}, ${route}`;
 
     let setup: Promise<void> | undefined;
@@ -1067,7 +1065,7 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               "a Masumi payment that names the deployment's NETWORK",
               {
                 masumiPayment: payment("named payment", {
-                  network: deploymentNetwork,
+                  network: "Mainnet",
                 }),
               },
             ],
@@ -1075,7 +1073,7 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               "a Masumi payment that names the deployment's NETWORK, mainnet",
               {
                 masumiPayment: payment("named payment with header", {
-                  network: deploymentNetwork,
+                  network: "Mainnet",
                 }),
               },
               { [HEADER]: "mainnet" },
@@ -1084,7 +1082,7 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               "a Masumi payment that names the other NETWORK",
               {
                 masumiPayment: payment("other payment", {
-                  network: otherNetwork,
+                  network: "Preprod",
                 }),
               },
             ],
@@ -1117,26 +1115,31 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               answers[name] = await send(loaded, world, path, body, headers);
             }
           }
-          expectAsOnBase(baseKey("Task events"), answers, (recorded) => {
-            // A step charged when its answer names its debit. The payment
-            // sent again charges too, and rolls back when its claim is refused.
-            const expected = withChargeLinks(
-              recorded,
-              (step, answer) =>
-                step === "the first Masumi payment again" ||
-                typeof (answer.body as { data?: { transactionId?: unknown } })
-                  ?.data?.transactionId === "string",
-            ) as Record<typeof commentOnly, { statements: number }>;
-            const comment = expected[commentOnly];
-            return {
-              ...expected,
-              [commentOnly]: {
-                ...comment,
-                // A comment without a charge no longer reads Transaction.
-                statements: comment.statements - 1,
-              },
-            };
-          });
+          // Both deployment settings must reproduce the same inputs and Mainnet ledger.
+          expectAsOnBase(
+            "NETWORK=Mainnet, Task events",
+            answers,
+            (recorded) => {
+              // A step charged when its answer names its debit. The payment
+              // sent again charges too, and rolls back when its claim is refused.
+              const expected = withChargeLinks(
+                recorded,
+                (step, answer) =>
+                  step === "the first Masumi payment again" ||
+                  typeof (answer.body as { data?: { transactionId?: unknown } })
+                    ?.data?.transactionId === "string",
+              ) as Record<typeof commentOnly, { statements: number }>;
+              const comment = expected[commentOnly];
+              return {
+                ...expected,
+                [commentOnly]: {
+                  ...comment,
+                  // A comment without a charge no longer reads Transaction.
+                  statements: comment.statements - 1,
+                },
+              };
+            },
+          );
         }),
     );
 

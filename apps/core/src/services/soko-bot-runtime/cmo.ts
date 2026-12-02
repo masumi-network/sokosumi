@@ -82,6 +82,7 @@ import {
   type CmoProductionTurnSnapshot,
   cmoPraiseOnly,
   cmoProofPoints,
+  matchesCmoProductionEntryScope,
 } from "@/services/cmo-production.service";
 import { reportCmoUpdate } from "@/services/cmo-reports.service";
 import {
@@ -91,6 +92,7 @@ import {
 import {
   cmoTurnExecutesPlan,
   parseCmoProductionTurnApprovedAtMs,
+  SOCIAL_POST_UUID_RE,
   saveCmoStrategy,
 } from "@/services/cmo-strategy.service";
 import {
@@ -98,6 +100,7 @@ import {
   cmoChangeKind,
   isMarketingFilePiece,
   parseMarketingPlan,
+  parseSocialPostPlanning,
   readMarketingPlan,
   STRATEGY_TURN_PREFIX,
 } from "@/services/marketing-strategy.service";
@@ -665,6 +668,162 @@ export async function loadCmoProductionTurnSnapshot(
   };
 }
 
+export const SCOPED_CMO_PRODUCTION_REFUSAL =
+  "This production run is scoped only to changed calendar entries; leave untouched entries alone.";
+
+/**
+ * Enforces `turnSnapshot.entryIds` when a scoped `cmo:production:` run tries to
+ * mutate calendar pieces (`save_strategy(part: "pieces")`) or social posts
+ * (`update_social_post` / `update_social_posts`), resolving SocialPost UUIDs
+ * and persisted `videoOf` links strictly from stored DB state.
+ */
+export async function assertItemsInCmoProductionScope(input: {
+  turnId: string;
+  clientTurnId: string | null | undefined;
+  items: readonly { id: string }[];
+  refusalMessage?: string;
+}): Promise<CmoProductionTurnSnapshot | null> {
+  if (
+    input.items.length === 0 ||
+    !input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+  ) {
+    return null;
+  }
+  const snapshot = await loadCmoProductionTurnSnapshot(input.turnId);
+  if (snapshot?.entryIds === undefined) {
+    return snapshot;
+  }
+  if (snapshot.entryIds.length === 0) {
+    throw new SokoBotRuntimeValidationError(
+      input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
+    );
+  }
+  const normalizeScopeId = (id: string) =>
+    SOCIAL_POST_UUID_RE.test(id) ? id.toLowerCase() : id;
+  const expandedScope = new Set(snapshot.entryIds.map(normalizeScopeId));
+  const itemIds = new Set(input.items.map((item) => normalizeScopeId(item.id)));
+  const directMiss = input.items.some(
+    (item) => !expandedScope.has(normalizeScopeId(item.id)),
+  );
+  if (!directMiss) return snapshot;
+
+  const pieceEntryIds = new Map<string, string>();
+  const persistedVideoOf = new Map<string, string>();
+
+  if (SOCIAL_POST_UUID_RE.test(snapshot.versionId)) {
+    const extraUuidIds = new Set<string>();
+    if (typeof prisma.marketingStrategy?.findFirst === "function") {
+      const strategyRow = await prisma.marketingStrategy.findFirst({
+        where: { id: snapshot.versionId },
+        select: { plan: true },
+      });
+      const plan = parseMarketingPlan(strategyRow?.plan);
+      for (const entry of plan?.calendar ?? []) {
+        const entryKey = normalizeScopeId(entry.id);
+        const postKey = entry.socialPostId
+          ? normalizeScopeId(entry.socialPostId)
+          : null;
+        if (entry.videoOf) {
+          const parentKey = normalizeScopeId(entry.videoOf);
+          persistedVideoOf.set(entryKey, parentKey);
+          if (
+            SOCIAL_POST_UUID_RE.test(parentKey) &&
+            (itemIds.has(entryKey) ||
+              (postKey !== null && itemIds.has(postKey)))
+          ) {
+            extraUuidIds.add(parentKey);
+          }
+        }
+        if (postKey) {
+          pieceEntryIds.set(postKey, entryKey);
+          if (expandedScope.has(postKey)) {
+            expandedScope.add(entryKey);
+          }
+          if (
+            SOCIAL_POST_UUID_RE.test(postKey) &&
+            (expandedScope.has(entryKey) || itemIds.has(postKey))
+          ) {
+            extraUuidIds.add(postKey);
+          }
+        }
+      }
+    }
+
+    if (typeof prisma.socialPost?.findMany === "function") {
+      const uuidQueryIds = [
+        ...new Set(
+          [
+            ...snapshot.entryIds,
+            ...input.items.map((item) => item.id),
+            ...extraUuidIds,
+          ]
+            .filter((id) => SOCIAL_POST_UUID_RE.test(id))
+            .map((id) => id.toLowerCase()),
+        ),
+      ];
+      if (uuidQueryIds.length > 0) {
+        const queriedUuids = new Set(uuidQueryIds);
+        const ingestPosts = async (ids: string[]) => {
+          const rows = await prisma.socialPost.findMany({
+            where: {
+              marketingStrategyId: snapshot.versionId,
+              id: { in: ids },
+            },
+            select: { id: true, planning: true },
+          });
+          const parentUuids = new Set<string>();
+          for (const post of rows) {
+            const postId = normalizeScopeId(post.id);
+            const planning = parseSocialPostPlanning(post.planning);
+            if (planning?.id) {
+              const entryId = normalizeScopeId(planning.id);
+              pieceEntryIds.set(postId, entryId);
+              if (expandedScope.has(postId)) {
+                expandedScope.add(entryId);
+              }
+            }
+            if (planning?.videoOf) {
+              const parentId = normalizeScopeId(planning.videoOf);
+              persistedVideoOf.set(postId, parentId);
+              if (
+                SOCIAL_POST_UUID_RE.test(parentId) &&
+                !queriedUuids.has(parentId)
+              ) {
+                parentUuids.add(parentId);
+              }
+            }
+          }
+          return [...parentUuids];
+        };
+        const parentUuids = await ingestPosts(uuidQueryIds);
+        if (parentUuids.length > 0) {
+          for (const id of parentUuids) queriedUuids.add(id);
+          await ingestPosts(parentUuids);
+        }
+      }
+    }
+  }
+
+  const outOfScope = input.items.some((item) => {
+    const itemKey = normalizeScopeId(item.id);
+    const entryKey = pieceEntryIds.get(itemKey);
+    const videoOf =
+      persistedVideoOf.get(itemKey) ??
+      (entryKey ? persistedVideoOf.get(entryKey) : undefined);
+    return !matchesCmoProductionEntryScope(
+      { id: itemKey, videoOf },
+      expandedScope,
+      pieceEntryIds,
+    );
+  });
+  if (outOfScope) {
+    throw new SokoBotRuntimeValidationError(
+      input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
+    );
+  }
+  return snapshot;
+}
+
 async function loadDirectProductionTurnGuards(
   turnId: string,
   sokoBotId: string,
@@ -989,6 +1148,13 @@ export async function saveCmoRecord(
         });
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
+          await assertItemsInCmoProductionScope({
+            turnId: authorized.turn.id,
+            clientTurnId: turn?.clientTurnId,
+            items: (sent.calendar ?? []).map((entry) => ({
+              id: entry.id,
+            })),
+          });
           const unread = await unreadCompetitorAdKeywords(
             (await requireCuso(where)).projectId,
             sent.calendar ?? [],

@@ -17,8 +17,8 @@ describe("v41", () => {
   const v40 = getSokoBotVersion("v40");
   const v41 = getSokoBotVersion("v41");
 
-  it("extends v40 cleanly as an opt-in candidate without changing the v40 default", () => {
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
+  it("extends v40 cleanly as an opt-in candidate without claiming the v42 default", () => {
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
     expect(SOKO_BOT_VERSIONS.some((version) => version.id === "v41")).toBe(
       true,
     );
