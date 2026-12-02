@@ -132,6 +132,9 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         /Jonas Weber/,
       );
       await newTask.getByRole("button", { name: `Due ${day}` }).waitFor();
+      // Nothing is due for a new teammate yet and nobody is away: no note.
+      await owner.waitForLoadState("networkidle");
+      assert.equal(await owner.getByTestId("hand-out-note").count(), 0);
       await assertNoOverflow(owner);
       await owner.screenshot({
         path: `${RESULTS_DIR}team-view-hand-out-${name}.png`,
