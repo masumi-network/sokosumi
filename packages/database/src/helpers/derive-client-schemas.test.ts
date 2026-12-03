@@ -41,6 +41,9 @@ const FIXTURES = path.join(ROOT, "src/helpers/__fixtures__/prisma-subsets");
 const OUTPUT = path.join(ROOT, "schemas/client-subsets");
 const PRISMA = path.join(ROOT, "node_modules/.bin/prisma");
 const SIDES = ["shared", "network"] as const;
+// Every synchronous child is killed here: Vitest cannot interrupt a blocked test, so
+// a hung child would otherwise outlive the 90 s and 180 s limits. Below the 90 s one.
+const CHILD = { timeout: 40_000, killSignal: "SIGKILL" } as const;
 const HEADER = readFileSync(
   path.join(FIXTURES, "headers/side-header.prisma"),
   "utf8",
@@ -219,7 +222,7 @@ describe("derived client-only schemas", { timeout: 90_000 }, () => {
     const tracked = execFileSync(
       "git",
       ["ls-files", "--", "prisma/**/*.prisma", "prisma/*.prisma"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf8", ...CHILD },
     )
       .trim()
       .split("\n")
@@ -282,8 +285,9 @@ describe("derived client-only schemas", { timeout: 90_000 }, () => {
     const result = spawnSync(
       PRISMA,
       ["generate", "--config", path.join(directory, "prisma.config.ts")],
-      { cwd: directory, encoding: "utf8" },
+      { cwd: directory, encoding: "utf8", ...CHILD },
     );
+    expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     const exceptions = sources.flatMap((source) =>
       scanSchema(source).flatMap((decl) =>
@@ -322,8 +326,9 @@ describe("derived client-only schemas", { timeout: 90_000 }, () => {
         "ES2023",
         path.join(directory, "probe.ts"),
       ],
-      { cwd: directory, encoding: "utf8" },
+      { cwd: directory, encoding: "utf8", ...CHILD },
     );
+    expect(compiled.error).toBeUndefined();
     expect(compiled.status, compiled.stdout + compiled.stderr).toBe(0);
   });
 
@@ -365,7 +370,7 @@ describe("derived client-only schemas", { timeout: 90_000 }, () => {
       execFileSync(
         "git",
         ["check-ignore", "--", "schemas/.client-subsets-stale/shared.prisma"],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", ...CHILD },
       ).trim(),
     ).toBe("schemas/.client-subsets-stale/shared.prisma");
   });
@@ -658,7 +663,10 @@ view Summary {
     }
   });
 
-  // 48 Prisma CLI runs: 30.6 s alone, 21 s beside a second package run, 89.8 s at load 15 to 19; 2x.
+  // 48 Prisma CLI runs: 30.6 s alone, 21 s beside a second package run, 59.3 s on Linux CI
+  // (run 47092927577), 89.8 s in a package run at load 15 to 19; 180 s is 2x the 89.8 s.
+  // Excluded: 245.9 s at load up to 50 with a second package run forced beside it, outside
+  // the supported conditions. A limit of minutes would hide a real generator regression.
   it("uses generation-only test configs from the package and another cwd before URL access", () => {
     const commands = [
       ["migrate", "dev"],
@@ -701,8 +709,10 @@ view Summary {
             {
               cwd,
               encoding: "utf8",
+              ...CHILD,
             },
           );
+          expect(result.error).toBeUndefined();
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(
             "Client subsets allow only generate/validate",
@@ -716,7 +726,9 @@ view Summary {
           const result = spawnSync(PRISMA, [command, "--config", config], {
             cwd,
             encoding: "utf8",
+            ...CHILD,
           });
+          expect(result.error).toBeUndefined();
           expect(result.status, result.stderr).toBe(0);
         }
       }

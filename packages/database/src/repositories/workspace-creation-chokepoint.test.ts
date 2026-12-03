@@ -20,6 +20,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  */
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+// Kills a hung git: Vitest cannot interrupt the blocked 20 s scan hook. 1.85x the 8.1 s worst.
+const SCAN_TIMEOUT_MS = 15_000;
 
 /**
  * The known creation sites, with why each is allowed.
@@ -53,7 +55,12 @@ function filesCreatingAWorkspace(): string[] {
       "apps",
       "packages",
     ],
-    { cwd: repoRoot, encoding: "utf8" },
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: SCAN_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    },
   );
 
   return (
