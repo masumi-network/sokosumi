@@ -12,7 +12,7 @@ it.skipIf(!enabled)(
   async () => {
     const migration = readFileSync(
       new URL(
-        "../../../../packages/database/prisma/migrations/20261203124724_correct_legacy_api_key_rate_limit_window/migration.sql",
+        "../../../../packages/database/prisma/migrations/20261203161333_correct_legacy_api_key_rate_limit_window/migration.sql",
         import.meta.url,
       ),
       "utf8",
