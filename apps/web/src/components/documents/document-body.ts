@@ -1,9 +1,13 @@
 import { splitFrontMatter } from "@/components/design-md/design-md-front-matter";
 
-/** A top-level `key:` line; a front matter holds at least one. */
-const YAML_KEY = /^[^\s:#\-[{][^:]*:(?:[ \t]|$)/;
+/**
+ * A top-level `key:` line; a front matter holds at least one. The key starts
+ * with a letter or `_`, so a quote, list or link line (`> Note: x`) is never one.
+ */
+const KEY = "[A-Za-z_][\\w .-]*:(?:[ \\t]|$)";
+const YAML_KEY = new RegExp(`^${KEY}`);
 /** A key, an indented line, a list item or a comment. A blank line is none of these. */
-const YAML_LINE = /^(?:[^\s:#\-[{][^:]*:(?:[ \t]|$)|[ \t]+\S|- |#)/;
+const YAML_LINE = new RegExp(`^(?:${KEY}|[ \\t]+\\S|- |#)`);
 
 /**
  * A Document's Markdown without its YAML front matter, the file metadata a

@@ -35,3 +35,23 @@ it("keeps a heading set between two rules", () => {
   const markdown = "---\n# Plan\n---\n\nShip it.\n";
   expect(documentBody(markdown)).toBe(markdown);
 });
+
+it("keeps a quote set between two rules", () => {
+  const markdown = "---\n> Note: Keep this paragraph.\n---\n\nShip it.\n";
+  expect(documentBody(markdown)).toBe(markdown);
+});
+
+it("keeps Markdown lines that only look like keys", () => {
+  for (const line of ["* Note: x", "+ Note: x", "1. Note: x", "[Note]: x"]) {
+    const markdown = `---\n${line}\n---\n\nShip it.\n`;
+    expect(documentBody(markdown)).toBe(markdown);
+  }
+});
+
+it("still leaves out front matter with dashed and dotted keys", () => {
+  expect(
+    documentBody(
+      "---\nreview-date: 2026-02-20\nowner.name: Mara\n---\n\nShip it.\n",
+    ),
+  ).toBe("Ship it.\n");
+});
