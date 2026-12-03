@@ -35,7 +35,7 @@ Use local fixtures or a non-production environment for CLI verification of produ
 
 ## Releases
 
-The CLI is released only through its Release PR and the CLI publish workflow; see [Release](./README.md#release). Never bump `package.json`, push a `cli-v*` tag or run `npm publish` by hand. Merging the Release PR publishes to GitHub and stages the version on npm, where a maintainer approves it with 2FA, so it needs the release owner's yes on the exact version.
+The CLI is released only through its Release PR and the CLI publish workflow; see [Release](./README.md#release). Never bump `package.json`, push a `cli-v*` tag or run `npm publish` by hand. Merging the Release PR publishes to GitHub and npm, so it needs the release owner's yes on the exact version.
 
 ## Portable skill
 

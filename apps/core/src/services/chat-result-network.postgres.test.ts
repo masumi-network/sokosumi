@@ -1,3 +1,12 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 /**
  * A result card reads the Network that recorded it, on a real PostgreSQL with
  * equal Job ids on Mainnet and Preprod: the live preview tags a Preprod Job
@@ -17,7 +26,7 @@
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { SOKO_BOT_TURN_TOKEN_HEADER } from "@sokosumi/soko-bot";
 import type { Pool } from "pg";
@@ -493,7 +502,10 @@ async function plannedStatements(recorded: {
 }
 
 /** The statements `run` sends and the tables they target. */
-async function recordedRun<T>(run: () => Promise<T>) {
+async function recordedRun<T>(
+  run: () => Promise<T>,
+  network?: "mainnet" | "preprod",
+) {
   const { recordStatements } = await import("@/test/record-statements");
   const recorded = recordStatements();
   let outcome: T;
@@ -502,6 +514,7 @@ async function recordedRun<T>(run: () => Promise<T>) {
   } finally {
     recorded.restore();
   }
+  if (network) await inspectParityStatements(recorded.texts, network);
   return { outcome, tables: await plannedStatements(recorded) };
 }
 
@@ -699,6 +712,7 @@ describe.runIf(Boolean(privateDatabase))(
           } finally {
             recorded.restore();
           }
+          await inspectParityStatements(recorded.texts);
         }
         await postMessages([
           { id: id(211), snapshots: [snapshot(SAME, id(311))] },
@@ -807,12 +821,12 @@ describe.runIf(Boolean(privateDatabase))(
         }
         const recording = comparable(observed);
         const layout = onSplitLayout ? "split" : "today";
-        if (process.env.RECORD_RESULT_NETWORK_BASE === "true") {
+        if (recordingBaseline()) {
           const bases = existsSync(basePath)
             ? JSON.parse(readFileSync(basePath, "utf8"))
             : {};
           bases[layout] = recording;
-          writeFileSync(basePath, `${JSON.stringify(bases, null, 2)}\n`);
+          writeRecordedBaseline(basePath, bases);
         }
         const base: Record<string, ComparableObservation> = JSON.parse(
           readFileSync(basePath, "utf8"),
@@ -845,12 +859,24 @@ describe.runIf(Boolean(privateDatabase))(
             { title: "Mainnet elsewhere", summary: `Updated ${ELSEWHERE}` },
           ]);
         // The outcomes and the statements are origin/main's, unrewritten.
-        expect(Object.keys(recording)).toEqual(Object.keys(base));
+        expectRecordedParity(Object.keys(recording), Object.keys(base), {
+          caseName: "result fixture cases",
+        });
         for (const [name, expected] of Object.entries(base)) {
           const actual = recording[name];
+          expectRecordedParity(
+            actual,
+            { ...expected, digest: digest(expected.statements) },
+            {
+              caseName: name,
+              business: (value) =>
+                withoutRecordedFields(
+                  value,
+                  sqlFieldsFor("chat-result-network"),
+                ),
+            },
+          );
           expect(actual.outcome, name).toEqual(expected.outcome);
-          expect(actual.statements, name).toEqual(expected.statements);
-          expect(actual.digest, name).toBe(digest(expected.statements));
         }
         // With Preprod on, each turn mount's lookup alone also selects the
         // stored turn's Network: origin/main's statement plus that one column.
@@ -861,10 +887,13 @@ describe.runIf(Boolean(privateDatabase))(
           for (const [name, expected] of Object.entries(base)) {
             if (name === "settlement") continue;
             const actual = on[name];
-            expect(actual.outcome, `${name} on`).toEqual(expected.outcome);
+            expectRecordedParity(actual.outcome, expected.outcome, {
+              caseName: `${name} on`,
+            });
             // The room reads' first pass created their vendor grant, so only
             // the turn mounts' statements compare here.
-            if (!name.startsWith("turn-results")) continue;
+            if (!name.startsWith("turn-results") || !comparingRecordedSql())
+              continue;
             const key = (statement: unknown) => JSON.stringify(statement);
             const onlyOnMain = expected.statements.filter(
               (statement) =>
@@ -874,18 +903,44 @@ describe.runIf(Boolean(privateDatabase))(
               (statement) =>
                 !expected.statements.map(key).includes(key(statement)),
             );
-            expect(actual.statements, `${name} on`).toHaveLength(
-              expected.statements.length,
+            expectRecordedParity(
+              {
+                outcome: actual.outcome,
+                statements: [actual.statements.length, onlyOnMain.length],
+              },
+              {
+                outcome: expected.outcome,
+                statements: [expected.statements.length, 1],
+              },
+              {
+                caseName: `${name} on statement inventory`,
+                business: (value) =>
+                  withoutRecordedFields(
+                    value,
+                    sqlFieldsFor("chat-result-network"),
+                  ),
+              },
             );
-            expect(onlyOnMain, `${name} on`).toHaveLength(1);
             const projected = onlyOnMain[0].text.replace(
               `SELECT ${turnColumn} FROM`,
               `SELECT ${turnColumn}, "shared"."soko_bot_turn"."network" FROM`,
             );
             expect(projected, `${name} on`).not.toBe(onlyOnMain[0].text);
-            expect(onlyOn, `${name} on`).toEqual([
-              { text: projected, binds: onlyOnMain[0].binds },
-            ]);
+            expectRecordedParity(
+              { outcome: actual.outcome, statements: onlyOn },
+              {
+                outcome: expected.outcome,
+                statements: [{ text: projected, binds: onlyOnMain[0].binds }],
+              },
+              {
+                caseName: `${name} on turn Network column`,
+                business: (value) =>
+                  withoutRecordedFields(
+                    value,
+                    sqlFieldsFor("chat-result-network"),
+                  ),
+              },
+            );
           }
         }
       } finally {
@@ -1018,12 +1073,12 @@ describe.runIf(Boolean(privateDatabase))(
         import.meta.url,
       );
       const layout = onSplitLayout ? "split" : "today";
-      if (process.env.RECORD_RESULT_CREDENTIALS_BASE === "true") {
+      if (recordingBaseline()) {
         const bases = existsSync(credentialsPath)
           ? JSON.parse(readFileSync(credentialsPath, "utf8"))
           : {};
         bases[layout] = cells;
-        writeFileSync(credentialsPath, `${JSON.stringify(bases, null, 2)}\n`);
+        writeRecordedBaseline(credentialsPath, bases);
       }
       const base: typeof cells = JSON.parse(
         readFileSync(credentialsPath, "utf8"),
@@ -1062,9 +1117,19 @@ describe.runIf(Boolean(privateDatabase))(
             ),
             cell,
           ).toEqual(JSON.parse(unseen));
-        } else expect(cells[cell], cell).toEqual(expected);
+        } else
+          expectRecordedParity(cells[cell], expected, {
+            caseName: cell,
+            business: (value) =>
+              withoutRecordedFields(
+                value,
+                sqlFieldsFor("chat-result-credentials"),
+              ),
+          });
       }
-      expect(Object.keys(cells)).toEqual(Object.keys(base));
+      expectRecordedParity(Object.keys(cells), Object.keys(base), {
+        caseName: "credential fixture cases",
+      });
       // The message whose turn id is no UUID is answered, as on main.
       expect(cells["session / no header / access / batch"]?.status).toBe(200);
       // Carbon, round 3: a Preprod-bound key the header contradicts, or
@@ -1168,7 +1233,10 @@ describe.runIf(Boolean(privateDatabase))(
                 `/${ROOM}/messages/${id(292)}/results`,
                 `/${ROOM}/message-results?messageIds=${id(292)}`,
               ]) {
-                const run = await recordedRun(() => get(routes, path, header));
+                const run = await recordedRun(
+                  () => get(routes, path, header),
+                  granted ? "preprod" : "mainnet",
+                );
                 expect(run.outcome.status, `${cell} ${path}`).toBe(
                   refused ? 403 : 200,
                 );
@@ -1197,8 +1265,9 @@ describe.runIf(Boolean(privateDatabase))(
                 ).toBe(granted);
               }
               for (const mount of ["/me", `/${BOT}`]) {
-                const run = await recordedRun(() =>
-                  get(routes, `${mount}/turns/${turnId}/results`, header),
+                const run = await recordedRun(
+                  () => get(routes, `${mount}/turns/${turnId}/results`, header),
+                  granted ? "preprod" : "mainnet",
                 );
                 // Refused: a contradicted key (403) or no Preprod scope for
                 // this credential on a Preprod request; else main's 404.

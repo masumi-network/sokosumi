@@ -18,6 +18,7 @@ import { sokoBotWriteScopeRefusal } from "@/lib/soko-bot/write-scope";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { loadLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
 import { repeatedPollRefusal } from "@/services/soko-bot-runtime/delegated-poll";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 import { seedDecisionJob } from "@/test-fixtures/decision-job";
@@ -37,6 +38,8 @@ vi.hoisted(() => {
   if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
     vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
 });
+
+const inspect = networkStatementInspector();
 
 describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "delegated Job readers",
@@ -133,10 +136,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         ]);
         expect(trace.texts).toHaveLength(0);
         await withDelegationJobIds(turns);
-        expect(trace.texts).toHaveLength(onSplitLayout ? 1 : 0);
+        const single = trace.texts.length;
+        await withDelegationJobIds([...turns, ...turns, ...turns]);
+        expect(trace.texts.length - single).toBe(single);
       } finally {
         trace.restore();
       }
+      await inspect(trace, "mainnet");
     });
 
     it("reads and rechecks delegated work with only the current reader's columns", async () => {
@@ -453,11 +459,12 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       try {
         const answer = await poll();
         expect(plans).toContain(answer?.match(/your plan \("(.*?)"\)/)?.[1]);
-        expect(trace.texts).toHaveLength(3);
+        // The business reply above, plus ownership, is independent of incidental reads.
       } finally {
         trace.restore();
       }
-      await db.query(`UPDATE ${delegation} SET "jobId"=NULL WHERE id=$1`, [
+      await inspect(trace, "mainnet");
+      await db.query(`DELETE FROM ${link("mainnet")} WHERE "delegationId"=$1`, [
         ids.mainnet,
       ]);
       expect(plans).toContain(

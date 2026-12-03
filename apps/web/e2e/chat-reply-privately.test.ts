@@ -4,8 +4,7 @@ import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
-import { createMailbox } from "./mailbox.ts";
-import { signUpWithOrganization } from "./sign-up.ts";
+import { joinByInviteLink, signUpWithOrganization } from "./sign-up.ts";
 
 /**
  * Reply privately: an owner and a teammate (who joins by the Organization's
@@ -26,27 +25,6 @@ const PROJECTS = [
 
 const QUESTION = "Can someone check the pricing section before Friday?";
 const DRAFT = "Quick question about the brief:";
-
-/** Signs a new teammate up through the invite link and joins the Organization. */
-async function joinByInviteLink(page: Page, inviteLink: string) {
-  const mailbox = await createMailbox();
-  await page.goto(inviteLink);
-  await page.getByRole("button", { name: "Create an account" }).click();
-  await page
-    .getByRole("button", { name: "Reject non-essential" })
-    .click({ timeout: 15_000 })
-    .catch(() => {});
-  await page.locator('[data-testid="auth-field-email"]').fill(mailbox.address);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await page.getByRole("textbox", { name: "First name" }).fill("Jonas");
-  await page.getByRole("textbox", { name: "Last name" }).fill("Weber");
-  await page
-    .getByRole("textbox", { name: "Code from the email" })
-    .fill(await mailbox.nextCode());
-  await page.getByRole("button", { name: "Register" }).click();
-  await page.getByRole("button", { name: /^Join / }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/join"));
-}
 
 /**
  * Shows the chat list: the Chats tab on a phone, the sidebar above. Not the

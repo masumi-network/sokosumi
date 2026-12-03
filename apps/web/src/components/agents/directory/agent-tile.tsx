@@ -9,7 +9,9 @@ import {
 import { cn } from "@/lib/utils";
 
 export interface AgentTileProps {
-  href: string;
+  /** A page the card opens. Give `onOpen` instead for a card that opens a panel. */
+  href?: string;
+  onOpen?: () => void;
   /** Opens off Sokosumi in a new tab (an x402 agent's own page). */
   external?: boolean;
   avatar: ReactNode;
@@ -18,6 +20,8 @@ export interface AgentTileProps {
   /** Who it belongs to, its vendor, or its price. */
   meta: ReactNode;
   status?: ReactNode;
+  /** Muted lines under the purpose, such as the account a card uses. */
+  extra?: ReactNode;
   /** One direct action, drawn above the card link so it never opens it. */
   action?: ReactNode;
 }
@@ -26,18 +30,24 @@ export interface AgentTileProps {
 const STRETCHED_LINK_CLASS =
   "text-foreground min-w-0 truncate font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
 
+// A card that opens a panel: a long name takes a second line beside a status.
+const OPEN_BUTTON_CLASS =
+  "text-foreground line-clamp-2 min-w-0 text-left font-medium break-words outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
+
 /**
  * The one card of the Agents page: Soko Bots, Coworkers and marketplace
  * agents all show an avatar, a name, one line of purpose and one meta line.
  */
 export function AgentTile({
-  href,
+  href = "#",
+  onOpen,
   external = false,
   avatar,
   name,
   purpose,
   meta,
   status,
+  extra,
   action,
 }: AgentTileProps) {
   return (
@@ -54,7 +64,16 @@ export function AgentTile({
           {avatar}
         </span>
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          {external ? (
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              title={name}
+              className={OPEN_BUTTON_CLASS}
+            >
+              {name}
+            </button>
+          ) : external ? (
             <a
               href={href}
               target="_blank"
@@ -68,7 +87,7 @@ export function AgentTile({
               {name}
             </Link>
           )}
-          {external ? (
+          {external && !onOpen ? (
             <ArrowUpRight
               aria-hidden
               className="text-muted-foreground size-4 shrink-0"
@@ -80,6 +99,11 @@ export function AgentTile({
       <p className="text-muted-foreground line-clamp-2 text-sm text-pretty">
         {purpose}
       </p>
+      {extra ? (
+        <div className="text-muted-foreground -mt-2 truncate text-xs">
+          {extra}
+        </div>
+      ) : null}
       <div className="text-muted-foreground mt-auto flex min-h-8 min-w-0 items-center justify-between gap-3 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">{meta}</span>
         {action ? <div className="relative z-10 shrink-0">{action}</div> : null}

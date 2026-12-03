@@ -1,3 +1,4 @@
+import { scheduleWhenIdle } from "@sokosumi/lazy-chunk";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 
@@ -69,11 +70,7 @@ export function renderMermaid(
     // Give input and paint a turn between diagrams. The active Mermaid layout
     // itself is synchronous and cannot be interrupted by AbortSignal.
     await new Promise<void>((resolve) => {
-      if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(() => resolve(), { timeout: 100 });
-      } else {
-        setTimeout(resolve, 0);
-      }
+      scheduleWhenIdle(resolve, 100, 0);
     });
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     const canvas = document.createElement("canvas").getContext("2d");

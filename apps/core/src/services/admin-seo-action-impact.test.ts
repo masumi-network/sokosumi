@@ -15,6 +15,7 @@ vi.mock("@/lib/db/prisma", () => ({
     projectSeoObservation: { groupBy: boundary.groupBy },
     seoAudit: { findUnique: boundary.audit },
     project: { findUnique: boundary.project },
+    user: { findUnique: async () => ({ name: "Ada" }) },
   },
 }));
 vi.mock("./project-seo.service", () => ({
@@ -29,8 +30,10 @@ const home = {
     id: WORKSPACE,
     organizationId: "org",
     userId: null,
-    organization: { slug: "acme" },
+    organization: { slug: "acme", name: "Acme" },
   },
+  name: "Shop audit",
+  websiteUrl: "https://shop.test",
 };
 const impact = { state: "measured" };
 
@@ -83,7 +86,11 @@ it("reads each audit as the person whose rows it holds and lists only measured a
         workspaceId: WORKSPACE,
         workspaceOrganizationSlug: "acme",
         workspaceUserId: null,
+        workspaceName: "Acme",
+        auditName: "Shop audit",
+        siteUrl: "https://shop.test",
         userId: "ada",
+        userName: "Ada",
         actions: [
           { id: "a", pageUrl: "https://example.test/a", title: "Fix", impact },
         ],

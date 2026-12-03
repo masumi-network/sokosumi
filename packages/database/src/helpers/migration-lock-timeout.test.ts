@@ -29,6 +29,23 @@ it.each([
   expect(checkMigration(`${prefix}\n${alterTable}`)).toHaveLength(count);
 });
 
+it("accepts a local timeout within the single statement that changes the table", () => {
+  const local = "SET LOCAL lock_timeout = '50ms';";
+  const block = `DO $ddl$ BEGIN ${local} ${alterTable} END $ddl$;`;
+  expect(checkMigration(block)).toEqual([]);
+  expect(checkMigration(block.replace(local, `${local} COMMIT;`))).toHaveLength(
+    1,
+  );
+  expect(
+    checkMigration(`DO $$ BEGIN ${alterTable} ${local} END $$;`),
+  ).toHaveLength(1);
+  expect(checkMigration(`${local}\n${alterTable}`)).toHaveLength(1);
+  expect(checkMigration(`${block}\n${alterTable}`)).toHaveLength(1);
+  expect(
+    checkMigration(`${block}\nDO $ddl$ BEGIN ${alterTable} END $ddl$;`),
+  ).toHaveLength(1);
+});
+
 it("ignores migrations at or before the cutoff", () => {
   expect(checkMigration(alterTable, "20261126114235_older")).toEqual([]);
   expect(checkMigration(alterTable, "20261126114236_at_cutoff")).toEqual([]);

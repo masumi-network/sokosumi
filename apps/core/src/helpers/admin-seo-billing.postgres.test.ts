@@ -17,6 +17,14 @@ import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import { getEnv } from "@/config/env";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import {

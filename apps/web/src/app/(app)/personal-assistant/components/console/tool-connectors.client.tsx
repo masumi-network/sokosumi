@@ -6,6 +6,7 @@ import type {
 } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useContext, useRef, useState } from "react";
 import { LoadErrorState } from "@/components/common/load-error-state";
@@ -189,6 +190,14 @@ export function ToolConnectors({
 
   return (
     <div className="space-y-3">
+      {!readOnly && (
+        <Link
+          href="/connections"
+          className="text-muted-foreground text-sm underline"
+        >
+          {t("manageInConnections")}
+        </Link>
+      )}
       {!pageSearch && !readOnly && (
         <PageSearchField
           maxLength={SEARCH_MAX_LENGTH}

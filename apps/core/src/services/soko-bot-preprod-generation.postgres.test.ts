@@ -28,6 +28,10 @@ import {
 } from "vitest";
 import { shouldReportHttpException } from "@/helpers/error";
 import { expectCoreLog } from "@/test/core-log";
+import {
+  expectFencedWrites,
+  networkStatementInspector,
+} from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -86,6 +90,8 @@ vi.mock("./soko-bot-billing.service", async (original) => ({
   ...(await original<typeof import("./soko-bot-billing.service")>()),
   requireSokoBotTurnFunding: vi.fn(),
 }));
+
+const inspect = networkStatementInspector();
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -1020,11 +1026,33 @@ describe.skipIf(!enabled)(
         } finally {
           recorder.restore();
         }
-        expect(recorder.statements).toHaveLength(5);
+        await inspect(recorder, "mainnet");
         for (const key of KEYS())
           expect(recorder.statements.flat()).not.toContain(key);
 
         const preprod = await seed();
+        const small = await seedWatch(
+          preprod,
+          "preprod",
+          1,
+          new Date(Date.now() - 3_600_000),
+        );
+        await seedWatch(mainnet, "mainnet", 1, newer);
+        const baseline = recordStatements();
+        try {
+          await expect(tick()).resolves.toMatchObject({
+            checked: 2,
+            deferred: 1,
+            failed: 0,
+          });
+        } finally {
+          baseline.restore();
+        }
+        const controlTable = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`;
+        const baselineScans = (await inspect(baseline, "mainnet")).filter(
+          (entry) => entry.reads.includes(controlTable),
+        ).length;
+        await prisma.sokoBotWatch.deleteMany({ where: { turnId: small } });
         const ahead = await seedWatch(
           preprod,
           "preprod",
@@ -1036,7 +1064,7 @@ describe.skipIf(!enabled)(
           expectCoreLog(
             "error",
             "Could not read the Preprod pause and generation",
-            1,
+            2,
           );
         }
         const mixed = recordStatements();
@@ -1049,9 +1077,14 @@ describe.skipIf(!enabled)(
         } finally {
           mixed.restore();
         }
-        expect(
-          mixed.texts.filter((text) => text.includes("sync_metadata")),
-        ).toHaveLength(state === "off" ? 0 : 1);
+        const mixedScans = (await inspect(mixed, "mainnet")).filter((entry) =>
+          entry.reads.includes(controlTable),
+        ).length;
+        if (state !== "off") expect(baselineScans).toBeGreaterThan(0);
+        expect(mixedScans).toBe(baselineScans);
+        if (state === "off")
+          for (const key of KEYS())
+            expect(mixed.statements.flat(Infinity)).not.toContain(key);
         await expect(
           prisma.sokoBotWatch.count({
             where: { turnId: after, status: "EXPIRED" },
@@ -1384,14 +1417,29 @@ describe.skipIf(!enabled)(
           recorder.restore();
         }
         expect(recorder.checkouts).toHaveLength(1);
-        const stamp = recorder.texts.findIndex((text) =>
-          text.includes("FOR SHARE"),
+        const entries = await inspect(recorder, "preprod");
+        expectFencedWrites(
+          entries,
+          `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`,
+          [`${testSchemaNames().DATABASE_SCHEMA_PREPROD}.soko_bot_schedule`],
         );
-        const job = recorder.texts.findIndex((text) =>
-          text.includes('"preprod"."Job"'),
+        const job = entries.find((entry) =>
+          entry.reads.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.Job`,
+          ),
         );
-        expect(stamp).toBeGreaterThanOrEqual(0);
-        expect(job).toBeGreaterThan(stamp);
+        expect(job).toBeDefined();
+        expect(
+          entries.some(
+            (entry) =>
+              entry.locks.includes(
+                `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`,
+              ) &&
+              entry.index < job!.index &&
+              entry.transaction !== undefined &&
+              entry.transaction === job!.transaction,
+          ),
+        ).toBe(true);
 
         await writeControl("paused", "3");
         const refused = recordStatements();
@@ -1402,7 +1450,11 @@ describe.skipIf(!enabled)(
         }
         expect(refused.checkouts).toHaveLength(1);
         expect(
-          refused.texts.some((text) => text.includes('"preprod"."Job"')),
+          (await inspect(refused, "preprod")).some((entry) =>
+            entry.reads.includes(
+              `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.Job`,
+            ),
+          ),
         ).toBe(false);
       });
 

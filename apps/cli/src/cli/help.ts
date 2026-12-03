@@ -391,6 +391,10 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     summary: "Newsletter issues, subscribers and sending domain",
   },
   { name: "image-studio", summary: "Image Studio catalog and recent projects" },
+  {
+    name: "connections",
+    summary: "Connected accounts and the features that read them",
+  },
   { name: "company", summary: "Company profile, team, leave and rounds" },
   {
     name: "workspaces",

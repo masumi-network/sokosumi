@@ -344,6 +344,27 @@ describe("openStoredFileContentStream", () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 
+  it("reads text past the CDN copy so an edited file is never served stale", async () => {
+    mocks.driveRead.mockResolvedValue({
+      stream: new ReadableStream(),
+      contentType: "text/markdown",
+      size: 5,
+      access: "public",
+      contentRange: null,
+    });
+
+    await openStoredFileContentStream({
+      ...BASE_INPUT,
+      mimeType: "text/markdown",
+      sizeBytes: 5,
+    });
+
+    expect(mocks.driveRead).toHaveBeenCalledWith(BASE_INPUT.objectKey, {
+      range: undefined,
+      useCache: false,
+    });
+  });
+
   it("forwards byte ranges for files up to 25 MB and returns contentRange", async () => {
     const stream = new ReadableStream();
     mocks.driveRead.mockResolvedValue({
@@ -362,6 +383,7 @@ describe("openStoredFileContentStream", () => {
 
     expect(mocks.driveRead).toHaveBeenCalledWith(BASE_INPUT.objectKey, {
       range: "bytes=0-1023",
+      useCache: true,
     });
     expect(result).toEqual({
       kind: "stream",
@@ -419,7 +441,7 @@ describe("openStoredFileContentStream", () => {
 
     expect(mocks.driveRead).toHaveBeenCalledWith(
       "drive/users/user-1/clip.mp4",
-      { range: "bytes=0-99" },
+      { range: "bytes=0-99", useCache: true },
     );
     expect(result).toMatchObject({
       kind: "stream",

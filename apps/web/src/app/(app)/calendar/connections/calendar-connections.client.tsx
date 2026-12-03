@@ -4,7 +4,7 @@ import {
   type CalendarConnection,
   patchWorkspacesCalendarConnectionsById,
 } from "@sokosumi/core-client";
-import { Ellipsis } from "lucide-react";
+import { CalendarDays, Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -33,6 +33,13 @@ const VISIBILITIES = ["PRIVATE", "BUSY", "SHARED"] as const;
 const PROVIDERS = ["googlecalendar", "outlook"] as const;
 
 function ProviderLogo({ provider }: { provider: string }) {
+  if (provider === "sokosumi")
+    return (
+      <CalendarDays
+        aria-hidden
+        className="text-muted-foreground size-8 shrink-0 p-1.5"
+      />
+    );
   const Logo = SOKO_BOT_PROVIDER_LOGOS[provider];
   return Logo ? (
     <Logo className="size-8 shrink-0" />
@@ -65,6 +72,7 @@ export function CalendarConnections({
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<CalendarConnection | null>(null);
   const connected = new Set(connections.map((row) => row.provider));
+  const sokosumi = (row: CalendarConnection) => row.provider === "sokosumi";
 
   async function setVisibility(
     connection: CalendarConnection,
@@ -143,7 +151,7 @@ export function CalendarConnections({
         className="flex flex-col gap-3"
         data-testid="calendar-connections"
       >
-        {connections.length === 0 ? (
+        {connections.every(sokosumi) ? (
           <p className="text-muted-foreground text-sm">
             {t("connections.none")}
           </p>
@@ -161,14 +169,15 @@ export function CalendarConnections({
                   {connection.name}
                 </h2>
                 <p className="text-muted-foreground truncate text-xs">
-                  {connection.status === "CONNECTED"
-                    ? t("connections.connected")
-                    : t("connections.needsReconnect")}
+                  {sokosumi(connection)
+                    ? t("connections.ownNote")
+                    : connection.status === "CONNECTED"
+                      ? t("connections.connected")
+                      : t("connections.needsReconnect")}
                   {connection.connectedAt
                     ? ` · ${format.dateTime(connection.connectedAt, { month: "short", day: "numeric", year: "numeric" })}`
                     : ""}
-                  {" · "}
-                  {t("connections.usedBy")}
+                  {sokosumi(connection) ? "" : ` · ${t("connections.usedBy")}`}
                 </p>
               </div>
               {connection.status === "NEEDS_RECONNECT" ? (
@@ -181,25 +190,27 @@ export function CalendarConnections({
                   {t("connections.reconnect")}
                 </Button>
               ) : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    aria-label={t("detail.more")}
-                    size="icon"
-                    variant="ghost"
-                  >
-                    <Ellipsis aria-hidden className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() => setLeaving(connection)}
-                    variant="destructive"
-                  >
-                    {t("connections.disconnect")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {sokosumi(connection) ? null : (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      aria-label={t("detail.more")}
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Ellipsis aria-hidden className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => setLeaving(connection)}
+                      variant="destructive"
+                    >
+                      {t("connections.disconnect")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
             <label className="flex items-center justify-between gap-3 text-sm">
               {t("connections.showInCalendar")}
@@ -208,30 +219,36 @@ export function CalendarConnections({
                 onCheckedChange={(on) => showInCalendar(connection, on)}
               />
             </label>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-muted-foreground text-xs">
-                {t("visibility.title")}
-              </span>
-              <ToggleGroup
-                aria-label={t("visibility.title")}
-                className="w-full"
-                onValueChange={(value) => {
-                  const next = VISIBILITIES.find((item) => item === value);
-                  if (next) void setVisibility(connection, next);
-                }}
-                type="single"
-                value={connection.calendarVisibility}
-              >
-                {VISIBILITIES.map((value) => (
-                  <ToggleGroupItem className="flex-1" key={value} value={value}>
-                    {t(`visibility.${value}`)}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <span className="text-muted-foreground text-xs">
-                {t(`visibility.${connection.calendarVisibility}_hint`)}
-              </span>
-            </div>
+            {sokosumi(connection) ? null : (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-muted-foreground text-xs">
+                  {t("visibility.title")}
+                </span>
+                <ToggleGroup
+                  aria-label={t("visibility.title")}
+                  className="w-full"
+                  onValueChange={(value) => {
+                    const next = VISIBILITIES.find((item) => item === value);
+                    if (next) void setVisibility(connection, next);
+                  }}
+                  type="single"
+                  value={connection.calendarVisibility}
+                >
+                  {VISIBILITIES.map((value) => (
+                    <ToggleGroupItem
+                      className="flex-1"
+                      key={value}
+                      value={value}
+                    >
+                      {t(`visibility.${value}`)}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <span className="text-muted-foreground text-xs">
+                  {t(`visibility.${connection.calendarVisibility}_hint`)}
+                </span>
+              </div>
+            )}
           </article>
         ))}
       </section>

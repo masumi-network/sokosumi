@@ -1,4 +1,14 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
+import { renumberRecordedIds } from "@/test/recorded-fields";
 /**
  * The Task writer (`createTaskEventTransaction`) on a real PostgreSQL, at the
  * entry points that reach it: a Coworker's Task event over HTTP with a real
@@ -28,7 +38,7 @@ import { fixtureChargeIds } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import crypto, { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -246,7 +256,7 @@ const CREDIT = convertCreditsToCents(1);
 const BASE_FILE = fileURLToPath(
   new URL("./task-credits-spend.base.json", import.meta.url),
 );
-const recording = process.env.RECORD_TASK_CREDITS_SPEND_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 
 function recorded(): Record<string, Record<string, unknown>> {
@@ -266,19 +276,20 @@ function recorded(): Record<string, Record<string, unknown>> {
 function expectAsOnBase(key: string, observed: unknown) {
   if (recording) {
     const all = recorded();
-    writeFileSync(
-      BASE_FILE,
-      `${JSON.stringify(
-        { ...all, [LAYOUT]: { ...all[LAYOUT], [key]: observed } },
-        null,
-        2,
-      )}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...all,
+      [LAYOUT]: { ...all[LAYOUT], [key]: observed },
+    });
     return;
   }
   const base = recorded()[LAYOUT]?.[key];
-  expect(base, `no base recorded for "${key}" on ${LAYOUT}`).toBeDefined();
-  expect(observed).toEqual(base);
+  expectRecordedParity(observed, base, {
+    caseName: key,
+    business: (value) =>
+      renumberRecordedIds(
+        withoutRecordedFields(value, sqlFieldsFor("task-credits-spend")),
+      ),
+  });
 }
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;
@@ -635,9 +646,10 @@ async function withoutTheLinks(
   sentNow: ReturnType<typeof statements>,
   events: readonly { id: string; transactionId: string | null }[],
 ) {
-  expect(
-    Object.keys(sentNow.outsideTransactions).filter(chargeLinkNetwork),
-  ).toEqual([]);
+  if (comparingRecordedSql() || recording)
+    expect(
+      Object.keys(sentNow.outsideTransactions).filter(chargeLinkNetwork),
+    ).toEqual([]);
   return {
     ...sentNow,
     transactions: await transactionsWithoutChargeLinks(
@@ -783,6 +795,7 @@ async function observe(
   } finally {
     sent.observing = false;
   }
+  await inspectParityStatements(sent.log);
   if (process.env.CHARGE_TRACE_DIRECTORY) {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(

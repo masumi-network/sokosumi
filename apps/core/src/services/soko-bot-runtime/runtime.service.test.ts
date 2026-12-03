@@ -18421,19 +18421,20 @@ describe("CMO record saves", () => {
       channels: [{ channel: "linkedin", cadence: "3 a week" }],
       calendar: [],
     };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
     const tx = {
       sokoBot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: SCOPE.sokoBotId,
-          createdAt: new Date("2026-10-01T09:00:00Z"),
-          project: {
-            id: PROJECT,
-            workspaceId: SCOPE.workspaceId,
-            websiteUrl: "https://acme.io",
-            workspace: { organizationId: "org-1" },
-            brandBrain: null,
-          },
-        }),
+        findFirst: vi.fn().mockResolvedValue(cusoBot),
       },
       marketingStrategy: {
         findFirst: vi.fn().mockResolvedValue(null),
@@ -18441,6 +18442,7 @@ describe("CMO record saves", () => {
         update: vi.fn(),
       },
     };
+    botFindFirstMock.mockResolvedValueOnce(cusoBot);
     transactionMock.mockImplementationOnce(
       async (operation: (client: typeof tx) => unknown) => operation(tx),
     );
@@ -18450,6 +18452,11 @@ describe("CMO record saves", () => {
     });
     const service = new SokoBotRuntimeService();
     service["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+    const rejectedWarnings = expectCoreLog(
+      "warn",
+      "CMO save_strategy rejected with validation error",
+      1,
+    );
 
     await expect(
       service["saveCmoRecord"](owner as never, {
@@ -18460,6 +18467,17 @@ describe("CMO record saves", () => {
       }),
     ).rejects.toThrow(/Rule "20-word summary": the summary has 21 words/);
     expect(tx.marketingStrategy.create).not.toHaveBeenCalled();
+    expect(rejectedWarnings[0]?.event).toMatchObject({
+      operation: "cmo_save_strategy_rejected",
+      project: { id: PROJECT },
+      turn: { id: SCOPE.turnId },
+      part: "plan",
+      reason: expect.stringContaining(
+        'Rule "20-word summary": the summary has 21 words',
+      ),
+    });
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("projectId");
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("turnId");
   });
 
   it("asks for New: on a network without a profile after a patch save too", async () => {
@@ -19186,6 +19204,11 @@ describe("CMO record saves", () => {
     };
 
     try {
+      const scopeWarnings = expectCoreLog(
+        "warn",
+        "CMO save_strategy rejected with validation error",
+        6,
+      );
       transactionMock.mockClear();
       const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
       const scopedSnapshot = {
@@ -19298,6 +19321,17 @@ describe("CMO record saves", () => {
         marketingStrategyId: VERSION_ID,
         id: { in: [POST_IN_SCOPE_ID] },
       });
+      expect(scopeWarnings[0]?.event).toMatchObject({
+        operation: "cmo_save_strategy_rejected",
+        project: { id: PROJECT },
+        turn: { id: SCOPE.turnId },
+        part: "pieces",
+        reason: expect.stringContaining(
+          "This production run is scoped only to changed calendar entries",
+        ),
+      });
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("projectId");
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("turnId");
 
       // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed
       await expect(

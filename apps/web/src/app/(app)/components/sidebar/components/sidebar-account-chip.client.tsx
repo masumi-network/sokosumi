@@ -2,12 +2,17 @@
 
 import { resolveAccountDisplayName } from "@sokosumi/utils";
 import gravatarUrl from "gravatar-url";
-import { AlertTriangle, ChevronsUpDown } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import type { ReactElement } from "react";
+import {
+  WORKSPACE_SWITCHER_AVATAR_CLASS,
+  WORKSPACE_SWITCHER_NAME_CLASS,
+  WORKSPACE_SWITCHER_ROW_CLASS,
+  WorkspaceSwitcherArrows,
+} from "@/app/components/workspace-switcher/workspace-switcher-skeleton";
 import { PresenceDot } from "@/components/chat/presence-dot";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import {
   Popover,
   PopoverContent,
@@ -110,6 +115,8 @@ function SidebarAccountChipDesktop({
     detailsUnavailable: t("detailsUnavailable"),
   });
 
+  // The organization switcher's row, from the top of the sidebar: one 32 px
+  // pill, a 20 px face, the name, then what is left of the account.
   const trigger = (
     <button
       type="button"
@@ -119,15 +126,13 @@ function SidebarAccountChipDesktop({
         summary,
       })}
       className={cn(
-        // `pl-1` rather than `p-2`: footer chrome it may be, but its face
-        // still sits on the 28px leading axis every row's mark uses.
+        WORKSPACE_SWITCHER_ROW_CLASS,
         SIDEBAR_CONTROL_INTERACTION_CLASS,
-        "group/chip press flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-2 pl-1 transition-colors",
+        "text-foreground press w-full cursor-pointer rounded-full transition-[opacity,background-color] md:sidebar-hidden:w-auto md:sidebar-hidden:px-1.5",
       )}
     >
       <span className="relative shrink-0">
-        {/* Square vs the rooms' circles. */}
-        <Avatar className="size-8 rounded-md">
+        <Avatar className={WORKSPACE_SWITCHER_AVATAR_CLASS}>
           <AvatarImage
             src={
               sessionUser.image ??
@@ -138,9 +143,7 @@ function SidebarAccountChipDesktop({
             }
             alt=""
           />
-          {/* Fallback defaults to `rounded-full`; without this its fill stays
-              a circle inside the square clip. */}
-          <AvatarFallback className="bg-muted text-muted-foreground rounded-md text-2xs font-medium">
+          <AvatarFallback className="bg-muted text-muted-foreground text-2xs font-medium">
             {getInitials(displayName)}
           </AvatarFallback>
         </Avatar>
@@ -151,39 +154,30 @@ function SidebarAccountChipDesktop({
           title={presenceLabel}
         />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        {/* The name gets the whole first line; the plan sits beside the
-            credits, so a 12-letter name is not cut for the badge. */}
-        <span className="w-full min-w-0 truncate text-left text-sm leading-tight font-medium">
-          {displayName}
-        </span>
-        <span
-          className={cn(
-            "flex w-full items-center gap-1 text-xs leading-tight",
-            isLowCredits ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {planName !== null ? (
-            // 16px tall, so the second line keeps the chip's height.
-            <Badge
-              variant="outline"
-              className="border-sidebar-border text-muted-foreground me-0.5 rounded-sm px-1 py-0 text-2xs leading-3.5"
-            >
-              {planName}
-            </Badge>
-          ) : null}
-          {isLowCredits ? (
-            <AlertTriangle className="size-3 shrink-0" aria-hidden />
-          ) : null}
-          <span className="min-w-0 truncate tabular-nums">
-            {compactCreditsLabel ?? t("detailsUnavailable")}
-          </span>
+      <span
+        className={cn(
+          WORKSPACE_SWITCHER_NAME_CLASS,
+          "flex-1 md:sidebar-hidden:hidden",
+        )}
+      >
+        {displayName}
+      </span>
+      <span
+        className={cn(
+          "flex shrink-0 items-center gap-1 text-xs md:sidebar-hidden:hidden",
+          isLowCredits ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {isLowCredits ? (
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+        ) : null}
+        <span className="tabular-nums">
+          {compactCreditsLabel ?? t("detailsUnavailable")}
         </span>
       </span>
-      <ChevronsUpDown
-        className="text-muted-foreground size-3.5 shrink-0"
-        aria-hidden
-      />
+      <span className="md:sidebar-hidden:hidden">
+        <WorkspaceSwitcherArrows placement="sidebar" />
+      </span>
     </button>
   );
 

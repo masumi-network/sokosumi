@@ -15,7 +15,7 @@ import {
   seoAnalysisAdmissionCredits,
 } from "@/lib/seo/analysis-price";
 import { gscPropertyCovers } from "@/lib/seo/native-gsc-property";
-import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import {
   type RequestSeoAnalysis,
   SEO_MAX_PAGES,
@@ -71,8 +71,9 @@ export function seoAnalysisBatchChildren(
   const plan = seoAuditPlan(scopePages, focus);
   // Each focus page starts its own paid audit, so the per-audit URL check cannot see two encodings of one page:
   // a focus page in one audit and a secondary page in another one. The free page check has no URL check of its own.
-  // The plan places every selected page in one child, so all of them are compared.
-  const auditKeys = scopePages.map((page) => seoPageComparisonKey(page.url));
+  // The plan places every selected page in one child, so all of them are compared. The worker reads http as https,
+  // so a page saved in both schemes is one page.
+  const auditKeys = scopePages.map((page) => seoPageIdentityKey(page.url));
   if (new Set(auditKeys).size !== auditKeys.length)
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",

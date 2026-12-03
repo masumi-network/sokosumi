@@ -5,25 +5,20 @@ import type {
   AgentDetail as CoreAgentDetail,
   SokosumiNetwork,
 } from "@sokosumi/core-client";
-import { cacheLife, cacheTag } from "next/cache";
 import { cache } from "react";
 import { withUnauthorizedCoreRedirect } from "@/lib/auth/handle-unauthorized-core-error";
-import { coreCatalogClient } from "@/lib/clients/core.catalog.client";
 import {
   CoreApiRequestError,
   coreClient,
   createCoreGeneratedClient,
 } from "@/lib/clients/core.client";
 import { createCoreClient } from "@/lib/clients/core.shared";
+import { getServerCoreApiBaseUrl } from "@/lib/clients/utils/core-api-base-url";
+import { normalizeCoreApiBaseUrl } from "@/lib/clients/utils/core-api-base-url.shared";
 import { MAINNET, NETWORK_HEADER } from "@/lib/network/network-choice";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 
-const AGENTS_PAGE_SIZE = 100;
-
-// The global agent catalog carry no per-user fields. Fill via the
-// cookie-free catalog client inside `'use cache'` so Cache Components can share
-// payloads across requests. Invalidate with `updateTag(...)` from Server Actions.
-export const AGENTS_CACHE_TAG = "core-agents-catalog";
+import { getMainnetCoreAgents, readAllCoreAgents } from "./mainnet-catalog";
 
 export const getCoreAgentById = cache(
   async (agentId: string): Promise<CoreAgentDetail | null> => {
@@ -39,14 +34,6 @@ export const getCoreAgentById = cache(
     }
   },
 );
-
-async function getMainnetCoreAgents(): Promise<AgentListItem[]> {
-  "use cache";
-  cacheTag(AGENTS_CACHE_TAG);
-  cacheLife("minutes");
-
-  return readAllCoreAgents(coreCatalogClient);
-}
 
 const getPreprodCoreAgents = cache(async (network: SokosumiNetwork) => {
   const generated = await createCoreGeneratedClient();
@@ -69,29 +56,18 @@ export async function getAllCoreAgents(
   if (expectedNetwork !== undefined && network !== expectedNetwork) {
     throw new Error("Catalog Network changed");
   }
-  return network === MAINNET
-    ? getMainnetCoreAgents()
-    : getPreprodCoreAgents(network);
-}
+  if (network !== MAINNET) {
+    return getPreprodCoreAgents(network);
+  }
 
-async function readAllCoreAgents(
-  client: Pick<typeof coreCatalogClient, "getAgents">,
-): Promise<AgentListItem[]> {
-  const agents: AgentListItem[] = [];
-  let cursor: string | undefined;
-
-  // TODO(core-api): replace all-page loading after Core supports gallery search
-  // and a pagination strategy that preserves the current filter UX.
-  do {
-    const response = await client.getAgents({
-      cursor,
-      kind: ["cardano", "x402"],
-      limit: AGENTS_PAGE_SIZE,
-    });
-
-    agents.push(...response.data);
-    cursor = response.meta?.pagination?.nextCursor ?? undefined;
-  } while (cursor);
-
-  return agents;
+  // Resolve the deployment-specific environment outside the shared cache.
+  const coreUrl = new URL(getServerCoreApiBaseUrl());
+  const { origin, protocol } = coreUrl;
+  if (
+    (protocol !== "http:" && protocol !== "https:") ||
+    coreUrl.href !== normalizeCoreApiBaseUrl(origin)
+  ) {
+    throw new Error("Invalid Core catalog origin");
+  }
+  return getMainnetCoreAgents(origin);
 }

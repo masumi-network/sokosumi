@@ -64,11 +64,11 @@ export async function seed(db: Client) {
     );
   }
   await db.query(
-    `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network,"jobId","lastSeenStatus")
-    VALUES ($1,now(),$4,'main','JOB','hire','mainnet',NULL,'observed'),
-           ($2,now(),$4,'pre','JOB','hire','preprod',NULL,NULL),
-           ($3,now(),$4,'old','JOB','hire',NULL,$5,NULL)`,
-    [ids.mainnet, ids.preprod, ids.untagged, ids.turn, ids.job],
+    `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network,"lastSeenStatus")
+    VALUES ($1,now(),$4,'main','JOB','hire','mainnet','observed'),
+           ($2,now(),$4,'pre','JOB','hire','preprod',NULL),
+           ($3,now(),$4,'old','JOB','hire',NULL,NULL)`,
+    [ids.mainnet, ids.preprod, ids.untagged, ids.turn],
   );
   return ids;
 }

@@ -630,4 +630,9 @@ path	sha256	decision and effect	statement locations (I insert, I* upsert, U upda
 20261201102447_soko_bot_delegation_job_backfill/migration.sql	80e56837e1bf70d319bbb1fcf3bf6745c8202be889df9e86db0a0ca0b03909e5	Backfill. Skip. Copy legacy Mainnet delegation-to-Job references into the link table.	I soko_bot_delegation_job 7
 20261201150000_calendar_connection_visibility/migration.sql	068d6756dc89b87d60a32d3c40e31b5fccb2472bc0915a5ed60c1ca1d6064e61	Schema only. Skip.	—
 20261202090000_seo_observation_check_summary/migration.sql	7b9ea11dddf9abd8df59cc409aac6edf5a5ce4aea9d49712e4ca36a2d6787e3a	Schema only. Skip.	—
+20261202102900_add_standup_work_context/migration.sql	a1903c67ace62d62e6fc5e0fd287e33e8077ba1718f7cf35a65fed22ae2953a0	Schema only. Skip.	—
+20261202110000_drop_soko_bot_delegation_job_id/migration.sql	b6c781ba99091df31221de5851fb2ac2265a1c602d84a635fcc9151672dd7d16	Schema only. Skip.	—
+20261202160000_drop_task_event_transaction_id/migration.sql	a71b7846c0c32f3f8f98f908711cff036120f12a6459d1f376cd0544fc07df99	Schema only. Skip.	—
+20261202170000_seo_alert_handled/migration.sql	ef735a9e87fa50104e788668b8c0bdb1af3cbe3ddedc2ca886310bf62fe91ce9	Schema only. Skip.	—
+20261202180000_calendar_event/migration.sql	78815d359cf13002e8c9f2501056707009c80fcb4a6cdc4bc934cf984d2b2198	Schema only. Skip.	—
 migration_lock.toml	99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900	Prisma provider metadata. Skip.	—

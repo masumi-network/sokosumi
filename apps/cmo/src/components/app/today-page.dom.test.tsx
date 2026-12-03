@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { cmoJargonIn } from "@sokosumi/utils";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { FixtureApp } from "../../app/design-system/app/fixture-app";
 import { overview } from "../../app/design-system/app/fixtures";
@@ -13,6 +14,15 @@ import {
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
 import { TodayPage } from "./today-page";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a press opens its page in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 // The Calendar's sheet has nothing to animate in a test DOM.
 vi.mock("motion/react", () => {

@@ -926,13 +926,14 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
       `;
       await linkFixtureEvents(tx, [["txhist-shared-event", "tx-shared"]]);
       // A charge from before the link: its column alone is no Task charge.
+      // On the current catalog that debit and event have no physical association.
       await tx.$executeRaw`
         INSERT INTO ${netTable("mainnet", "Transaction")} ("id", "createdAt", "updatedAt", "amount", "userId", "organizationId")
         VALUES ('tx-unlinked', NOW(), NOW(), ${-7n * CREDIT}, ${USER_ID}, NULL)
       `;
       await tx.$executeRaw`
-        INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment", "transactionId")
-        VALUES ('txhist-unlinked-event', NOW(), NOW(), ${task}, 'Agent run', 'tx-unlinked')
+        INSERT INTO ${sharedTable("taskEvent")} ("id", "createdAt", "updatedAt", "taskId", "comment")
+        VALUES ('txhist-unlinked-event', NOW(), NOW(), ${task}, 'Agent run')
       `;
 
       const params = { ...personalScope, taskId: task };

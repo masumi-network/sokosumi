@@ -18,6 +18,18 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "678af92bc9eb165ee217c958c19eb3bb20afde52c86d6255a5c8ec3590667d9d",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_member_other_owned:implicit": {
@@ -30,7 +42,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "00912015dd23f18a23fa4bb3d1ce030059187ef17b3b530146c01e06765c6af9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "patch_missing_job:implicit": {
     "status": 403,
@@ -42,7 +60,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "ffa78954f69fbae6a71764029d8ee68cf3ad7653877a43254a26d96448cb4c15",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_no_owner_member_seated:implicit": {
     "status": 200,
@@ -63,6 +87,18 @@
         "index": 37,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "76958223912ecd91bf81633802bc97a5ee6a42e6e3a5720cbd23f06b2439ac44",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_no_owner_unseated_personal_ctx:implicit": {
@@ -75,7 +111,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "7131095ceb2dd9da12ad2dd64ae0fab4a16799d4ddef4adf3174ebcc737d593d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ]
+    ]
   },
   "patch_no_owner_outsider:implicit": {
     "status": 403,
@@ -87,7 +129,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "28f1804e2ceea19eaafb3594c1f1adbecd2e8336d47ac3832ad6f940ade9c1a5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "fa97e1282941b0faad429baae79c770e4f8b64fbe58022fe40fd136a18a63500",
+        "1159c46e987199d7a27da653303726ff0926706e99ab544c6c780f19fd468250"
+      ]
+    ]
   },
   "patch_parked_task:implicit": {
     "status": 403,
@@ -99,7 +147,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "06d015c764f02b63facb4c746a33295e06d399cf551f4bc79de2140df5f8d092",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_archived_task:implicit": {
     "status": 404,
@@ -111,7 +165,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "6537a1d9b6b463a817c1455b768ba97e3cd2c58cc2fae51b25647cc0593ea024",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_cw_assigned:implicit": {
     "status": 200,
@@ -132,6 +192,15 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["edf8d32b6c352846e71e9a058fd7fe3e7e0226be2594cb8802c9b239b0a7d02d"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "a049371df05afc0cda2088902b3a5edec5794b6dbaae06727be082b452023937",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_cw_unassigned:implicit": {
@@ -144,7 +213,10 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "0b6aecbe019d2c36ead097b71b78bcb01ae13cc81ddaf6b1807acc0340b69305",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["4067006af35cec9e946759871edef365b04b7bdc931af8e8b87b742fb26ed43d"]
+    ]
   },
   "patch_cw_standalone:implicit": {
     "status": 403,
@@ -156,7 +228,8 @@
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "228dfcdd8eb1e55a0d9f0e1ebded1663d9b1fb6f71e6a543d7d451d3a0bae02f",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_cw_nocap:implicit": {
     "status": 403,
@@ -168,7 +241,10 @@
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "60cf37251d8135a16e15cbb9c9ddac9b774399d0dd0888272f638fa204f2bd12",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["aca3496538b24586c3dae32b14ea0c96ce2f124184f4da9259042187fe959e59"]
+    ]
   },
   "patch_cw_bare:implicit": {
     "status": 403,
@@ -180,7 +256,8 @@
     "publishedInvalidations": [],
     "statementCount": 4,
     "statementsOrdered": "d90a5611d8f68233d4431c3425a8b50e185fabba9e6c0fb7491d5a3282ba76b9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_bot_assigned:implicit": {
     "status": 200,
@@ -201,6 +278,15 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["fd14890bfd8e7da333778e980417dafb9edbcf9e1f536ad6cc1fc894dbd20087"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "ac583c4c36e8efd0916d85fa785f655e7d36571296323c498b1d54c8e5ae63fa",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_bot_other_ws:implicit": {
@@ -213,7 +299,8 @@
     "publishedInvalidations": [],
     "statementCount": 7,
     "statementsOrdered": "20ab286d42bf466a3645178ce27b9ca5e766f7b17abf0248f295e7ebc7005d5c",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_owner_ok:implicit": {
     "status": 201,
@@ -257,6 +344,23 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f801f85bcd1b4888f1e8c7c0710540008cee29006255af4c573b109c3ba6104f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_already_provided:implicit": {
@@ -278,6 +382,17 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_schema:implicit": {
@@ -299,6 +414,17 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_empty_data:implicit": {
@@ -311,7 +437,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "input_event_not_found:implicit": {
     "status": 404,
@@ -332,6 +464,17 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_owner_member_ok:implicit": {
@@ -376,6 +519,23 @@
         "index": 28,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "fe5342dee979718804559a8c345b9cfefded6e24643d28958c370d4232c31eea",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_no_owner_unseated_403:implicit": {
@@ -397,6 +557,17 @@
         "index": 12,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_parked_task_403:implicit": {
@@ -418,6 +589,17 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_archived_task_404:implicit": {
@@ -439,6 +621,17 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_cw_assigned_ok:implicit": {
@@ -483,6 +676,20 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "3a0610b53ce005c446b8b66815b00c12f640627f442c3ad1e57262bc38eb2c4e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_cw_other_403:implicit": {
@@ -504,6 +711,14 @@
         "index": 11,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_bot_ok:implicit": {
@@ -548,6 +763,20 @@
         "index": 21,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "14e28598e6bf1845ab105b74a0b84d2bb6c5a7a7542753e6a71495f28eed3ad5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "link_standalone_ok:implicit": {
@@ -560,7 +789,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "ea5f9b7c7163b6a30d92fb896cd8710d7efe9fd79d1ca96309bac25cc8697cd8",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a0aafcfd08b03375780bcf6b71bd3e3f44ef897246eebbb77215d5e931aff622"
+      ]
+    ]
   },
   "link_standalone_idempotent:implicit": {
     "status": 200,
@@ -572,7 +808,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8c44069d54a84265dfd03feb26daec39e481f6f1f2bf1656e717781275c766dc",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_conflict_other_proj:implicit": {
     "status": 409,
@@ -584,7 +826,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "6bf4c663464585eb0a6170272aaf1a5edd9648e637a0ebc2c8ce49e02ba8bbc5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_private_task_other_member_404:implicit": {
     "status": 404,
@@ -596,7 +844,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "a00479469f5fdc27e4ed60009f46766402d9beeaac5ebe026954b13bf8ccf6a0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "link_private_task_owner_ok:implicit": {
     "status": 200,
@@ -608,7 +862,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "d836c248ccc44194486f5e79e36d04e0879ba645f70580c3e2de9047c92dd307",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "cee5280c5be2293c297d1de74e2a5fb6f469653d776b20c250f7244f70783c9a"
+      ]
+    ]
   },
   "link_public_task_member_ok:implicit": {
     "status": 200,
@@ -620,7 +881,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "c167ca080b6ef99f28e0d33586f5f0b9cfc30b2f0036d235f6008ae4e4fe9667",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "20d784bc5af1d98025d1c4b9fe9f252153882ad122594cbd27cdeafc5f6f32ba"
+      ]
+    ]
   },
   "link_missing_project_404:implicit": {
     "status": 404,
@@ -632,7 +900,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_missing_job_404:implicit": {
     "status": 404,
@@ -644,7 +918,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f221cf89fc1bf09535f736d4c8b0933aef63995d0c5a4a6556701dba27d21355",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "unlink_private_task_other_member_404:implicit": {
     "status": 404,
@@ -656,7 +936,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb136121496383828ca30b9c05bfac3f8a1dd8877efcb020c73209b44102282d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "f29c361cc0f30e97e9a4520a42810ab6648a714f62d24a4a2bbf33d4bf50f0e4"
+      ]
+    ]
   },
   "unlink_private_task_owner_ok:implicit": {
     "status": 200,
@@ -668,7 +955,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb1eda363ab2ce3f7edcc7f8bd1a1659d7ecb4ceb80e6052fd1ff83c3225aba0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a356d2c5762392085d2111601a84a2a9c1c7083a23268c0b739da5191929bea1"
+      ]
+    ]
   },
   "unlink_standalone_ok:implicit": {
     "status": 200,
@@ -680,7 +974,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_already_unlinked_404:implicit": {
     "status": 404,
@@ -692,7 +993,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_missing_project_404:implicit": {
     "status": 404,
@@ -704,7 +1012,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "move_job_noop:implicit": {
     "status": 200,
@@ -729,6 +1043,18 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_task_attached_409:implicit": {
@@ -754,6 +1080,18 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_cmo_project_409:implicit": {
@@ -779,6 +1117,18 @@
         "index": 19,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_member_403:implicit": {
@@ -804,6 +1154,18 @@
         "index": 20,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_to_personal_400:implicit": {
@@ -829,6 +1191,18 @@
         "index": 21,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_admin_to_org_b:implicit": {
@@ -854,6 +1228,19 @@
         "index": 44,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "95b39fdad702247dc4522c045dc80d2f8622981f79254052f981781ed50da60e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_with_project_to_org_b:implicit": {
@@ -879,6 +1266,19 @@
         "index": 38,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "7af0ed11d5eaf588f5e46724c67f7509070daaaadbbc530724b25b2a40e73755",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_personal_to_org_b:implicit": {
@@ -904,6 +1304,19 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "2ef725f2c21ca731a52bfe3f3eb4601e4f05cc5c55d37f92054219b346dbaf9e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_noop:implicit": {
@@ -929,6 +1342,18 @@
         "index": 72,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_parked_403:implicit": {
@@ -954,6 +1379,18 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_private_to_personal_400:implicit": {
@@ -979,6 +1416,18 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_linked_409:implicit": {
@@ -1004,6 +1453,23 @@
         "index": 25,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "2000c0edca840131ad3bec128fde80f0039c6988ab3ff3e4ce7082c4312ac4c1",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_with_job_to_org_b:implicit": {
@@ -1032,6 +1498,26 @@
         "index": 87,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "00bd04efe95c09c60dded12fe30e7d4fb5256e3a0c8c47ee21c67aa03791706b",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "5c1546079ba7eb5cd6efb9e9be0e6087efd3317fa8080186c860bbfc7c8c4567",
+        "10075138c62d4f36ebd1cd1f1469ad9cfa37fa25867935b7f7781f448062abfb",
+        "cfc466b77ba9c36173e0fb949a38c4e50f77f4c53c172ef224dcef09edbec972",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_owner_ok:implicit": {
@@ -1053,6 +1539,18 @@
         "index": 19,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65f02708ccec39d42688ef4bcbd4e622f1eae4659822f0ffb5f376b187bb36ab",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_private_task_400:implicit": {
@@ -1065,7 +1563,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8ce11af378f2167b482b23ea6334547def9920b24b1663f5ed5781efed39963c",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_delete_owner_ok:implicit": {
     "status": 200,
@@ -1077,7 +1581,14 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "7e690c6541c2c50b3d597e32226f71c74b87db771a767f99e2d3797bb2c4d6d3",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "b281e9a4626e3ff8eb2d2e5d8193819d6f9f2c59dfed9364f8dc667bbd4006f3"
+      ]
+    ]
   },
   "jobs_options_share:implicit": {
     "status": 204,
@@ -1089,7 +1600,8 @@
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "jobs_wrong_method_share:implicit": {
     "status": 404,
@@ -1101,7 +1613,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "jobs_unserved_path:implicit": {
     "status": 404,
@@ -1113,7 +1631,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_put_invalid_header:implicit": {
     "status": 400,
@@ -1125,7 +1649,8 @@
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_seller_fail_422:implicit": {
     "status": 422,
@@ -1161,6 +1686,17 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_owner_standalone:mainnet": {
@@ -1182,6 +1718,18 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "678af92bc9eb165ee217c958c19eb3bb20afde52c86d6255a5c8ec3590667d9d",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_member_other_owned:mainnet": {
@@ -1194,7 +1742,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "00912015dd23f18a23fa4bb3d1ce030059187ef17b3b530146c01e06765c6af9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "patch_missing_job:mainnet": {
     "status": 403,
@@ -1206,7 +1760,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "ffa78954f69fbae6a71764029d8ee68cf3ad7653877a43254a26d96448cb4c15",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_no_owner_member_seated:mainnet": {
     "status": 200,
@@ -1227,6 +1787,18 @@
         "index": 37,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "76958223912ecd91bf81633802bc97a5ee6a42e6e3a5720cbd23f06b2439ac44",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_no_owner_unseated_personal_ctx:mainnet": {
@@ -1239,7 +1811,13 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "7131095ceb2dd9da12ad2dd64ae0fab4a16799d4ddef4adf3174ebcc737d593d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ]
+    ]
   },
   "patch_no_owner_outsider:mainnet": {
     "status": 403,
@@ -1251,7 +1829,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "28f1804e2ceea19eaafb3594c1f1adbecd2e8336d47ac3832ad6f940ade9c1a5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "fa97e1282941b0faad429baae79c770e4f8b64fbe58022fe40fd136a18a63500",
+        "1159c46e987199d7a27da653303726ff0926706e99ab544c6c780f19fd468250"
+      ]
+    ]
   },
   "patch_parked_task:mainnet": {
     "status": 403,
@@ -1263,7 +1847,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "06d015c764f02b63facb4c746a33295e06d399cf551f4bc79de2140df5f8d092",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_archived_task:mainnet": {
     "status": 404,
@@ -1275,7 +1865,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "6537a1d9b6b463a817c1455b768ba97e3cd2c58cc2fae51b25647cc0593ea024",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_cw_assigned:mainnet": {
     "status": 200,
@@ -1296,6 +1892,15 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["edf8d32b6c352846e71e9a058fd7fe3e7e0226be2594cb8802c9b239b0a7d02d"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "a049371df05afc0cda2088902b3a5edec5794b6dbaae06727be082b452023937",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_cw_unassigned:mainnet": {
@@ -1308,7 +1913,10 @@
     "publishedInvalidations": [],
     "statementCount": 11,
     "statementsOrdered": "0b6aecbe019d2c36ead097b71b78bcb01ae13cc81ddaf6b1807acc0340b69305",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["4067006af35cec9e946759871edef365b04b7bdc931af8e8b87b742fb26ed43d"]
+    ]
   },
   "patch_cw_standalone:mainnet": {
     "status": 403,
@@ -1320,7 +1928,8 @@
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "228dfcdd8eb1e55a0d9f0e1ebded1663d9b1fb6f71e6a543d7d451d3a0bae02f",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_cw_nocap:mainnet": {
     "status": 403,
@@ -1332,7 +1941,10 @@
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "60cf37251d8135a16e15cbb9c9ddac9b774399d0dd0888272f638fa204f2bd12",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["aca3496538b24586c3dae32b14ea0c96ce2f124184f4da9259042187fe959e59"]
+    ]
   },
   "patch_cw_bare:mainnet": {
     "status": 403,
@@ -1344,7 +1956,8 @@
     "publishedInvalidations": [],
     "statementCount": 4,
     "statementsOrdered": "d90a5611d8f68233d4431c3425a8b50e185fabba9e6c0fb7491d5a3282ba76b9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_bot_assigned:mainnet": {
     "status": 200,
@@ -1365,6 +1978,15 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["fd14890bfd8e7da333778e980417dafb9edbcf9e1f536ad6cc1fc894dbd20087"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "ac583c4c36e8efd0916d85fa785f655e7d36571296323c498b1d54c8e5ae63fa",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_bot_other_ws:mainnet": {
@@ -1377,7 +1999,8 @@
     "publishedInvalidations": [],
     "statementCount": 7,
     "statementsOrdered": "20ab286d42bf466a3645178ce27b9ca5e766f7b17abf0248f295e7ebc7005d5c",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_owner_ok:mainnet": {
     "status": 201,
@@ -1421,6 +2044,23 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f801f85bcd1b4888f1e8c7c0710540008cee29006255af4c573b109c3ba6104f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_already_provided:mainnet": {
@@ -1442,6 +2082,17 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_schema:mainnet": {
@@ -1463,6 +2114,17 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_empty_data:mainnet": {
@@ -1475,7 +2137,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "input_event_not_found:mainnet": {
     "status": 404,
@@ -1496,6 +2164,17 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_owner_member_ok:mainnet": {
@@ -1540,6 +2219,23 @@
         "index": 28,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "fe5342dee979718804559a8c345b9cfefded6e24643d28958c370d4232c31eea",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_no_owner_unseated_403:mainnet": {
@@ -1561,6 +2257,17 @@
         "index": 12,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_parked_task_403:mainnet": {
@@ -1582,6 +2289,17 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_archived_task_404:mainnet": {
@@ -1603,6 +2321,17 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_cw_assigned_ok:mainnet": {
@@ -1647,6 +2376,20 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "3a0610b53ce005c446b8b66815b00c12f640627f442c3ad1e57262bc38eb2c4e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_cw_other_403:mainnet": {
@@ -1668,6 +2411,14 @@
         "index": 11,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_bot_ok:mainnet": {
@@ -1712,6 +2463,20 @@
         "index": 21,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "14e28598e6bf1845ab105b74a0b84d2bb6c5a7a7542753e6a71495f28eed3ad5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "link_standalone_ok:mainnet": {
@@ -1724,7 +2489,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "ea5f9b7c7163b6a30d92fb896cd8710d7efe9fd79d1ca96309bac25cc8697cd8",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a0aafcfd08b03375780bcf6b71bd3e3f44ef897246eebbb77215d5e931aff622"
+      ]
+    ]
   },
   "link_standalone_idempotent:mainnet": {
     "status": 200,
@@ -1736,7 +2508,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8c44069d54a84265dfd03feb26daec39e481f6f1f2bf1656e717781275c766dc",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_conflict_other_proj:mainnet": {
     "status": 409,
@@ -1748,7 +2526,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "6bf4c663464585eb0a6170272aaf1a5edd9648e637a0ebc2c8ce49e02ba8bbc5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_private_task_other_member_404:mainnet": {
     "status": 404,
@@ -1760,7 +2544,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "a00479469f5fdc27e4ed60009f46766402d9beeaac5ebe026954b13bf8ccf6a0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "link_private_task_owner_ok:mainnet": {
     "status": 200,
@@ -1772,7 +2562,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "d836c248ccc44194486f5e79e36d04e0879ba645f70580c3e2de9047c92dd307",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "cee5280c5be2293c297d1de74e2a5fb6f469653d776b20c250f7244f70783c9a"
+      ]
+    ]
   },
   "link_public_task_member_ok:mainnet": {
     "status": 200,
@@ -1784,7 +2581,14 @@
     "publishedInvalidations": [],
     "statementCount": 14,
     "statementsOrdered": "c167ca080b6ef99f28e0d33586f5f0b9cfc30b2f0036d235f6008ae4e4fe9667",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "20d784bc5af1d98025d1c4b9fe9f252153882ad122594cbd27cdeafc5f6f32ba"
+      ]
+    ]
   },
   "link_missing_project_404:mainnet": {
     "status": 404,
@@ -1796,7 +2600,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_missing_job_404:mainnet": {
     "status": 404,
@@ -1808,7 +2618,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f221cf89fc1bf09535f736d4c8b0933aef63995d0c5a4a6556701dba27d21355",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "unlink_private_task_other_member_404:mainnet": {
     "status": 404,
@@ -1820,7 +2636,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb136121496383828ca30b9c05bfac3f8a1dd8877efcb020c73209b44102282d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "f29c361cc0f30e97e9a4520a42810ab6648a714f62d24a4a2bbf33d4bf50f0e4"
+      ]
+    ]
   },
   "unlink_private_task_owner_ok:mainnet": {
     "status": 200,
@@ -1832,7 +2655,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb1eda363ab2ce3f7edcc7f8bd1a1659d7ecb4ceb80e6052fd1ff83c3225aba0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a356d2c5762392085d2111601a84a2a9c1c7083a23268c0b739da5191929bea1"
+      ]
+    ]
   },
   "unlink_standalone_ok:mainnet": {
     "status": 200,
@@ -1844,7 +2674,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_already_unlinked_404:mainnet": {
     "status": 404,
@@ -1856,7 +2693,14 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_missing_project_404:mainnet": {
     "status": 404,
@@ -1868,7 +2712,13 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "move_job_noop:mainnet": {
     "status": 200,
@@ -1893,6 +2743,18 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_task_attached_409:mainnet": {
@@ -1918,6 +2780,18 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_cmo_project_409:mainnet": {
@@ -1943,6 +2817,18 @@
         "index": 19,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_member_403:mainnet": {
@@ -1968,6 +2854,18 @@
         "index": 20,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_to_personal_400:mainnet": {
@@ -1993,6 +2891,18 @@
         "index": 21,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_admin_to_org_b:mainnet": {
@@ -2018,6 +2928,19 @@
         "index": 44,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "95b39fdad702247dc4522c045dc80d2f8622981f79254052f981781ed50da60e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_with_project_to_org_b:mainnet": {
@@ -2043,6 +2966,19 @@
         "index": 38,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "7af0ed11d5eaf588f5e46724c67f7509070daaaadbbc530724b25b2a40e73755",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_personal_to_org_b:mainnet": {
@@ -2068,6 +3004,19 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "2ef725f2c21ca731a52bfe3f3eb4601e4f05cc5c55d37f92054219b346dbaf9e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_noop:mainnet": {
@@ -2093,6 +3042,18 @@
         "index": 72,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_parked_403:mainnet": {
@@ -2118,6 +3079,18 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_private_to_personal_400:mainnet": {
@@ -2143,6 +3116,18 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_linked_409:mainnet": {
@@ -2168,6 +3153,23 @@
         "index": 25,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "2000c0edca840131ad3bec128fde80f0039c6988ab3ff3e4ce7082c4312ac4c1",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_with_job_to_org_b:mainnet": {
@@ -2196,6 +3198,26 @@
         "index": 87,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "00bd04efe95c09c60dded12fe30e7d4fb5256e3a0c8c47ee21c67aa03791706b",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "5c1546079ba7eb5cd6efb9e9be0e6087efd3317fa8080186c860bbfc7c8c4567",
+        "10075138c62d4f36ebd1cd1f1469ad9cfa37fa25867935b7f7781f448062abfb",
+        "cfc466b77ba9c36173e0fb949a38c4e50f77f4c53c172ef224dcef09edbec972",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_owner_ok:mainnet": {
@@ -2217,6 +3239,18 @@
         "index": 19,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65f02708ccec39d42688ef4bcbd4e622f1eae4659822f0ffb5f376b187bb36ab",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_private_task_400:mainnet": {
@@ -2229,7 +3263,13 @@
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8ce11af378f2167b482b23ea6334547def9920b24b1663f5ed5781efed39963c",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_delete_owner_ok:mainnet": {
     "status": 200,
@@ -2241,7 +3281,14 @@
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "7e690c6541c2c50b3d597e32226f71c74b87db771a767f99e2d3797bb2c4d6d3",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "b281e9a4626e3ff8eb2d2e5d8193819d6f9f2c59dfed9364f8dc667bbd4006f3"
+      ]
+    ]
   },
   "jobs_options_share:mainnet": {
     "status": 204,
@@ -2253,7 +3300,8 @@
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "jobs_wrong_method_share:mainnet": {
     "status": 404,
@@ -2265,7 +3313,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "jobs_unserved_path:mainnet": {
     "status": 404,
@@ -2277,7 +3331,13 @@
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_put_invalid_header:mainnet": {
     "status": 400,
@@ -2289,7 +3349,8 @@
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_seller_fail_422:mainnet": {
     "status": 422,
@@ -2325,6 +3386,17 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   }
 }

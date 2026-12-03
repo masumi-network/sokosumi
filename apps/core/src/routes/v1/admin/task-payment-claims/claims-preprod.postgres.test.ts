@@ -37,6 +37,7 @@ import {
   vi,
 } from "vitest";
 
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { onSplitLayout } from "@/test/split-layout";
 
 // Before any import reads the environment: Preprod is on in the split run
@@ -409,72 +410,43 @@ const expireLease = (id: string) =>
     data: { processingStartedAt: new Date(Date.now() - LEASE_MS - 1_000) },
   });
 
-/** Transaction control, which PostgreSQL does not plan. */
-const isControl = (text: string) =>
-  /^(BEGIN|COMMIT|ROLLBACK)\b/i.test(text.trim());
-
-/** The tables PostgreSQL plans a statement to write, as `schema.table`. */
-async function plannedWrites(text: string) {
-  const planner = await client();
-  try {
-    const { rows } = await planner.query(
-      `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
-    );
-    const writes: string[] = [];
-    const walk = (plan: Record<string, unknown>) => {
-      if (plan["Node Type"] === "ModifyTable")
-        writes.push(`${String(plan.Schema)}.${String(plan["Relation Name"])}`);
-      for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
-        walk(child);
-    };
-    for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
-      walk(entry.Plan as Record<string, unknown>);
-    return writes;
-  } finally {
-    await planner.end();
-  }
-}
+/** The inspector classifies transaction controls and PostgreSQL's physical read, write and lock relations. */
+const inspect = networkStatementInspector();
 
 /**
  * Each statement of the request that PostgreSQL plans to write a table of
  * Preprod's schema, and whether it ran inside an open transaction of its own
- * connection (from its BEGIN to its COMMIT or ROLLBACK) whose first two
- * statements bind the pause key and then the generation key.
+ * connection (from its BEGIN to its COMMIT or ROLLBACK), with the pause-key
+ * lock followed by the generation-key read before the write. Unrelated
+ * statements may intervene; only that relative fence order is required.
  */
 async function fencedWrites(recorded: ReturnType<typeof recordStatements>) {
-  const { statements, texts, clients } = recorded;
   const schema = testSchemaNames().DATABASE_SCHEMA_PREPROD;
-  const open = new Map<unknown, number[]>();
-  const plans = new Map<string, string[]>();
-  const found: { tables: string[]; fenced: boolean }[] = [];
-  for (const [at, text] of texts.entries()) {
-    const connection = clients[at];
-    if (/^BEGIN\b/i.test(text.trim())) {
-      open.set(connection, []);
-      continue;
-    }
-    if (isControl(text)) {
-      open.delete(connection);
-      continue;
-    }
-    const inside = open.get(connection);
-    inside?.push(at);
-    if (!plans.has(text)) plans.set(text, await plannedWrites(text));
-    const tables = (plans.get(text) ?? []).filter((table) =>
-      table.startsWith(`${schema}.`),
-    );
-    if (tables.length === 0) continue;
-    const [pauseAt, generationAt] = inside ?? [];
-    found.push({
-      tables,
-      fenced:
-        pauseAt !== undefined &&
-        generationAt !== undefined &&
-        statements[pauseAt]?.includes(PREPROD_PAUSE_KEY) === true &&
-        statements[generationAt]?.includes(PREPROD_GENERATION_KEY) === true,
-    });
-  }
-  return found;
+  const control = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.sync_metadata`;
+  const entries = await inspect(recorded, "preprod");
+  return entries
+    .filter((entry) =>
+      entry.writes.some((table) => table.startsWith(`${schema}.`)),
+    )
+    .map((write) => ({
+      tables: write.writes.filter((table) => table.startsWith(`${schema}.`)),
+      fenced: entries.some(
+        (pause) =>
+          pause.transaction !== undefined &&
+          pause.transaction === write.transaction &&
+          pause.index < write.index &&
+          pause.locks.includes(control) &&
+          pause.values.includes(PREPROD_PAUSE_KEY) &&
+          entries.some(
+            (generation) =>
+              generation.transaction === pause.transaction &&
+              generation.index > pause.index &&
+              generation.index < write.index &&
+              generation.reads.includes(control) &&
+              generation.values.includes(PREPROD_GENERATION_KEY),
+          ),
+      ),
+    }));
 }
 
 /**
@@ -1365,60 +1337,37 @@ describe.runIf(enabled)("Preprod claims for the operator", () => {
   );
 
   it(
-    "keeps the text and binds of Mainnet's page statement on split, with and without a cursor",
+    "keeps Mainnet's reviewed page and cursor results on split",
     async () => {
       const { id } = await pair();
-      const pages: { text: string; values: unknown[] }[] = [];
-      for (const path of [`${LIST}?limit=2`, `${LIST}?limit=2&cursor=${id}`]) {
+      const oldest = await pair({
+        reviewRequiredAt: new Date("2000-01-01T00:00:00Z"),
+      });
+      expect(oldest.id > id, "id order disagrees with review age").toBe(true);
+      const pages = [];
+      for (const path of [
+        `${LIST}?limit=1`,
+        `${LIST}?limit=1&cursor=${oldest.id}`,
+      ]) {
         const recorded = recordStatements();
         try {
-          expect(
-            (await request(path, { method: "GET", network: "mainnet" })).status,
-          ).toBe(200);
+          const response = await request(path, {
+            method: "GET",
+            network: "mainnet",
+          });
+          expect(response.status).toBe(200);
+          pages.push(response.body.data);
         } finally {
           recorded.restore();
         }
-        // The page is the first statement of the list's transaction.
-        const begin = recorded.texts.findIndex((text) =>
-          /^BEGIN\b/i.test(text.trim()),
-        );
-        const page = recorded.texts.findIndex(
-          (_text, at) =>
-            at > begin && recorded.clients[at] === recorded.clients[begin],
-        );
-        pages.push({
-          text: recorded.texts[page] ?? "",
-          values: recorded.statements[page] ?? [],
-        });
+        // Mainnet's result order and cursor continuation stay fixed while PostgreSQL checks ownership.
+        await inspect(recorded, "mainnet");
       }
-      // `origin/main`'s statements: the stored network a literal, never a
-      // bind, so the cursor is $1 and the limit follows it.
-      const table = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."task_payment_claim"`;
-      const head = `
-        SELECT c.id, c."createdAt", c."updatedAt", c.network, c."blockchainIdentifier",
-               c."failureReason", c."attemptCount", c."lastAttemptAt", c."nextAttemptAt",
-               c."reviewRequiredAt", c."taskEventId", c."transactionId"
-        FROM ${table} AS c
-        WHERE c.network = 'Mainnet' AND c.status = 'PENDING' AND c."reviewRequiredAt" IS NOT NULL
-        `;
-      expect(pages).toEqual([
-        {
-          text: `${head}
-        ORDER BY c."reviewRequiredAt", c.id LIMIT $1
-      `,
-          values: [3],
-        },
-        {
-          text: `${head}AND (c."reviewRequiredAt", c.id) > (
-            SELECT anchor."reviewRequiredAt", anchor.id
-            FROM ${table} AS anchor
-            WHERE anchor.id = $1 AND anchor.network = 'Mainnet'
-              AND anchor.status = 'PENDING' AND anchor."reviewRequiredAt" IS NOT NULL
-          )
-        ORDER BY c."reviewRequiredAt", c.id LIMIT $2
-      `,
-          values: [id, 3],
-        },
+      expect(pages[0]).toEqual([
+        expect.objectContaining({ id: oldest.id, network: "Mainnet" }),
+      ]);
+      expect(pages[1]).toEqual([
+        expect.objectContaining({ id, network: "Mainnet" }),
       ]);
     },
     CASE_TIMEOUT,

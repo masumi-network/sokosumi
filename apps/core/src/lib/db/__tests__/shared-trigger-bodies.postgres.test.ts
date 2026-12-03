@@ -219,8 +219,8 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
           };
           // An event's id is its debit's here: one id per charge.
           const event = `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId",
-              "transactionId", network)
-            VALUES ($2, now(), $1, $2, $3)`;
+              network)
+            VALUES ($2, now(), $1, $3)`;
           const link = (schema: string) =>
             `INSERT INTO ${schema}.task_event_charge ("taskEventId", network, "transactionId")
              VALUES ($1, '${schema}', $1)`;
@@ -347,8 +347,8 @@ describe.runIf(ON_POSTGRES)("shared trigger bodies", () => {
               [task],
             );
             await db.query(
-              `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
-               VALUES ($2, now(), $1, $2, $3)`,
+              `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", network)
+               VALUES ($2, now(), $1, $3)`,
               [task, transaction, network],
             );
           }

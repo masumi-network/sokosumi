@@ -37,6 +37,13 @@ import {
   vi,
 } from "vitest";
 
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 // Before any import reads the environment: Preprod is on in the split run
 // only, on a deployment whose `NETWORK` is Mainnet, as the unified one.
 await vi.hoisted(async () => {

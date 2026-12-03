@@ -188,7 +188,9 @@ export function EntryBlock({
     entry.kind === "meeting"
       ? entry.provider === "outlook"
         ? "Outlook"
-        : "Google Calendar"
+        : entry.provider === "sokosumi"
+          ? "Sokosumi calendar"
+          : "Google Calendar"
       : t(`layer.${type}`);
   const label = [
     title,

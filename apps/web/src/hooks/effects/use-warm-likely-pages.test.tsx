@@ -64,6 +64,20 @@ describe("useWarmLikelyPages", () => {
     expect(routerPrefetchMock.mock.calls.length).toBe(callsAfterFirst);
   });
 
+  it("cancels the first warm when only requestIdleCallback is available", () => {
+    const requestIdleCallback = vi.fn(() => 42);
+    vi.stubGlobal("requestIdleCallback", requestIdleCallback);
+    vi.stubGlobal("cancelIdleCallback", undefined);
+    storeVisits({ "/tasks": 4 });
+
+    const { unmount } = renderHook(() => useWarmLikelyPages((href) => href));
+    unmount();
+    vi.advanceTimersByTime(2_000);
+
+    expect(requestIdleCallback).not.toHaveBeenCalled();
+    expect(routerPrefetchMock).not.toHaveBeenCalled();
+  });
+
   it("pauses warming after the active window until activity resumes", () => {
     storeVisits({ "/tasks": 4 });
     renderHook(() => useWarmLikelyPages((href) => href));

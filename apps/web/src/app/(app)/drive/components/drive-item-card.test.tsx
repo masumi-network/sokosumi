@@ -63,6 +63,17 @@ function openedViewer(): string {
   return screen.getByTestId("opened").dataset.viewer ?? "none";
 }
 
+describe("DriveFilePreview and Markdown", () => {
+  it("opens notes.md at its details link, which leads to the Document", () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    openFile("notes.md");
+    expect(assign).toHaveBeenCalledWith("/drive/files/res-1");
+    expect(screen.queryByTestId("opened")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("DriveFilePreview opens every file", () => {
   it.each([
     ["promo.mp4", "video"],
@@ -73,7 +84,6 @@ describe("DriveFilePreview opens every file", () => {
     ["call.m4a", "audio"],
     ["photo.png", "image"],
     ["report.pdf", "document-pdf"],
-    ["notes.md", "document-text"],
     ["deck.pptx", "document-office"],
     ["assets.zip", "download"],
     ["backup.tar.gz", "download"],
