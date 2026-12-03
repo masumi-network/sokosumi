@@ -145,14 +145,14 @@ it("reports raw business and SQL changes per case, including a historical write"
   );
   const before = Buffer.from(
     JSON.stringify({
-      kept: { rows: [], statements: ["old"] },
+      kept: { rows: [{ id: "<id 2>" }], statements: ["old"] },
       rollback: { rows: [{ status: "waiting" }], statements: [] },
       stable: { rows: [], statements: [] },
     }),
   );
   const after = Buffer.from(
     JSON.stringify({
-      kept: { rows: [], statements: ["new"] },
+      kept: { rows: [{ id: "<id 1>" }], statements: ["new"] },
       rollback: { rows: [{ status: "awake" }], statements: [] },
       stable: { rows: [], statements: [] },
     }),

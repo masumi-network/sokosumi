@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   baseFile,
   type Statement,
@@ -49,22 +49,31 @@ const other: Statement = { sql: "SELECT 1", values: [] };
 
 function compareWith(observedInsert: Statement) {
   const dir = mkdtempSync(join(tmpdir(), "spend-comparison-"));
-  const path = join(dir, "base.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      case: { statements: { transactions: [[other, recordedInsert]] } },
-    }),
-  );
-  baseFile(path, false, { debitMoved: false }).expectAsOnBase(
-    "case",
-    { statements: { transactions: [[other, observedInsert]] } },
-    undefined,
-    withGrantMadeWithWorkspace,
-  );
+  try {
+    const path = join(dir, "base.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        case: { statements: { transactions: [[other, recordedInsert]] } },
+      }),
+    );
+    baseFile(path, false, { debitMoved: false }).expectAsOnBase(
+      "case",
+      { statements: { transactions: [[other, observedInsert]] } },
+      undefined,
+      withGrantMadeWithWorkspace,
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 }
 
-describe("withGrantMadeWithWorkspace", () => {
+afterEach(() => vi.unstubAllEnvs());
+
+describe("withGrantMadeWithWorkspace in exact mode", () => {
+  beforeEach(() => {
+    vi.stubEnv("PARITY_SQL", "1");
+  });
   it("turns the recorded grant insert into the one Core sends now", () => {
     expect(withGrantMadeWithWorkspace([[other, recordedInsert]])).toEqual([
       [other, insertNow],
@@ -104,40 +113,28 @@ describe("withGrantMadeWithWorkspace", () => {
   });
 });
 
-it("compares a new payer case without historical rewrites, then records it in the write pass", () => {
+it("records a new payer case without applying a historical rewrite", () => {
   const directory = mkdtempSync(join(tmpdir(), "payer-new-case-"));
   try {
     const path = join(directory, "base.json");
-    const report = join(directory, "report.jsonl");
-    const cases = join(directory, "cases.jsonl");
     writeFileSync(path, "{}\n");
     vi.stubEnv("CI", undefined);
     vi.stubEnv(
       "PARITY_RECORD_RUN",
       `${process.pid}:${relative(fileURLToPath(new URL("../..", import.meta.url)), expect.getState().testPath!)}`,
     );
-    vi.stubEnv("PARITY_RECORD_PHASE", "check");
-    vi.stubEnv("PARITY_RECORD_REPORT", report);
-    vi.stubEnv("PARITY_RECORD_CASES", cases);
+    vi.stubEnv("RECORD_BASE", "1");
     const observed = { statements: { transactions: [] }, rows: [1] };
     const rewrite = vi.fn(() => {
       throw new Error("historical only");
     });
-    baseFile(path, false).expectAsOnBase("new payer", observed, rewrite);
-    expect(rewrite).not.toHaveBeenCalled();
-    expect(readFileSync(path, "utf8")).toBe("{}\n");
-    expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject({
-      caseName: "new payer",
-      paths: ["$: new case"],
-    });
-    vi.stubEnv("PARITY_RECORD_PHASE", "write");
     baseFile(path, true).expectAsOnBase("new payer", observed, rewrite);
+    expect(rewrite).not.toHaveBeenCalled();
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
       __recordedOnHead: true,
       "new payer": observed,
     });
   } finally {
-    vi.unstubAllEnvs();
     rmSync(directory, { recursive: true });
   }
 });

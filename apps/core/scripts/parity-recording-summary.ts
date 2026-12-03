@@ -1,6 +1,9 @@
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { withoutRecordedFields } from "../src/test/recorded-fields";
+import {
+  renumberRecordedIds,
+  withoutRecordedFields,
+} from "../src/test/recorded-fields";
 
 type Row = Record<string, unknown>;
 
@@ -42,7 +45,10 @@ const sqlFields: Record<string, string[]> = {
 function cases(file: string, value: Row) {
   const result = new Map<string, { raw: unknown; business: unknown }>();
   function add(name: string, raw: unknown, fields: string[]) {
-    result.set(name, { raw, business: withoutRecordedFields(raw, fields) });
+    result.set(name, {
+      raw,
+      business: renumberRecordedIds(withoutRecordedFields(raw, fields)),
+    });
   }
   if (file.endsWith(".http.json")) {
     add("HTTP requests", value, []);

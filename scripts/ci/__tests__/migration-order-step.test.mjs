@@ -86,7 +86,7 @@ it("runs Network switch SQL parity only nightly and on manual dispatch", async (
     "utf8",
   );
   assert.equal(
-    workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1].trimEnd(),
+    workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
     '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',
   );
 });
