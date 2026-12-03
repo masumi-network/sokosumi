@@ -22,6 +22,7 @@ import {
   joinLink,
   layerStyle,
   runCount,
+  taskPathIn,
 } from "@/app/calendar/calendar-model";
 import { calendarTypeOf } from "@/app/calendar/calendar-types";
 import { Button } from "@/components/ui/button";
@@ -139,6 +140,7 @@ export function CalendarDetail({
   }[entry.kind];
   const ownMeeting = entry.kind === "meeting" && entry.own ? entry : null;
   const link = joinLink(entry);
+  const taskPath = taskPathIn(ownMeeting?.description ?? null);
 
   return (
     <aside
@@ -251,10 +253,15 @@ export function CalendarDetail({
               </a>
             </Button>
           ) : null}
+          {taskPath ? (
+            <Button asChild size="sm" variant={link ? "secondary" : "default"}>
+              <Link href={taskPath}>{t("detail.openTask")}</Link>
+            </Button>
+          ) : null}
           <Button
             onClick={() => actions.onEditMeeting(ownMeeting)}
             size="sm"
-            variant={link ? "secondary" : "default"}
+            variant={link || taskPath ? "secondary" : "default"}
           >
             {t("detail.edit")}
           </Button>

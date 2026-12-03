@@ -14,6 +14,7 @@ import {
   recurringMeetingIds,
   runCount,
   stitchCollapsed,
+  taskPathIn,
   weekStartOf,
 } from "./calendar-model";
 
@@ -178,5 +179,21 @@ describe("defaultCalendar", () => {
 
   it("is a connected calendar before Sokosumi's own when none was used", () => {
     expect(defaultCalendar([own, google], null)).toBe(google);
+  });
+});
+
+describe("taskPathIn", () => {
+  it("finds the Task link a blocked time keeps in its notes", () => {
+    expect(
+      taskPathIn(
+        "Agenda first\nhttps://app.sokosumi.com/tasks/0193-ab_c later",
+      ),
+    ).toBe("/tasks/0193-ab_c");
+  });
+
+  it("ignores notes without a Task link", () => {
+    expect(taskPathIn(null)).toBeNull();
+    expect(taskPathIn("See https://example.com/x/tasks/1")).toBeNull();
+    expect(taskPathIn("/tasks/1 without a host")).toBeNull();
   });
 });

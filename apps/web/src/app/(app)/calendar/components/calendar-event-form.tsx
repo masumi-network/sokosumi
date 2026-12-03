@@ -74,6 +74,8 @@ export interface EventFormProps {
   /** The event being edited; null for a new one. */
   editingId: string | null;
   initial: EventFormValues;
+  /** False when the title is a name, not a sentence: time blocked for a Task. */
+  quickAdd?: boolean;
   input: QuickAddInput;
   people: readonly CalendarTeamPerson[];
   /** What the page read, every person's, and the days it covers: free time is found in them. */
@@ -108,6 +110,7 @@ function hourLater(time: string): string {
 export function CalendarEventForm({
   editingId,
   initial,
+  quickAdd = true,
   input,
   people,
   entries,
@@ -138,7 +141,8 @@ export function CalendarEventForm({
     start?: string;
     guest?: string;
   }>({});
-  const parse = editingId ? null : parseQuickAdd(values.title, input);
+  const reads = !editingId && quickAdd;
+  const parse = reads ? parseQuickAdd(values.title, input) : null;
   const connection =
     connections.find((row) => row.id === values.connectionId) ??
     defaultCalendar(connections, null);
@@ -148,7 +152,9 @@ export function CalendarEventForm({
     ? parse.kind === "tasks" && !parse.repeat
       ? "taskOnce"
       : parse.kind
-    : null;
+    : !editingId && !quickAdd
+      ? "meetings"
+      : null;
   const destination =
     kindKey === "meetings"
       ? providerName
@@ -173,7 +179,7 @@ export function CalendarEventForm({
     onDirtyChange?.(title.trim().length > 0);
     const next = { ...values, title };
     const fill = { ...filled };
-    const parsed = editingId ? null : parseQuickAdd(title, input);
+    const parsed = reads ? parseQuickAdd(title, input) : null;
     if (parsed && parsed.kind === "meetings") {
       if (parsed.dateGiven && parsed.date !== filled.date) {
         next.date = parsed.date;

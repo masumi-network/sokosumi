@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarUrl } from "./calendar-url";
+import { calendarUrl, taskBlockUrl } from "./calendar-url";
 import type { CalendarPageSearchParams } from "./load-calendar-page";
 
 describe("calendarUrl", () => {
@@ -33,5 +33,20 @@ describe("calendarUrl", () => {
 
   it("is bare without params", () => {
     expect(calendarUrl({})).toBe("/calendar");
+  });
+});
+
+describe("taskBlockUrl", () => {
+  it("opens New event on the Calendar with the Task's id and name", () => {
+    const url = new URL(
+      taskBlockUrl({ id: "t-1", name: "Write Q1 plan & budget" }),
+      "http://x",
+    );
+
+    expect(url.pathname).toBe("/calendar");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      block: "t-1",
+      blockTitle: "Write Q1 plan & budget",
+    });
   });
 });

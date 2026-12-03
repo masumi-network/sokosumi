@@ -2224,6 +2224,7 @@
             "retry": "Send again",
             "retryHint": "The last send may not have arrived. Sending again won't post it twice; changing the chat or message sends a new one."
           },
+          "blockTime": "Block time",
           "subtasks": {
             "add": "Add sub-task…",
             "addExisting": "Add existing Task as sub-task…",

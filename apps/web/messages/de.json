@@ -2223,6 +2223,7 @@
             "retry": "Erneut senden",
             "retryHint": "Das letzte Senden ist vielleicht nicht angekommen. Erneutes Senden postet sie nicht doppelt; wenn du Chat oder Nachricht änderst, wird eine neue gesendet."
           },
+          "blockTime": "Zeit blocken",
           "subtasks": {
             "add": "Teilaufgabe hinzufügen…",
             "addExisting": "Vorhandenen Task als Teilaufgabe hinzufügen…",

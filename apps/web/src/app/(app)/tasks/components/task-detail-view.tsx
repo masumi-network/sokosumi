@@ -10,6 +10,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Fragment, Suspense } from "react";
+import { taskBlockUrl } from "@/app/calendar/calendar-url";
 import { TaskContextSection } from "@/app/tasks/components/task-context-section";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskDetailActions } from "@/app/tasks/components/task-detail-actions";
@@ -47,6 +48,7 @@ import { agentService } from "@/lib/services/agent.service";
 import { coworkerService } from "@/lib/services/coworker.service";
 import { designMdService } from "@/lib/services/design-md.service";
 import { userService } from "@/lib/services/user.service";
+import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 import {
   buildWorkspaceApprovalReviewHref,
   canApproveWorkspaceAccess,
@@ -608,6 +610,11 @@ async function TaskDetailActionsSlot({
               assigneeSokoBotId: task.assigneeSokoBotId,
               assigneeUserId: task.assigneeUserId,
             }
+          : undefined
+      }
+      blockTimeHref={
+        !forceReadOnly && session?.user.id
+          ? taskBlockUrl({ id: task.id, name: stripInlineMarkdown(task.name) })
           : undefined
       }
       sendToChat={

@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowLeftRight,
   Ban,
+  CalendarPlus,
   CheckCircle2,
   ChevronDown,
   CopyPlus,
@@ -141,6 +142,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
     canRepeat ||
     canDuplicate ||
     sendToChat !== undefined ||
+    props.blockTimeHref !== undefined ||
     statusActions.length > 0;
   const returnFocusToMenu = (event: Event) => {
     event.preventDefault();
@@ -245,6 +247,15 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
                   <MessageSquareShare className="size-4" aria-hidden />
                 )}
                 {tDetailActions("sendToChat.menuItem")}
+              </DropdownMenuItem>
+            ) : null}
+
+            {props.blockTimeHref ? (
+              <DropdownMenuItem asChild disabled={actionsDisabled}>
+                <Link href={props.blockTimeHref}>
+                  <CalendarPlus className="size-4" aria-hidden />
+                  {tDetailActions("blockTime")}
+                </Link>
               </DropdownMenuItem>
             ) : null}
 

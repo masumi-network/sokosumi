@@ -799,5 +799,65 @@ describe("WorkspaceCalendar", () => {
         visibility: "BUSY",
       });
     });
+
+    it("blocks time for a Task from the link: New event holds its name and link, never a quick-add guess", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e1", link: null } },
+      });
+      renderCalendar(
+        "?view=week&timezone=UTC&block=t-1&blockTitle=Competitor+report",
+        { connections: [own], items: [] },
+      );
+      const title = await screen.findByTestId("calendar-event-title");
+      expect(title).toHaveValue("Competitor report");
+      // "report" would read as a Schedule; a Task's time is an event.
+      expect(
+        screen.getByTestId("calendar-event-destination"),
+      ).toHaveTextContent("form.destOwn");
+      const link = `${window.location.origin}/tasks/t-1`;
+      expect(screen.getByDisplayValue(link)).toBeInTheDocument();
+      // The link opens the form once; a reload does not open it again.
+      await waitFor(() =>
+        expect(urlUpdates.at(-1)?.get("block") ?? null).toBeNull(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        connectionId: SOKOSUMI,
+        title: "Competitor report",
+        description: link,
+        visibility: "BUSY",
+      });
+    });
+
+    it("opens the Task from time blocked for it", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [
+          {
+            ...(ITEMS[2] as Extract<
+              WorkspaceCalendarEntry,
+              { kind: "meeting" }
+            >),
+            connectionId: SOKOSUMI,
+            provider: "sokosumi",
+            joinUrl: null,
+            location: null,
+            title: "Competitor report",
+            description: "https://app.sokosumi.com/tasks/t-1",
+          },
+        ],
+      });
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Competitor report"))!,
+      );
+      expect(
+        within(screen.getByTestId("calendar-detail")).getByRole("link", {
+          name: "detail.openTask",
+        }),
+      ).toHaveAttribute("href", "/tasks/t-1");
+    });
   });
 });

@@ -80,6 +80,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { createProjectSocialPost } from "@/lib/actions/project/action";
@@ -162,6 +163,8 @@ type Panel =
       type: "form";
       editing: MeetingCalendarItem | null;
       initial: EventFormValues;
+      /** Time blocked for a Task: its name is not read as a sentence. */
+      forTask?: boolean;
     };
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
@@ -534,6 +537,7 @@ function WorkspaceCalendarView({
     editing: MeetingCalendarItem | null = null,
     copy = false,
     from: Element | null = null,
+    task: { title: string; link: string } | null = null,
   ) {
     if (embed === "social") return;
     // A typed title is not thrown away by a click on another slot.
@@ -578,8 +582,9 @@ function WorkspaceCalendarView({
     setPanel({
       type: "form",
       editing: null,
+      forTask: task !== null,
       initial: {
-        title: "",
+        title: task?.title ?? "",
         date: at?.day ?? (view === "agenda" ? nowDay : cursor),
         start: clock(start),
         // The day ends at 23:59, so a late slot never ends before it starts.
@@ -588,10 +593,23 @@ function WorkspaceCalendarView({
         visibility: "BUSY",
         guests: [],
         location: "",
-        description: "",
+        description: task?.link ?? "",
       },
     });
   }
+
+  // A Task's "Block time" lands here: open New event for it, then drop the
+  // params so a reload or Back does not open it again.
+  useTimeout(
+    () => {
+      openForm(null, null, false, null, {
+        title: state.blockTitle ?? "",
+        link: `${window.location.origin}/tasks/${state.block}`,
+      });
+      void setState({ block: null, blockTitle: null });
+    },
+    state.block ? 0 : null,
+  );
 
   useEventListener("document", "keydown", (event) => {
     if (
@@ -1218,6 +1236,7 @@ function WorkspaceCalendarView({
         connections={connections}
         editingId={panel.editing?.eventId ?? null}
         initial={panel.initial}
+        quickAdd={!panel.forTask}
         input={{ today: todayKey, people, viewerId: currentUserId }}
         key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
         onClose={() => setPanel(null)}

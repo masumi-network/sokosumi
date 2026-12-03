@@ -292,6 +292,11 @@ export function joinLink(entry: WorkspaceCalendarEntry): string | null {
   return /^https?:\/\//.test(place) ? place : null;
 }
 
+/** The Sokosumi Task link in an event's notes, as an in-app path: time blocked for a Task keeps it there. */
+export function taskPathIn(text: string | null): string | null {
+  return text?.match(/https?:\/\/[^/\s]+(\/tasks\/[\w-]+)/)?.[1] ?? null;
+}
+
 export function entryEnd(entry: WorkspaceCalendarEntry): Date {
   if (entry.kind === "meeting" && entry.endsAt) return entry.endsAt;
   const length = isRun(entry) ? RUN_MS : PLAN_MS;

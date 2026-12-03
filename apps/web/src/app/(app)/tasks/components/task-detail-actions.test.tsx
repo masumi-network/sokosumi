@@ -1581,6 +1581,27 @@ describe("TaskDetailActions", () => {
     ).toBeInTheDocument();
   });
 
+  it("blocks time for the Task on the Calendar from the menu", async () => {
+    const user = userEvent.setup();
+    renderActions({ blockTimeHref: "/calendar?block=task-1" });
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+    expect(screen.getByRole("link", { name: "blockTime" })).toHaveAttribute(
+      "href",
+      "/calendar?block=task-1",
+    );
+  });
+
+  it("offers Block time only where the page passes its link", async () => {
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+    expect(screen.queryByRole("link", { name: "blockTime" })).toBeNull();
+  });
+
   it("shows move to workspace when the task can be moved", async () => {
     const user = userEvent.setup();
 

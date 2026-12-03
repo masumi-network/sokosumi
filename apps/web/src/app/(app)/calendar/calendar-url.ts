@@ -41,3 +41,9 @@ export function calendarUrl(params: CalendarParams): string {
   const queryString = query.toString();
   return queryString ? `/calendar?${queryString}` : "/calendar";
 }
+
+/** `/calendar` with New event open for blocking time on a Task. */
+export function taskBlockUrl(task: { id: string; name: string }): string {
+  const query = new URLSearchParams({ block: task.id, blockTitle: task.name });
+  return `/calendar?${query}`;
+}
