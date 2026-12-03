@@ -147,13 +147,17 @@ describe("Core database clients", () => {
       toFake: ["Date", "performance", "setTimeout", "clearTimeout"],
     });
     try {
-      const checkout = expect(pool.connect()).rejects.toThrow(
-        "timeout exceeded",
+      const checkouts = Array.from({ length: 3 }, () =>
+        expect(pool.connect()).rejects.toThrow("timeout exceeded"),
       );
       vi.setSystemTime(Date.now() + 60_000);
       await vi.advanceTimersByTimeAsync(5_000);
-      await checkout;
-      expect(coreLogEvents()).toContainEqual(
+      await Promise.all(checkouts);
+      const checkoutLogs = () =>
+        coreLogEvents().filter(
+          (event) => event.operation === "database_pool_checkout",
+        );
+      expect(checkoutLogs()).toEqual([
         expect.objectContaining({
           level: "info",
           operation: "database_pool_checkout",
@@ -161,7 +165,15 @@ describe("Core database clients", () => {
           totalCount: 0,
           waitingCount: 1,
         }),
+      ]);
+
+      await vi.advanceTimersByTimeAsync(55_000);
+      const laterCheckout = expect(pool.connect()).rejects.toThrow(
+        "timeout exceeded",
       );
+      await vi.advanceTimersByTimeAsync(5_000);
+      await laterCheckout;
+      expect(checkoutLogs()).toHaveLength(2);
     } finally {
       vi.useRealTimers();
       await pool.end();

@@ -12,14 +12,18 @@ import { type Network, requireNetworkOn } from "@/lib/network";
 type PoolCallback = Parameters<Pool["connect"]>[0];
 
 class CorePool extends Pool {
+  private nextSlowCheckoutLogAt = 0;
+
   override connect(): Promise<PoolClient>;
   override connect(callback: PoolCallback): void;
   override connect(callback?: PoolCallback) {
     const started = performance.now();
     let waitingCount = this.waitingCount;
     const logSlowCheckout = () => {
-      const waitMs = performance.now() - started;
-      if (waitMs < 500) return;
+      const completed = performance.now();
+      const waitMs = completed - started;
+      if (waitMs < 500 || completed < this.nextSlowCheckoutLogAt) return;
+      this.nextSlowCheckoutLogAt = completed + 60_000;
       createCoreLogger({
         operation: "database_pool_checkout",
         waitMs: Math.round(waitMs),

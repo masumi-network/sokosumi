@@ -5,6 +5,9 @@
   "installCommand": "pnpm install --frozen-lockfile --filter @sokosumi/core...",
   "buildCommand": "pnpm vercel-build",
   "ignoreCommand": "node ../../scripts/ci/vercel-ignore.mjs @sokosumi/core",
+  "env": {
+    "NODE_OPTIONS": "--enable-source-maps"
+  },
   "git": {
     "deploymentEnabled": {
       "*": false,
