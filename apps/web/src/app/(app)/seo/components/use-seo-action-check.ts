@@ -14,12 +14,12 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export type SeoActionCheckModel = Pick<
   SeoWorkspaceModel,
-  "data" | "checkInFlight" | "operationKey" | "execute" | "trackFixCheck"
+  "data" | "operationKey" | "execute" | "trackFixCheck"
 >;
 
 /**
- * The free check of a fix's page, from the action's dialog. Core runs one check at a time, so the button waits while
- * any check runs, and a second press before the first request is acknowledged starts nothing. The request's key
+ * The free check of a fix's page, from the action's dialog. A check in flight does not hold it back, and a second
+ * press before the first request is acknowledged starts nothing. The request's key
  * stays with the dialog after an uncertain acknowledgement and leaves with the request's success, so a later check
  * of the same fix is a new one. Core sets `lastCheckResult` on the action only when a later page check read the
  * rule the fix names: a queued or a finished check alone says nothing. Starting one takes the edit right, as any
@@ -32,7 +32,7 @@ export function useSeoActionCheck(
   const t = useTranslations("App.Seo");
   const target = seoFixCheckTarget(action, model.data);
   const running = seoRunningCheck(model.data);
-  // A check that waits for its owner is not checking the page: it blocks a new check until the owner moves it on.
+  // A check that waits for its owner is not checking the page: only its owner moves it on.
   const attention = running?.needsAttention
     ? { taskId: running.taskId, status: running.status }
     : null;
@@ -48,8 +48,6 @@ export function useSeoActionCheck(
   const pressing = useRef(false);
   async function request() {
     if (pressing.current || !target.ok || !canRequest) return;
-    // A check can start in another window while the dialog is open.
-    if (model.checkInFlight()) return;
     pressing.current = true;
     try {
       const body = seoPageFixCheckBody(
@@ -94,7 +92,6 @@ export function useSeoActionCheck(
     target,
     checking,
     attention,
-    blocked: Boolean(running),
     canRequest,
     request,
     result: action.lastCheckResult ?? null,

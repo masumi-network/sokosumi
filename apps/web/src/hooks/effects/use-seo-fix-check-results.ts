@@ -14,48 +14,59 @@ export function useSeoFixCheckResults(
   viewer: string,
 ) {
   const t = useTranslations("App.Seo");
-  const [pending, setPending] = useState<{
-    receipt: SeoFixCheckReceipt;
-    viewer: string;
-  } | null>(null);
-  const delivered = useRef<string | null>(null);
+  // Keyed by analysis: fix checks run side by side, and each one's result has its own toast.
+  const [pending, setPending] = useState<
+    readonly { receipt: SeoFixCheckReceipt; viewer: string }[]
+  >([]);
+  const delivered = useRef(new Set<string>());
 
   useEffect(() => {
+    const shown = delivered.current;
     return () => {
-      if (delivered.current) toast.dismiss(delivered.current);
-      delivered.current = null;
+      for (const id of shown) toast.dismiss(id);
+      shown.clear();
     };
   }, [viewer]);
 
   useEffect(() => {
-    if (!pending) return;
-    if (pending.viewer !== viewer) {
-      setPending(null);
-      return;
+    if (!pending.length) return;
+    const settled = new Set<string>();
+    for (const entry of pending) {
+      const { receipt } = entry;
+      const id = receipt.analysis.id;
+      if (entry.viewer !== viewer) {
+        settled.add(id);
+        continue;
+      }
+      if (!data) continue;
+      const outcome = seoFixCheckOutcome(receipt, data);
+      if (outcome === "waiting") continue;
+      settled.add(id);
+      if (outcome === "gone") continue;
+      delivered.current.add(id);
+      if (outcome === "fixed")
+        toast.success(
+          t("fixCheck.confirmed", { title: receipt.action.title }),
+          { id },
+        );
+      if (outcome === "failing")
+        toast.info(
+          t("fixCheck.stillFailing", { title: receipt.action.title }),
+          { id },
+        );
+      if (outcome === "completed") toast.info(t("fixCheck.completed"), { id });
     }
-    if (!data) return;
-    const { receipt } = pending;
-    const outcome = seoFixCheckOutcome(receipt, data);
-    if (outcome === "waiting") return;
-    if (outcome === "gone") {
-      setPending(null);
-      return;
-    }
-    const id = receipt.analysis.id;
-    if (delivered.current && delivered.current !== id)
-      toast.dismiss(delivered.current);
-    delivered.current = id;
-    if (outcome === "fixed")
-      toast.success(t("fixCheck.confirmed", { title: receipt.action.title }), {
-        id,
-      });
-    if (outcome === "failing")
-      toast.info(t("fixCheck.stillFailing", { title: receipt.action.title }), {
-        id,
-      });
-    if (outcome === "completed") toast.info(t("fixCheck.completed"), { id });
-    setPending(null);
+    if (settled.size)
+      setPending((current) =>
+        current.filter((entry) => !settled.has(entry.receipt.analysis.id)),
+      );
   }, [data, pending, t, viewer]);
 
-  return (receipt: SeoFixCheckReceipt) => setPending({ receipt, viewer });
+  return (receipt: SeoFixCheckReceipt) =>
+    setPending((current) => [
+      ...current.filter(
+        (entry) => entry.receipt.analysis.id !== receipt.analysis.id,
+      ),
+      { receipt, viewer },
+    ]);
 }

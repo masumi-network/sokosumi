@@ -15539,7 +15539,6 @@
         "importSitemapHelp": "Se compartirán hasta {count} URL de páginas de la lista en esta auditoría. El archivo XML permanece en tu dispositivo.",
         "sitemapReading": "Leyendo sitemap…",
         "sitemapInvalid": "Elige un sitemap de menos de 512 KiB con páginas públicas de este sitio.",
-        "alreadyRunning": "Hay una comprobación en curso. Espera su resultado antes de iniciar la siguiente.",
         "noPermission": "No se puede solicitar una comprobación para estas páginas.",
         "running": "Comprobaciones en curso",
         "requested": "Solicitada",
@@ -16330,8 +16329,8 @@
         "checkLate": "Tarda más de lo habitual.",
         "checkAttentionBadge": "Requiere atención",
         "checkAttention": "Su tarea te espera.",
-        "checkRejected": "El último informe fue rechazado. Su tarea sigue abierta: espera a que termine o cancélala para iniciar otra comprobación.",
-        "checkRejectedHidden": "El último informe fue rechazado. Su tarea sigue abierta: podrás iniciar otra comprobación cuando termine.",
+        "checkRejected": "El último informe fue rechazado. Su tarea sigue abierta: espera a que termine o cancélala.",
+        "checkRejectedHidden": "El último informe fue rechazado. Su tarea sigue abierta.",
         "checkProgress": "Progreso de la comprobación (estimación)",
         "googleTitle": "Estadísticas de búsqueda"
       },
@@ -17109,8 +17108,7 @@
       "fixCheck": {
         "action": "Comprobar corrección",
         "checking": "Comprobando esta página",
-        "running": "Hay una comprobación en curso",
-        "checkAttention": "Tu última comprobación espera en su tarea. Termínala para comprobar esta corrección.",
+        "checkAttention": "Tu última comprobación espera en su tarea.",
         "openCheckTask": "Abrir tarea de comprobación",
         "queued": "Se solicitó una nueva comprobación gratuita de la página.",
         "help": "Vuelve a comprobar el HTML de esta página para detectar el problema indicado. Cuesta 0 créditos.",
@@ -17203,7 +17201,6 @@
         },
         "next": {
           "button": "Crawl the next 500 pages",
-          "busy": "Another check runs now. Wait until it finishes.",
           "title": "Crawl the next 500 pages?",
           "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
           "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",

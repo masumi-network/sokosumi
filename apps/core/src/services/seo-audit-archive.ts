@@ -7,7 +7,7 @@ import { conflict, notFound } from "@/helpers/error";
 import { markTaskArchivedRead } from "@/helpers/task-notifications";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { SEO_MONITOR_MARKER, seoMonitorAuditId } from "@/lib/seo/monitor-plan";
-import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
+import { requireIdleSeoOwner } from "./project-seo-analysis-concurrency";
 import {
   requireSeoWorkspace,
   type SeoWorkspaceActor,
@@ -48,7 +48,7 @@ async function requireIdleAudit(
   workspaceId: string,
   auditId: string,
 ) {
-  await requireNoActiveSeoAnalysis(tx, {
+  await requireIdleSeoOwner(tx, {
     owner: { kind: "audit", id: auditId },
   });
   const reply = await tx.seoAuditChatTurn.findFirst({

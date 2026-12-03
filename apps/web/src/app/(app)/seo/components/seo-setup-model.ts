@@ -42,7 +42,7 @@ type SeoCheck = Omit<
   id: string;
 };
 
-/** Why a check waits for its owner. A rejected report leaves its Task open: only that Task's end frees the slot. */
+/** Why a check waits for its owner. A rejected report leaves its Task open: only that Task's end closes the check. */
 export function seoCheckAttentionNote(
   check: Pick<SeoCheck, "status" | "taskId">,
 ) {
@@ -59,7 +59,7 @@ export function seoRunningCheck(
   if (workspace.activeCheck !== undefined) {
     if (!workspace.activeCheck) return null;
     const { analysisId, ...check } = workspace.activeCheck;
-    // A failed check that holds the slot is never running: only its owner moves it on.
+    // A failed check whose Task is open is never running: only its owner moves it on.
     return {
       id: analysisId,
       ...check,
@@ -112,13 +112,8 @@ export function seoRunningCheck(
   );
 }
 
-/** A check in flight that a new one must wait for. */
-export function seoCheckBlocking(workspace: ProjectSeoWorkspace) {
-  return seoRunningCheck(workspace) !== null;
-}
-
 /**
- * The page reads again while a check is in flight. Core frees the slot when the Task completes, but the check runs
+ * The page reads again while a check is in flight. Core counts the check as open until its Task completes, but the check runs
  * until Core imports its report: a check in view, also one of a batch, keeps the reads going for three hours.
  */
 export function seoWorkspacePolls(workspace: ProjectSeoWorkspace, now: Date) {
@@ -126,7 +121,7 @@ export function seoWorkspacePolls(workspace: ProjectSeoWorkspace, now: Date) {
     (status === "requested" || status === "running") &&
     now.getTime() - new Date(createdAt).getTime() < SEO_CHECK_STALE_MS;
   return (
-    seoCheckBlocking(workspace) ||
+    seoCheckRunning(workspace) ||
     workspace.analyses.some((check) => open(check.status, check.createdAt)) ||
     (workspace.analysisBatches ?? []).some((batch) =>
       batch.checks.some((check) => open(check.status, batch.startedAt)),
@@ -215,13 +210,6 @@ export function seoCheckRunning(workspace: ProjectSeoWorkspace) {
   return seoRunningCheck(workspace) !== null;
 }
 
-/** A check can start now: the workspace allows one and none runs. */
-function seoRunReady(workspace: ProjectSeoWorkspace) {
-  return (
-    workspace.availableActions.canRequestAnalysis && !seoCheckRunning(workspace)
-  );
-}
-
 /**
  * A full audit is the primary run for eligible pages, else the Light audit where paid search data allows it, else
  * the free HTML page check. After an automatic page check fails, setup also offers a free retry. The menu beside the
@@ -274,7 +262,8 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
     running,
     queued,
     needsAttention,
-    ready: seoRunReady(workspace),
+    /** A check can start now. A check in flight does not hold back another. */
+    ready: canRequestAnalysis,
     /** The other one-off checks for the menu beside the run: the Light audit and the custom check. The first automatic page check and a fix can be retried in context. */
     kinds: menu,
     /** The free first check failed and nothing ran since: its free retry is offered once more. */

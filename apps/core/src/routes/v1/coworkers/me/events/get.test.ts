@@ -14,11 +14,13 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 const {
+  prismaQueryRawMock,
   prismaTransactionMock,
   requireCoworkerCapabilityMock,
   taskEventCountMock,
   taskEventFindManyMock,
 } = vi.hoisted(() => ({
+  prismaQueryRawMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   requireCoworkerCapabilityMock: vi.fn(),
   taskEventCountMock: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("@/helpers/access-control", () => ({
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: prismaQueryRawMock,
     $transaction: prismaTransactionMock,
     taskEvent: {
       count: taskEventCountMock,
@@ -82,6 +85,42 @@ describe("GET /coworkers/me/events", () => {
         },
       }),
     );
+  });
+
+  it("keeps the next cursor when an event disappears before hydration", async () => {
+    const at = new Date("2026-12-03T08:00:00Z");
+    prismaQueryRawMock.mockResolvedValueOnce([
+      { id: "evt_surviving" },
+      { id: "evt_disappeared" },
+    ]);
+    taskEventCountMock.mockResolvedValueOnce(4);
+    taskEventFindManyMock.mockResolvedValueOnce([
+      {
+        id: "evt_surviving",
+        taskId: "tsk_123",
+        createdAt: at,
+        updatedAt: at,
+        channel: "SOKOSUMI",
+        network: null,
+      },
+    ]);
+
+    const response = await createApp().request(
+      "http://localhost/me/events?limit=1&cursor=evt_previous",
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: [{ id: "evt_surviving" }],
+      meta: {
+        pagination: {
+          cursor: "evt_previous",
+          limit: 1,
+          total: 4,
+          nextCursor: "evt_surviving",
+        },
+      },
+    });
   });
 
   it("returns 403 when tasks capability is unavailable", async () => {

@@ -1346,6 +1346,39 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
     });
   });
 
+  it("answers busy while another check of the site runs, though the payer is a person", async () => {
+    const open = await prisma.task.create({
+      data: {
+        name: "SEO audit",
+        workspaceId,
+        projectId,
+        status: "READY",
+        ownerId: userId,
+      },
+    });
+    await prisma.projectSeoAnalysis.create({
+      data: {
+        projectId,
+        idempotencyKey: randomUUID(),
+        requestHash: "x",
+        kind: "audit_full",
+        taskId: open.id,
+        request: {},
+        requestedBy: userId,
+      },
+    });
+    try {
+      expect(
+        (await checkCmoSearchRankings(cuso, ["busy specialist widget"])).status,
+      ).toBe("busy");
+    } finally {
+      await prisma.task.update({
+        where: { id: open.id },
+        data: { status: "CANCELED" },
+      });
+    }
+  });
+
   it("refuses a suggestion the owner skipped, and caps page changes like articles", async () => {
     const article = {
       title: "Set a charge limit on your MacBook",

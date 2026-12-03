@@ -4,10 +4,7 @@ import { calendarDateSchema } from "@sokosumi/utils";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
 import { badRequest } from "@/helpers/error";
-import {
-  requestJobScope,
-  usesSharedMainnetJobs,
-} from "@/helpers/job-projection";
+import { requestJobScope } from "@/helpers/job-projection";
 import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
@@ -26,10 +23,7 @@ import {
   refineAssigneeIdAliasConflict,
   resolveAssigneeIdFromRequest,
 } from "@/helpers/task-assignee-alias";
-import {
-  countTaskJobs,
-  taskListJobProjectionInclude,
-} from "@/helpers/task-job-projection";
+import { countTaskJobs } from "@/helpers/task-job-projection";
 import {
   applyTaskListStatusWhere,
   buildTaskListStatusWhere,
@@ -58,7 +52,7 @@ import { requireWorkspaceContext } from "@/middleware/workspace";
 import { taskStatusSchema } from "@/schemas/domain-enums.schema";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 import { taskListSchema } from "@/schemas/task.schema";
-import { taskTagSuggestionsForViewer } from "@/types/task";
+import { taskListInclude, taskTagSuggestionsForViewer } from "@/types/task";
 
 const taskStatusQuerySchema = z
   .preprocess(
@@ -554,11 +548,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
                     { id: "desc" as const },
                   ] as const);
     // A list view does not need list/count snapshot consistency, so run these
-    // as independent queries. The list include uses relation counts instead of
-    // loading each task's full event and job graphs.
+    // as independent queries. Count comments and jobs after selecting the page
+    // so the database does not aggregate rows for Tasks outside the response.
     const jobScope = requestJobScope(c.var.networkScope);
-    const legacyJobs = usesSharedMainnetJobs(jobScope);
-    const include = taskListJobProjectionInclude(jobScope);
     function readPage(
       pageWhere: Prisma.TaskWhereInput,
       pageSize: number,
@@ -570,7 +562,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         ...(pageCursor ? { cursor: { id: pageCursor }, skip: 1 } : {}),
         orderBy: [...orderBy],
         include: {
-          ...include,
+          ...taskListInclude,
           ...taskTagSuggestionsForViewer(
             authContext,
             c.var.workspaceContext?.workspaceId,
@@ -598,39 +590,47 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const hasMore = tasks.length === takePlusOne;
     const pageTasks = tasks.slice(0, take);
-    const jobsByTaskId =
-      jobScope && !legacyJobs
-        ? await countTaskJobs(
-            jobScope,
-            pageTasks.map(({ id }) => id),
-          )
-        : null;
-    // One indexed read for the page, so the list include stays the same for
-    // every kind of caller.
+    const taskIds = pageTasks.map(({ id }) => id);
+    const [commentCounts, jobsByTaskId, unansweredMentions] = await Promise.all(
+      [
+        taskIds.length > 0
+          ? prisma.taskEvent.groupBy({
+              by: ["taskId"],
+              where: { taskId: { in: taskIds }, comment: { not: null } },
+              _count: { _all: true },
+            })
+          : [],
+        jobScope ? countTaskJobs(jobScope, taskIds) : null,
+        // One indexed read for the page, so the list include stays the same for
+        // every kind of caller.
+        mentionViewerId && taskIds.length > 0
+          ? prisma.taskEventMention.findMany({
+              where: {
+                userId: mentionViewerId,
+                answeredAt: null,
+                taskId: { in: taskIds },
+              },
+              select: { taskId: true },
+              distinct: ["taskId"],
+            })
+          : null,
+      ],
+    );
+    const commentsByTaskId = new Map(
+      commentCounts.map(({ taskId, _count }) => [taskId, _count._all]),
+    );
     const unansweredTaskIds =
-      mentionViewerId && pageTasks.length > 0
-        ? new Set(
-            (
-              await prisma.taskEventMention.findMany({
-                where: {
-                  userId: mentionViewerId,
-                  answeredAt: null,
-                  taskId: { in: pageTasks.map((task) => task.id) },
-                },
-                select: { taskId: true },
-                distinct: ["taskId"],
-              })
-            ).map((mention) => mention.taskId),
-          )
-        : null;
+      unansweredMentions &&
+      new Set(unansweredMentions.map(({ taskId }) => taskId));
     const mappedTasks = pageTasks.map((task) => {
       const { openSubtasks, ...item } = mapTaskListItem(
-        legacyJobs
-          ? task
-          : {
-              ...task,
-              _count: { ...task._count, jobs: jobsByTaskId?.get(task.id) ?? 0 },
-            },
+        {
+          ...task,
+          _count: {
+            events: commentsByTaskId.get(task.id) ?? 0,
+            jobs: jobsByTaskId?.get(task.id) ?? 0,
+          },
+        },
         authContext,
       );
       return {

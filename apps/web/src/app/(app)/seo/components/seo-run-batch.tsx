@@ -69,7 +69,7 @@ export function SeoRunBatchSummary({
         ? t("noResultYet")
         : t("noResult");
   // Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
-  // for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task holds the slot.
+  // for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task can still deliver.
   const statusOf = (check: SeoRunBatchCheck) =>
     check.needsAttention
       ? [

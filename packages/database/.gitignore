@@ -7,3 +7,5 @@ src/generated/
 
 # Publication staging stays beside the output for atomic renames.
 schemas/.client-subsets-*/
+
+/.network-deploy-*/

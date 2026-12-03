@@ -282,6 +282,7 @@ export function originalSeoAuditPacket(value: unknown) {
     fullAuditCost: _cost,
     fullAuditCostDetail: _costDetail,
     pendingFullAuditCost: _pendingCost,
+    fullAuditChargedAt: _chargedAt,
     fullAuditBillingContext: _billing,
     batch: _batch,
     ...request

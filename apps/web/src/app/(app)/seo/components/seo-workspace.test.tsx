@@ -6239,14 +6239,12 @@ describe("SEO workspace integration", () => {
         .getAllByRole("status")
         .some((status) => status.textContent === "Check running"),
     ).toBe(true);
-    // The button stays for keyboard focus, but starts no second check.
-    for (const again of screen.getAllByRole("button", {
-      name: "Check running",
-    })) {
-      expect(again).toHaveAttribute("aria-disabled", "true");
-      fireEvent.click(again);
-    }
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The button stays for keyboard focus, and a check in flight does not hold back another.
+    const again = screen.getAllByRole("button", { name: "Check running" });
+    for (const button of again)
+      expect(button).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(again[0]);
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("says on every surface that a check waits for its owner", async () => {
@@ -6282,7 +6280,7 @@ describe("SEO workspace integration", () => {
     const buttons = screen.getAllByRole("button", { name: "Needs attention" });
     expect(buttons).toHaveLength(2);
     for (const button of buttons)
-      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
     // A screen reader hears the wait, not a running check.
     const statuses = screen
@@ -7152,7 +7150,7 @@ describe("SEO workspace integration", () => {
     );
     expect(screen.getByRole("dialog", { name: "Page check" })).toBeVisible();
     cleanup();
-    // While a check runs the button says so, keeps its place and opens nothing.
+    // While a check runs the button says so, keeps its place and still opens the form.
     workspace.analyses = [
       {
         id: "8a0f4a39-7a55-4f0c-9a43-6c1a4f1f2b11",
@@ -7177,11 +7175,10 @@ describe("SEO workspace integration", () => {
     const waiting = await screen.findByRole("button", {
       name: "Check running",
     });
-    expect(waiting).toHaveAttribute("aria-disabled", "true");
-    expect(waiting).not.toHaveClass("bg-primary");
+    expect(waiting).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByRole("button", { name: "Run page check" })).toBeNull();
     await user.click(waiting);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeVisible();
     cleanup();
     // With checks off the button points to the notice that says why.
     // Correction: unavailable run actions are now hidden; the notice explains the service state.

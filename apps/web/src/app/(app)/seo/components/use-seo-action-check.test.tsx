@@ -66,12 +66,11 @@ function fixCheck(
   };
   const model: SeoActionCheckModel = {
     data: workspace,
-    checkInFlight: () => false,
     operationKey: (input) => input,
     execute: async () => true,
     trackFixCheck: () => {},
   };
-  const { target, checking, attention, blocked } = renderHook(
+  const { target, checking, attention } = renderHook(
     () => useSeoActionCheck(action, model),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -81,7 +80,7 @@ function fixCheck(
       ),
     },
   ).result.current;
-  return { ok: target.ok, checking, attention, blocked };
+  return { ok: target.ok, checking, attention };
 }
 
 it("does not say a failed check of the fix's page is checking it", () => {
@@ -89,7 +88,6 @@ it("does not say a failed check of the fix's page is checking it", () => {
     ok: true,
     checking: true,
     attention: null,
-    blocked: true,
   });
   // Core may send a failed check without the attention flag: it still waits for its owner.
   for (const needsAttention of [true, false])
@@ -97,6 +95,5 @@ it("does not say a failed check of the fix's page is checking it", () => {
       ok: true,
       checking: false,
       attention: { taskId: "task", status: "failed" },
-      blocked: true,
     });
 });
