@@ -168,7 +168,7 @@ jobs:
       - name: Test the Network rehearsal harness against PostgreSQL
         env:
           NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts scripts/network-rehearsal/placement-destination.postgres.test.ts --passWithNoTests=false
+        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts scripts/network-rehearsal/placement-destination.postgres.test.ts scripts/network-rehearsal/placement-bound.postgres.test.ts --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
