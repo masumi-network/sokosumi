@@ -1825,11 +1825,6 @@ model CreditConsumption {
   @@map("credit_consumption")
 }
 
-enum JobType {
-  FREE
-  PAID
-}
-
 model Job {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -1881,6 +1876,10 @@ model Job {
   transactionId         String?      @unique
   refundedTransaction   Transaction? @relation("RefundedTransactionJob", fields: [refundedTransactionId], references: [id])
   refundedTransactionId String?      @unique
+
+  /// The caller's idempotency key of an X402 hire, scoped to its payer:
+  /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
+  x402IdempotencyKey String? @unique @db.VarChar(300)
 
   name String?
 

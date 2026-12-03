@@ -189,6 +189,11 @@
       "mcp": false,
       "reason": "Payments: a Coworker's own API key pays an x402 demand at run time."
     },
+    "POST /tasks/{id}/x402-jobs": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Payments: a Coworker's own API key or a Soko Bot hires an x402 agent with the Task owner's credits at run time."
+    },
     "POST /tasks/{id}/seo-corrections/context-v1": {
       "cli": false,
       "mcp": false,

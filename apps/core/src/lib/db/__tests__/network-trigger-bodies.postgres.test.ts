@@ -1,7 +1,7 @@
 /**
- * `packages/database/prisma/network-layout/network-trigger-bodies.sql`: the
+ * `packages/database/prisma/network-layout/network-trigger-bodies/`: the
  * bodies of the functions on Network tables, one copy per Network from one
- * template. On the split layout each copy must reach its own Network's tables
+ * template, read in name order from its files. On the split layout each copy must reach its own Network's tables
  * and the shared ones, and never the other Network's. Two kinds of test:
  * - one copy alone: the other Network's schema is renamed away before the
  *   triggers fire, so PostgreSQL refuses a body that names it. The other
@@ -15,7 +15,7 @@
  * anyway. So no test needs user, Workspace or Agent rows.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 
@@ -23,13 +23,16 @@ import { onSplitLayout } from "@/test/split-layout";
 
 import { refusal, rolledBack } from "./rolled-back";
 
-const TEMPLATE = readFileSync(
-  new URL(
-    "../../../../../../packages/database/prisma/network-layout/network-trigger-bodies.sql",
-    import.meta.url,
-  ),
-  "utf8",
+const TEMPLATE_DIR = new URL(
+  "../../../../../../packages/database/prisma/network-layout/network-trigger-bodies/",
+  import.meta.url,
 );
+/** The files as the split script reads them: in name order, as one text. */
+const TEMPLATE = readdirSync(TEMPLATE_DIR)
+  .filter((name) => name.endsWith(".sql"))
+  .sort()
+  .map((name) => readFileSync(new URL(name, TEMPLATE_DIR), "utf8"))
+  .join("");
 const ON_POSTGRES =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
@@ -47,7 +50,7 @@ describe.runIf(ON_POSTGRES)("Network trigger bodies", () => {
 
   it.runIf(!onSplitLayout)("refuses today's layout", async () => {
     expect(await copyRefusal("mainnet")).toBe(
-      "network-trigger-bodies.sql needs the three-schema layout; missing schema: mainnet, shared",
+      "network-trigger-bodies needs the three-schema layout; missing schema: mainnet, shared",
     );
   });
 
@@ -86,7 +89,7 @@ describe.runIf(ON_POSTGRES)("Network trigger bodies", () => {
       );
 
       expect(message).toBe(
-        "no digest for preprod.without_digest(): add its line to the guard of packages/database/prisma/network-layout/network-trigger-bodies.sql",
+        "no digest for preprod.without_digest(): add its line to the guard of packages/database/prisma/network-layout/network-trigger-bodies/1-guard.sql",
       );
     });
 

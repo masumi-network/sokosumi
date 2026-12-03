@@ -12,6 +12,7 @@ const SESSION_COOKIE =
   "sokosumi-localhost-preprod.session_token=session-token-value";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -937,5 +938,45 @@ describe("auth.server", () => {
       expect(result.error.reason).toBe("timeout");
       expect(result.error.path).toBe("/auth/oauth2/public-client");
     }
+  });
+
+  describe("isXSignInEnabled", () => {
+    it("returns true when Core reports twitter enabled", async () => {
+      fetchMock.mockResolvedValue(Response.json({ twitter: true }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(true);
+    });
+
+    it("returns false and skips Sentry when Core answers 404", async () => {
+      const consoleWarnSpy = expectConsole(
+        "warn",
+        "Failed to fetch from Core auth",
+      );
+      fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(false);
+      expect(captureMessageMock).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).toContainEqual([
+        "Failed to fetch from Core auth",
+        {
+          path: "/auth/social-providers",
+          status: 404,
+        },
+      ]);
+    });
+
+    it("returns false and reports outage to Sentry on 503", async () => {
+      expectConsole("error", "Failed to fetch from Core auth");
+      fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+
+      const { isXSignInEnabled } = await import("./auth.server");
+
+      await expect(isXSignInEnabled()).resolves.toBe(false);
+      expect(captureMessageMock).toHaveBeenCalled();
+    });
   });
 });
