@@ -55,6 +55,25 @@ const BAR_FILL = 0.7;
 /** Width of a marker icon, `size-3.5`, in rem so it follows the reader's font size. */
 const MARKER_ICON_REM = 0.875;
 
+/** Least distance between the starts of two marker icons: the icon and a small gap. */
+const MARKER_STEP_REM = 1;
+
+/**
+ * The left edge of the marker at `index`: centred on its day, but at least one step right of the marker before it,
+ * so two icons of near days do not cover each other. Each earlier marker gives one lower bound (its own place plus
+ * one step for each marker between; a place left of the plot counts as its edge), and the furthest bound wins.
+ * Held inside the plot at the right edge as well.
+ */
+function markerLeft(xs: number[], index: number) {
+  const bounds = xs
+    .slice(0, index + 1)
+    .map(
+      (x, from) =>
+        `calc(max(0px, ${x}% - ${MARKER_ICON_REM / 2}rem) + ${(index - from) * MARKER_STEP_REM}rem)`,
+    );
+  return `clamp(0px, max(${bounds.join(", ")}), calc(100% - ${MARKER_ICON_REM}rem))`;
+}
+
 const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
   audit: ScanSearch,
   change: PenLine,
@@ -273,7 +292,8 @@ export function SeoTrendChart({
                 <rect
                   key={`update:${update.name}`}
                   data-testid="seo-trend-update"
-                  className="fill-quinary"
+                  // In dark mode Neutral 900 met the card's Neutral 950: one step lighter, so the band shows.
+                  className="fill-quinary dark:fill-quaternary"
                   x={update.x}
                   width={update.width}
                   y={0}
@@ -413,7 +433,7 @@ export function SeoTrendChart({
               <span />
               {/* One icon per marked day, under its dashed line: the strongest event of that day. */}
               <div aria-hidden className="relative h-4">
-                {plottedChanges.map((change) => {
+                {plottedChanges.map((change, index) => {
                   const Icon = MARKER_ICONS[change.kind];
                   return (
                     <Icon
@@ -425,9 +445,12 @@ export function SeoTrendChart({
                           ? "text-foreground"
                           : "text-muted-foreground",
                       )}
-                      // Centred on its day, held inside the plot at either edge.
+                      // Centred on its day, held inside the plot at either edge. A near day's icon steps aside.
                       style={{
-                        left: `clamp(0px, calc(${change.x}% - ${MARKER_ICON_REM / 2}rem), calc(100% - ${MARKER_ICON_REM}rem))`,
+                        left: markerLeft(
+                          plottedChanges.map((marked) => marked.x),
+                          index,
+                        ),
                       }}
                     />
                   );
@@ -478,7 +501,8 @@ export function SeoTrendChart({
             <li key={update.name} className="flex items-center gap-1.5">
               <span
                 aria-hidden
-                className="bg-quinary border-border size-3 shrink-0 rounded-xs border"
+                // The band's fill with a Neutral 400 or 600 edge: the border token vanished on the dark card.
+                className="bg-quinary dark:bg-quaternary border-tertiary size-3 shrink-0 rounded-xs border"
               />
               {update.open
                 ? t("googleUpdateOpen", {
