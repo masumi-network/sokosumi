@@ -465,7 +465,7 @@ export function SeoTrendChart({
           {plottedChanges.length ? (
             <>
               <span />
-              {/* One icon per marked day, under its dashed line: the strongest event of that day. */}
+              {/* One icon per marked day with room, under its dashed line: the strongest event of that day. */}
               {/* Days too near to draw apart share one marker that counts them; the readout names each event. */}
               <div ref={setMarkerRow} aria-hidden className="relative h-4">
                 {markerSlots.map(({ from, to, left, width }) => {

@@ -55,7 +55,6 @@ export function seoChartEvents(
   );
 }
 
-/** The smallest 1, 2 or 5 step (times a power of ten) that is at least `value`. */
 /** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
 export interface SeoMarkerSlot {
   from: number;
@@ -67,10 +66,10 @@ export interface SeoMarkerSlot {
 /**
  * Places the markers of the marked days, at `xs` percent of a row `width` px wide. An icon is `icon` px wide and
  * centred on its day, held inside the row. Near days whose icons would come less than `step` apart are a group: the
- * group keeps one icon per day, one step apart round the group's middle, while each icon stays within one step of
- * its day; otherwise it draws one count `count(days)` px wide. A group that comes too near the group before joins
- * it. Below one icon of room (a row not measured yet, or too narrow) there are no markers; the readout and the
- * table still name each day.
+ * group keeps one icon per day, one step apart round the group's middle so two icons of near days do not cover each
+ * other, while each icon stays within one step of its day; otherwise it draws one count `count(days)` px wide. A group
+ * that comes too near the group before joins it. Below one icon of room (a row not measured yet, or too narrow) there
+ * are no markers; the readout and the table still name each day.
  */
 export function seoMarkerLayout(
   xs: readonly number[],
@@ -120,6 +119,7 @@ export function seoMarkerLayout(
   return groups.flatMap((group) => group.slots);
 }
 
+/** The smallest 1, 2 or 5 step (times a power of ten) that is at least `value`. */
 function niceStep(value: number) {
   if (value <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(value));

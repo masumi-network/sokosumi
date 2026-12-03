@@ -594,6 +594,7 @@ export function SeoAnalysisDialog({
             </p>
           ) : null}
         </form>
+        {/* Insets start inside the dialog padding, so the negative margins set the footer on the dialog edge. */}
         {/* Below the scrolling form, not over it: a sticky footer covered the focused field under it. */}
         <DialogFooter
           className={cn(SEO_SCROLL_DIALOG_FOOTER_CLASS, "sm:items-center")}
