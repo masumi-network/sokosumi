@@ -203,7 +203,7 @@ describe("CreateDirectDialog", () => {
     await act(async () => pending.reject(new Error("Connection lost")));
     expect(toast.error).toHaveBeenCalledWith("Draft.openFailed");
     const create = screen.getByRole("button", { name: "Dialog.create" });
-    expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute("aria-busy");
     await user.click(create);
     expect(createDirectRoomActionMock).toHaveBeenNthCalledWith(2, {
       memberUserIds: ["user-self"],
