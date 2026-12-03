@@ -228,7 +228,7 @@ describe("core index", () => {
     expect("/v1/agents".match(pattern)).toBeNull();
     expect(vercelConfig.functions["index.js"].maxDuration).toBe(300);
     expect(vercelConfig.functions["api/sync.mjs"].maxDuration).toBe(300);
-    expect(vercelConfig.functions["api/sync.mjs"].regions).toEqual(["fra1"]);
+    expect(vercelConfig.regions).toEqual(["fra1"]);
   });
 
   it("turns an outdated Apple build away from /v1 but not from /auth", async () => {
