@@ -124,10 +124,16 @@ describe.runIf(
 
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await other?.cleanup();
-    await blocker?.end();
-    await db?.end();
-    await prisma.$disconnect();
+    try {
+      await db?.query(
+        `DELETE FROM ${shared("sync_metadata")} WHERE key LIKE '%soko-events-v2%' OR key LIKE 'soko-taskboard-v2:%' OR key IN ('network-pause:preprod', 'network-generation:preprod')`,
+      );
+      await other?.cleanup();
+    } finally {
+      await blocker?.end();
+      await db?.end();
+      await prisma.$disconnect();
+    }
   });
 
   async function seedTaskWithEvent(
