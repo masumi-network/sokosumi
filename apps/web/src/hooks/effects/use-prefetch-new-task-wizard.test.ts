@@ -14,6 +14,7 @@ describe("usePrefetchNewTaskWizard", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -49,8 +50,8 @@ describe("usePrefetchNewTaskWizard", () => {
     const { usePrefetchNewTaskWizard } = await import(
       "./use-prefetch-new-task-wizard"
     );
-    vi.useFakeTimers();
     vi.stubGlobal("requestIdleCallback", undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     const first = renderHook(() => usePrefetchNewTaskWizard());
     first.unmount();
