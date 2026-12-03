@@ -1,0 +1,9 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model NetworkFixture {
+  id Int @id
+
+  @@map("network_fixture")
+}

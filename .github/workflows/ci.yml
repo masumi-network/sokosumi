@@ -372,6 +372,13 @@ jobs:
           PRISMA_SUBSETS_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/prisma-subsets.postgres.test.ts
 
+      - name: Test Network deploy child against PostgreSQL
+        env:
+          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: |
+          test -f packages/database/scripts/network-deploy/child.postgres.test.ts
+          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts
+
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
       # branch. On pull_request, HEAD is the PR merge commit. Its first parent
