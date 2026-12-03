@@ -19,7 +19,11 @@ import {
   isSokoBotApiKeyToken,
 } from "@/lib/coworker-api-key";
 import prisma from "@/lib/db/prisma";
-import { isNetworkRoutingEnabled, type Network } from "@/lib/network";
+import {
+  isNetworkRoutingEnabled,
+  isPreprodOn,
+  type Network,
+} from "@/lib/network";
 import { networkFromUserApiKeyPrefix } from "@/lib/user-api-key";
 
 import { BEARER_USER_SELECT, isActiveUser } from "./auth-active-user";
@@ -497,6 +501,7 @@ export function requireInteractiveAdminAuthContext(
  * @param token - The API key token to verify
  * @param c - The Hono context
  * @returns `true` if the API key is valid and context was set, `false` otherwise
+ * @throws 403 `preprod_off` when a Preprod API key is used while Preprod is switched off
  */
 async function verifyApiKey(
   token: string,
@@ -519,6 +524,15 @@ async function verifyApiKey(
       return false;
     }
 
+    if (
+      networkFromUserApiKeyPrefix(apiKeyResult.key.prefix) === "preprod" &&
+      !isPreprodOn()
+    ) {
+      throw forbidden("Preprod is switched off", {
+        kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+      });
+    }
+
     setAuthContext(c, {
       isAuthenticated: true,
       authContext: {
@@ -527,8 +541,8 @@ async function verifyApiKey(
         organizationId: null,
         role: dbUser.role,
         authenticationMethod: "api_key",
-        // From the row the plugin verified, so no read. While Preprod is off
-        // the prefix is not read: every key is a Mainnet key, as before.
+        // From the row the plugin verified, so no read. While Preprod is
+        // switched off, a Preprod API key is refused with 403 `preprod_off`.
         ...(isNetworkRoutingEnabled()
           ? {
               apiKeyNetwork: networkFromUserApiKeyPrefix(

@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { errorHandler } from "@/helpers/error-handler";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -168,10 +169,18 @@ async function expectCreateRefused(
   expect(await response.json()).toMatchObject(error);
 }
 
-function requestWithKey(key: string, verify = authMiddleware) {
+function requestWithKey(
+  key: string,
+  verify = authMiddleware,
+  onReached?: () => void,
+) {
   const app = new Hono<{ Variables: AuthVariables }>();
+  app.onError(errorHandler);
   app.use("*", verify);
-  app.get("/", (c) => c.json(c.var.authContext));
+  app.get("/", (c) => {
+    onReached?.();
+    return c.json(c.var.authContext);
+  });
   return app.request("/", { headers: { authorization: `Bearer ${key}` } });
 }
 
@@ -434,13 +443,25 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         });
         rows.push({ id: row.id, prefix, start: row.start, network });
 
-        const accepted = await requestWithKey(key);
-        expect(accepted.status).toBe(200);
-        expect(await accepted.json()).toMatchObject({
-          actor: "user",
-          userId: apiKeyUserId,
-          authenticationMethod: "api_key",
+        let reached = false;
+        const accepted = await requestWithKey(key, authMiddleware, () => {
+          reached = true;
         });
+        if (network === "preprod") {
+          expect(accepted.status).toBe(403);
+          expect(await accepted.json()).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+          expect(reached).toBe(false);
+        } else {
+          expect(accepted.status).toBe(200);
+          expect(await accepted.json()).toMatchObject({
+            actor: "user",
+            userId: apiKeyUserId,
+            authenticationMethod: "api_key",
+          });
+        }
       }
 
       const response = await listApiKeys(cookie);
@@ -456,6 +477,17 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       for (const key of apiKeys) {
         expect(Object.hasOwn(key, "key")).toBe(false);
       }
+
+      const preprodRow = rows.find((row) => row.network === "preprod");
+      const deleted = await post(
+        "/api-key/delete",
+        { keyId: preprodRow?.id },
+        { cookie },
+      );
+      expect(deleted.status).toBe(200);
+      expect(
+        await prisma.apikey.findUnique({ where: { id: preprodRow?.id } }),
+      ).toBeNull();
     });
 
     it("rejects an unknown API key", async () => {
@@ -464,6 +496,53 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       expect(rejected.status).toBe(401);
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
+    });
+
+    it("returns 401 for an invalid, disabled or banned-owner Preprod API key while Preprod is off", async () => {
+      expectCoreLog("error", "Failed to validate API key:", 2);
+      const bannedId = randomUUID();
+      const createdKeys: string[] = [];
+      const storePreprod = async (referenceId: string, enabledKey: boolean) => {
+        const key = `${USER_API_KEY_PREFIXES.preprod}${randomUUID().replaceAll("-", "")}${"d".repeat(32)}`;
+        const row = await prisma.apikey.create({
+          data: {
+            prefix: USER_API_KEY_PREFIXES.preprod,
+            key: keyHash(key),
+            start: key.slice(0, USER_API_KEY_PREFIXES.preprod.length + 6),
+            referenceId,
+            enabled: enabledKey,
+            rateLimitEnabled: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+        createdKeys.push(row.id);
+        return key;
+      };
+      try {
+        await createApiKeyUser({
+          id: bannedId,
+          email: `banned-${bannedId}@example.test`,
+          name: "Banned Key Owner",
+          role: "user",
+        });
+        await prisma.user.update({
+          where: { id: bannedId },
+          data: { banned: true },
+        });
+        const disabledKey = await storePreprod(apiKeyUserId, false);
+        const bannedKey = await storePreprod(bannedId, true);
+        for (const candidate of [
+          `${USER_API_KEY_PREFIXES.preprod}${randomUUID()}`,
+          disabledKey,
+          bannedKey,
+        ]) {
+          expect((await requestWithKey(candidate)).status).toBe(401);
+        }
+      } finally {
+        await prisma.apikey.deleteMany({ where: { id: { in: createdKeys } } });
+        await prisma.user.deleteMany({ where: { id: bannedId } });
+      }
     });
 
     it(

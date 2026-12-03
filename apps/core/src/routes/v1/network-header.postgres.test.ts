@@ -16,11 +16,17 @@ import type { Pool, PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
-const sent = vi.hoisted(() => ({ statements: 0, detailReads: [] as number[] }));
+const sent = vi.hoisted(() => ({
+  statements: 0,
+  detailReads: [] as number[],
+  capture: false,
+  texts: [] as string[],
+}));
 // Count statements during the real catalog call. Authentication may also read
 // a vendor grant on the first request for a workspace.
 vi.mock("@/lib/agent-catalog/detail", async (load) => {
@@ -54,6 +60,14 @@ vi.mock("@vercel/functions", async (importOriginal) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           sent.statements += 1;
+          if (sent.capture) {
+            const first = args[0];
+            const text =
+              typeof first === "string"
+                ? first
+                : (first as { text?: string } | undefined)?.text;
+            if (text) sent.texts.push(text);
+          }
           return query(...args);
         };
       });
@@ -154,7 +168,7 @@ async function call(
     headers: { origin: ORIGIN, ...headers },
   });
   if (response.status === 403 && path.startsWith("/v1/agents/")) {
-    expect(sent.detailReads.slice(detailCalls)).toEqual([0]);
+    expect([[], [0]]).toContainEqual(sent.detailReads.slice(detailCalls));
   }
   const text = await response.text();
   while (background.length > 0) {
@@ -541,7 +555,8 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         });
         // Rows as each kind of key has its prefix: older than ticket 11, minted
         // by it, and one made with `soko_preprod_` before ticket 11 refused a
-        // caller's prefix. While Preprod is off the prefix is not read.
+        // caller's prefix. While Preprod is switched off, a Preprod API key is
+        // refused with 403 `preprod_off`.
         bearers = [];
         for (const [name, prefix] of [
           ["an old key", null],
@@ -654,7 +669,18 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
             ...credential,
             ...headers,
           });
-          expect([name, answer.statements]).toEqual([name, BEARER_READS]);
+          if (name === "a key stored as soko_preprod_") {
+            expect([name, answer.status, answer.body]).toEqual([
+              name,
+              403,
+              expect.objectContaining({
+                kind: "preprod_off",
+                message: "Preprod is switched off",
+              }),
+            ]);
+          } else {
+            expect([name, answer.statements]).toEqual([name, BEARER_READS]);
+          }
         }
       }
     });
@@ -687,7 +713,23 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
           expect([name, path, mainnet]).toEqual([name, path, none]);
           // The token too: it answers as the key of the same person.
           oldKey ??= none;
-          expect([name, path, none]).toEqual([name, path, oldKey]);
+          if (
+            name === "a key stored as soko_preprod_" &&
+            path.startsWith("/v1/") &&
+            path !== "/v1/agents"
+          ) {
+            expect([name, path, none.status, none.body]).toEqual([
+              name,
+              path,
+              403,
+              expect.objectContaining({
+                kind: "preprod_off",
+                message: "Preprod is switched off",
+              }),
+            ]);
+          } else {
+            expect([name, path, none]).toEqual([name, path, oldKey]);
+          }
         }
         const pinned = path
           .replace(admin.id, "{id}")
@@ -731,6 +773,20 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
             ...credential,
             [HEADER]: "preprod",
           });
+          if (
+            name === "a key stored as soko_preprod_" &&
+            path.startsWith("/v1/")
+          ) {
+            expect([name, path, preprod.status, preprod.body]).toEqual([
+              name,
+              path,
+              403,
+              expect.objectContaining({
+                kind: "preprod_off",
+                message: "Preprod is switched off",
+              }),
+            ]);
+          }
           expect([name, path, preprod]).toEqual([name, path, none]);
         }
       }
@@ -853,6 +909,44 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         expect(plainPreflight.headers.get("access-control-allow-headers")).toBe(
           `${headers},${HEADER}`,
         );
+      }
+    });
+
+    it("refuses a Preprod API key without reading past user verification", async () => {
+      const preprodBearer = bearers.find(
+        ([name]) => name === "a key stored as soko_preprod_",
+      )?.[1];
+      if (!preprodBearer) throw new Error("Missing Preprod bearer fixture");
+      const userSpy = vi.spyOn(loaded.prisma.user, "findUnique");
+      sent.texts.length = 0;
+      sent.capture = true;
+      try {
+        const refused = await call(loaded, "/v1/users/me", preprodBearer);
+        expect(refused).toMatchObject({
+          status: 403,
+          body: { kind: "preprod_off", message: "Preprod is switched off" },
+        });
+        expect(userSpy).toHaveBeenCalledTimes(1);
+        expect(userSpy).toHaveBeenCalledWith({
+          where: { id: admin.id },
+          select: { role: true, banned: true, banExpires: true },
+        });
+        const inspected = await networkStatementInspector()(
+          { texts: [...sent.texts], clients: [], statements: [] },
+          "mainnet",
+        );
+        const touchedTables = inspected
+          .flatMap((entry) => [...entry.reads, ...entry.writes])
+          .map((relation) => relation.slice(relation.indexOf(".") + 1));
+        expect(
+          touchedTables.every(
+            (table) => table === "apikey" || table === "user",
+          ),
+        ).toBe(true);
+      } finally {
+        sent.capture = false;
+        sent.texts.length = 0;
+        userSpy.mockRestore();
       }
     });
   },
@@ -2024,4 +2118,56 @@ describe.runIf(enabled && onSplitLayout)(
       ]);
     });
   },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "refuses a Preprod API key with 403 preprod_off on shared, Network and public routes when Masumi configuration disables Preprod",
+  async () => {
+    expectCoreLog(
+      "warn",
+      "Preprod is disabled because its Masumi configuration is incomplete",
+    );
+    const loaded = await load({
+      NETWORK_PREPROD_ENABLED: "true",
+      NODE_ENV: "production",
+      SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+      PREPROD_REGISTRY_API_KEY: "",
+    });
+    const user = await loaded.fixture.createPasswordUser(
+      "Masumi disabled key owner",
+      "admin",
+    );
+    try {
+      await loaded.createPersonalWorkspace(user.id);
+      const preprodKey = {
+        authorization: `Bearer ${await loaded.fixture.createApiKey(user.id, "soko_preprod_")}`,
+      };
+      const mainnetKey = {
+        authorization: `Bearer ${await loaded.fixture.createApiKey(user.id, "soko_mainnet_")}`,
+      };
+      for (const path of ["/v1/users/me", "/v1/credit-costs", "/v1/agents"]) {
+        const refused = await call(loaded, path, preprodKey);
+        expect([path, refused.status, refused.body]).toEqual([
+          path,
+          403,
+          expect.objectContaining({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          }),
+        ]);
+      }
+      for (const path of ["/v1/users/me", "/v1/agents"]) {
+        expect((await call(loaded, path, mainnetKey)).status).toBe(200);
+      }
+    } finally {
+      await loaded.prisma.apikey.deleteMany({
+        where: { referenceId: user.id },
+      });
+      await loaded.prisma.subscription.deleteMany({
+        where: { referenceId: user.id },
+      });
+      await loaded.prisma.user.deleteMany({ where: { id: user.id } });
+    }
+  },
+  MANY_REQUESTS,
 );

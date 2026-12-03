@@ -34,6 +34,7 @@ const {
   oauthAccessTokenFindUniqueMock,
   oauthConsentFindFirstMock,
   userFindUniqueMock,
+  networkEnv,
 } = vi.hoisted(() => ({
   verifyApiKeyMock: vi.fn(),
   getSessionMock: vi.fn(),
@@ -43,7 +44,22 @@ const {
   oauthAccessTokenFindUniqueMock: vi.fn(),
   oauthConsentFindFirstMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
+  networkEnv: { preprodOn: false, disabledByMasumi: false },
 }));
+
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      NETWORK_PREPROD_ENABLED: networkEnv.preprodOn,
+      missingPreprodMasumiVariables: networkEnv.disabledByMasumi
+        ? ["PREPROD_REGISTRY_API_KEY"]
+        : undefined,
+    }),
+  };
+});
 
 vi.mock("@/lib/auth", () => ({
   auth: {
@@ -109,6 +125,8 @@ async function expectInsufficientScope(response: Response) {
 describe("authMiddleware", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    networkEnv.preprodOn = false;
+    networkEnv.disabledByMasumi = false;
 
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
@@ -721,6 +739,73 @@ describe("authMiddleware", () => {
       role: "user",
       authenticationMethod: "api_key",
     });
+  });
+
+  it.each([false, true])(
+    "refuses a Preprod API key with 403 preprod_off while Preprod is switched off (disabledByMasumi=%s)",
+    async (disabledByMasumi) => {
+      networkEnv.disabledByMasumi = disabledByMasumi;
+      verifyApiKeyMock.mockResolvedValue({
+        valid: true,
+        key: { referenceId: "user_api_key", prefix: "soko_preprod_" },
+      });
+      let reached = false;
+      const app = new Hono<{ Variables: AuthVariables }>();
+      app.onError(errorHandler);
+      app.use("*", authMiddleware);
+      app.get("/", (c) => {
+        reached = true;
+        return c.json(c.var.authContext);
+      });
+
+      const response = await app.request("http://localhost/", {
+        headers: { authorization: "Bearer soko_preprod_token" },
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        kind: "preprod_off",
+        message: "Preprod is switched off",
+      });
+      expect(reached).toBe(false);
+      expect(userFindUniqueMock).toHaveBeenCalledTimes(1);
+      expect(oauthAccessTokenFindUniqueMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("authenticates a Preprod API key while Preprod is on and returns 401 when invalid or inactive while off", async () => {
+    const app = createAppWithErrorHandler();
+    expect(
+      (
+        await app.request("http://localhost/", {
+          headers: { authorization: "Bearer soko_preprod_invalid" },
+        })
+      ).status,
+    ).toBe(401);
+
+    verifyApiKeyMock.mockResolvedValue({
+      valid: true,
+      key: { referenceId: "user_api_key", prefix: "soko_preprod_" },
+    });
+    userFindUniqueMock.mockResolvedValueOnce({
+      role: "user",
+      banned: true,
+      banExpires: null,
+    });
+    expect(
+      (
+        await app.request("http://localhost/", {
+          headers: { authorization: "Bearer soko_preprod_token" },
+        })
+      ).status,
+    ).toBe(401);
+
+    networkEnv.preprodOn = true;
+    const on = await app.request("http://localhost/", {
+      headers: { authorization: "Bearer soko_preprod_token" },
+    });
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ apiKeyNetwork: "preprod" });
   });
 
   it("falls back to OAuth token when API key is invalid", async () => {
