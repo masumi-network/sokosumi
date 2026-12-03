@@ -37,9 +37,33 @@ export function GlobalRail({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+/**
+ * The phone drawer's close button, at the end of its workspace row. It used to
+ * end the section rail, where its 44px left too little room and the section
+ * labels were cut to "Cale…". `SheetClose` needs the drawer, so it renders
+ * only on a phone, as the rail does.
+ */
+export function MobileSidebarClose() {
+  const { isMobile } = useSidebar();
+  const sidebar = useTranslations("App.Sidebar");
+  if (!isMobile) return null;
+
+  return (
+    <SheetClose asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-11 shrink-0"
+        aria-label={sidebar("hide")}
+      >
+        <X aria-hidden />
+      </Button>
+    </SheetClose>
+  );
+}
+
 function RailControls({ mobile }: { mobile: boolean }) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
-  const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
   const { open, openMobile, setOpen, isCompact } = useSidebar();
   const navPathname = useNavPathname();
@@ -162,18 +186,6 @@ function RailControls({ mobile }: { mobile: boolean }) {
             </Button>
           );
         })}
-      {mobile ? (
-        <SheetClose asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-11 shrink-0"
-            aria-label={sidebar("hide")}
-          >
-            <X aria-hidden />
-          </Button>
-        </SheetClose>
-      ) : null}
     </nav>
   );
 }

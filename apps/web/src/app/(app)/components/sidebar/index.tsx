@@ -14,7 +14,10 @@ import type { CreditUsage } from "@/lib/types/credit";
 import type { CreditWalletScope } from "./components/account-summary-types";
 
 import AnnouncementCards from "./components/announcement-cards";
-import { GlobalRail } from "./components/global-rail.client";
+import {
+  GlobalRail,
+  MobileSidebarClose,
+} from "./components/global-rail.client";
 import MenuItems from "./components/menu-items";
 import { SidebarContextPanel } from "./components/sidebar-context-panel";
 
@@ -102,7 +105,9 @@ export default function Sidebar({
       mobileTriggerId="app-sidebar-toggle"
       className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]"
     >
-      <SidebarWorkspaceRow mobile>{workspaceSwitcher}</SidebarWorkspaceRow>
+      <SidebarWorkspaceRow mobile actions={<MobileSidebarClose />}>
+        {workspaceSwitcher}
+      </SidebarWorkspaceRow>
       <GlobalRail mobile />
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { SIDEBAR_ROW_LINK_CLASS } from "@/components/ui/sidebar-classes";
 import { SIDEBAR_COMPACT_MEDIA_QUERY } from "@/lib/ui-preferences/sidebar-state";
-import { GlobalRail } from "./global-rail.client";
+import { GlobalRail, MobileSidebarClose } from "./global-rail.client";
 import {
   SidebarContextPanel,
   SidebarMobileChatsDestination,
@@ -68,6 +68,7 @@ function Shell() {
       <output>{open || openMobile ? "open" : "closed"}</output>
       {!mobile && <GlobalRail />}
       <Sidebar>
+        {mobile && <MobileSidebarClose />}
         {mobile && <GlobalRail mobile />}
         <SidebarContextPanel
           chats={
@@ -167,8 +168,13 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  // Work, Calendar, Records, Company, Marketing and the close control.
-  expect(within(rail).getAllByRole("button")).toHaveLength(6);
+  // Work, Calendar, Records, Company and Marketing: the close control sits in
+  // the workspace row, so the labels get the rail's full width.
+  expect(within(rail).getAllByRole("button")).toHaveLength(5);
+  const close = within(drawer).getByRole("button", { name: "hide" });
+  expect(rail).not.toContainElement(close);
+  fireEvent.click(close);
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");

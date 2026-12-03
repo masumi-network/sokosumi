@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
+  MobileSidebarClose: () => null,
 }));
 
 vi.mock("next/link", () => ({
