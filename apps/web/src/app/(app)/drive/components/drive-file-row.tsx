@@ -130,7 +130,9 @@ export function DriveFileRow({
   return (
     <li
       className={cn(
-        "relative flex items-start gap-3 p-3",
+        // Forced colors drops the link's ring, so a transparent outline on the
+        // row shows there instead (DESIGN.md → focus rings).
+        "relative flex items-start gap-3 p-3 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-transparent",
         viewMode === "grid" && "bg-card-background rounded-lg border",
       )}
     >
@@ -184,7 +186,7 @@ export function DriveFileRow({
             onFocus={isDocumentFile(item) ? prefetchDocumentEditor : undefined}
             // Stretched over the whole row, as a Recents row is: on a phone the
             // name alone was the only place a tap opened the file.
-            className="min-w-0 truncate text-sm leading-6 font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            className="min-w-0 truncate text-sm leading-6 font-medium outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
             onClick={(event) => {
               if (!onOpen) return;
               // Anything the reader did to ask for a new tab or window is
@@ -213,12 +215,15 @@ export function DriveFileRow({
           ) : null}
         </div>
 
+        {/* Above the stretched link, so the matched text stays selectable. */}
         {item.filenameMatch ? (
-          <span className="text-muted-foreground text-xs">
+          <span className="text-muted-foreground relative text-xs">
             {t("filenameMatch")}
           </span>
         ) : matchedSnippet ? (
-          <DriveFileSnippet snippet={matchedSnippet} />
+          <div className="relative">
+            <DriveFileSnippet snippet={matchedSnippet} />
+          </div>
         ) : null}
 
         {/**

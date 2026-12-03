@@ -33,7 +33,7 @@ export function FileDetailClient({ resourceId }: { resourceId: string }) {
           aria-label={t("backToFiles")}
         >
           {/* No query: back pops to whichever Files folder opened this file,
-              and a pasted link lands on the last folder Files remembers. */}
+              and a pasted link lands on Files' default view. */}
           <BackLink href="/drive">
             <ArrowLeft className="size-4" />
           </BackLink>

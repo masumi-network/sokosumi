@@ -151,7 +151,7 @@ describe("FileDetailClient", () => {
     expect(screen.getByTestId("file-preview")).toBeInTheDocument();
   });
 
-  it("goes back to Files without naming a view, so back returns to the folder it came from", async () => {
+  it("points the back link at /drive with no query", async () => {
     // A query in the href only matches a list entry with the same query, so
     // `?view=workspace` never matched `?view=workspace&folder=…` and back
     // replaced the page with the workspace root instead.
