@@ -1224,7 +1224,9 @@ src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
 `,
   request: `
 src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
+src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeBot|use cache: private|use cache: private|1
 src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeGate|use cache: private|use cache: private|1
+src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeTop|use cache: private|use cache: private|1
 src/app/(app)/ads/ads-page-data.ts#readPrivateCachedAdsPageScope|use cache: private|use cache: private|1
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|1
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|2
@@ -1259,6 +1261,7 @@ src/lib/auth/auth.server.ts#<module>|request-cache|cache|2
 src/lib/auth/auth.server.ts#<module>|request-cache|cache|3
 src/lib/auth/auth.server.ts#<module>|request-cache|cache|4
 src/lib/auth/auth.server.ts#readPrivateCachedSession|use cache: private|use cache: private|1
+src/lib/auth/auth.server.ts#readRenderSession|use cache: private|use cache: private|1
 src/lib/auth/organization-product-layout.tsx#isPrivateCachedProductLocked|use cache: private|use cache: private|1
 src/lib/network/request-network.server.ts#<module>|request-cache|cache|1
 src/lib/newsletter-access.server.ts#<module>|request-cache|cache|1
@@ -1284,6 +1287,7 @@ src/lib/services/user.service.ts#<callback>|request-cache|cache|1
 src/lib/services/user.service.ts#<callback>|request-cache|cache|2
 src/lib/services/user.service.ts#<callback>|request-cache|cache|3
 src/lib/services/user.service.ts#<callback>|request-cache|cache|4
+src/lib/services/user.service.ts#readRenderWorkspaces|use cache: private|use cache: private|1
 src/lib/ui-preferences/files-view-mode.server.ts#<module>|request-cache|cache|1
 src/lib/ui-preferences/tasks-view-mode.server.ts#<module>|request-cache|cache|1
 `,
@@ -1291,7 +1295,7 @@ src/lib/ui-preferences/tasks-view-mode.server.ts#<module>|request-cache|cache|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.utils.ts#buildJobDayGroups|map|Map|1
 `,
   deferred: `
-src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeData|use cache: private|use cache: private|1
+src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeFeed|use cache: private|use cache: private|1
 src/app/(app)/components/new-task-wizard.tsx#NewTaskWizardModal|query|useQuery|1
 src/app/(app)/components/new-task-wizard.tsx#toWizardOptions|map|Map|1
 src/app/(app)/drive/tables/table-create-dialog.tsx#TableCreateDialog|query|useQuery|1
