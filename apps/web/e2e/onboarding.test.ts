@@ -484,6 +484,7 @@ for (const { name, ...viewport } of PROJECTS) {
             while (el && fill(el) === "rgba(0, 0, 0, 0)") el = el.parentElement;
             return [fill(fallback), el ? fill(el) : ""];
           });
+        assert.notEqual(circle, "rgba(0, 0, 0, 0)", "the circle is filled");
         assert.notEqual(circle, ground, "the initials sit on a visible circle");
       }
       const botRows = await saved
