@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "vitest";
+import { parseEnv } from "node:util";
+import { describe, it, vi } from "vitest";
 
 import {
   applyTurnstileTestKeys,
@@ -16,6 +17,10 @@ import {
   sanitizeEnvContents,
   shouldReusePrimaryEnv,
 } from "./bootstrap.mjs";
+
+const dotenv = createRequire(
+  new URL("../../apps/core/package.json", import.meta.url),
+)("dotenv");
 
 describe("isPlaceholderValue", () => {
   it("detects angle-bracket examples", () => {
@@ -273,16 +278,100 @@ describe("bootstrapLocalEnv primary reuse", () => {
         const core = await readFile(paths.core, "utf8");
         assert.equal(paths.reusedFrom, source === "primary" ? primary : null);
         assert.equal(await readFile(paths.web, "utf8"), settings);
-        const { parse } = createRequire(
-          new URL("../../apps/core/package.json", import.meta.url),
-        )("dotenv");
-        assert.deepEqual(parse(core), {
+        assert.equal(Object.hasOwn(parseEnv(core), "NODE_ENV"), false);
+        assert.equal(Object.hasOwn(parseEnv(core), "VERCEL_ENV"), false);
+        assert.deepEqual(dotenv.parse(core), {
           BETTER_AUTH_SECRET: "local-fixture",
           CI: "",
           LABEL: "",
           DESCRIPTION: "first\nNODE_ENV=inside-description",
         });
       } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
+
+  it("refuses conflicting loader interpretations and preserves the source text", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
+    try {
+      await seedExampleApps(root);
+      const content = "LABEL:\r\nNODE_ENV=label-text\r\n";
+      await writeFile(path.join(root, "apps/core/.env.example"), content);
+      assert.equal(dotenv.parse(content).LABEL, "NODE_ENV=label-text");
+      assert.equal(parseEnv(content).NODE_ENV, "label-text");
+      await assert.rejects(bootstrapLocalEnv(root), {
+        message:
+          "Cannot write Core settings: NODE_ENV must come from the process.",
+      });
+      await assert.rejects(readFile(path.join(root, "apps/core/.env")), {
+        code: "ENOENT",
+      });
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
+  it.each(["\n", "\r\n", "\r"])(
+    "preserves ordinary settings for both Core loaders with line ending %j",
+    async (eol) => {
+      const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
+      try {
+        await seedExampleApps(root);
+        for (const quote of ["", "'", '"', "`"]) {
+          const content = [
+            "# local settings",
+            `LABEL=${quote}local value${quote}`,
+            "CI=",
+            "export NODE_ENV = test # local",
+            "NODE_ENV=test",
+            "VERCEL_ENV: local",
+            'DETAIL="first',
+            'second"',
+            "",
+          ].join(eol);
+          for (const app of ["core", "web"])
+            await writeFile(path.join(root, "apps", app, ".env"), content);
+
+          const paths = await bootstrapLocalEnv(root);
+          const written = await readFile(paths.core, "utf8");
+          assert.equal(await readFile(paths.web, "utf8"), content);
+          for (const parse of [dotenv.parse, parseEnv]) {
+            const actual = parse(written);
+            const original = parse(content);
+            assert.equal(Object.hasOwn(actual, "NODE_ENV"), false);
+            assert.equal(Object.hasOwn(actual, "VERCEL_ENV"), false);
+            for (const key of ["LABEL", "CI", "DETAIL"])
+              assert.equal(actual[key], original[key]);
+          }
+        }
+      } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
+
+  it.each(["VERCEL_ENV", "CI"])(
+    "refuses to write when dotenv reports a conflicting %s",
+    async (key) => {
+      const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
+      const parser = vi.spyOn(dotenv, "parse");
+      try {
+        await seedExampleApps(root);
+        const core = path.join(root, "apps/core/.env");
+        const example = path.join(root, "apps/core/.env.example");
+        await writeFile(example, "NODE_ENV=test\nCI=\n");
+        parser.mockReturnValueOnce({ [key]: "private-fixture" });
+        await assert.rejects(bootstrapLocalEnv(root), {
+          message:
+            key === "CI"
+              ? "Cannot write Core settings: CI must be preserved."
+              : `Cannot write Core settings: ${key} must come from the process.`,
+        });
+        for (const file of [core, path.join(root, "apps/web/.env")])
+          await assert.rejects(readFile(file), { code: "ENOENT" });
+      } finally {
+        parser.mockRestore();
         await rm(root, { force: true, recursive: true });
       }
     },

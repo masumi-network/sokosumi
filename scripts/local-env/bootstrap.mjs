@@ -9,9 +9,15 @@
  * Usage: node scripts/local-env/bootstrap.mjs
  */
 import { execFileSync } from "node:child_process";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
+
+const requireFromCore = createRequire(
+  new URL("../../apps/core/package.json", import.meta.url),
+);
 
 export const DEFAULT_BETTER_AUTH_SECRET =
   "TFVfK91TGv2YVyVYFk0lu87Md5a13E4l7AjEaoZD8dQ=";
@@ -125,12 +131,26 @@ export function isPlaceholderValue(value) {
  */
 function omitCoreRuntimeSettings(contents) {
   const assignment =
-    /^(\s*)(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?[^\S\r\n]*(?:#[^\r\n]*)?$/gm;
-  return contents.replace(assignment, (line, whitespace, key) =>
+    /^(\s*)(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:(?:\r\n|\s)+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?[^\S\r\n\u2028\u2029]*(?:#.*)?$/gm;
+  const settings = contents.replace(assignment, (line, whitespace, key) =>
     key === "NODE_ENV" || key === "VERCEL_ENV"
       ? `${whitespace}# ${key}=  # Core runtime classification comes from the process`
       : line,
   );
+  for (const parse of [requireFromCore("dotenv").parse, parseEnv]) {
+    const parsed = parse(settings);
+    for (const key of ["NODE_ENV", "VERCEL_ENV"]) {
+      if (Object.hasOwn(parsed, key)) {
+        throw new Error(
+          `Cannot write Core settings: ${key} must come from the process.`,
+        );
+      }
+    }
+    if (settings !== contents && parsed.CI !== parse(contents).CI) {
+      throw new Error("Cannot write Core settings: CI must be preserved.");
+    }
+  }
+  return settings;
 }
 
 /**
@@ -345,8 +365,7 @@ export async function bootstrapLocalEnv(repoRoot) {
       }
     }
     if (source === null) {
-      await copyFile(example, envPath);
-      source = await readFile(envPath, "utf8");
+      source = await readFile(example, "utf8");
     }
 
     const sanitized = sanitizeEnvContents(source);
