@@ -9966,11 +9966,6 @@
         "giveTaskName": "Dar una tarea a {name}",
         "startTask": "Iniciar una tarea",
         "startTaskName": "Iniciar una tarea con {name}"
-      },
-      "Tabs": {
-        "settings": "Ajustes",
-        "agents": "Agentes",
-        "label": "Soko Bot y equipo"
       }
     },
     "EmailVerificationNotice": {
