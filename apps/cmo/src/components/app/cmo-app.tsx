@@ -1,9 +1,10 @@
 "use client";
 
-import { SeoActions, SeoPage } from "./seo-page";
+import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { ArrowUp, CalendarDays } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
@@ -30,6 +31,7 @@ import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
 import { type AdActions, SearchAdControl } from "../ads";
+import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
 import { LocalStamp } from "../local-day";
@@ -37,7 +39,6 @@ import { MonthProgressWidget } from "../month-progress-status";
 import { StatusText } from "../status";
 import { type StartTopUp, skipOffer, TopUpButton, topUpOffer } from "../top-up";
 import { BrandMenu } from "./brand-menu";
-import { CalendarPage } from "./calendar-page";
 import {
   BrandBrainCard,
   type CardActions,
@@ -48,29 +49,37 @@ import {
   UpdateCard,
 } from "./cards";
 import { MadeInChat } from "./chat-work";
-import { type CompetitorActions, CompetitorsPage } from "./competitors-page";
+import type { CompetitorActions } from "./competitors-page";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
-import {
-  type AddMailingList,
-  BrandBrainPage,
-  ChannelsPage,
-  type ConnectChannel,
-  type DisconnectChannel,
-  ResultsLead,
-  ResultsPage,
-  SettingsPage,
+import type {
+  AddMailingList,
+  ConnectChannel,
+  DisconnectChannel,
 } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
-import { type PictureActions, PicturesPage } from "./pictures-page";
+import type { PictureActions } from "./pictures-page";
 import { initial, Sidebar } from "./sidebar";
-import { StrategyPage } from "./strategy-page";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
 import { TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
-import { TrendsPage } from "./trends-page";
 import { UpgradeNotice } from "./upgrade-notice";
+import {
+  BrandBrainPage,
+  CalendarPage,
+  ChannelsPage,
+  CompetitorsPage,
+  PicturesPage,
+  preloadViewsInTurn,
+  ResultsLead,
+  ResultsPage,
+  SeoPage,
+  SettingsPage,
+  StrategyPage,
+  TrendsPage,
+  VIEW_CHUNKS,
+} from "./view-chunks";
 
 export interface CmoAppActions
   extends AdActions,
@@ -275,6 +284,7 @@ export function CmoApp({
 }: CmoAppProps) {
   const [overview, setOverview] = useState(initialOverview);
   useAnalytics(overview);
+  usePreloadWhenIdle(preloadViewsInTurn);
   const actions = useAppEvents(untracked, overview);
   const [messages, setMessages] = useState(initialMessages);
   const [work, setWork] = useState(initialWork);
@@ -573,181 +583,190 @@ export function CmoApp({
           // A new element per page, so each page opens at its top.
           <div className="scroll" key={view}>
             <div className={`page page-${view}`}>
-              {lead &&
-              view !== "seo" &&
-              view !== "competitors" &&
-              view !== "trends" &&
-              view !== "pictures" ? (
-                <PageLead
-                  {...lead}
-                  line={
-                    view === "results" ? (
-                      <ResultsLead overview={overview} />
-                    ) : (
-                      lead.line
-                    )
-                  }
-                >
-                  {view === "strategy" ? (
-                    <StrategyLeadAside
-                      overview={overview}
-                      approve={async () =>
-                        setOverview(await actions.approveStrategy())
-                      }
-                    />
-                  ) : null}
-                </PageLead>
-              ) : null}
-              {view === "today" ? (
-                <TodayPage
-                  overview={overview}
-                  firstName={name.trim().split(/\s+/)[0] ?? ""}
-                  open={go}
-                  openEntry={openOnCalendar}
-                />
-              ) : view === "calendar" ? (
-                <CalendarPage
-                  overview={overview}
-                  initialOpenId={focusEntry}
-                  drafts={draftActions}
-                  onConnect={() => go("channels")}
-                  loadText={actions.loadPieceText}
-                  pieceExtra={(entry) => (
-                    <>
-                      <SearchAdControl
-                        entry={entry}
+              {/* A page whose chunk is still on its way holds the page's place; one that failed offers a retry. */}
+              <ChunkBoundary
+                chunks={VIEW_CHUNKS[view]}
+                loading={<div className="page-loading" aria-busy="true" />}
+              >
+                {lead &&
+                view !== "seo" &&
+                view !== "competitors" &&
+                view !== "trends" &&
+                view !== "pictures" ? (
+                  <PageLead
+                    {...lead}
+                    line={
+                      view === "results" ? (
+                        <ResultsLead overview={overview} />
+                      ) : (
+                        lead.line
+                      )
+                    }
+                  >
+                    {view === "strategy" ? (
+                      <StrategyLeadAside
                         overview={overview}
-                        actions={actions}
-                        onChange={setOverview}
+                        approve={async () =>
+                          setOverview(await actions.approveStrategy())
+                        }
                       />
-                      {entry.status === "published" ? null : (
-                        <PauseButton
-                          pause={async () =>
-                            setOverview(await actions.pauseEntry(entry.id))
-                          }
+                    ) : null}
+                  </PageLead>
+                ) : null}
+                {view === "today" ? (
+                  <TodayPage
+                    overview={overview}
+                    firstName={name.trim().split(/\s+/)[0] ?? ""}
+                    open={go}
+                    openEntry={openOnCalendar}
+                  />
+                ) : view === "calendar" ? (
+                  <CalendarPage
+                    overview={overview}
+                    initialOpenId={focusEntry}
+                    drafts={draftActions}
+                    onConnect={() => go("channels")}
+                    loadText={actions.loadPieceText}
+                    pieceExtra={(entry) => (
+                      <>
+                        <SearchAdControl
+                          entry={entry}
+                          overview={overview}
+                          actions={actions}
+                          onChange={setOverview}
                         />
-                      )}
-                    </>
-                  )}
-                  onAsk={async (text) => {
-                    await actions.sendMessage(text);
-                    await refresh();
-                  }}
-                />
-              ) : view === "strategy" ? (
-                <StrategyPage
-                  overview={overview}
-                  onOpenCalendar={() => go("calendar")}
-                  onAskCouncil={
-                    overview.strategy
-                      ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
-                      : undefined
-                  }
-                  onSetAds={async (monthly, currency) => {
-                    const result = await actions.setAdBudget(monthly, currency);
-                    if (result.overview) setOverview(result.overview);
-                    return result.error;
-                  }}
-                  onApprove={async (versionId) =>
-                    setOverview(await actions.approveStrategy(versionId))
-                  }
-                  onWriteNew={async () => {
-                    const result = await actions.requestStrategy();
-                    if (result.overview) setOverview(result.overview);
-                    return result.error;
-                  }}
-                />
-              ) : view === "seo" ? (
-                <SeoPage
-                  timeZone={overview.timeZone}
-                  actions={{
-                    ...actions,
-                    connectSearchConsole: () =>
-                      actions.connectMeasurement(
-                        "google_search_console",
-                        "seo",
-                      ),
-                  }}
-                />
-              ) : view === "results" ? (
-                <ResultsPage
-                  overview={overview}
-                  compose={compose}
-                  openUpdate={openUpdate}
-                  connectMeasurement={(provider) =>
-                    actions.connectMeasurement(provider, "app")
-                  }
-                  measureError={nav.measureError}
-                  ads={actions}
-                  onChange={setOverview}
-                  openView={go}
-                />
-              ) : view === "pictures" ? (
-                <PicturesPage
-                  projectId={overview.projectId}
-                  actions={actions.pictures}
-                  openPost={openOnCalendar}
-                />
-              ) : view === "competitors" ? (
-                <CompetitorsPage
-                  overview={overview}
-                  actions={actions.competitors}
-                  compose={compose}
-                />
-              ) : view === "trends" ? (
-                <TrendsPage
-                  overview={overview}
-                  actions={actions.trends}
-                  compose={compose}
-                />
-              ) : view === "brain" ? (
-                <BrandBrainPage
-                  overview={overview}
-                  messages={messages}
-                  onSave={async (brandBrain) =>
-                    setOverview(await actions.saveBrandBrain(brandBrain))
-                  }
-                  onAsk={async (text) => {
-                    await actions.sendMessage(text);
-                    await refresh();
-                  }}
-                />
-              ) : view === "channels" ? (
-                <ChannelsPage
-                  overview={overview}
-                  compose={compose}
-                  connect={actions.connectChannel}
-                  connectAds={actions.connectAds}
-                  addMailingList={actions.addMailingList}
-                  onChange={setOverview}
-                  connectError={nav.connectError}
-                  adsError={nav.adsError}
-                  change={actions.changeChannel}
-                  disconnect={actions.disconnectChannel}
-                  openSeo={() => go("seo")}
-                  connectMeasurement={(provider) =>
-                    actions.connectMeasurement(provider, "channels")
-                  }
-                  measureError={nav.measureError}
-                />
-              ) : (
-                <SettingsPage
-                  overview={overview}
-                  compose={compose}
-                  name={name}
-                  email={email}
-                  startOver={actions.startOver}
-                  mayHire={mayHire}
-                  setTimeZone={actions.setTimeZone}
-                  signOut={actions.signOut}
-                  topUp={topUp}
-                  plans={plans}
-                  changePlan={changePlan}
-                  openPortal={actions.openPortal}
-                  subscribe={actions.subscribe}
-                  openPictures={() => go("pictures")}
-                />
-              )}
+                        {entry.status === "published" ? null : (
+                          <PauseButton
+                            pause={async () =>
+                              setOverview(await actions.pauseEntry(entry.id))
+                            }
+                          />
+                        )}
+                      </>
+                    )}
+                    onAsk={async (text) => {
+                      await actions.sendMessage(text);
+                      await refresh();
+                    }}
+                  />
+                ) : view === "strategy" ? (
+                  <StrategyPage
+                    overview={overview}
+                    onOpenCalendar={() => go("calendar")}
+                    onAskCouncil={
+                      overview.strategy
+                        ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
+                        : undefined
+                    }
+                    onSetAds={async (monthly, currency) => {
+                      const result = await actions.setAdBudget(
+                        monthly,
+                        currency,
+                      );
+                      if (result.overview) setOverview(result.overview);
+                      return result.error;
+                    }}
+                    onApprove={async (versionId) =>
+                      setOverview(await actions.approveStrategy(versionId))
+                    }
+                    onWriteNew={async () => {
+                      const result = await actions.requestStrategy();
+                      if (result.overview) setOverview(result.overview);
+                      return result.error;
+                    }}
+                  />
+                ) : view === "seo" ? (
+                  <SeoPage
+                    timeZone={overview.timeZone}
+                    actions={{
+                      ...actions,
+                      connectSearchConsole: () =>
+                        actions.connectMeasurement(
+                          "google_search_console",
+                          "seo",
+                        ),
+                    }}
+                  />
+                ) : view === "results" ? (
+                  <ResultsPage
+                    overview={overview}
+                    compose={compose}
+                    openUpdate={openUpdate}
+                    connectMeasurement={(provider) =>
+                      actions.connectMeasurement(provider, "app")
+                    }
+                    measureError={nav.measureError}
+                    ads={actions}
+                    onChange={setOverview}
+                    openView={go}
+                  />
+                ) : view === "pictures" ? (
+                  <PicturesPage
+                    projectId={overview.projectId}
+                    actions={actions.pictures}
+                    openPost={openOnCalendar}
+                  />
+                ) : view === "competitors" ? (
+                  <CompetitorsPage
+                    overview={overview}
+                    actions={actions.competitors}
+                    compose={compose}
+                  />
+                ) : view === "trends" ? (
+                  <TrendsPage
+                    overview={overview}
+                    actions={actions.trends}
+                    compose={compose}
+                  />
+                ) : view === "brain" ? (
+                  <BrandBrainPage
+                    overview={overview}
+                    messages={messages}
+                    onSave={async (brandBrain) =>
+                      setOverview(await actions.saveBrandBrain(brandBrain))
+                    }
+                    onAsk={async (text) => {
+                      await actions.sendMessage(text);
+                      await refresh();
+                    }}
+                  />
+                ) : view === "channels" ? (
+                  <ChannelsPage
+                    overview={overview}
+                    compose={compose}
+                    connect={actions.connectChannel}
+                    connectAds={actions.connectAds}
+                    addMailingList={actions.addMailingList}
+                    onChange={setOverview}
+                    connectError={nav.connectError}
+                    adsError={nav.adsError}
+                    change={actions.changeChannel}
+                    disconnect={actions.disconnectChannel}
+                    openSeo={() => go("seo")}
+                    connectMeasurement={(provider) =>
+                      actions.connectMeasurement(provider, "channels")
+                    }
+                    measureError={nav.measureError}
+                  />
+                ) : (
+                  <SettingsPage
+                    overview={overview}
+                    compose={compose}
+                    name={name}
+                    email={email}
+                    startOver={actions.startOver}
+                    mayHire={mayHire}
+                    setTimeZone={actions.setTimeZone}
+                    signOut={actions.signOut}
+                    topUp={topUp}
+                    plans={plans}
+                    changePlan={changePlan}
+                    openPortal={actions.openPortal}
+                    subscribe={actions.subscribe}
+                    openPictures={() => go("pictures")}
+                  />
+                )}
+              </ChunkBoundary>
             </div>
           </div>
         )}

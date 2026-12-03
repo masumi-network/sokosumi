@@ -1,12 +1,25 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { cmoOverview } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
+
+// The app's pages load on their own chunks; here they are in before the first render.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(nextDynamicLoaded);
 
 let root: Root | null = null;
 let host: HTMLDivElement;

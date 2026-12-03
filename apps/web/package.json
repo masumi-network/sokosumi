@@ -48,6 +48,7 @@
     "@radix-ui/react-slot": "1.5.0",
     "@sentry/nextjs": "11.19.0",
     "@sokosumi/core-client": "workspace:*",
+    "@sokosumi/lazy-chunk": "workspace:*",
     "@sokosumi/masumi": "workspace:*",
     "@sokosumi/net": "workspace:*",
     "@sokosumi/soko-bot": "workspace:*",

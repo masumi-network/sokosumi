@@ -1,6 +1,6 @@
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { usePreloadWhenIdle } from "./use-preload-when-idle";
+import { usePreloadWhenIdle } from "./use-preload-when-idle.js";
 
 afterEach(() => {
   // Unmount while the idle stubs still stand: unmounting cancels through them.

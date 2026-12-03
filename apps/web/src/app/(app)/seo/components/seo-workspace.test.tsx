@@ -6,6 +6,7 @@ import type {
   SeoAuditChatHistory,
   SyncProjectSeoStatisticsRequest,
 } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -32,7 +33,6 @@ import * as publicEnv from "@/config/env.public";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
-import { nextDynamicLoaded } from "@/test/next-dynamic";
 import german from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
 import spanish from "../../../../../messages/es.json";
@@ -53,7 +53,7 @@ import { SeoWorkspace } from "./seo-workspace";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
-vi.mock("next/dynamic", () => import("@/test/next-dynamic"));
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
 beforeAll(nextDynamicLoaded);
 
 const { mutate, saveGoal, viewer, ensureRoom, push } = vi.hoisted(() => ({

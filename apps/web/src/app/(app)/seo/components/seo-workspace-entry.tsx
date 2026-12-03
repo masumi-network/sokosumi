@@ -1,13 +1,10 @@
 "use client";
 
+import { lazyChunk, preloadChunk } from "@sokosumi/lazy-chunk";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
-import {
-  ChunkBoundary,
-  lazyChunk,
-  preloadChunk,
-} from "@/components/lazy-chunk";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import { SeoWorkspaceSkeleton } from "./seo-workspace-skeleton";
 
 const loadWorkspace = () =>

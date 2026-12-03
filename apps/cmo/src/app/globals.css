@@ -2399,6 +2399,23 @@ video.draft-media {
   max-width: 1040px;
 }
 
+/* A page whose chunk is still on its way holds the page's place, so nothing moves when it lands. */
+.page-loading {
+  min-height: 60vh;
+}
+
+/* Code that did not load: the note and Try again, where it would have been. */
+.chunk-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 40px var(--page-x, 48px);
+}
+
+.page .chunk-failed {
+  padding: 0;
+}
+
 .page-lead {
   display: flex;
   flex-wrap: wrap;

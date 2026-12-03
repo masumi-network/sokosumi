@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { preloadChunk } from "@/components/lazy-chunk";
+import { preloadChunk } from "./lazy-chunk.js";
 
 /**
  * Runs `load` once the browser is idle on mount, falling back to a 2s timeout

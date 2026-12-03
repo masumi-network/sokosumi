@@ -3,6 +3,7 @@
 import "./onboarding.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { useCallback, useMemo, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
 import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
@@ -13,6 +14,7 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { SkippedStep } from "../../lib/skipped-steps";
 import { AccountMenu } from "../account-menu";
+import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
 import { Logo } from "../logo";
@@ -34,6 +36,7 @@ function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
 }
 
 const POLL_MS = 2_500;
+const noPreload = () => undefined;
 /** A hidden tab still checks in, so coming back shows where Cuso is now. */
 const HIDDEN_POLL_MS = 20_000;
 
@@ -135,6 +138,8 @@ export function OnboardingFlow({
   }
   const current = stepIndex(step);
   useOnboardingStepScroll(step);
+  // Launch leads into the app: warm it while the founder connects an account.
+  usePreloadWhenIdle(step === "launch" ? preloadCmoApp : noPreload);
 
   // A finished step opened again leads forward to where the founder was.
   const ahead = revisiting

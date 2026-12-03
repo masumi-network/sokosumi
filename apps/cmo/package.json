@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@sokosumi/core-client": "workspace:*",
+    "@sokosumi/lazy-chunk": "workspace:*",
     "@sokosumi/utils": "workspace:*",
     "@vercel/related-projects": "1.1.1",
     "better-auth": "1.7.28",

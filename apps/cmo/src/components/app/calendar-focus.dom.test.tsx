@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import { cmoOverview, cmoStrategy } from "../../test-fixtures/cmo";
 import { CmoApp } from "./cmo-app";
+
+// The app's pages load on their own chunks; here they are in before the first render.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(nextDynamicLoaded);
 
 // The sheet's entrance has nothing to animate in a test DOM.
 vi.mock("motion/react", () => {

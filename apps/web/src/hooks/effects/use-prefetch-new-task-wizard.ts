@@ -1,6 +1,6 @@
 "use client";
 
-import { usePreloadWhenIdle } from "./use-preload-when-idle";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 
 // The wizard pulls in the whole task form, so it ships as its own chunk that
 // is warmed once the shell is idle rather than on the shell's critical path.
