@@ -1,4 +1,9 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -40,6 +45,27 @@ const HEADER = readFileSync(
   path.join(FIXTURES, "headers/side-header.prisma"),
   "utf8",
 ).replace("__OUTPUT__", "./gen");
+
+async function within<T>(
+  promise: Promise<T>,
+  ms: number,
+  what: string,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${what} timed out after ${ms} ms`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function fixturePlacement(): Placement {
   return {
@@ -356,28 +382,32 @@ describe("derived client-only schemas", () => {
     publishClientSchemas(outputDirectory, output);
     // fs.watch (macOS FSEvents) dropped or delayed this signal by over 30 s on a loaded Mac; a socket cannot.
     const server = createServer();
-    await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", resolve),
-    );
-    const { port } = server.address() as AddressInfo;
     let held: Socket | undefined;
-    const ready = new Promise<void>((resolve, reject) => {
-      // Measured spawn-to-held: 250-350 ms alone and in a 2-worker package run.
-      const timer = setTimeout(
-        () => reject(new Error("metadata child did not reach its held stage")),
-        10_000,
+    let child: ChildProcess | undefined;
+    let groupKilled = false;
+    // Once only: after the group empties, its numeric ID may be reused by a foreign group.
+    const killGroup = () => {
+      if (groupKilled || child?.pid === undefined) return;
+      groupKilled = true;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    };
+    try {
+      await within(
+        new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", resolve);
+        }),
+        2_000,
+        "loopback listener",
       );
-      server.once("connection", (socket) => {
-        held = socket;
-        socket.once("data", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    });
-    writeFileSync(
-      path.join(directory, "node_modules/.bin/prisma"),
-      `#!/usr/bin/env node
+      const { port } = server.address() as AddressInfo;
+      writeFileSync(
+        path.join(directory, "node_modules/.bin/prisma"),
+        `#!/usr/bin/env node
 import("node:net").then(net => {
 const socket = net.connect(${port}, "127.0.0.1", () => socket.write(String(process.pid)));
 // Held until the test closes the socket or dies, so it cannot outlive the test.
@@ -385,46 +415,64 @@ socket.on("close", () => process.exit(1));
 socket.on("error", () => process.exit(1));
 });
 `,
-      { mode: 0o755 },
-    );
-    const child = spawn(
-      process.execPath,
-      [
-        "--import",
-        path.join(ROOT, "node_modules/tsx/dist/loader.mjs"),
-        path.join(directory, "scripts/derive-client-schemas.ts"),
-      ],
-      {
-        env: { ...process.env, TMPDIR: directory },
-        stdio: ["ignore", "pipe", "pipe"],
-        // Own process group, inherited by the fake Prisma, so cleanup kills both.
-        detached: true,
-      },
-    );
-    let stdout = "";
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    const finished = new Promise<NodeJS.Signals | null>((resolve) =>
-      child.on("close", (_code, signal) => resolve(signal)),
-    );
-    try {
-      await ready;
-      child.kill("SIGKILL");
-      expect(await finished).toBe("SIGKILL");
+        { mode: 0o755 },
+      );
+      const derive = spawn(
+        process.execPath,
+        [
+          "--import",
+          path.join(ROOT, "node_modules/tsx/dist/loader.mjs"),
+          path.join(directory, "scripts/derive-client-schemas.ts"),
+        ],
+        {
+          env: { ...process.env, TMPDIR: directory },
+          stdio: ["ignore", "pipe", "pipe"],
+          // Own process group, inherited by the fake Prisma, so cleanup kills both.
+          detached: true,
+        },
+      );
+      child = derive;
+      let stdout = "";
+      derive.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      // "exit" does not wait for stdio; "close" does, and a descendant holding the pipes can delay it.
+      const exited = new Promise<NodeJS.Signals | null>((resolve) =>
+        derive.once("exit", (_code, signal) => resolve(signal)),
+      );
+      const closed = new Promise<void>((resolve) =>
+        derive.once("close", () => resolve()),
+      );
+      const ready = new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        derive.once("error", reject);
+        derive.once("exit", () =>
+          reject(new Error("derive exited before its held stage")),
+        );
+        server.once("connection", (socket) => {
+          held = socket;
+          socket.once("data", () => resolve());
+        });
+      });
+      // Measured spawn-to-held: 250-350 ms alone and in a 2-worker package run.
+      await within(ready, 10_000, "metadata child reaching its held stage");
+      derive.kill("SIGKILL");
+      const signal = await within(exited, 3_000, "derive exit");
+      killGroup();
+      await within(closed, 3_000, "derive stdio close after the group kill");
+      expect(signal).toBe("SIGKILL");
       expect(stdout).not.toContain("Derived shared.prisma");
       checkClientSchemas(outputDirectory, output);
+      // A descendant may publish just after the derive parent dies (a probe did at +250 ms); 1 s is four times that.
+      // shortcut: a writer that left the process group can still write later than any wait, so this bounds only prompt late writes; upgrade to a completion barrier if derive ever spawns detached writers.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      checkClientSchemas(outputDirectory, output);
     } finally {
-      try {
-        process.kill(-child.pid!, "SIGKILL");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-      }
+      killGroup();
       held?.destroy();
       server.close();
-      await finished;
     }
-  }, 15_000);
+  }, 20_000);
 
   it("refuses unplaced, duplicate and stale placement and dual-use enums", () => {
     const unplaced: Placement = structuredClone(placement);
