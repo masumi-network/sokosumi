@@ -82,6 +82,7 @@ export function MakeTasksDialog(props: {
             <li key={todo.line}>
               <label className="flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-muted">
                 <Checkbox
+                  aria-label={todo.text}
                   checked={!skipped.has(todo.line)}
                   disabled={busy}
                   onCheckedChange={(on) =>
