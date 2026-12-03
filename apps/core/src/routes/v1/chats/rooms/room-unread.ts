@@ -43,30 +43,26 @@ function sqlRoomIdPlaceholders(count: number): string {
 /**
  * SQL predicate: viewer is a Participant of `parent` (ADR-0013).
  * Parent author, remaining own reply, or remaining user mention on parent/reply.
+ * The viewer's replies and mentions form sets PostgreSQL can build once per
+ * query, even when a busy Thread has many replies to check.
  */
 function sqlViewerIsThreadParticipant(userIdSql: string): string {
   return `(
     parent."senderUserId" = ${userIdSql}
-    OR EXISTS (
-      SELECT 1
+    OR (parent."roomId", parent.id) IN (
+      SELECT own_reply."roomId", own_reply."parentMessageId"
       FROM ${sharedTable("chat_room_message").sql} own_reply
-      WHERE own_reply."parentMessageId" = parent.id
-        AND own_reply."roomId" = parent."roomId"
-        AND own_reply."senderUserId" = ${userIdSql}
+      WHERE own_reply."senderUserId" = ${userIdSql}
+        AND own_reply."parentMessageId" IS NOT NULL
         AND own_reply."deletedAt" IS NULL
     )
-    OR EXISTS (
-      SELECT 1
+    OR (parent."roomId", parent.id) IN (
+      SELECT um_msg."roomId", COALESCE(um_msg."parentMessageId", um_msg.id)
       FROM ${sharedTable("chat_room_user_mention").sql} um
       INNER JOIN ${sharedTable("chat_room_message").sql} um_msg
         ON um_msg.id = um."messageId"
       WHERE um."userId" = ${userIdSql}
         AND um_msg."deletedAt" IS NULL
-        AND um_msg."roomId" = parent."roomId"
-        AND (
-          um_msg.id = parent.id
-          OR um_msg."parentMessageId" = parent.id
-        )
     )
   )`;
 }

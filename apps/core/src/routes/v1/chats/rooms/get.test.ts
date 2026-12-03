@@ -227,6 +227,50 @@ beforeEach(() => {
 });
 
 describe("GET /chats/rooms", () => {
+  it("starts the active room page and total before the workspace recheck completes", async () => {
+    const checking = Promise.withResolvers<void>();
+    const organization = Promise.withResolvers<{ id: string }>();
+    organizationFindUniqueMock.mockImplementation(() => {
+      checking.resolve();
+      return organization.promise;
+    });
+
+    const response = createApp(ORG_ID).request("/");
+    await checking.promise;
+    const pageReads = roomFindManyMock.mock.calls.length;
+    const totalReads = roomCountMock.mock.calls.length;
+    organization.resolve({ id: ORG_ID });
+
+    expect((await response).status).toBe(200);
+    expect(pageReads).toBe(1);
+    expect(totalReads).toBe(1);
+  });
+
+  it("uses the page roster for the viewer's pin and mute", async () => {
+    const room = guestRoomRow();
+    const at = new Date("2026-01-03T00:00:00.000Z");
+    roomFindManyMock.mockResolvedValue([
+      {
+        ...room,
+        userMembers: room.userMembers.map((member) => ({
+          ...member,
+          starredAt: at,
+          mutedAt: at,
+        })),
+      },
+    ]);
+    roomCountMock.mockResolvedValue(1);
+
+    const response = await createApp(ORG_ID).request("/");
+    const body = await response.json();
+
+    expect(membershipFindManyMock).not.toHaveBeenCalled();
+    expect(body.data[0]).toMatchObject({
+      starredAt: at.toISOString(),
+      mutedAt: at.toISOString(),
+    });
+  });
+
   it("returns the stored room timestamp when the latest message is older", async () => {
     const room = guestRoomRow();
     roomFindManyMock.mockResolvedValue([room]);
