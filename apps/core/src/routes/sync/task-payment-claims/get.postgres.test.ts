@@ -40,7 +40,6 @@ import "@hono/zod-openapi";
 
 import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
-import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import {
@@ -1912,10 +1911,10 @@ describe.runIf(enabled && onSplitLayout)(
 
         state.on = false;
         if (kind === "account") {
-          // The account's Preprod debit cannot go while its claim holds it:
-          // the deletion fails, and nothing of it is kept.
-          expectCoreLog("error", "PrismaClientKnownRequestError");
-          expectConsole("error", "# SERVER_ERROR:");
+          expectCoreLog(
+            "warn",
+            "Account deletion refused by a task payment claim",
+          );
         }
         const response = await core.request(
           kind === "Organization"
@@ -1933,6 +1932,15 @@ describe.runIf(enabled && onSplitLayout)(
             ),
           },
         );
+        if (kind === "account") {
+          // The account's Preprod debit cannot go while its claim holds it:
+          // the deletion fails, and nothing of it is kept.
+          expect(await response.json()).toEqual({
+            code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+            message:
+              "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+          });
+        }
         const left = {
           status: response.status,
           owner: await prisma.user.count({ where: { id: owner.id } }),
@@ -1960,7 +1968,7 @@ describe.runIf(enabled && onSplitLayout)(
                 debit: { userId: owner.id, organizationId: null },
               }
             : {
-                status: 500,
+                status: 400,
                 owner: 1,
                 organization: null,
                 claim: { status: "PENDING", reviewRequiredAt: null },

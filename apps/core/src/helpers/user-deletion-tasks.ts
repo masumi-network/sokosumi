@@ -20,7 +20,10 @@ import {
   lastVendorAdminBlockerWhere,
   USER_DELETION_MESSAGES,
 } from "@/helpers/deletion-evaluate";
-import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import {
+  isPrismaForeignKeyViolation,
+  isPrismaTransactionConflict,
+} from "@/helpers/prisma";
 import {
   applyJobRules,
   applyRulesAfterDelete,
@@ -41,10 +44,36 @@ import {
   lockX402PaymentsOfUser,
 } from "@/helpers/user-deletion-network";
 import { prepareVendorsForMemberDeletion } from "@/helpers/vendor-membership";
-import { networksThatAreOn } from "@/lib/network";
+import { recordCoreWarning } from "@/lib/evlog";
+import {
+  isPreprodOn,
+  networksThatAreOn,
+  networkUsesSharedSchema,
+} from "@/lib/network";
 import { stopPlannedTaskScheduleRuns } from "@/services/task-schedule-runs.service";
 
 type PrismaClient = ReturnType<typeof createPrismaClient>;
+
+function userClaimRefusalKey(error: unknown) {
+  if (!isPrismaForeignKeyViolation(error)) return null;
+  const { meta } = error as {
+    meta?: {
+      modelName?: unknown;
+      driverAdapterError?: {
+        cause?: { kind?: unknown; constraint?: { index?: unknown } };
+      };
+    };
+  };
+  const cause = meta?.driverAdapterError?.cause;
+  const key = cause?.constraint?.index;
+  // PostgreSQL 18 reports RestrictViolation instead; it keeps the original 500.
+  return meta?.modelName === "User" &&
+    cause?.kind === "ForeignKeyConstraintViolation" &&
+    (key === "task_payment_claim_transactionId_fkey" ||
+      key === "task_payment_claim_refundTransactionId_fkey")
+    ? key
+    : null;
+}
 
 function throwPendingX402PaymentDeletionBlocker(
   userId: string,
@@ -556,6 +585,27 @@ export async function prepareTasksForUserDeletion(
       { maxWait: 5_000, timeout: 30_000 },
     );
   } catch (error) {
+    // The adapter does not report the schema: this can also be a late Mainnet
+    // claim. Name only the surviving dependency, after the transaction rolls back.
+    const claimKey =
+      !isPreprodOn() && !networkUsesSharedSchema()
+        ? userClaimRefusalKey(error)
+        : null;
+    if (claimKey) {
+      recordCoreWarning(
+        { operation: "prepare_user_deletion" },
+        {
+          message: "Account deletion refused by a task payment claim",
+          why: "A task payment claim still references an account transaction.",
+          details: { operation: "prepare_user_deletion", constraint: claimKey },
+        },
+      );
+      throw new APIError("BAD_REQUEST", {
+        code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+        message:
+          "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+      });
+    }
     // Workspace payment checks run before the account-wide guards.
     // Preserve the account deletion error contract for their blockers.
     if (error instanceof CalendarErasureBlockedError) {
