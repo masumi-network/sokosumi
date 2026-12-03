@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { Suspense } from "react";
 import { DocumentPage } from "@/components/documents/document-page";
 import { getPrivateCachedSession } from "@/lib/auth/auth.server";
 import { getPrivateCachedDocument } from "./_lib/private-cached-document";
@@ -17,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return doc ? { title: doc.resource.displayName } : {};
 }
 
-export default async function DocumentRoute({ params }: Props) {
+async function DocumentContent({ params }: Props) {
   await connection();
   const { id } = await params;
   const session = await getPrivateCachedSession();
@@ -36,5 +37,14 @@ export default async function DocumentRoute({ params }: Props) {
       initialEtag={doc.etag}
       readOnly={doc.resource.sourceKind !== "DRIVE_UPLOAD"}
     />
+  );
+}
+
+/** The shell reads nothing from the URL: the id goes to a Suspense-wrapped child. */
+export default function DocumentRoute({ params }: Props) {
+  return (
+    <Suspense fallback={null}>
+      <DocumentContent params={params} />
+    </Suspense>
   );
 }

@@ -52,15 +52,15 @@ export function ConflictBar(props: {
           <DialogHeader>
             <DialogTitle>{t("compare")}</DialogTitle>
           </DialogHeader>
-          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap text-xs leading-5">
+          <pre className="max-h-[60dvh] overflow-auto whitespace-pre-wrap text-xs leading-5">
             {diff?.map((p, i) => (
               <span
                 key={i}
                 className={
                   p.added
-                    ? "bg-green-500/15"
+                    ? "bg-accent"
                     : p.removed
-                      ? "bg-red-500/15 line-through"
+                      ? "text-muted-foreground line-through"
                       : "text-muted-foreground"
                 }
               >

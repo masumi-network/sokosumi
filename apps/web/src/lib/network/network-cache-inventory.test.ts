@@ -384,6 +384,7 @@ src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
+src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#usePrefetchScopeProjects/<callback>|query-client|prefetchQuery|2
@@ -1218,6 +1219,7 @@ src/queries/scoped-queries.ts#useScopedQuery|query|useQuery|1
 src/queries/workspace-tags.ts#useWorkspaceTags|query-wrapper|useScopedQuery|1
 `,
   request: `
+src/app/(app)/documents/[id]/_lib/private-cached-document.ts#getPrivateCachedDocument|use cache: private|use cache: private|1
 src/app/(app)/(welcome)/home-page-data.ts#readPrivateCachedHomeGate|use cache: private|use cache: private|1
 src/app/(app)/ads/ads-page-data.ts#readPrivateCachedAdsPageScope|use cache: private|use cache: private|1
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|1

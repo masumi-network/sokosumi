@@ -452,7 +452,7 @@ export function DocumentPage(props: Props) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="hidden size-8 text-muted-foreground sm:inline-flex"
+                className="hidden size-10 text-muted-foreground sm:inline-flex md:size-8"
                 disabled={!editorReady || source}
                 aria-label={labels[`tool_${kind}`] ?? kind}
                 title={labels[`tool_${kind}`] ?? kind}
@@ -507,7 +507,7 @@ export function DocumentPage(props: Props) {
                 editor.current?.focus();
               }
             }}
-            className="mb-4 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground/60"
+            className="mb-4 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (

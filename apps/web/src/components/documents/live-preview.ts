@@ -428,7 +428,7 @@ export const documentTheme = EditorView.theme({
     fontFamily: "ui-monospace, Menlo, monospace",
     fontSize: "14.5px",
     background: "var(--card-background)",
-    borderRadius: "4px",
+    borderRadius: "var(--radius-sm)",
     padding: "1px 4px",
   },
   ".cm-link": {
