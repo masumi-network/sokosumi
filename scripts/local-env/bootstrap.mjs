@@ -9,9 +9,15 @@
  * Usage: node scripts/local-env/bootstrap.mjs
  */
 import { execFileSync } from "node:child_process";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
+
+const requireFromCore = createRequire(
+  new URL("../../apps/core/package.json", import.meta.url),
+);
 
 export const DEFAULT_BETTER_AUTH_SECRET =
   "TFVfK91TGv2YVyVYFk0lu87Md5a13E4l7AjEaoZD8dQ=";
@@ -116,6 +122,67 @@ export function isPlaceholderValue(value) {
     trimmed.includes("<masumi-") ||
     trimmed.startsWith("<")
   );
+}
+
+/**
+ * Match whole dotenv assignments so quoted multiline values stay together.
+ * Local Core settings leave runtime classification to the process.
+ * @param {string} contents
+ */
+function omitCoreRuntimeSettings(contents) {
+  const parts = contents.split(/(\r\n|[\r\n\u2028\u2029])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = parts[i];
+    const assignment = /^(\s*)(?:export\s+)?([\w.-]+)\s*(=|:(?=\s|$))/.exec(
+      line,
+    );
+    if (!assignment) continue;
+
+    const [prefix, indent, key, separator] = assignment;
+    const start = i;
+    let value = line.slice(prefix.length).trimStart();
+    // Dotenv takes the next line as the value when the newline follows the colon.
+    if (separator === ":" && prefix === line && i + 2 < parts.length) {
+      i += 2;
+      value = parts[i].trimStart();
+    }
+    const quote = value[0];
+    if (quote === "'" || quote === '"' || quote === "`") {
+      let offset = 1;
+      while (i < parts.length) {
+        while (offset < value.length && value[offset] !== quote) {
+          offset += value[offset] === "\\" ? 2 : 1;
+        }
+        if (offset < value.length) break;
+        i += 2;
+        value = parts[i] ?? "";
+        offset = 0;
+      }
+      // Leave an unterminated assignment for the loader checks below.
+      if (i >= parts.length) break;
+    }
+
+    if (key === "NODE_ENV" || key === "VERCEL_ENV") {
+      parts[start] =
+        `${indent}# ${key}=  # Core runtime classification comes from the process`;
+      parts.fill("", start + 1, i + 1);
+    }
+  }
+  const settings = parts.join("");
+  for (const parse of [requireFromCore("dotenv").parse, parseEnv]) {
+    const parsed = parse(settings);
+    for (const key of ["NODE_ENV", "VERCEL_ENV"]) {
+      if (Object.hasOwn(parsed, key)) {
+        throw new Error(
+          `Cannot write Core settings: ${key} must come from the process.`,
+        );
+      }
+    }
+    if (settings !== contents && parsed.CI !== parse(contents).CI) {
+      throw new Error("Cannot write Core settings: CI must be preserved.");
+    }
+  }
+  return settings;
 }
 
 /**
@@ -330,11 +397,12 @@ export async function bootstrapLocalEnv(repoRoot) {
       }
     }
     if (source === null) {
-      await copyFile(example, envPath);
-      source = await readFile(envPath, "utf8");
+      source = await readFile(example, "utf8");
     }
 
-    written[app] = sanitizeEnvContents(source);
+    const sanitized = sanitizeEnvContents(source);
+    written[app] =
+      app === "core" ? omitCoreRuntimeSettings(sanitized) : sanitized;
   }
 
   await writeFile(
