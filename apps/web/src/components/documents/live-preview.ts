@@ -257,6 +257,10 @@ function build(view: EditorView): DecorationSet {
           const task = /^\s\[[ xX]\]/.test(
             state.doc.sliceString(node.to, node.to + 5),
           );
+          if (/^[-*+]$/.test(mark) && task && !onActive(node.from, node.to)) {
+            // The box stands for the marker.
+            out.push(hidden.range(node.from, node.to + 1));
+          }
           if (/^[-*+]$/.test(mark) && !task && !onActive(node.from, node.to)) {
             out.push(
               Decoration.replace({ widget: new Bullet() }).range(
