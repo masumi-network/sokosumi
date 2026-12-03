@@ -41,6 +41,9 @@ const FIXTURES = path.join(ROOT, "src/helpers/__fixtures__/prisma-subsets");
 const OUTPUT = path.join(ROOT, "schemas/client-subsets");
 const PRISMA = path.join(ROOT, "node_modules/.bin/prisma");
 const SIDES = ["shared", "network"] as const;
+// Every synchronous child is killed here: Vitest cannot interrupt a blocked test, so
+// a hung child would otherwise outlive the 90 s and 180 s limits. Below the 90 s one.
+const CHILD = { timeout: 40_000, killSignal: "SIGKILL" } as const;
 const HEADER = readFileSync(
   path.join(FIXTURES, "headers/side-header.prisma"),
   "utf8",
@@ -127,11 +130,14 @@ function checkProjection(
   metadata: Datamodel,
   list: Placement,
   output: Record<(typeof SIDES)[number], string>,
-) {
+): Record<(typeof SIDES)[number], Datamodel> {
+  // Returned so a caller reuses each side's metadata instead of a second Prisma run.
+  const captured = {} as Record<(typeof SIDES)[number], Datamodel>;
   for (const side of SIDES) {
     const derived = captureDatamodel([
       { path: "schema.prisma", content: HEADER + output[side] },
     ]);
+    captured[side] = derived;
     expect(derived).toEqual(projection(metadata, list, side));
     const originals = sources.flatMap((source) =>
       scanSchema(source).filter(
@@ -180,6 +186,7 @@ function checkProjection(
       }
     }
   }
+  return captured;
 }
 
 vi.mock("node:fs", async () => {
@@ -187,12 +194,15 @@ vi.mock("node:fs", async () => {
   return { ...actual, renameSync: vi.fn(actual.renameSync) };
 });
 
-describe("derived client-only schemas", () => {
+// Most cases run one to three Prisma generations: 1 to 12.6 s alone, up to 16.7 s in
+// the package run, 44.8 s at load 15 (:534) and 37.2 s at load 40; 2x the worst.
+describe("derived client-only schemas", { timeout: 90_000 }, () => {
   let scratch = "";
   let sources: SchemaSource[];
   let metadata: Datamodel;
   let output: Record<(typeof SIDES)[number], string>;
 
+  // One Prisma metadata run, which captureDatamodel itself stops at 30 s; 2x that.
   beforeAll(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "sokosumi-derive-test-"));
     symlinkSync(
@@ -203,7 +213,7 @@ describe("derived client-only schemas", () => {
     sources = loadSchemaSources(path.join(ROOT, "prisma"));
     metadata = captureDatamodel(sources);
     output = renderClientSchemas(sources, placement, metadata);
-  }, 30_000);
+  }, 60_000);
   afterAll(() => {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   });
@@ -212,7 +222,7 @@ describe("derived client-only schemas", () => {
     const tracked = execFileSync(
       "git",
       ["ls-files", "--", "prisma/**/*.prisma", "prisma/*.prisma"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf8", ...CHILD },
     )
       .trim()
       .split("\n")
@@ -225,17 +235,17 @@ describe("derived client-only schemas", () => {
       renderClientSchemas([...sources].reverse(), placement, metadata),
     ).toEqual(output);
     expect(deriveClientSchemas(sources, placement)).toEqual(output);
-  }, 30_000);
+  });
 
   it("derives byte-identical schemas when input files are supplied in reverse order", () => {
     const reversed = deriveClientSchemas([...sources].reverse(), placement);
     for (const side of SIDES)
       expect(Buffer.from(reversed[side])).toEqual(Buffer.from(output[side]));
-  }, 30_000);
+  });
 
   it("retains every real scalar, key, attribute and same-side relation with exactly the projected metadata", () => {
     checkProjection(sources, metadata, placement, output);
-  }, 30_000);
+  });
 
   it("accounts for all four Unsupported scalar spans and retains their attributes", () => {
     const exceptions = sources.flatMap((source) =>
@@ -275,8 +285,9 @@ describe("derived client-only schemas", () => {
     const result = spawnSync(
       PRISMA,
       ["generate", "--config", path.join(directory, "prisma.config.ts")],
-      { cwd: directory, encoding: "utf8" },
+      { cwd: directory, encoding: "utf8", ...CHILD },
     );
+    expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     const exceptions = sources.flatMap((source) =>
       scanSchema(source).flatMap((decl) =>
@@ -315,10 +326,11 @@ describe("derived client-only schemas", () => {
         "ES2023",
         path.join(directory, "probe.ts"),
       ],
-      { cwd: directory, encoding: "utf8" },
+      { cwd: directory, encoding: "utf8", ...CHILD },
     );
+    expect(compiled.error).toBeUndefined();
     expect(compiled.status, compiled.stdout + compiled.stderr).toBe(0);
-  }, 30_000);
+  });
 
   it("leaves failed publication detectable and permits a fresh complete run", () => {
     const directory = path.join(scratch, "publication");
@@ -358,7 +370,7 @@ describe("derived client-only schemas", () => {
       execFileSync(
         "git",
         ["check-ignore", "--", "schemas/.client-subsets-stale/shared.prisma"],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", ...CHILD },
       ).trim(),
     ).toBe("schemas/.client-subsets-stale/shared.prisma");
   });
@@ -546,7 +558,7 @@ socket.on("error", () => process.exit(1));
       const canonical = captureDatamodel(input);
       const list = fixturePlacement();
       const rendered = renderClientSchemas(input, list, canonical);
-      checkProjection(input, canonical, list, rendered);
+      const captured = checkProjection(input, canonical, list, rendered);
       for (const side of SIDES) {
         const expected = captureDatamodel([
           {
@@ -559,10 +571,7 @@ socket.on("error", () => process.exit(1));
               ),
           },
         ]);
-        const actual = captureDatamodel([
-          { path: "schema.prisma", content: HEADER + rendered[side] },
-        ]);
-        expect(actual).toEqual(expected);
+        expect(captured[side]).toEqual(expected);
         const changed = input.map((source) =>
           source.path === `${side}.prisma`
             ? {
@@ -580,7 +589,7 @@ socket.on("error", () => process.exit(1));
           rendered[side === "shared" ? "network" : "shared"],
         );
       }
-    }, 30_000);
+    });
   }
 
   it("preserves multiline attributes, comments, escaped strings, views and partial indexes", () => {
@@ -652,8 +661,12 @@ view Summary {
         "bad.prisma",
       );
     }
-  }, 30_000);
+  });
 
+  // 48 Prisma CLI runs: 30.6 s alone, 21 s beside a second package run, 59.3 s on Linux CI
+  // (run 47092927577), 89.8 s in a package run at load 15 to 19; 180 s is 2x the 89.8 s.
+  // Excluded: 245.9 s at load up to 50 with a second package run forced beside it, outside
+  // the supported conditions. A limit of minutes would hide a real generator regression.
   it("uses generation-only test configs from the package and another cwd before URL access", () => {
     const commands = [
       ["migrate", "dev"],
@@ -696,8 +709,10 @@ view Summary {
             {
               cwd,
               encoding: "utf8",
+              ...CHILD,
             },
           );
+          expect(result.error).toBeUndefined();
           expect(result.status).not.toBe(0);
           expect(result.stderr).toContain(
             "Client subsets allow only generate/validate",
@@ -711,15 +726,18 @@ view Summary {
           const result = spawnSync(PRISMA, [command, "--config", config], {
             cwd,
             encoding: "utf8",
+            ...CHILD,
           });
+          expect(result.error).toBeUndefined();
           expect(result.status, result.stderr).toBe(0);
         }
       }
     }
-  }, 60_000);
+  }, 180_000);
 });
 
-describe("ignored client schema fields", () => {
+// One Prisma generation per case: 2.9 s at most alone and loaded; one limit for all.
+describe("ignored client schema fields", { timeout: 30_000 }, () => {
   let input: SchemaSource[];
   let metadata: Datamodel;
   const list: Placement = {
@@ -765,14 +783,14 @@ model Entry {
     expect(output.shared).toContain(
       "parent Parent? @relation(fields: [parentId], references: [id]) @ignore",
     );
-  }, 30_000);
+  });
 
   it("drops ignored crossing relations on both sides and retains their scalar key", () => {
     const output = deriveClientSchemas(input, list);
     expect(output.shared).not.toContain("entries Entry[] @ignore");
     expect(output.network).not.toContain("parent Parent?");
     expect(output.network).toContain("parentId String? @ignore");
-  }, 30_000);
+  });
 
   it("rejects an unmarked field absent from Prisma metadata", () => {
     const unmarked = input.map((source) => ({
@@ -798,5 +816,5 @@ model Entry {
     expect(() => deriveClientSchemas(ignoredModel, list)).toThrow(
       "unsupported @@ignore on Parent",
     );
-  }, 30_000);
+  });
 });

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * Every path that creates a workspace also seeds its Files vocabulary.
@@ -20,6 +20,8 @@ import { describe, expect, it } from "vitest";
  */
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+// Kills a hung git: Vitest cannot interrupt the blocked 20 s scan hook. 1.85x the 8.1 s worst.
+const SCAN_TIMEOUT_MS = 15_000;
 
 /**
  * The known creation sites, with why each is allowed.
@@ -53,7 +55,12 @@ function filesCreatingAWorkspace(): string[] {
       "apps",
       "packages",
     ],
-    { cwd: repoRoot, encoding: "utf8" },
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: SCAN_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    },
   );
 
   return (
@@ -74,9 +81,16 @@ function filesCreatingAWorkspace(): string[] {
 }
 
 describe("workspace creation seeds the Files vocabulary", () => {
+  // One repository scan for both cases: they read the same result.
+  let found: string[] = [];
+  // git grep over apps and packages: 0.7 to 2.1 s alone, 2.6 s loaded, 8.1 s at worst; 2x.
+  beforeAll(() => {
+    found = filesCreatingAWorkspace();
+  }, 20_000);
+
   it("has exactly the creation sites this guard knows about", () => {
     expect(
-      filesCreatingAWorkspace(),
+      found,
       "A new workspace.create( appeared. A workspace with no Files " +
         "vocabulary silently produces no tags ever, so route the new path " +
         "through workspaceRepository.seedCuratedVocabulary and add it here.",
@@ -85,6 +99,6 @@ describe("workspace creation seeds the Files vocabulary", () => {
 
   it("is still watching a repository that creates workspaces", () => {
     // A guard whose pattern has rotted passes by finding nothing.
-    expect(filesCreatingAWorkspace().length).toBeGreaterThan(0);
+    expect(found.length).toBeGreaterThan(0);
   });
 });
