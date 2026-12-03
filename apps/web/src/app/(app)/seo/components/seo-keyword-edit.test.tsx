@@ -78,6 +78,8 @@ vi.mock("@/lib/auth/auth.client", () => ({
 }));
 const clients: QueryClient[] = [];
 afterEach(() => {
+  // Unmount before the client and the fetch stub go: a mounted query refetches on clear, through the real fetch.
+  cleanup();
   viewer.userId = "owner";
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
