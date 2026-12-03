@@ -106,6 +106,8 @@ export default function ForgotPasswordForm({
         form={form}
         onSubmit={handleSubmit}
         onFocus={activateCaptcha}
+        onPointerEnter={activateCaptcha}
+        onPointerDown={activateCaptcha}
         onChange={activateCaptcha}
       >
         <FormFields

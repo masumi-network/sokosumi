@@ -6,7 +6,7 @@ import { joinCoreApiPath } from "@/lib/clients/utils/core-api-base-url.shared";
 
 import { CORE_AUTH_REQUEST_TIMEOUT_MS } from "./core-auth-timeout";
 
-const CORE_SOCIAL_PROVIDERS_PATH = "/auth/social-providers";
+export const CORE_SOCIAL_PROVIDERS_PATH = "/auth/social-providers";
 
 export interface CoreSocialProviders {
   twitter: boolean;
@@ -27,7 +27,7 @@ export class CoreSocialProvidersFetchError extends Error {
   }
 }
 
-function isHangingPromiseRejection(error: unknown): boolean {
+export function isHangingPromiseRejection(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -129,8 +129,24 @@ describe("EmailStep", () => {
     });
     expect(activateCaptchaMock).not.toHaveBeenCalled();
 
-    await user.click(screen.getByLabelText("label"));
-
+    await user.tab();
+    expect(screen.getByLabelText("label")).toHaveFocus();
     expect(activateCaptchaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("warms up deferred captcha on pointer enter or pointer down before click", () => {
+    renderStep();
+
+    const submitButton = screen.getByRole("button", {
+      name: "continueWithEmail",
+    });
+    const form = submitButton.closest("form");
+    if (!form) throw new Error("Missing EmailStep form");
+
+    fireEvent.pointerEnter(form);
+    expect(activateCaptchaMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(submitButton);
+    expect(activateCaptchaMock).toHaveBeenCalledTimes(2);
   });
 });

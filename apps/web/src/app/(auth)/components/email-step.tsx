@@ -305,6 +305,8 @@ export function EmailStep({
       onSubmit={handleSubmit}
       disabled={disabled || followingState === "navigating"}
       onFocus={activateCaptcha}
+      onPointerEnter={activateCaptcha}
+      onPointerDown={activateCaptcha}
       onChange={() => {
         activateCaptcha();
         pending.current?.abort();

@@ -350,4 +350,50 @@ describe("useAuthCaptcha", () => {
       expect(submitAction).toHaveBeenCalledExactlyOnceWith(verifiedOptions),
     );
   });
+
+  it("gives a cold-mounted Turnstile widget a longer wait budget so slow script loads do not false-fail", async () => {
+    vi.useFakeTimers();
+    render(<Consumer deferMount />);
+
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    // Past the 8s warm-mount timeout, a cold mount must still be waiting for
+    // the script download + invisible solve instead of showing a load error.
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(track).not.toHaveBeenCalledWith("Security Check", {
+      entry: "signin",
+      step: "load_error",
+    });
+
+    await act(async () => {
+      screen.getByText("Solve challenge").click();
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(submitAction).toHaveBeenCalledExactlyOnceWith(verifiedOptions);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reports a load error if a cold-mounted Turnstile widget still has no token after 16 seconds", async () => {
+    vi.useFakeTimers();
+    render(<Consumer deferMount />);
+
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    expect(screen.getByRole("alert")).toHaveTextContent("error");
+    expect(track).toHaveBeenCalledWith("Security Check", {
+      entry: "signin",
+      step: "load_error",
+    });
+    expect(result).toHaveBeenCalledWith(null);
+    expect(submitAction).not.toHaveBeenCalled();
+  });
 });

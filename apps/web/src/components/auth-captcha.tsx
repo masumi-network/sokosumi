@@ -60,6 +60,10 @@ const ANALYTICS_EVENT = "Security Check";
 // Long enough for a slow interactive solve, short enough that a blocked
 // script does not read as a hang.
 const TOKEN_WAIT_MS = 8_000;
+// A deferred widget mounted for the first time inside submit (e.g. Safari
+// autofill followed by a direct click) also needs time to fetch Turnstile's
+// script and initialize before solving.
+const COLD_MOUNT_TOKEN_WAIT_MS = 16_000;
 
 async function waitForCaptchaToken(
   getWidget: () => TurnstileInstance | null,
@@ -107,8 +111,10 @@ export function useAuthCaptcha(
   // hidden widget takes no room in the caller's layout.
   const [shown, setShown] = useState(false);
   const [mounted, setMounted] = useState(!deferMount);
+  const mountedRef = useRef(!deferMount);
 
   const activate = useCallback(() => {
+    mountedRef.current = true;
     setMounted(true);
   }, []);
 
@@ -152,11 +158,13 @@ export function useAuthCaptcha(
         setAlert("load");
         return null;
       }
+      const wasMounted = mountedRef.current;
+      mountedRef.current = true;
       setMounted(true);
       setAlert(null);
       const token = await waitForCaptchaToken(
         () => widgetRef.current,
-        TOKEN_WAIT_MS,
+        wasMounted ? TOKEN_WAIT_MS : COLD_MOUNT_TOKEN_WAIT_MS,
       );
       if (loadFailed.current) {
         setAlert("load");

@@ -3,6 +3,7 @@
 import {
   type FocusEventHandler,
   type FormEventHandler,
+  type PointerEventHandler,
   type ReactNode,
   type Ref,
   useRef,
@@ -17,6 +18,8 @@ interface BaseFormProps<T extends FieldValues> {
   children: ReactNode;
   onChange?: FormEventHandler<HTMLFormElement>;
   onFocus?: FocusEventHandler<HTMLFormElement>;
+  onPointerEnter?: PointerEventHandler<HTMLFormElement>;
+  onPointerDown?: PointerEventHandler<HTMLFormElement>;
   formRef?: Ref<HTMLFormElement>;
   disabled?: boolean;
 }
@@ -27,6 +30,8 @@ export function BaseForm<T extends FieldValues>({
   children,
   onChange,
   onFocus,
+  onPointerEnter,
+  onPointerDown,
   formRef,
   disabled = false,
 }: BaseFormProps<T>) {
@@ -54,6 +59,8 @@ export function BaseForm<T extends FieldValues>({
         }}
         onChange={onChange}
         onFocus={onFocus}
+        onPointerEnter={onPointerEnter}
+        onPointerDown={onPointerDown}
       >
         <fieldset
           disabled={isSubmitting || disabled}
