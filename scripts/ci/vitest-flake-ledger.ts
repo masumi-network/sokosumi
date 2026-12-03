@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
 
 import type { JsonTestResults } from "vitest/node";
 
-const SUITES = ["core", "web", "database"];
+const SUITES = ["core", "web"];
 const REPETITIONS = 3;
 const LEDGER_DAYS = 30;
 

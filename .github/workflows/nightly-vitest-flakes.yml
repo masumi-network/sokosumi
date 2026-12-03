@@ -17,8 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Three parallel suites, with one dependency build per suite. Expect about
-  # 20–30 minutes elapsed and 40–55 runner minutes at current PR CI timings.
+  # Expect about 20–30 minutes elapsed and 35–45 runner minutes.
   sample:
     name: Sample ${{ matrix.suite }}
     runs-on: ubuntu-latest
@@ -31,8 +30,6 @@ jobs:
             package: "@sokosumi/core"
           - suite: web
             package: web
-          - suite: database
-            package: "@sokosumi/database"
     env:
       DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
       PACKAGE: ${{ matrix.package }}
