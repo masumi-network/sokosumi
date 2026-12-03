@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isIP } from "node:net";
 import { isAbsolute } from "node:path";
@@ -37,7 +38,15 @@ function checkEnvironment(env: Env) {
     if (snapshot !== undefined && snapshot !== path) throw new Error();
     if (path === undefined) return getCACertificates("bundled");
     if (!isAbsolute(path) || !statSync(path).isFile()) throw new Error();
-    return readFileSync(path);
+    // Prisma reads one PEM certificate, while node-pg accepts a bundle.
+    const pem = readFileSync(path, "utf8").trim();
+    if (
+      !/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----$/.test(
+        pem,
+      )
+    )
+      throw new Error();
+    return new X509Certificate(pem).toString();
   } catch {
     return refuse("Invalid PostgreSQL CA file.");
   }
@@ -48,7 +57,7 @@ function parseUrl(input: string | undefined) {
     // WHATWG URL otherwise silently removes dot segments, tabs and newlines.
     if (
       !input ||
-      /[\s\\#\u0000-\u001f\u007f]/u.test(input) ||
+      /[\s\\#\p{Cc}]/u.test(input) ||
       !/^postgres(?:ql)?:\/\/[^@/?]+@[^@/?]+\/[^/?]+(?:\?[^#]*)?$/i.test(input)
     )
       throw new Error();
@@ -62,9 +71,7 @@ function parseUrl(input: string | undefined) {
       !password ||
       !database ||
       database.includes("/") ||
-      [user, password, database].some((value) =>
-        /[\u0000-\u001f\u007f]/u.test(value),
-      ) ||
+      [user, password, database].some((value) => /\p{Cc}/u.test(value)) ||
       host.includes("%") ||
       !(
         host.startsWith("[") ||
@@ -90,7 +97,7 @@ function parseUrl(input: string | undefined) {
       throw new Error();
     url.port ||= "5432";
     const credentials = { user, password, database };
-    return { url, host, credentials, mode, channelBinding: binding };
+    return { url, host, credentials, mode, channelBinding: binding } as const;
   } catch {
     return refuse("Invalid PostgreSQL destination or URL option.");
   }

@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates } from "node:tls";
-import { afterEach, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { digest } from "./catalog.js";
 import { admitDestination, rehearsalDestination } from "./destination.js";
 
@@ -19,6 +21,17 @@ const preview = {
 };
 
 const host = "ep-test.example.neon.tech";
+// Mirrors childEnvironment/runDeployChild in 18-1a. Replace with the real import once #8967 is on main.
+type DeployChildRole = "shared" | "mainnet" | "preprod";
+type DeployChildDestination =
+  | {
+      transport: "tls";
+      role: DeployChildRole;
+      prismaUrl: string;
+      channelBinding?: "require";
+    }
+  | { transport: "loopback"; role: DeployChildRole };
+
 function deploy(target = direct, settings: NodeJS.ProcessEnv = {}) {
   return admitDestination("deploy", "shared", {
     ...names,
@@ -44,14 +57,9 @@ it("One canonical direct destination feeds both drivers", () => {
   const dest = deploy(target, {
     VERCEL_ENV: "preview",
     DATABASE_URL: target.replace("EP-TEST", "ep-test-pooler"),
-  });
+  }) satisfies DeployChildDestination;
   expect(dest.channelBinding).toBe("require");
-  expectTypeOf(dest.channelBinding).toEqualTypeOf<"require" | undefined>();
   if (dest.transport !== "tls") throw new Error("TLS required");
-  expectTypeOf(dest).toMatchTypeOf<{
-    prismaUrl: string;
-    role: "shared" | "preprod" | "mainnet";
-  }>();
   expect(dest.pgConfig).toEqual({
     user: "ow@ner",
     password: "p/ass",
@@ -122,6 +130,9 @@ it.each([
   ["multiple path segments", direct + "/../other"],
   ["escaped slash in database", direct + "%2fother"],
   ["invalid encoding", direct + "%00"],
+  ["C1 in user", direct.replace("ow%40ner", "ow%C2%80ner")],
+  ["C1 in password", direct.replace("p%2Fass", "p%C2%9Fass")],
+  ["C1 in database", direct + "\u0085"],
   ["ambiguous numeric address", "postgresql://owner:fixture@127.1/db"],
   ["fragment", direct + "#"],
   ["unsupported scheme", direct.replace("postgresql:", "http:")],
@@ -177,6 +188,23 @@ it("uses the deploy child's source for the CA file", () => {
   ).toThrow(/^Invalid PostgreSQL CA file\.$/);
 });
 
+it("requires a single PEM certificate in the CA file", ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), "placement-ca-"));
+  onTestFinished(() => rmSync(dir, { recursive: true }));
+  const path = join(dir, "ca.pem");
+  vi.stubEnv("NETWORK_DEPLOY_CA_FILE", path);
+  const [first, second] = getCACertificates("bundled");
+  for (const invalid of [
+    "",
+    "not a PEM",
+    first + "\n" + second,
+    "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
+  ]) {
+    writeFileSync(path, invalid);
+    expect(() => deploy()).toThrow(/^Invalid PostgreSQL CA file\.$/);
+  }
+});
+
 it.each([
   ["deploy", "DATABASE_URL_UNPOOLED"],
   ["reset", "PREPROD_RESET_URL"],
@@ -208,6 +236,22 @@ it("requires approval for plaintext deploy on loopback", () => {
   expect(() =>
     deploy("postgresql://owner:fixture@localhost/db?sslmode=disable"),
   ).toThrow(/^Plaintext requires an approved loopback listener\.$/);
+});
+
+it("uses TLS for a loopback rehearsal requesting channel binding without sslmode", () => {
+  const target =
+    "postgresql://owner:fixture@localhost/db?channel_binding=require";
+  expect(
+    admitDestination(
+      "rehearsal",
+      "preprod",
+      { ...names, NETWORK_REHEARSAL_URL: target },
+      ["localhost"],
+    ),
+  ).toMatchObject({
+    transport: "tls",
+    pgConfig: { enableChannelBinding: true },
+  });
 });
 
 it("reset and rehearsal use only their own approved listener", () => {
