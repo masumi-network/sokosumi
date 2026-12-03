@@ -115,7 +115,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // Done with the form: a reload does not open it again.
       assert.ok(!new URL(page.url()).searchParams.has("block"));
       await page
-        .getByTestId("calendar-entry")
+        // A phone lists Agenda rows; wider screens draw blocks on the grid.
+        .getByTestId(
+          size === "phone" ? "calendar-agenda-row" : "calendar-entry",
+        )
         .filter({ hasText: TASK_NAME })
         .first()
         .click();
