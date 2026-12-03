@@ -11187,7 +11187,20 @@
       "formatting": "Formatting",
       "source": "Source",
       "titleLabel": "Document title",
-      "renameFailed": "Could not rename"
+      "renameFailed": "Could not rename",
+      "makeTasks": {
+        "button": "{count, plural, one {Make # Task} other {Make # Tasks}}",
+        "title": "Make Tasks from this document",
+        "description": "Each open to-do becomes a Draft Task. Its line in the document gets a link to the Task.",
+        "source": "From the document",
+        "taskLink": "Task",
+        "cancel": "Cancel",
+        "create": "{count, plural, one {Create # Draft Task} other {Create # Draft Tasks}}",
+        "creating": "Creating {done} of {count}…",
+        "created": "{count, plural, one {# Draft Task created} other {# Draft Tasks created}}",
+        "openTasks": "Open tasks",
+        "failed": "{count, plural, =0 {Could not create the Tasks. Try again.} one {Created # Task, then stopped. Try again for the rest.} other {Created # Tasks, then stopped. Try again for the rest.}}"
+      }
     },
     "Drive": {
       "breadcrumbNavLabel": "Files folder navigation",

@@ -11187,7 +11187,20 @@
       "formatting": "Formatierung",
       "source": "Quelltext",
       "titleLabel": "Dokumenttitel",
-      "renameFailed": "Umbenennen fehlgeschlagen"
+      "renameFailed": "Umbenennen fehlgeschlagen",
+      "makeTasks": {
+        "button": "{count, plural, one {# Aufgabe erstellen} other {# Aufgaben erstellen}}",
+        "title": "Aufgaben aus diesem Dokument erstellen",
+        "description": "Jedes offene To-do wird zu einer Aufgabe im Entwurf. Seine Zeile im Dokument erhält einen Link zur Aufgabe.",
+        "source": "Aus dem Dokument",
+        "taskLink": "Aufgabe",
+        "cancel": "Abbrechen",
+        "create": "{count, plural, one {# Entwurf erstellen} other {# Entwürfe erstellen}}",
+        "creating": "{done} von {count} wird erstellt…",
+        "created": "{count, plural, one {# Entwurf erstellt} other {# Entwürfe erstellt}}",
+        "openTasks": "Aufgaben öffnen",
+        "failed": "{count, plural, =0 {Die Aufgaben konnten nicht erstellt werden. Versuche es erneut.} one {# Aufgabe erstellt, dann abgebrochen. Versuche es für den Rest erneut.} other {# Aufgaben erstellt, dann abgebrochen. Versuche es für den Rest erneut.}}"
+      }
     },
     "Drive": {
       "breadcrumbNavLabel": "Dateien-Ordner-Navigation",

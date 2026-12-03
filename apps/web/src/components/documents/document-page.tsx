@@ -15,6 +15,7 @@ import {
   Link2,
   List,
   ListChecks,
+  ListTodo,
   ListTree,
   MoreHorizontal,
   Quote,
@@ -42,11 +43,17 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
+import {
+  type DocumentTodo,
+  linkTodo,
+  openTodos,
+} from "@/lib/documents/document-todos";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
 import { documentOutline } from "./document-outline";
+import { MakeTasksDialog } from "./make-tasks-dialog";
 
 const AUTOSAVE_MS = 800;
 const LARGE_FILE_CHARS = 400_000;
@@ -131,6 +138,8 @@ export function DocumentPage(props: Props) {
     setConflictState(v);
   };
   const [share, setShare] = useState(false);
+  // The open to-dos when Make Tasks was opened; null while closed.
+  const [makeTasks, setMakeTasks] = useState<DocumentTodo[] | null>(null);
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
   );
@@ -302,6 +311,29 @@ export function DocumentPage(props: Props) {
   }
 
   const headings = useMemo(() => documentOutline(text), [text]);
+  const todos = useMemo(() => openTodos(text), [text]);
+
+  /** Links a to-do's line to its new Task, wherever the line is now. */
+  const linkCreatedTask = useCallback(
+    (todo: DocumentTodo, label: string, href: string) => {
+      const view = editor.current?.view;
+      if (!view) return;
+      const now = openTodos(view.state.sliceDoc()).filter(
+        (x) => x.text === todo.text,
+      );
+      const at = now.find((x) => x.line === todo.line) ?? now[0];
+      if (!at) return;
+      const line = view.state.doc.line(at.line);
+      view.dispatch({
+        changes: {
+          from: line.from,
+          to: line.to,
+          insert: linkTodo(line.text, label, href),
+        },
+      });
+    },
+    [],
+  );
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
   const label = {
     saved: t("saved"),
@@ -488,6 +520,18 @@ export function DocumentPage(props: Props) {
               <ListTree className="size-4" />
               {t("outline")}
             </Button>
+            {editorReady && todos.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 text-muted-foreground"
+                onClick={() => setMakeTasks(todos)}
+              >
+                <ListTodo className="size-4" />
+                {t("makeTasks.button", { count: todos.length })}
+              </Button>
+            ) : null}
           </div>
         </div>
       )}
@@ -571,6 +615,17 @@ export function DocumentPage(props: Props) {
         <span>{t("words", { count: words })}</span>
         <span className="hidden sm:inline">{t("hint")}</span>
       </footer>
+
+      {makeTasks ? (
+        <MakeTasksDialog
+          open
+          onOpenChange={(o) => !o && setMakeTasks(null)}
+          todos={makeTasks}
+          documentId={props.id}
+          documentName={title || props.name}
+          onCreated={linkCreatedTask}
+        />
+      ) : null}
 
       <DriveShareDialog
         store={store}
