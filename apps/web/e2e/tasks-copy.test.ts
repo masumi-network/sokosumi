@@ -103,8 +103,12 @@ for (const { name: size, ...viewport } of PROJECTS) {
         await page
           .getByRole("heading", { level: 1, name: "Archived tasks" })
           .waitFor();
-        if (await restore.isVisible({ timeout: 5_000 }).catch(() => false))
-          break;
+        // isVisible() does not wait; waitFor() does, for up to 10 s a load.
+        const listed = await restore.waitFor({ timeout: 10_000 }).then(
+          () => true,
+          () => false,
+        );
+        if (listed) break;
       }
       await restore.click();
       await page.getByText(`${TASK} is back on the board as a draft`).waitFor();
