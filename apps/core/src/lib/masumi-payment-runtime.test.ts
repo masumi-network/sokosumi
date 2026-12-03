@@ -21,7 +21,7 @@ afterEach(() => {
 
 it.each([
   ["production", "production", undefined, true, true, true, true],
-  ["production", undefined, undefined, true, true, true, true],
+  ["production", undefined, undefined, false, true, true, true],
   ["development", "production", undefined, false, false, true, true],
   ["production", "preview", undefined, false, true, false, true],
   ["production", "production", "false", false, true, true, false],
@@ -81,7 +81,7 @@ it("logs once per process across repeated calls and module loads", async () => {
   expect(coreLogEvents()[0].operation).toBe("masumi_payment_runtime");
 });
 
-it("logs a Mainnet refusal only when CI is the sole non-production signal", async () => {
+it("keeps the existing CI refusal diagnostic for production-like settings", async () => {
   const operation = "masumi_mainnet_payment_refused";
   const message = "Mainnet payment writes require production";
   const ciValues = [undefined, "", "0", "false", "true", "ci-sentinel"];
@@ -111,7 +111,7 @@ it("logs a Mainnet refusal only when CI is the sole non-production signal", asyn
         const admit = () => requireMasumiPaymentWrites({ network: "mainnet" });
         if (
           node === "production" &&
-          (platform === undefined || platform === "production") &&
+          platform === "production" &&
           ci === undefined
         ) {
           expect(admit).not.toThrow();

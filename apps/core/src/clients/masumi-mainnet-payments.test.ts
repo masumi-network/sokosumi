@@ -80,6 +80,7 @@ afterEach(() => {
 it.each([
   ["Vercel Preview", "production", "preview", undefined],
   ["Vercel Development", "production", "development", undefined],
+  ["standalone Core", "production", undefined, undefined],
   ["local development", "development", undefined, undefined],
   ["default local runtime", undefined, undefined, undefined],
   ["staging", "staging", undefined, undefined],
@@ -186,6 +187,7 @@ it("accounts for each SDK payment method and each fresh readiness method", async
 
 it.each([
   ["mainnet", "production", "production"],
+  ["preprod", "production", "production"],
   ["preprod", "production", undefined],
   ["mainnet", "development", undefined],
   ["preprod", "development", undefined],
@@ -204,7 +206,9 @@ it.each([
       first === "mainnet" ? "preprod" : "mainnet",
     ] as const) {
       const { payment } = masumiClients(network);
-      const allowed = mode === "production" || network === "preprod";
+      const allowed =
+        (mode === "production" && vercel === "production") ||
+        network === "preprod";
       for (const name of paymentWrites)
         expect(payment[name] === sdkWrite).toBe(allowed);
       expect(payment.beginX402Readiness().payX402 === sdkWrite).toBe(allowed);

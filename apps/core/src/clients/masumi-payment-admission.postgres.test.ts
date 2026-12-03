@@ -89,6 +89,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(http.requests).toEqual([]);
 
         vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("VERCEL_ENV", "production");
         const resumed = await processTaskPaymentClaim(scope, claim.id);
         expect(resumed).toEqual({
           status: "purchased",
