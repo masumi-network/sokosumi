@@ -243,65 +243,110 @@ export async function linkNetworkCheckGate(
   table: (typeof linkTables)[number],
   parent: "taskEvent" | "soko_bot_delegation",
 ): Promise<Check> {
+  // Bound by exact schema name to the tables' row types; every later read
+  // returns the row type it used. `valid` is the CHECK's identity; `safe` is
+  // what makes evaluating it run built-in code only: built-in column types, a
+  // deterministic collation, and no operator, function or type of ours behind
+  // the CHECK.
   const { rows } = await db.query<{
     network: string;
-    found: boolean;
+    rowType: string | null;
+    parentType: string | null;
     definitions: string[];
     expressions: string[];
+    valid: boolean;
+    safe: boolean | null;
   }>(
     `
-    SELECT n.network, t.oid IS NOT NULL AS found,
-      coalesce(array_agg(pg_catalog.pg_get_constraintdef(c.oid, true) ORDER BY c.conname)
-        FILTER (WHERE c.oid IS NOT NULL), '{}') AS definitions,
-      coalesce(array_agg(pg_catalog.pg_get_expr(c.conbin, c.conrelid) ORDER BY c.conname)
-        FILTER (WHERE c.oid IS NOT NULL), '{}') AS expressions
+    SELECT n.network, t.reltype::text AS "rowType",
+      (SELECT p.reltype::text FROM pg_catalog.pg_class p
+        JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+        WHERE pn.nspname = 'shared' AND p.relname = $2 AND p.relkind = 'r') AS "parentType",
+      checks.definitions, checks.expressions, checks.valid,
+      a.atttypid = 'pg_catalog.text'::pg_catalog.regtype AND coll.collisdeterministic
+        AND NOT checks.foreign_code AND NOT EXISTS (
+          SELECT FROM pg_catalog.pg_attribute x JOIN pg_catalog.pg_type y ON y.oid = x.atttypid
+          WHERE x.attrelid = t.oid AND x.attnum > 0 AND NOT x.attisdropped
+            AND y.typnamespace <> 'pg_catalog'::pg_catalog.regnamespace) AS safe
     FROM unnest(ARRAY['mainnet', 'preprod']) AS n(network)
+    LEFT JOIN pg_catalog.pg_namespace ns ON ns.nspname = n.network
     LEFT JOIN pg_catalog.pg_class t ON t.relname = $1 AND t.relkind = 'r'
-      AND t.relnamespace = to_regnamespace(n.network)
-    LEFT JOIN pg_catalog.pg_constraint c ON c.conrelid = t.oid AND c.contype = 'c'
-    GROUP BY n.network, t.oid
+      AND t.relnamespace = ns.oid
+    LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attname = 'network'
+      AND NOT a.attisdropped
+    LEFT JOIN pg_catalog.pg_collation coll ON coll.oid = a.attcollation
+    CROSS JOIN LATERAL (
+      SELECT coalesce(array_agg(pg_catalog.pg_get_constraintdef(c.oid, true) ORDER BY c.conname), '{}') AS definitions,
+        coalesce(array_agg(pg_catalog.pg_get_expr(c.conbin, c.conrelid) ORDER BY c.conname), '{}') AS expressions,
+        coalesce(bool_and(c.conname = $1 || '_network_check' AND c.convalidated
+          AND coalesce((to_jsonb(c)->>'conenforced')::boolean, true)), false) AS valid,
+        coalesce(bool_or(EXISTS (SELECT FROM pg_catalog.pg_depend d
+          WHERE d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass AND d.objid = c.oid
+            AND NOT (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+              AND d.refobjid = t.oid))), false) AS foreign_code
+      FROM pg_catalog.pg_constraint c WHERE c.conrelid = t.oid AND c.contype = 'c'
+    ) checks
     ORDER BY n.network
   `,
-    [table],
+    [table, parent],
   );
   // Every tag a link could carry: the Networks' names and every shared parent's tag.
-  const {
-    rows: [{ tags }],
-  } = await db.query<{ tags: string[] }>(`
-    SELECT array_agg(DISTINCT tag) AS tags FROM (
-      SELECT unnest(ARRAY['mainnet', 'preprod']) AS tag
-      UNION SELECT network FROM ${qualified("shared", parent)} WHERE network IS NOT NULL
-    ) AS candidates
+  const { rows: parents } = await db.query<{ type: string; tags: string[] }>(`
+    SELECT pg_catalog.pg_typeof(p)::oid::text AS type,
+      coalesce(array_agg(DISTINCT p.network) FILTER (WHERE p.network IS NOT NULL), '{}') AS tags
+    FROM (SELECT 1) one LEFT JOIN ONLY ${qualified("shared", parent)} p ON true
+    GROUP BY 1
   `);
-  const accepted = new Map<string, Set<string>>();
-  for (const { network, found, expressions } of rows) {
-    if (!found) continue;
+  const parentBound =
+    parents.length === 1 && parents[0].type === rows[0].parentType;
+  const tags = [
+    ...new Set(["mainnet", "preprod", ...(parents[0]?.tags ?? [])]),
+  ];
+  let wrongTags = 0;
+  for (const { network, rowType, expressions, safe } of rows) {
+    if (!rowType) continue;
+    if (!parentBound || !safe) {
+      wrongTags++;
+      continue;
+    }
     // A CHECK refuses only a false result; no CHECK accepts every tag. Each
     // tag is the table's own row type, so the column's type and collation
     // decide equality as they do for a write: a nondeterministic collation
     // can widen a CHECK whose text is unchanged.
-    const { rows: tagRows } = await db.query<{ tag: string }>(
-      `SELECT tag FROM unnest($1::text[]) AS candidates(tag),
+    const { rows: tagRows } = await db.query<{
+      tag: string;
+      type: string;
+      accepted: boolean;
+    }>(
+      `SELECT tag, pg_catalog.pg_typeof(link)::oid::text AS type,
+         (${expressions.map((expression) => `(${expression}) IS NOT FALSE`).join(" AND ") || "true"}) AS accepted
+       FROM unnest($1::text[]) AS candidates(tag),
          jsonb_populate_record(NULL::${qualified(network, table)},
-           jsonb_build_object('network', tag)) AS row
-       WHERE ${expressions.map((expression) => `(${expression}) IS NOT FALSE`).join(" AND ") || "true"}`,
+           jsonb_build_object('network', tag)) AS link`,
       [tags],
     );
-    accepted.set(network, new Set(tagRows.map((row) => row.tag)));
+    // Exactly its own tag: an empty set, a second tag or a row of another
+    // table's type is as wrong as a tag both Networks accept.
+    const accepted = tagRows
+      .filter((row) => row.accepted)
+      .map(({ tag }) => tag);
+    if (
+      tagRows.some(({ type }) => type !== rowType) ||
+      JSON.stringify(accepted) !== JSON.stringify([network])
+    )
+      wrongTags++;
   }
-  const [mainnet, preprod] = [accepted.get("mainnet"), accepted.get("preprod")];
+  const found = rows.filter(({ rowType }) => rowType);
   const counts = {
-    missing_tables: rows.filter(({ found }) => !found).length,
-    wrong_checks: rows.filter(
-      ({ network, found, definitions }) =>
-        found &&
+    missing_tables: rows.length - found.length + Number(!parentBound),
+    wrong_checks: found.filter(
+      ({ network, definitions }) =>
         JSON.stringify(definitions) !==
-          JSON.stringify([linkNetworkCheck(network)]),
+        JSON.stringify([linkNetworkCheck(network)]),
     ).length,
-    shared_tags:
-      mainnet && preprod
-        ? [...mainnet].filter((tag) => preprod.has(tag)).length
-        : 0,
+    invalid_checks: found.filter(({ valid }) => !valid).length,
+    unsafe_checks: found.filter(({ safe }) => !safe).length,
+    wrong_tags: wrongTags,
   };
   return {
     name: `Each Network's ${table} CHECK accepts only its own tag`,

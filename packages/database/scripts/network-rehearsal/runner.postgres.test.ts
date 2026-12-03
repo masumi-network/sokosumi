@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,11 +20,12 @@ import {
 } from "./catalog.js";
 import {
   applicationRoles,
+  linkNetworkCheckGate,
   orphanGate,
   summarizeTable,
   writeSmoke,
 } from "./checks.js";
-import { crossingKeys, move } from "./move.js";
+import { crossingKeys, move, recordTiming } from "./move.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
 
@@ -169,7 +170,11 @@ describe.skipIf(!databaseUrl)(
     // Only the seeded template is shared. Release each case's clones while
     // its cleanup hook owns them, including when an assertion fails.
     afterEach(() =>
-      dropDatabases([...databases].filter((db) => db !== template)),
+      dropDatabases(
+        [...databases].filter(
+          (db) => db !== template && !db.startsWith(`${prefix}_moved_`),
+        ),
+      ),
     );
 
     afterAll(async () => {
@@ -406,12 +411,12 @@ describe.skipIf(!databaseUrl)(
         "wrong_literal",
         `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check,
           ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet')`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0, wrong_tags = 1/,
       ],
       [
         "missing_check",
         "ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0, wrong_tags = 1/,
       ],
       [
         "widening_collation",
@@ -422,7 +427,7 @@ describe.skipIf(!databaseUrl)(
          ALTER TABLE mainnet.task_event_charge
            DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
            ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, shared_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, invalid_checks = 0, unsafe_checks = 1, wrong_tags = 1/,
       ],
       [
         "preprod_link",
@@ -467,12 +472,12 @@ describe.skipIf(!databaseUrl)(
         "job_wrong_literal",
         `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
           ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0, wrong_tags = 1/,
       ],
       [
         "job_missing_check",
         "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0, wrong_tags = 1/,
       ],
       [
         "nonempty_job_clone",
@@ -966,6 +971,136 @@ describe.skipIf(!databaseUrl)(
         ]);
       },
       15_000,
+    );
+
+    // The split database as CI builds it for this file: moved, with no record.
+    // Every case is one transaction on it that is never committed.
+    describe.each([
+      [
+        "task_event_charge",
+        "taskEvent",
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
+           VALUES ('fault', now(), 'none', 'testnet')`,
+      ],
+      [
+        "soko_bot_delegation_job",
+        "soko_bot_delegation",
+        `INSERT INTO shared.soko_bot_delegation(id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+           VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'fault',
+             (enum_range(NULL::shared."SokoBotDelegationKind"))[1], 'fault', 'testnet')`,
+      ],
+    ] as const)(
+      "Both link CHECKs accept precisely one own tag: %s",
+      (link, parent, parentRow) => {
+        const moved = `${prefix}_moved_${link}`;
+        beforeAll(async () => {
+          await copy(moved);
+          await withDatabase(moved, async (db) => {
+            await db.query("SET search_path = pg_catalog");
+            await move(db, recordTiming([]), "move", () => {}, randomUUID());
+          });
+        }, 60_000);
+        const check = `${link}_network_check`;
+        const replace = (network: string, definition: string) =>
+          `ALTER TABLE ${network}.${link} DROP CONSTRAINT ${check},
+             ADD CONSTRAINT ${check} CHECK (${definition})`;
+        const dropKeys = `DO $$ DECLARE k record; BEGIN
+          FOR k IN SELECT conname FROM pg_catalog.pg_constraint
+            WHERE conrelid = 'mainnet.${link}'::regclass AND contype = 'f' LOOP
+            EXECUTE format('ALTER TABLE mainnet.${link} DROP CONSTRAINT %I', k.conname);
+          END LOOP; END $$`;
+        const thirdTag = `SET LOCAL session_replication_role = replica;
+          ALTER TABLE shared.${quote(parent)} DROP CONSTRAINT ${quote(`${parent}_network_check`)};
+          ${parentRow}`;
+
+        it.for([
+          ["each accepts its own tag only", "", [0, 0, 0, 0, 0]],
+          [
+            "an absent CHECK",
+            `ALTER TABLE mainnet.${link} DROP CONSTRAINT ${check}`,
+            [0, 1, 1, 0, 1],
+          ],
+          [
+            "an extra CHECK",
+            `ALTER TABLE mainnet.${link} ADD CONSTRAINT extra CHECK (network <> 'none')`,
+            [0, 1, 1, 0, 0],
+          ],
+          [
+            "a CHECK that is NOT VALID",
+            `${replace("preprod", "network = 'preprod'")} NOT VALID`,
+            [0, 1, 1, 0, 0],
+          ],
+          [
+            "a CHECK that is NOT ENFORCED",
+            `${replace("preprod", "network = 'preprod'")} NOT ENFORCED`,
+            [0, 1, 1, 0, 0],
+          ],
+          [
+            // Enforcement alone: PostgreSQL's own DDL also clears validation.
+            "a validated CHECK the catalog marks NOT ENFORCED",
+            `UPDATE pg_catalog.pg_constraint SET conenforced = false
+               WHERE conrelid = 'preprod.${link}'::regclass AND contype = 'c'`,
+            [0, 1, 1, 0, 0],
+          ],
+          [
+            "two CHECKs that accept no tag",
+            `${replace("mainnet", "network = 'none'")}; ${replace("preprod", "network = 'none'")}`,
+            [0, 2, 0, 0, 2],
+          ],
+          [
+            "a tag both accept",
+            replace("preprod", "network IN ('mainnet', 'preprod')"),
+            [0, 1, 0, 0, 1],
+          ],
+          [
+            "a wider CHECK while no parent carries a third tag",
+            replace("mainnet", "network <> 'preprod'"),
+            [0, 1, 0, 0, 0],
+          ],
+          [
+            "a wider CHECK that accepts a parent's third tag",
+            `${thirdTag}; ${replace("mainnet", "network <> 'preprod'")}`,
+            [0, 1, 0, 0, 1],
+          ],
+          [
+            "a nondeterministic collation",
+            `CREATE COLLATION shared.fault_same (provider = icu, locale = 'und',
+               deterministic = false, rules = '&m=p=n=r=a &e=i=o &t=d');
+             ${dropKeys};
+             ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
+            [0, 0, 0, 1, 1],
+          ],
+          [
+            "a changed column type",
+            `${dropKeys}; ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE varchar`,
+            [0, 1, 0, 1, 1],
+          ],
+          [
+            // Evaluating this CHECK would raise: it must be refused unevaluated.
+            "a changed operator",
+            `CREATE FUNCTION shared.fault_equal(text, text) RETURNS boolean LANGUAGE plpgsql
+               AS $$ BEGIN RAISE EXCEPTION 'evaluated'; END $$;
+             CREATE OPERATOR shared.= (LEFTARG = text, RIGHTARG = text, FUNCTION = shared.fault_equal);
+             ${replace("mainnet", "network OPERATOR(shared.=) 'mainnet'")}`,
+            [0, 1, 0, 1, 1],
+          ],
+        ] as const)("%s", async ([name, fault, counts], { skip }) => {
+          await withDatabase(moved, async (db) => {
+            const {
+              rows: [{ server_version_num: version }],
+            } = await db.query("SHOW server_version_num");
+            // PostgreSQL 17 has no unenforced CHECK to refuse.
+            skip(name.endsWith("NOT ENFORCED") && Number(version) < 180000);
+            // Read only from here: the gate may neither write nor take a sequence value.
+            await db.query(`BEGIN; ${fault}; SET TRANSACTION READ ONLY`);
+            const [missing, wrong, invalid, unsafe, tags] = counts;
+            expect(await linkNetworkCheckGate(db, link, parent)).toMatchObject({
+              pass: counts.every((count) => count === 0),
+              detail: `Expected zero. missing_tables = ${missing}, wrong_checks = ${wrong}, invalid_checks = ${invalid}, unsafe_checks = ${unsafe}, wrong_tags = ${tags}`,
+            });
+          });
+        });
+      },
     );
   },
 );
