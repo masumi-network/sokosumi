@@ -1,6 +1,13 @@
 import type { SeoAuditSummary } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +40,11 @@ vi.mock("@/lib/auth/auth.client", () => ({
       user: { id: "owner" },
     },
   }),
+}));
+
+const workspaceChunk = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("./seo-workspace-entry", () => ({
+  loadSeoWorkspace: workspaceChunk.load,
 }));
 
 const AUDIT: SeoAuditSummary = {
@@ -125,6 +137,22 @@ describe("SEO audit list", () => {
       expect(rows.queryByRole("button")).toBeNull();
     },
   );
+
+  it.each([
+    [
+      "the pointer reaches",
+      (link: HTMLElement) => fireEvent.pointerEnter(link),
+    ],
+    ["a finger touches", (link: HTMLElement) => fireEvent.touchStart(link)],
+    ["the keyboard focuses", (link: HTMLElement) => fireEvent.focus(link)],
+  ])("starts loading the workspace when %s an Audit", (_, reach) => {
+    show([AUDIT], false);
+    expect(workspaceChunk.load).not.toHaveBeenCalled();
+
+    reach(screen.getByRole("link", { name: /Battery audit/ }));
+
+    expect(workspaceChunk.load).toHaveBeenCalledTimes(1);
+  });
 
   it("says in each row whether the audit's newest check runs, failed or when it finished", () => {
     const at = new Date();

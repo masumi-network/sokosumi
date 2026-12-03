@@ -9,7 +9,7 @@ import {
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { AGENTS_CACHE_TAG } from "@/lib/agents/core-loaders";
+import { AGENTS_CACHE_TAG } from "@/lib/agents/mainnet-catalog";
 import { assertAdminSession } from "@/lib/auth/admin-access";
 import { isAdminAccessRequiredError } from "@/lib/auth/errors";
 import {

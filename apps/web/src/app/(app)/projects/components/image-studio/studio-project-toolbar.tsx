@@ -50,12 +50,14 @@ export function StudioProjectToolbar({
   assistantOpen,
   assistantTriggerRef,
   children,
+  onAssistantIntent,
   onAssistantToggle,
 }: {
   assistantControls?: string;
   assistantOpen: boolean;
   assistantTriggerRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
+  onAssistantIntent?: () => void;
   onAssistantToggle: () => void;
 }) {
   const t = useTranslations("App.Studio");
@@ -72,6 +74,10 @@ export function StudioProjectToolbar({
           aria-controls={assistantControls}
           aria-expanded={assistantOpen}
           onClick={onAssistantToggle}
+          onFocus={onAssistantIntent}
+          onPointerDown={onAssistantIntent}
+          onPointerEnter={onAssistantIntent}
+          onTouchStart={onAssistantIntent}
           ref={assistantTriggerRef}
           size="sm"
           type="button"

@@ -208,7 +208,9 @@ const CALLS: Record<keyof typeof CLIENT_VERDICTS, () => Promise<unknown>> = {
     ).coreClient.getMyBadgeCampaigns();
   },
   "core.catalog.client.ts": async () =>
-    (await import("../core.catalog.client")).coreCatalogClient.getCategories(),
+    (await import("../core.catalog.client"))
+      .createCoreCatalogClient("http://core.test/v1")
+      .getCategories(),
   "core.notifications.browser.client.ts": async () =>
     (
       await import("../core.notifications.browser.client")
