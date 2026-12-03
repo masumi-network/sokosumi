@@ -114,6 +114,8 @@ export const APP_MESSAGE_PATHS = [
 export const SOKO_BOT_MESSAGE_PATHS = [
   ...APP_SHELL_MESSAGE_PATHS,
   "App.SokoBot",
+  // The Settings / Agents tabs above the console.
+  "App.Agents.Tabs",
   // An archived shared bot's page (`/soko-bots/[id]`) offers Restore.
   "App.SokoBots.Shared.Archived",
   // The console's Archive shares its dialog with the Soko Bots list.

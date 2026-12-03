@@ -6135,7 +6135,7 @@
           "newTask": "Neue Aufgabe",
           "search": "Suche",
           "home": "Startseite",
-          "exploreAgents": "Agenten",
+          "exploreAgents": "Marktplatz",
           "filesAndOutputs": "Dateien und Outputs",
           "taskManager": "Aufgaben",
           "history": "Kreditverlauf",
@@ -6154,7 +6154,7 @@
           "newsletter": "Newsletter",
           "contacts": "Kontakte",
           "groups": {
-            "work": "Arbeit",
+            "work": "Agenten",
             "records": "Unterlagen",
             "company": "Unternehmen",
             "marketing": "Marketing",
@@ -6169,7 +6169,11 @@
           "companyProfile": "Profil",
           "calendarPage": "Kalender",
           "calendarConnections": "Verbundene Kalender",
-          "tables": "Tabellen"
+          "tables": "Tabellen",
+          "connections": "Verbindungen",
+          "yourSokoBot": "Dein Soko Bot",
+          "sokoBotsTeam": "Team",
+          "sokoBotNav": "Soko Bot"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -9485,6 +9489,12 @@
           "denyError": "Coworker-Early-Access konnte nicht abgelehnt werden",
           "revokeError": "Coworker-Early-Access konnte nicht widerrufen werden"
         }
+      },
+      "SignInApps": {
+        "title": "Anmeldung & autorisierte Apps",
+        "description": "Die Konten, mit denen du dich anmeldest, und die Apps, die du in dein Sokosumi-Konto lässt.",
+        "signIn": "Anmelden mit",
+        "apps": "Autorisierte Apps"
       }
     },
     "Organizations": {
@@ -9855,6 +9865,11 @@
         "giveTaskName": "{name} eine Aufgabe geben",
         "startTask": "Aufgabe starten",
         "startTaskName": "Aufgabe starten mit {name}"
+      },
+      "Tabs": {
+        "settings": "Einstellungen",
+        "agents": "Agenten",
+        "label": "Soko Bot und Team"
       }
     },
     "EmailVerificationNotice": {
@@ -10131,9 +10146,111 @@
     "Connections": {
       "title": "Verbindungen",
       "description": "Anmeldekonten, verbundene Apps und MCP.",
-      "tabs": {
-        "connectedApps": "Verbundene Apps",
-        "mcp": "MCP"
+      "List": {
+        "title": "Verbindungen",
+        "search": "Verbindungen suchen",
+        "filter": "Filter",
+        "filters": {
+          "all": "Alle",
+          "connected": "Verbunden",
+          "available": "Verfügbar",
+          "team": "Von deinem Team geteilt"
+        },
+        "groups": {
+          "calendar-mail": "Kalender & Mail",
+          "social": "Social",
+          "marketing-data": "Marketing & Daten",
+          "communication": "Kommunikation",
+          "crm-sales": "CRM & Vertrieb",
+          "developer": "Entwickler-Tools",
+          "docs-storage": "Dokumente & Speicher",
+          "productivity": "Projekte & Produktivität",
+          "finance": "Finanzen",
+          "media-design": "Medien & Design",
+          "people": "Personal & Lernen",
+          "other": "Weitere Tools"
+        },
+        "status": {
+          "connected": "Verbunden",
+          "needs_reconnect": "Neu verbinden",
+          "not_connected": "Nicht verbunden"
+        },
+        "actions": {
+          "connect": "Verbinden",
+          "manage": "Verwalten",
+          "reconnect": "Neu verbinden"
+        },
+        "empty": "Keine passenden Verbindungen.",
+        "loadError": "Verbindungen konnten nicht geladen werden.",
+        "retry": "Erneut versuchen",
+        "connected": "Verbunden.",
+        "connectError": "Verbindung konnte nicht gestartet werden. Versuche es erneut und erlaube alle angefragten Berechtigungen.",
+        "disconnected": "{name} getrennt.",
+        "disconnectError": "Trennen fehlgeschlagen. Versuche es erneut.",
+        "account": "Konto",
+        "owner": "Inhaber",
+        "ownerYou": "Du",
+        "connectedOn": "Verbunden am",
+        "usedIn": "Verwendet in",
+        "open": "Öffnen",
+        "cancel": "Abbrechen",
+        "disconnect": "Trennen",
+        "manageElsewhere": "Verwalten",
+        "confirm": "{name} trennen? {uses} können es nicht mehr lesen.",
+        "uses": {
+          "soko-bot": "Soko Bot",
+          "calendar": "Kalender",
+          "contacts": "Kontakte",
+          "fundraising": "Fundraising",
+          "social": "Social",
+          "content-studio": "Content Studio",
+          "seo": "SEO",
+          "ads": "Anzeigen"
+        },
+        "showMore": "{count} weitere anzeigen",
+        "notConnected": "{name} wurde nicht verbunden. Versuche es erneut und erlaube alle angefragten Berechtigungen.",
+        "connectedBy": "Verbunden von {name}",
+        "connectedAs": "Verbunden als {account}",
+        "teammate": "Ein Teammitglied",
+        "showInCalendar": "Im Kalender zeigen",
+        "useLines": {
+          "soko-bot": "Liest es, wenn du fragst",
+          "calendar": "Zeigt deine Termine",
+          "contacts": "Findet Personen aus Terminen und Mails",
+          "fundraising": "Entwirft Investorenansprachen",
+          "social": "Postet und liest",
+          "content-studio": "Postet aus dem Studio",
+          "seo": "Liest Such- und Trafficdaten",
+          "ads": "Führt Kampagnen aus und berichtet"
+        },
+        "needsReconnectBy": "Neu verbinden · {name}",
+        "projects": "Projekte",
+        "subtitle": "Konten, die Sokosumi nutzen kann, und wo sie verwendet werden.",
+        "groupNotes": {
+          "calendar-mail": "Termine und Mails für Kalender, Kontakte und Soko Bot.",
+          "social": "Konten zum Posten und Lesen.",
+          "marketing-data": "Suche, Anzeigen, Analytics und weitere Tools für den Soko Bot."
+        },
+        "searchPlaceholder": "Suchen",
+        "viaSokoBot": "über Soko Bot",
+        "serviceTitle": "Einen Dienst mit Sokosumi verbinden",
+        "serviceNote": "Sokosumi greift auf diese Konten zu. Deine Soko Bots und Funktionen lesen sie; jede Karte sagt, welche.",
+        "agentTitle": "Deinen Agenten mit Sokosumi verbinden",
+        "agentNote": "Die andere Richtung: dein eigener Agent greift über den MCP-Server auf Sokosumi zu.",
+        "accountHidden": "Verbundenes Konto",
+        "moreAccounts": "+{count} weitere",
+        "accounts": "{count, plural, one {Konto} other {# Konten}}",
+        "sokoBots": "Soko Bots, die es nutzen können",
+        "sokoBotFallback": "Soko Bot"
+      },
+      "Mcp": {
+        "name": "Sokosumi MCP",
+        "hosted": "Gehostet",
+        "description": "Nutze Sokosumi aus deinem eigenen Agenten: Claude, Cursor, Codex oder jedem MCP-Client.",
+        "anyClient": "Jeder MCP-Client",
+        "setUp": "Einrichten",
+        "authorizedApps": "Apps, die sich so angemeldet haben, stehen unter",
+        "authorizedAppsLink": "Konto › Anmeldung & autorisierte Apps."
       }
     },
     "Coworkers": {
@@ -11690,7 +11807,8 @@
         "connectedNotRead": "Verbunden · wird gelesen, wenn ein Briefing oder Termin es braucht",
         "lastRead": "Verbunden · gelesen {when}",
         "connectedTools": "Verbunden",
-        "manage": "Verwalten"
+        "manage": "Verwalten",
+        "manageInConnections": "In Verbindungen verwalten"
       },
       "Schedules": {
         "builtIn": "Eingebaut",
