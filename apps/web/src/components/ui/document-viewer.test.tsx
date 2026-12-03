@@ -95,6 +95,41 @@ describe("DocumentViewer", () => {
     expect(actionRow).toContainElement(openInNewTab);
   });
 
+  it("moves Open in new tab and Download into a phone More menu beside a caller's action", () => {
+    const { rerender } = render(
+      <DocumentViewer
+        open
+        onOpenChange={vi.fn()}
+        url="https://blob.example.com/chat.txt"
+        fileName="chat.txt"
+        kind="text"
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "more" })).toBeNull();
+
+    rerender(
+      <DocumentViewer
+        open
+        onOpenChange={vi.fn()}
+        url="https://blob.example.com/chat.txt"
+        fileName="chat.txt"
+        kind="text"
+        action={<button type="button">Create table</button>}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "more" })).toHaveClass(
+      "md:hidden",
+    );
+    expect(screen.getByRole("link", { name: "Open in new tab" })).toHaveClass(
+      "hidden",
+      "md:inline-flex",
+    );
+    expect(screen.getByRole("link", { name: "Download" })).toHaveClass(
+      "hidden",
+      "md:inline-flex",
+    );
+  });
+
   it("puts a caller's download control in place of the Download link", () => {
     render(
       <DocumentViewer

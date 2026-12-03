@@ -21,8 +21,16 @@ vi.mock("@/components/ui/image-viewer", () => ({
   ),
 }));
 vi.mock("@/components/ui/document-viewer", () => ({
-  DocumentViewer: ({ kind }: { kind: string }) => (
-    <div data-testid="document-viewer" data-kind={kind} />
+  DocumentViewer: ({
+    kind,
+    action,
+  }: {
+    kind: string;
+    action?: React.ReactNode;
+  }) => (
+    <div data-testid="document-viewer" data-kind={kind}>
+      {action}
+    </div>
   ),
 }));
 
@@ -105,6 +113,18 @@ describe("DriveFileViewer", () => {
     // No recorded type: the name decides, as it does on the detail page.
     open("notes.md", null);
     expect(screen.getByTestId("document-viewer").dataset.kind).toBe("text");
+  });
+
+  it("offers Open as table on a WhatsApp chat export only", () => {
+    const { unmount } = open("WhatsApp Chat with Bakery.txt", "text/plain");
+    expect(
+      screen.getByRole("button", {
+        name: "openAsTable:WhatsApp Chat with Bakery.txt",
+      }).dataset.kind,
+    ).toBe("whatsapp");
+    unmount();
+    open("notes.txt", "text/plain");
+    expect(screen.queryByRole("button", { name: /^openAsTable:/ })).toBeNull();
   });
 
   it("falls back to a download for a type it cannot show", () => {

@@ -1,7 +1,13 @@
 "use client";
 
 import { getExtensionFromUrl } from "@sokosumi/utils";
-import { Download, ExternalLink, FileText, XIcon } from "lucide-react";
+import {
+  Download,
+  ExternalLink,
+  FileText,
+  MoreHorizontal,
+  XIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -13,6 +19,12 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DocumentTextPreview } from "@/components/ui/document-text-preview";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -29,6 +41,12 @@ interface DocumentViewerProps {
   banner?: ReactNode;
   /** Takes the place of the Download button, such as a menu of formats. */
   download?: ReactNode;
+  /**
+   * One more header button, before Open in new tab. Below `md` it takes the
+   * room of Open in new tab and Download, which move into a More menu so the
+   * file name stays readable.
+   */
+  action?: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   url: string;
@@ -249,9 +267,11 @@ function DocumentViewerContent({
   mediaType,
   banner,
   download,
+  action,
 }: {
   banner?: ReactNode;
   download?: ReactNode;
+  action?: ReactNode;
   url: string;
   fileName: string;
   kind: DocumentPreviewKind;
@@ -272,11 +292,15 @@ function DocumentViewerContent({
           </DialogTitle>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {action}
           <Button
             asChild
             variant="outline"
             size="icon"
-            className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+            className={cn(
+              "size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8",
+              action && "hidden md:inline-flex",
+            )}
           >
             <a
               href={stripForcedDownloadParam(url)}
@@ -294,7 +318,10 @@ function DocumentViewerContent({
               asChild
               variant="outline"
               size="icon"
-              className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
+              className={cn(
+                "size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8",
+                action && "hidden md:inline-flex",
+              )}
             >
               <a
                 download={fileName}
@@ -306,6 +333,42 @@ function DocumentViewerContent({
                 <span className="hidden sm:inline">{t("download")}</span>
               </a>
             </Button>
+          )}
+          {action && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-10 md:hidden"
+                  aria-label={t("more")}
+                  title={t("more")}
+                >
+                  <MoreHorizontal className="size-3.5" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <a
+                    href={stripForcedDownloadParam(url)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    <ExternalLink className="size-4" aria-hidden />
+                    {t("openInNewTab")}
+                  </a>
+                </DropdownMenuItem>
+                {!download && (
+                  <DropdownMenuItem asChild>
+                    <a download={fileName} href={url}>
+                      <Download className="size-4" aria-hidden />
+                      {t("download")}
+                    </a>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <DialogClose asChild>
             <Button
@@ -351,6 +414,7 @@ export function DocumentViewer({
   className,
   banner,
   download,
+  action,
 }: DocumentViewerProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -370,6 +434,7 @@ export function DocumentViewer({
           mediaType={mediaType}
           banner={banner}
           download={download}
+          action={action}
         />
       </DialogContent>
     </Dialog>

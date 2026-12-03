@@ -15,6 +15,7 @@ import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcrip
 import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
 import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
 import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
+import { isWhatsAppExport } from "@/app/drive/tables/whatsapp-chat";
 import { CapTableFileView } from "@/components/cap-table/cap-table-view";
 import { SpreadsheetFileView } from "@/components/spreadsheet/spreadsheet-view";
 import { TeamFileView } from "@/components/team/team-view";
@@ -148,6 +149,14 @@ export function DriveFileViewer({
         fileName={file.displayName}
         kind={kind.documentKind}
         mediaType={type}
+        action={
+          isWhatsAppExport(file.displayName) ? (
+            <TableCreateDialog
+              workspaceId={store.organizationId ?? null}
+              sourceFile={{ url, name: file.displayName, kind: "whatsapp" }}
+            />
+          ) : undefined
+        }
         download={
           rendersAsMarkdown(type) ? (
             <MarkdownDownloadMenu
