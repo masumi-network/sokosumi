@@ -3,6 +3,7 @@ import {
   comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -869,7 +870,10 @@ describe.runIf(Boolean(privateDatabase))(
             {
               caseName: name,
               business: (value) =>
-                withoutRecordedFields(value, ["statements", "digest"]),
+                withoutRecordedFields(
+                  value,
+                  sqlFieldsFor("chat-result-network"),
+                ),
             },
           );
           expect(actual.outcome, name).toEqual(expected.outcome);
@@ -911,7 +915,10 @@ describe.runIf(Boolean(privateDatabase))(
               {
                 caseName: `${name} on statement inventory`,
                 business: (value) =>
-                  withoutRecordedFields(value, ["statements"]),
+                  withoutRecordedFields(
+                    value,
+                    sqlFieldsFor("chat-result-network"),
+                  ),
               },
             );
             const projected = onlyOnMain[0].text.replace(
@@ -928,7 +935,10 @@ describe.runIf(Boolean(privateDatabase))(
               {
                 caseName: `${name} on turn Network column`,
                 business: (value) =>
-                  withoutRecordedFields(value, ["statements"]),
+                  withoutRecordedFields(
+                    value,
+                    sqlFieldsFor("chat-result-network"),
+                  ),
               },
             );
           }
@@ -1111,7 +1121,10 @@ describe.runIf(Boolean(privateDatabase))(
           expectRecordedParity(cells[cell], expected, {
             caseName: cell,
             business: (value) =>
-              withoutRecordedFields(value, ["statements", "digest"]),
+              withoutRecordedFields(
+                value,
+                sqlFieldsFor("chat-result-credentials"),
+              ),
           });
       }
       expectRecordedParity(Object.keys(cells), Object.keys(base), {

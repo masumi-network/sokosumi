@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -1068,11 +1069,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
         expectRecordedParity(expandRecorded(result), expectedFromBase(base), {
           business: (value) =>
-            withoutRecordedFields(value, [
-              "*.count",
-              "*.transactions",
-              "*.outside",
-            ]),
+            withoutRecordedFields(
+              value,
+              fieldsInEachCase("reviews-categories-schema-mainnet"),
+            ),
         });
       }
 

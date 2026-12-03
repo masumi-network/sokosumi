@@ -8,6 +8,7 @@ import {
   baselineText,
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -194,7 +195,7 @@ function expectAsOnBase(
     {
       caseName: key,
       business: (value) =>
-        withoutRecordedFields(value, ["statements", "*.statements"]),
+        withoutRecordedFields(value, sqlFieldsFor("coworker-payment-network")),
     },
   );
 }

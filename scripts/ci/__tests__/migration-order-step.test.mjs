@@ -85,6 +85,10 @@ it("runs Network switch SQL parity only nightly and on manual dispatch", async (
     path.join(repoRoot, ".github/workflows/network-sql-parity.yml"),
     "utf8",
   );
+  assert.match(
+    workflow,
+    /^        run: pnpm --filter @sokosumi\/core exec tsx scripts\/check-parity-run\.mts$/m,
+  );
   assert.equal(
     workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
     '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',

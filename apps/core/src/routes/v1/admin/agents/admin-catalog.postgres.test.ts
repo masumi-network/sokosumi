@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -708,20 +709,18 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         if (onSplitLayout) {
           expectRecordedParity(resolved(result), withoutHire(resolved(base)), {
             business: (value) =>
-              withoutRecordedFields(value, [
-                "*.transactions",
-                "*.outside",
-                "*.count",
-              ]),
+              withoutRecordedFields(
+                value,
+                fieldsInEachCase("admin-catalog-mainnet"),
+              ),
           });
         } else {
           expectRecordedParity(result, base, {
             business: (value) =>
-              withoutRecordedFields(resolved(value as typeof result), [
-                "*.transactions",
-                "*.outside",
-                "*.count",
-              ]),
+              withoutRecordedFields(
+                resolved(value as typeof result),
+                fieldsInEachCase("admin-catalog-mainnet"),
+              ),
           });
         }
       }

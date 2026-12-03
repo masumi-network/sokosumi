@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
+  fieldsInEachCase,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import "@hono/zod-openapi";
@@ -290,7 +291,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               }
             }
             expectRecordedParity(result, expected, {
-              business: (value) => withoutRecordedFields(value, ["*.log"]),
+              business: (value) =>
+                withoutRecordedFields(value, fieldsInEachCase("reports")),
             });
           }
         }

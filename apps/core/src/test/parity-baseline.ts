@@ -1,4 +1,8 @@
-export { withoutRecordedFields } from "./recorded-fields";
+export {
+  fieldsInEachCase,
+  sqlFieldsFor,
+  withoutRecordedFields,
+} from "./recorded-fields";
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -33,6 +37,31 @@ export function comparingRecordedSql(): boolean {
   return process.env.PARITY_SQL === "1";
 }
 
+/** Report the first five changed paths without printing SQL or bindings. */
+function changedPaths(actual: unknown, expected: unknown): string[] {
+  const paths: string[] = [];
+  function visit(a: unknown, b: unknown, path: string) {
+    if (paths.length === 5 || isDeepStrictEqual(a, b)) return;
+    if (
+      a &&
+      b &&
+      typeof a === "object" &&
+      typeof b === "object" &&
+      Array.isArray(a) === Array.isArray(b) &&
+      !(a instanceof Date || b instanceof Date)
+    ) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const child = Array.isArray(a) ? `${path}[${key}]` : `${path}.${key}`;
+        if (!Object.hasOwn(a, key) || !Object.hasOwn(b, key)) paths.push(child);
+        else visit(Reflect.get(a, key), Reflect.get(b, key), child);
+        if (paths.length === 5) break;
+      }
+    } else paths.push(path);
+  }
+  visit(actual, expected, "$");
+  return paths;
+}
+
 export function expectRecordedParity(
   actual: unknown,
   expected: unknown,
@@ -53,11 +82,10 @@ export function expectRecordedParity(
   const saved = expected === undefined ? undefined : business(expected);
   expect(expected, name).toBeDefined();
   expect(observed, name).toStrictEqual(saved);
-  if (comparingRecordedSql())
-    expect(
-      isDeepStrictEqual(actual, expected),
-      `${name}: recorded parity baseline of the Network switch; results are identical; re-record with ${baselineCommand()}`,
-    ).toBe(true);
+  if (comparingRecordedSql() && !isDeepStrictEqual(actual, expected))
+    throw new Error(
+      `${name}: recorded parity baseline of the Network switch; results are identical; re-record with ${baselineCommand()}. Changed paths: ${changedPaths(actual, expected).join(", ")}`,
+    );
 }
 
 /** Non-SELECT commands remain conservative, including opaque CTE statements. */

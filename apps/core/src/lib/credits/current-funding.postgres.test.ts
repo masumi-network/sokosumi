@@ -9,6 +9,7 @@ import {
   baselineValue,
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { observing, statementDigest } from "@/test/spend-comparison";
@@ -164,7 +165,10 @@ it.runIf(enabled)(
           captures,
           ["public"],
         ),
-        { business: (value) => withoutRecordedFields(value, ["*.statements"]) },
+        {
+          business: (value) =>
+            withoutRecordedFields(value, fieldsInEachCase("current-funding")),
+        },
       );
     } finally {
       await db.creditConsumption.deleteMany({ where: { id: consumption } });

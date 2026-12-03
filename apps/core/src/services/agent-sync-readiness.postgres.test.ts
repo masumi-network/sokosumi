@@ -10,6 +10,7 @@ import {
   baselineText,
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -193,7 +194,12 @@ it.skipIf(!enabled).each([
     }
     expectRecordedParity(JSON.parse(actual), base, {
       business: (value) =>
-        withoutRecordedFields(value, ["sql", "ticks.*.sequence"]),
+        withoutRecordedFields(value, [
+          "sql",
+          ...fieldsInEachCase("agent-sync-readiness").map(
+            (field) => `ticks.${field}`,
+          ),
+        ]),
     });
     // An old writer's exact strings in PostgreSQL, consumed by today's readers.
     const old = base.ticks[2];

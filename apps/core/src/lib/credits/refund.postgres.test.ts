@@ -1920,23 +1920,28 @@ describe.runIf(enabled)(
   },
 );
 
-it.runIf(enabled && onSplitLayout)(
-  "rejects a failed Mainnet read of a different shared-qualified Network table",
-  async () => {
+it.runIf(enabled && onSplitLayout).each([
+  ['SELECT id FROM "shared"."Job"', "shared.Job", "Cannot classify statement"],
+  [
+    'SELECT j.id FROM "shared"."task_x402_payment" t, "preprod"."Job" j WHERE j.id = t.id',
+    "shared.task_x402_payment",
+    "mainnet statement reaches preprod.Job",
+  ],
+])(
+  "rejects a failed Mainnet statement that also reaches the wrong table: %s",
+  async (text, missing, reason) => {
     const client = new Client({ connectionString: process.env.DATABASE_URL });
     await client.connect();
     try {
-      const entry = { text: 'SELECT id FROM "shared"."Job"' };
+      const entry = { text };
       await client
         .query(entry.text)
         .catch((error: unknown) => rememberMissingTable(entry, error));
       expect(entry).toHaveProperty(
         "missingTableError",
-        'relation "shared.Job" does not exist',
+        `relation "${missing}" does not exist`,
       );
-      await expect(inspectParityStatements([entry])).rejects.toThrow(
-        "Cannot classify statement",
-      );
+      await expect(inspectParityStatements([entry])).rejects.toThrow(reason);
     } finally {
       await client.end();
     }

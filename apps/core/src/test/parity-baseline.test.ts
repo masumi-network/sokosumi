@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,33 @@ import {
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "./parity-baseline";
+import listed from "./parity-baseline-files.json" with { type: "json" };
+
+it("lists every test that uses a parity recording", () => {
+  const core = fileURLToPath(new URL("../..", import.meta.url));
+  const callers = globSync("src/**/*.test.ts", { cwd: core }).filter((file) => {
+    if (
+      [
+        "src/test/parity-baseline.test.ts",
+        "src/test/spend-comparison.test.ts",
+      ].includes(file)
+    )
+      return false;
+    const source = readFileSync(join(core, file), "utf8");
+    return /from\s+["'][^"']*\/parity-baseline["']|\b(?:expectRecordedParity|baselineValue|baselineText|writeRecordedBaseline|comparingRecordedSql|recordingBaseline|inspectParityStatements|baseFile)\s*(?:\(|as\s+\w+)/.test(
+      source,
+    );
+  });
+  const changes = [
+    ...callers
+      .filter((file) => !listed.includes(file))
+      .map((file) => `Add ${file} to parity-baseline-files.json`),
+    ...listed
+      .filter((file) => !callers.includes(file))
+      .map((file) => `Remove ${file} from parity-baseline-files.json`),
+  ];
+  expect(changes).toEqual([]);
+});
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -58,14 +85,25 @@ describe("recorded parity baseline", () => {
   it("checks business results on every run and SQL only on request", () => {
     const business = (value: unknown) =>
       withoutRecordedFields(value, ["statements"]);
-    const actual = { balance: 1, statements: ["new"] };
-    const expected = { balance: 1, statements: ["old"] };
+    const actual = {
+      balance: 1,
+      statements: [{ values: ["new-private-binding"] }],
+    };
+    const expected = {
+      balance: 1,
+      statements: [{ values: ["old-private-binding"] }],
+    };
     vi.stubEnv("PARITY_SQL", undefined);
     expectRecordedParity(actual, expected, { business });
     vi.stubEnv("PARITY_SQL", "1");
-    expect(
-      failure(() => expectRecordedParity(actual, expected, { business })),
-    ).toContain(`results are identical; re-record with ${baselineCommand()}`);
+    const message = failure(() =>
+      expectRecordedParity(actual, expected, { business }),
+    );
+    expect(message).toContain(
+      `results are identical; re-record with ${baselineCommand()}`,
+    );
+    expect(message).toContain("$.statements[0].values[0]");
+    expect(message).not.toContain("private-binding");
     for (const mode of [undefined, "1"]) {
       vi.stubEnv("PARITY_SQL", mode);
       const message = failure(() =>
@@ -160,5 +198,24 @@ it("reports raw business and SQL changes per case, including a historical write"
   expect(recordingSummary("grant.base.json", before, after)).toEqual({
     business: ["rollback"],
     sql: ["kept"],
+  });
+  const taskSpend = (observed: string, outcome: string) =>
+    Buffer.from(
+      JSON.stringify({
+        today: {
+          "wakes the task": { paused: { statements: [observed] } },
+          "returns the result": { result: { statements: [outcome] } },
+        },
+      }),
+    );
+  expect(
+    recordingSummary(
+      "task-credits-spend.base.json",
+      taskSpend("old", "old"),
+      taskSpend("new", "new"),
+    ),
+  ).toEqual({
+    business: ["today / returns the result"],
+    sql: ["today / wakes the task"],
   });
 });

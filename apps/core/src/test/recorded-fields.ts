@@ -1,3 +1,85 @@
+const statements = ["statements"];
+const catalog = ["count", "outside", "transactions"];
+const chat = ["statements", "digest"];
+const sql = ["sql"];
+const spend = [
+  "statements",
+  "flows",
+  "order",
+  "raw.boundTimes",
+  "raw.statementDigests",
+  "sendOrder",
+  "sentBeforeAnswered",
+];
+
+export const readerSqlPaths = {
+  agentPreview: ["agentPreview", "queries"],
+  balance: ["balanceQueries"],
+  history: ["historyQueries"],
+  alert: ["publicAlert", "statements"],
+} as const;
+
+// These are the on-disk fields, before historical comparison adapters run.
+// Paths are relative to one case in both the assertion and the recorder.
+const fixtureFields: Record<string, readonly string[]> = {
+  "agent-catalog": [
+    "count",
+    "transactions",
+    "outsideTransactions",
+    "outsideValues",
+  ],
+  "admin-catalog-mainnet": catalog,
+  "catalog-mainnet": catalog,
+  "reviews-categories-schema-mainnet": catalog,
+  "claims-mainnet": ["sql", "fanOut"],
+  "coworker-payment-network": ["statements", "*.statements"],
+  "current-funding": statements,
+  "billing-mainnet-only": statements,
+  "job-hire-network": statements,
+  "post-spend": statements,
+  "chat-result-network": chat,
+  "chat-result-credentials": chat,
+  hire: ["lookup", "statements"],
+  "jobs-mainnet": ["observed.sql", "cursorWrites"],
+  reads: ["count", "ordered", "parallel", "writeSkeleton"],
+  "reads-original-task": ["digest"],
+  reports: ["log"],
+  writes: [
+    "statementCount",
+    "statementsOrdered",
+    "txBoundaries",
+    "writeSkeleton",
+  ],
+  "mainnet-only-feature": [
+    "statementCount",
+    "statementPrefixes",
+    "concurrentReads",
+  ],
+  "purge-mainnet": sql,
+  "source-import": sql,
+  "agent-sync-readiness": ["sequence"],
+  "agent-sync-registry": ["transactions", "queries"],
+  "task-credits-spend": [
+    "statements",
+    "paused.statements",
+    "woken.statements",
+    "charged.statements",
+    "failed.statements",
+    "again.statements",
+    "first.statements",
+    "replay.statements",
+  ],
+  "soko-bot-network-reads": [],
+};
+
+export function sqlFieldsFor(fixture: string): readonly string[] {
+  return fixtureFields[fixture] ?? spend;
+}
+
+export function fieldsInEachCase(fixture: string): string[] {
+  return sqlFieldsFor(fixture).map((field) => `*.${field}`);
+}
+
 /** Paths are declared by each fixture adapter; no field name is implicitly discarded. */
 export function withoutRecordedFields(
   value: unknown,

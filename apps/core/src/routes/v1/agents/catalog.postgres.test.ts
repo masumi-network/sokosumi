@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -365,11 +366,10 @@ it
           return Object.fromEntries(
             Object.entries(captured.calls).map(([name, index]) => [
               name,
-              withoutRecordedFields(captured.results[index], [
-                "count",
-                "transactions",
-                "outside",
-              ]),
+              withoutRecordedFields(
+                captured.results[index],
+                sqlFieldsFor("catalog-mainnet"),
+              ),
             ]),
           );
         };

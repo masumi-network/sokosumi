@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -825,7 +826,8 @@ function expectAsOnMain(
       { ...base, statements: there },
       {
         caseName: name,
-        business: (value) => withoutRecordedFields(value, ["statements"]),
+        business: (value) =>
+          withoutRecordedFields(value, sqlFieldsFor("job-hire-network")),
       },
     );
     return;

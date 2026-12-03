@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -769,7 +770,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         expectRecordedParity(observed, base[key], {
           caseName: key,
           business: (value) =>
-            withoutRecordedFields(value, ["statements", "lookup"]),
+            withoutRecordedFields(value, sqlFieldsFor("hire")),
         });
       return;
     }

@@ -4,6 +4,7 @@ import {
   expectRecordedParity,
   recordedWriteSkeleton,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -723,12 +724,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             caseName: name,
             part: "SQL list / bindings / order",
             business: (value) =>
-              withoutRecordedFields(value, [
-                "ordered",
-                "parallel",
-                "count",
-                "writeSkeleton",
-              ]),
+              withoutRecordedFields(value, sqlFieldsFor("reads")),
           });
         } else {
           // Prisma sends independent relation queries in parallel. Their
@@ -740,12 +736,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
               caseName: name,
               part: "SQL list / bindings / order",
               business: (value) =>
-                withoutRecordedFields(value, [
-                  "ordered",
-                  "parallel",
-                  "count",
-                  "writeSkeleton",
-                ]),
+                withoutRecordedFields(value, sqlFieldsFor("reads")),
             },
           );
         }
@@ -790,7 +781,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
           statements: baselineValue(
             new URL("./reads-original-task.base.json", import.meta.url),
             digest(statements),
-            ["digest"],
+            sqlFieldsFor("reads-original-task"),
           ),
         },
         {

@@ -4,6 +4,7 @@ import {
   baselineValue,
   comparingRecordedSql,
   expectRecordedParity,
+  sqlFieldsFor,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 /**
@@ -1262,11 +1263,10 @@ describe.runIf(enabled && !onSplitLayout)(
             {
               caseName: `${name} ${modeLabel}`,
               business: (value) =>
-                withoutRecordedFields(value, [
-                  "statementCount",
-                  "statementPrefixes",
-                  "concurrentReads",
-                ]),
+                withoutRecordedFields(
+                  value,
+                  sqlFieldsFor("mainnet-only-feature"),
+                ),
             },
           );
         }

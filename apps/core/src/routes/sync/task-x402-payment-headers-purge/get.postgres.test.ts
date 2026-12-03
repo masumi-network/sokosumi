@@ -25,6 +25,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
+  sqlFieldsFor,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
@@ -253,7 +254,10 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
             new URL("./purge-mainnet.base.json", import.meta.url),
             JSON.parse(stable),
           ),
-          { business: (value) => withoutRecordedFields(value, ["sql"]) },
+          {
+            business: (value) =>
+              withoutRecordedFields(value, sqlFieldsFor("purge-mainnet")),
+          },
         );
       } finally {
         vi.useRealTimers();

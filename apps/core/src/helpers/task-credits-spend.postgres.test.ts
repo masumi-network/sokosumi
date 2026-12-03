@@ -4,6 +4,7 @@ import {
   comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -286,16 +287,7 @@ function expectAsOnBase(key: string, observed: unknown) {
     caseName: key,
     business: (value) =>
       renumberRecordedIds(
-        withoutRecordedFields(value, [
-          "statements",
-          "paused.statements",
-          "woken.statements",
-          "charged.statements",
-          "failed.statements",
-          "again.statements",
-          "first.statements",
-          "replay.statements",
-        ]),
+        withoutRecordedFields(value, sqlFieldsFor("task-credits-spend")),
       ),
   });
 }

@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { expectCoreLog } from "@/test/core-log";
 import {
   registrySyncRevision,
   stubMasumiSyncHttp,
@@ -21,6 +22,7 @@ import {
   baselineValue,
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   recordedStatementContract,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
@@ -144,6 +146,55 @@ if (enabled) {
     }
   }, 60_000);
 }
+
+it.runIf(enabled)(
+  "rolls back a new Agent when its example output cannot be saved",
+  async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { masumiClients } = await import("@/clients/masumi");
+    const { agentSyncService } = await import("./agent-sync.service");
+    const scope = createNetworkScope("mainnet");
+    const db = scope.networkDb;
+    const { registry, payment } = masumiClients("mainnet");
+    const node = stubMasumiSyncHttp();
+    const entry = registrySyncRevision(1);
+    node.registryEntries = [entry];
+    await agentSyncService.syncCardanoV2RailReadiness(scope, payment);
+    const sync = () =>
+      agentSyncService.syncRegistryAgents(scope, registry, "rollback", {
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        lease: projectionLease(scope),
+      });
+    const where = { blockchainIdentifier: entry.agentIdentifier };
+    const outputs = scope.networkTable("ExampleOutput");
+    await db.$executeRaw`ALTER TABLE ${outputs} ADD CONSTRAINT reject_output CHECK (false) NOT VALID`;
+    try {
+      expectCoreLog(
+        "error",
+        "Could not save an agent from the registry, so the batch stopped for a retry",
+        1,
+      );
+      expectCoreLog(
+        "warn",
+        "The agents sync processed no registry entry, so its cursor did not move",
+        1,
+      );
+      await sync();
+      expect(await db.agent.findUnique({ where })).toBeNull();
+      expect(await db.exampleOutput.count()).toBe(0);
+    } finally {
+      await db.$executeRaw`ALTER TABLE ${outputs} DROP CONSTRAINT reject_output`;
+    }
+    await sync();
+    expect(
+      await db.agent.findUniqueOrThrow({
+        where,
+        select: { _count: { select: { exampleOutput: true } } },
+      }),
+    ).toEqual({ _count: { exampleOutput: 2 } });
+  },
+);
 
 it
   .skipIf(!enabled)
@@ -498,7 +549,7 @@ it
     }
     expectRecordedParity(actual, baselineValue(file, actual), {
       business: (value) =>
-        withoutRecordedFields(value, ["*.queries", "*.transactions"]),
+        withoutRecordedFields(value, fieldsInEachCase("agent-sync-registry")),
     });
   },
   60_000,

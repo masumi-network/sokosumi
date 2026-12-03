@@ -2,6 +2,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -556,7 +557,8 @@ function expectAsRecorded(
     seededRows === undefined ? base : { ...(base as object), rows: seededRows },
     {
       caseName: key,
-      business: (value) => withoutRecordedFields(value, ["sql", "fanOut"]),
+      business: (value) =>
+        withoutRecordedFields(value, sqlFieldsFor("claims-mainnet")),
     },
   );
 }
@@ -623,6 +625,32 @@ afterEach(() => {
 });
 
 describe.runIf(enabled)("the Task payment claim cron", () => {
+  it("keeps the claim pending and the ledger intact when the refund bucket cannot be written", async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { refundFailedTaskPaymentClaim } = await import(
+      "@/services/task-payment-claim.service"
+    );
+    await seedPayer();
+    const claim = await seedClaim({ n: 1 });
+    // Reserve the refund's unique bucket reference so its ledger write fails.
+    await db("mainnet").creditBucket.update({
+      where: { id: ids.bucket },
+      data: {
+        referenceId: `task-payment:${claim.id}`,
+        referenceType: "REFUND",
+      },
+    });
+    const before = await rowsOf("mainnet");
+    await expect(
+      refundFailedTaskPaymentClaim(
+        createNetworkScope("mainnet"),
+        claim.id,
+        "node refused",
+      ),
+    ).rejects.toMatchObject({ code: "P2002" });
+    expect(await rowsOf("mainnet")).toEqual(before);
+  });
+
   it("reports one Mainnet refusal for a pending batch when only CI excludes production", async () => {
     const policy = await import("@/config/masumi-payment-writes");
     const actual = await vi.importActual<typeof policy>(

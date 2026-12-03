@@ -28,6 +28,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
+  fieldsInEachCase,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -412,12 +413,7 @@ it
             catalogComparison(readFileSync(baseFile, "utf8")),
             {
               business: (value) =>
-                withoutRecordedFields(value, [
-                  "*.count",
-                  "*.transactions",
-                  "*.outsideTransactions",
-                  "*.outsideValues",
-                ]),
+                withoutRecordedFields(value, fieldsInEachCase("agent-catalog")),
             },
           );
         }

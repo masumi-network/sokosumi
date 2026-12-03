@@ -16,6 +16,7 @@ import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
+  sqlFieldsFor,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
@@ -354,7 +355,8 @@ describe.skipIf(
             ),
             {
               caseName: scenario,
-              business: (value) => withoutRecordedFields(value, ["sql"]),
+              business: (value) =>
+                withoutRecordedFields(value, sqlFieldsFor("source-import")),
             },
           );
         } finally {

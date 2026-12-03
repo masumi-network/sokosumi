@@ -150,6 +150,7 @@ export async function inspectParityStatements(
   network: "mainnet" | "preprod" = "mainnet",
 ) {
   const texts = new Set<string>();
+  let usedMissingTable = false;
   for (const entry of log) {
     if (
       typeof entry !== "string" &&
@@ -158,7 +159,24 @@ export async function inspectParityStatements(
         `relation "${pendingMissingTable.splitRelation}" does not exist` &&
       pendingMissingTable.files.includes(currentFile())
     ) {
-      usedExceptions.add(currentFile());
+      // Plan against the existing Network table so all other relations are still inspected.
+      const names = testSchemaNames();
+      const schema =
+        network === "mainnet"
+          ? names.DATABASE_SCHEMA_MAINNET
+          : names.DATABASE_SCHEMA_PREPROD;
+      texts.add(
+        entry.text
+          .replaceAll(
+            '"shared"."task_x402_payment"',
+            `"${schema}"."task_x402_payment"`,
+          )
+          .replaceAll(
+            '::text AS "shared"."TaskX402PaymentStatus"',
+            `::text AS "${schema}"."TaskX402PaymentStatus"`,
+          ),
+      );
+      usedMissingTable = true;
     } else {
       texts.add(typeof entry === "string" ? entry : entry.text);
     }
@@ -167,6 +185,7 @@ export async function inspectParityStatements(
     { texts: [...texts], clients: [], statements: [] },
     network,
   );
+  if (usedMissingTable) usedExceptions.add(currentFile());
 }
 
 export type InspectedStatements = Awaited<

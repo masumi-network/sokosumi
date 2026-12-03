@@ -4,6 +4,7 @@ import {
   expectRecordedParity,
   recordedWriteSkeleton,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -2084,12 +2085,7 @@ describe.runIf(enabled && !onSplitLayout)(
                 caseName: key,
                 part: "SQL list / bindings / order",
                 business: (value) =>
-                  withoutRecordedFields(value, [
-                    "statementCount",
-                    "statementsOrdered",
-                    "txBoundaries",
-                    "writeSkeleton",
-                  ]),
+                  withoutRecordedFields(value, sqlFieldsFor("writes")),
               },
             );
           };
@@ -2163,12 +2159,7 @@ describe.runIf(enabled && !onSplitLayout)(
               {
                 caseName: `share_put_invalid_header:${suffix}`,
                 business: (value) =>
-                  withoutRecordedFields(value, [
-                    "statementCount",
-                    "statementsOrdered",
-                    "txBoundaries",
-                    "writeSkeleton",
-                  ]),
+                  withoutRecordedFields(value, sqlFieldsFor("writes")),
               },
             );
           }

@@ -1,50 +1,17 @@
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  readerSqlPaths,
   renumberRecordedIds,
+  sqlFieldsFor,
   withoutRecordedFields,
 } from "../src/test/recorded-fields";
 
 type Row = Record<string, unknown>;
 
-// These are the on-disk fields, before historical comparison adapters run.
-const sqlFields: Record<string, string[]> = {
-  "agent-catalog": [
-    "count",
-    "transactions",
-    "outsideTransactions",
-    "outsideValues",
-  ],
-  "claims-mainnet": ["sql", "fanOut"],
-  "coworker-payment-network": ["*.statements"],
-  "grant-plans": ["statements", "sendOrder", "sentBeforeAnswered", "flows"],
-  "grant-polar": [
-    "statements",
-    "sendOrder",
-    "sentBeforeAnswered",
-    "flows",
-    "raw.boundTimes",
-  ],
-  "grant-stripe": ["statements", "order", "flows", "raw.statementDigests"],
-  grant: ["statements", "sendOrder", "sentBeforeAnswered"],
-  hire: ["lookup", "statements"],
-  "jobs-mainnet": ["observed.sql", "cursorWrites"],
-  reads: ["count", "ordered", "parallel", "writeSkeleton"],
-  reports: ["log"],
-  writes: [
-    "statementCount",
-    "statementsOrdered",
-    "txBoundaries",
-    "writeSkeleton",
-  ],
-  "chat-result-network": ["statements", "digest"],
-  "chat-result-credentials": [],
-  "task-credits-spend": ["statements", "*.statements"],
-};
-
 function cases(file: string, value: Row) {
   const result = new Map<string, { raw: unknown; business: unknown }>();
-  function add(name: string, raw: unknown, fields: string[]) {
+  function add(name: string, raw: unknown, fields = sqlFieldsFor(file)) {
     result.set(name, {
       raw,
       business: renumberRecordedIds(withoutRecordedFields(raw, fields)),
@@ -53,34 +20,31 @@ function cases(file: string, value: Row) {
   if (file.endsWith(".http.json")) {
     add("HTTP requests", value, []);
   } else if (file === "reads-original-task") {
-    add("original Task Job include", value, ["digest"]);
+    add("original Task Job include", value);
   } else if (file === "readers") {
-    for (const [key, row] of Object.entries(value)) {
-      if (key === "balanceQueries" || key === "historyQueries")
-        result.set(key, { raw: row, business: null });
-      else
-        add(
-          key,
-          row,
-          key === "agentPreview"
-            ? ["queries"]
-            : key === "publicAlert"
-              ? ["statements"]
-              : [],
-        );
-    }
+    const business = withoutRecordedFields(
+      value,
+      Object.values(readerSqlPaths).map((path) => path.join(".")),
+    ) as Row;
+    for (const [key, row] of Object.entries(value))
+      result.set(key, {
+        raw: row,
+        business: Object.hasOwn(business, key)
+          ? renumberRecordedIds(business[key])
+          : null,
+      });
   } else if (file.startsWith("base-") || file === "purge-mainnet") {
-    add(file, value, ["sql"]);
+    add(
+      file,
+      value,
+      sqlFieldsFor(file.startsWith("base-") ? "source-import" : file),
+    );
   } else if (file === "mainnet-only-feature") {
     const families = value.originMainStatementsByFamily as Row;
     for (const [name, row] of Object.entries(
       value.expectedStatusAndProviders as Record<string, Row>,
     ))
-      add(name, { ...row, prefixes: families[name] }, [
-        "statementCount",
-        "prefixes",
-        "concurrentReads",
-      ]);
+      add(name, { ...row, statementPrefixes: families[name] });
   } else if (
     value.calls &&
     Array.isArray(value.results) &&
@@ -95,17 +59,13 @@ function cases(file: string, value: Row) {
       value.calls as Record<string, number>,
     )) {
       const row = value.results[index];
-      add(
-        name,
-        {
-          ...row,
-          outside: row.outside.map(expand),
-          transactions: row.transactions.map((tx: [number, ...unknown[]][]) =>
-            tx.map(expand),
-          ),
-        },
-        ["count", "outside", "transactions"],
-      );
+      add(name, {
+        ...row,
+        outside: row.outside.map(expand),
+        transactions: row.transactions.map((tx: [number, ...unknown[]][]) =>
+          tx.map(expand),
+        ),
+      });
     }
   } else if (Array.isArray(value.ticks) && Array.isArray(value.sql)) {
     const dictionary = value.sql;
@@ -113,7 +73,7 @@ function cases(file: string, value: Row) {
       add(
         tick.phase,
         { ...tick, sequence: tick.sequence.map((i: number) => dictionary[i]) },
-        ["sequence"],
+        sqlFieldsFor("agent-sync-readiness"),
       );
   } else if (Array.isArray(value)) {
     for (const [index, tick] of value.entries())
@@ -121,7 +81,7 @@ function cases(file: string, value: Row) {
         `${index + 1} ${tick.phase}`,
         tick,
         file.startsWith("agent-sync-registry-")
-          ? ["transactions", "queries"]
+          ? sqlFieldsFor("agent-sync-registry")
           : [],
       );
   } else {
@@ -137,8 +97,8 @@ function cases(file: string, value: Row) {
         ].includes(file)
       ) {
         for (const [key, nested] of Object.entries(row as Row))
-          add(`${name} / ${key}`, nested, sqlFields[file] ?? ["statements"]);
-      } else add(name, row, sqlFields[file] ?? ["statements"]);
+          add(`${name} / ${key}`, nested);
+      } else add(name, row);
     }
   }
   return result;

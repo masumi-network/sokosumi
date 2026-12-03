@@ -3,6 +3,7 @@ import {
   baselineValue,
   comparingRecordedSql,
   expectRecordedParity,
+  sqlFieldsFor,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 /**
@@ -1477,7 +1478,11 @@ describe.skipIf(!enabled)(
             );
           expectRecordedParity(candidate, compared, {
             caseName: `${modeLabel} ${name}`,
-            business: (value) => withoutRecordedFields(value, ["statements"]),
+            business: (value) =>
+              withoutRecordedFields(
+                value,
+                sqlFieldsFor("billing-mainnet-only"),
+              ),
           });
           expect([modeLabel, name, observed.status]).toEqual([
             modeLabel,

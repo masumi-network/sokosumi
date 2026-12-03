@@ -22,12 +22,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
 import { rememberMissingTable } from "./network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "./parity-baseline";
@@ -557,15 +559,10 @@ export function baseFile(
         caseName: key,
         business: (value: unknown) =>
           renumberRecordedIds(
-            withoutRecordedFields(value, [
-              "statements",
-              "flows",
-              "order",
-              "raw.boundTimes",
-              "raw.statementDigests",
-              "sendOrder",
-              "sentBeforeAnswered",
-            ]),
+            withoutRecordedFields(
+              value,
+              sqlFieldsFor(basename(path, ".base.json")),
+            ),
           ),
       };
       if (!base || !comparingRecordedSql()) {

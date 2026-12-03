@@ -52,7 +52,4 @@ jobs:
           PARITY_SQL: "1"
           RUN_DATABASE_INTEGRATION_TESTS: "true"
           POSTGRES_TEST_DATABASE_PER_WORKER: "true"
-        run: |
-          mapfile -t files < <(jq -r '.[]' apps/core/src/test/parity-baseline-files.json)
-          test "${#files[@]}" -gt 0
-          pnpm --filter core --fail-if-no-match test "${files[@]}" --passWithNoTests=false
+        run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts

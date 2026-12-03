@@ -37,6 +37,7 @@ import {
   comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
+  sqlFieldsFor,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
@@ -1558,7 +1559,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           expectRecordedParity(head, baseOf(keyOf(item), head), {
             caseName: keyOf(item),
             business: (value) =>
-              withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
+              withoutRecordedFields(value, sqlFieldsFor("jobs-mainnet")),
           });
           if (comparingRecordedSql()) expectConcurrentReads(reads);
         },
@@ -1574,7 +1575,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
         expectRecordedParity(head, baseOf(keyOf(item), head), {
           caseName: keyOf(item),
           business: (value) =>
-            withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
+            withoutRecordedFields(value, sqlFieldsFor("jobs-mainnet")),
         });
         if (comparingRecordedSql()) expectConcurrentReads(reads);
         const observed = head.observed as {

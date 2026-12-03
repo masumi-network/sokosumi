@@ -19,6 +19,7 @@ import {
   expectRecordedParity,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
+import { readerSqlPaths } from "@/test/recorded-fields";
 import { observing, statementDigest } from "@/test/spend-comparison";
 import { getBalance, getOrganizationPoolBalance } from "./balance";
 import { countTransactionHistory, findTransactionHistoryPage } from "./history";
@@ -66,10 +67,10 @@ async function queries<T>(
   }));
   const keys =
     expected === base.agentPreview.queries
-      ? ["agentPreview", "queries"]
+      ? readerSqlPaths.agentPreview
       : expected === base.balanceQueries
-        ? ["balanceQueries"]
-        : ["historyQueries"];
+        ? readerSqlPaths.balance
+        : readerSqlPaths.history;
   const inverse = new Map(
     [...bindings].map(([label, value]) => [value, label]),
   );
@@ -455,7 +456,7 @@ describe.runIf(enabled)(
               statements: baselineValue(
                 new URL("./readers.base.json", import.meta.url),
                 statements,
-                ["publicAlert", "statements"],
+                readerSqlPaths.alert,
               ),
             },
             {
