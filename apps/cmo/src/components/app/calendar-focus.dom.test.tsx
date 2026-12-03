@@ -8,10 +8,15 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import { cmoOverview, cmoStrategy } from "../../test-fixtures/cmo";
 import { CmoApp } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
 
-// The app's pages load on their own chunks; here they are in before the first render.
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a press opens its page in the same pass.
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
-beforeAll(nextDynamicLoaded);
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 // The sheet's entrance has nothing to animate in a test DOM.
 vi.mock("motion/react", () => {

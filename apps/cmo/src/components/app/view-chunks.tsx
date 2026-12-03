@@ -74,7 +74,11 @@ export const BrandBrainPage = brain.Component;
 export const ChannelsPage = channels.Component;
 export const SettingsPage = settings.Component;
 
-type Chunk = { preload: () => Promise<void>; reset: () => void };
+type Chunk = {
+  preload: () => Promise<void>;
+  ready: () => boolean;
+  reset: () => void;
+};
 
 /** The chunks each page renders; Today and the chat have none of their own. */
 export const VIEW_CHUNKS = {
@@ -92,9 +96,30 @@ export const VIEW_CHUNKS = {
   settings: [settings],
 } satisfies Record<View, readonly Chunk[]>;
 
-/** Warms a page's chunks when the owner reaches for a link to it. */
-export function preloadView(view: View) {
-  for (const chunk of VIEW_CHUNKS[view]) void chunk.preload();
+/** Warms a page's chunks; resolves once they are in, or once a load failed (the page then shows it). */
+export function preloadView(view: View): Promise<void> {
+  return Promise.all(VIEW_CHUNKS[view].map((chunk) => chunk.preload())).then(
+    () => undefined,
+  );
+}
+
+/** Every chunk the page needs is in, so it opens in the same pass. */
+export function viewReady(view: View): boolean {
+  return VIEW_CHUNKS[view].every((chunk) => chunk.ready());
+}
+
+/**
+ * Handlers that warm a page's chunks when the owner reaches for a control that opens it: the pointer arriving or
+ * pressing, a finger touching, keyboard focus.
+ */
+export function viewIntent(view: View) {
+  const warm = () => void preloadView(view);
+  return {
+    onPointerEnter: warm,
+    onPointerDown: warm,
+    onTouchStart: warm,
+    onFocus: warm,
+  };
 }
 
 /** The pages owners open most from Today first, then the rest. */

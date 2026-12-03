@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { VIEW_PATHS, type View } from "../../lib/views";
-import { preloadView } from "./view-chunks";
+import { viewIntent } from "./view-chunks";
 
 interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
   view: View;
@@ -8,24 +8,29 @@ interface ViewLinkProps extends Omit<ComponentProps<"a">, "href" | "onClick"> {
 }
 
 /**
- * A link to one of the app's pages, opened in place without a page load. Pointing at, touching or tabbing to it
+ * A link to one of the app's pages, opened in place without a page load. Reaching for it (pointer, touch, focus)
  * warms the page's chunk, so it opens without a wait.
  */
 export function ViewLink({ view, open, ...rest }: ViewLinkProps) {
+  const intent = viewIntent(view);
   return (
     <a
       {...rest}
       href={VIEW_PATHS[view]}
       onPointerEnter={(event) => {
-        preloadView(view);
+        intent.onPointerEnter();
         rest.onPointerEnter?.(event);
       }}
+      onPointerDown={(event) => {
+        intent.onPointerDown();
+        rest.onPointerDown?.(event);
+      }}
       onTouchStart={(event) => {
-        preloadView(view);
+        intent.onTouchStart();
         rest.onTouchStart?.(event);
       }}
       onFocus={(event) => {
-        preloadView(view);
+        intent.onFocus();
         rest.onFocus?.(event);
       }}
       onClick={(event) => {

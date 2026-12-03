@@ -31,6 +31,7 @@ export function lazyChunk<P extends object>(
   }
   return {
     Component: LazyChunkComponent,
+    ready: () => loaded !== undefined,
     preload: () =>
       preloadChunk(() =>
         load().then((component) => {
@@ -48,6 +49,8 @@ export function lazyChunk<P extends object>(
 
 export interface LazyChunk<P extends object> {
   Component: ComponentType<P>;
+  /** A preload has the chunk: a new instance renders it in this pass. */
+  ready: () => boolean;
   preload: () => Promise<void>;
   reset: () => void;
 }

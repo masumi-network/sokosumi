@@ -71,6 +71,7 @@ import {
   ChannelsPage,
   CompetitorsPage,
   PicturesPage,
+  preloadView,
   preloadViewsInTurn,
   ResultsLead,
   ResultsPage,
@@ -79,6 +80,7 @@ import {
   StrategyPage,
   TrendsPage,
   VIEW_CHUNKS,
+  viewReady,
 } from "./view-chunks";
 
 export interface CmoAppActions
@@ -315,27 +317,41 @@ export function CmoApp({
   }, []);
   const [focusEntry, setFocusEntry] = useState<string | null>(null);
   // Each page has its own address, so reload, Back and new tabs land on it.
-  const go = useCallback(
-    (next: View) => {
-      setFocusEntry(null);
-      selectView(next);
-      if (window.location.pathname !== VIEW_PATHS[next]) {
-        window.history.pushState(null, "", VIEW_PATHS[next]);
-      }
-    },
-    [selectView],
-  );
-  useEventListener("window", "popstate", () => {
-    setFocusEntry(null);
-    selectView(viewFromPath(window.location.pathname) ?? "today");
-  });
+  // The page the owner asked for last: a slower page asked for earlier never
+  // opens over it.
+  const wanted = useRef<View>(initialView);
+  // A page whose chunk is in opens in this pass. One still loading keeps the
+  // page on screen, and its address, until it is in, so a press never shows
+  // an empty frame; a chunk that failed opens the page on its Try again.
+  const whenReady = useCallback((next: View, show: () => void) => {
+    wanted.current = next;
+    if (viewReady(next)) return show();
+    void preloadView(next).then(() => {
+      if (wanted.current === next) show();
+    });
+  }, []);
   // A post picked on Today or Pictures opens on the Calendar, once: any
   // other way onto the Calendar opens it with nothing selected.
+  const go = useCallback(
+    (next: View, entryId: string | null = null) =>
+      whenReady(next, () => {
+        setFocusEntry(entryId);
+        selectView(next);
+        if (window.location.pathname !== VIEW_PATHS[next]) {
+          window.history.pushState(null, "", VIEW_PATHS[next]);
+        }
+      }),
+    [selectView, whenReady],
+  );
+  useEventListener("window", "popstate", () => {
+    const next = viewFromPath(window.location.pathname) ?? "today";
+    whenReady(next, () => {
+      setFocusEntry(null);
+      selectView(next);
+    });
+  });
   const openOnCalendar = useCallback(
-    (entryId: string) => {
-      go("calendar");
-      setFocusEntry(entryId);
-    },
+    (entryId: string) => go("calendar", entryId),
     [go],
   );
   const [draft, setDraft] = useState("");

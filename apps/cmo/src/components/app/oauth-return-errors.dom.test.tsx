@@ -16,10 +16,15 @@ import {
 
 import { cmoOverview } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
 
-// The app's pages load on their own chunks; here they are in before the first render.
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a press opens its page in the same pass.
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
-beforeAll(nextDynamicLoaded);
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 let root: Root | null = null;
 let host: HTMLDivElement;

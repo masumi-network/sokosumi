@@ -17,6 +17,7 @@ vi.mock("next/dynamic", () => ({
 // Each page's chunk, held or failed on demand: `loaded` names them in the order they were asked for.
 const chunks = vi.hoisted(() => ({
   failing: new Set<string>(),
+  gate: null as Promise<void> | null,
   loaded: [] as string[],
 }));
 vi.mock("./calendar-page", async (importOriginal) => {
@@ -32,6 +33,7 @@ vi.mock("./trends-page", async (importOriginal) => {
 });
 vi.mock("./pages", async (importOriginal) => {
   chunks.loaded.push("pages");
+  if (chunks.gate) await chunks.gate;
   return importOriginal();
 });
 vi.mock("./strategy-page", async (importOriginal) => {
@@ -82,14 +84,41 @@ function renderApp() {
   );
 }
 
+it("keeps the page on screen until the next one's chunk is in, so a press never shows an empty frame", async () => {
+  let open = () => {};
+  chunks.gate = new Promise((resolve) => {
+    open = resolve;
+  });
+  renderApp();
+  const today = host.querySelector(".page-today");
+  expect(today).not.toBeNull();
+
+  navTo("Results");
+  await flush();
+  // Results' chunk is still on its way: Today, its address and its nav stay.
+  expect(host.querySelector(".page-today")).toBe(today);
+  expect(host.querySelector(".page-loading")).toBeNull();
+  expect(window.location.pathname).toBe("/");
+
+  open();
+  await vi.waitFor(async () => {
+    await flush();
+    expect(host.querySelector(".page-results")).not.toBeNull();
+  });
+  expect(host.querySelector(".page-loading")).toBeNull();
+  expect(window.location.pathname).toBe("/results");
+  chunks.gate = null;
+});
+
 it("keeps the app around a page whose chunk failed, and loads it again on Try again", async () => {
   chunks.failing.add("calendar");
   renderApp();
 
   navTo("Calendar");
-  expect(host.querySelector(".page-loading")).not.toBeNull();
-  await flush();
-  expect(failed()?.textContent).toContain("This page didn't load.");
+  await vi.waitFor(async () => {
+    await flush();
+    expect(failed()?.textContent).toContain("This page didn't load.");
+  });
   expect(host.querySelector("nav.side")).not.toBeNull();
   expect(window.location.pathname).toBe("/calendar");
 
@@ -123,11 +152,15 @@ it("loads a failed page afresh when the owner comes back to it", async () => {
 
   chunks.failing.delete("trends");
   navTo("Today");
+  await flush();
   act(() => {
     window.history.pushState(null, "", "/trends");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await flush();
+  await vi.waitFor(async () => {
+    await flush();
+    expect(host.querySelector(".page-trends")).not.toBeNull();
+  });
   expect(failed()).toBeNull();
   expect(chunks.loaded.filter((name) => name === "trends")).toHaveLength(2);
 });

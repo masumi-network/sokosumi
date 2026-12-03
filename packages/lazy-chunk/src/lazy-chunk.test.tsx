@@ -84,7 +84,9 @@ describe("lazyChunk", () => {
       lazy(() => load().then((component) => ({ default: component }))),
       load,
     );
+    expect(chunk.ready()).toBe(false);
     await chunk.preload();
+    expect(chunk.ready()).toBe(true);
 
     render(
       <ChunkBoundary
