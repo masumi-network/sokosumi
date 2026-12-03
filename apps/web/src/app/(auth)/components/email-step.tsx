@@ -54,6 +54,8 @@ interface EmailStepNoticeDetour {
   description: string;
   label: string;
   href: string;
+  /** Show the notice for an existing account instead of a missing one. */
+  when?: "exists";
   /**
    * Takes the person there, e.g. emailing a code first. The link loads until
    * it has navigated. A click for another tab just opens `href`. Without it,
@@ -267,8 +269,9 @@ export function EmailStep({
         };
         // Register stops at an address that has an account, Log in at one
         // without.
-        const isWrongPage =
-          "handOver" in detour ? result.data.exists : !result.data.exists;
+        const detourOnExisting =
+          "handOver" in detour || detour.when === "exists";
+        const isWrongPage = result.data.exists === detourOnExisting;
         if (isWrongPage) {
           if ("handOver" in detour) {
             await detour.handOver(email, controller.signal, account);

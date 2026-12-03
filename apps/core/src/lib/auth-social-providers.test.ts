@@ -6,11 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getEnv } from "@/config/env";
 import { expectCoreLog, expectCoreLogWhys } from "@/test/core-log";
 import { auth } from "./auth";
-import {
-  accountOptions,
-  SOCIAL_PROVIDER_IDS,
-  socialProviderOptions,
-} from "./auth-social-providers";
+import { accountOptions, socialProviderOptions } from "./auth-social-providers";
 import { betterAuthLogger } from "./evlog-library-logs";
 
 const { captureExceptionMock, uploadProfileImageMock } = vi.hoisted(() => ({
@@ -122,7 +118,7 @@ describe("social provider options", () => {
     uploadProfileImageMock.mockResolvedValue("https://blob.example/avatar.png");
   });
 
-  it.each(SOCIAL_PROVIDER_IDS)(
+  it.each(["google", "microsoft"] as const)(
     "signs in with %s only through its redirect, keeping the account's own name and picture",
     (provider) => {
       expect(socialProviderOptions[provider]).toMatchObject({
@@ -137,6 +133,36 @@ describe("social provider options", () => {
       enabled: true,
       trustedProviders: ["google", "microsoft"],
     });
+  });
+
+  it("requests identity and confirmed email for X when both credentials are set", async () => {
+    const { getTwitterProviderOptions } = await import(
+      "./auth-social-providers"
+    );
+    const configured = getTwitterProviderOptions({
+      X_CLIENT_ID: "test-x-client-id",
+      X_CLIENT_SECRET: "test-x-client-secret",
+    });
+    const auth = betterAuth({
+      baseURL: "https://auth.example.com",
+      secret: linkingSecret,
+      database: memoryAdapter({}),
+      socialProviders: { twitter: configured },
+    });
+    const { url } = await auth.api.signInSocial({
+      body: { provider: "twitter", callbackURL: "/" },
+    });
+    expect(new URL(url ?? "").searchParams.get("scope")?.split(" ")).toEqual([
+      "users.read",
+      "tweet.read",
+      "users.email",
+    ]);
+    expect(
+      getTwitterProviderOptions({ X_CLIENT_ID: "test-x-client-id" }),
+    ).toBeUndefined();
+    expect(
+      getTwitterProviderOptions({ X_CLIENT_SECRET: "test-x-client-secret" }),
+    ).toBeUndefined();
   });
 
   it("maps social profile pictures to user fields", async () => {

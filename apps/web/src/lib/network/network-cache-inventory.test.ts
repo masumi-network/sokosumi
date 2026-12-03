@@ -1255,6 +1255,7 @@ src/lib/agents/core-loaders.ts#<module>|request-cache|cache|2
 src/lib/auth/auth.server.ts#<module>|request-cache|cache|1
 src/lib/auth/auth.server.ts#<module>|request-cache|cache|2
 src/lib/auth/auth.server.ts#<module>|request-cache|cache|3
+src/lib/auth/auth.server.ts#<module>|request-cache|cache|4
 src/lib/auth/auth.server.ts#readPrivateCachedSession|use cache: private|use cache: private|1
 src/lib/auth/organization-product-layout.tsx#isPrivateCachedProductLocked|use cache: private|use cache: private|1
 src/lib/network/request-network.server.ts#<module>|request-cache|cache|1

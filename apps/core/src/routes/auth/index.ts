@@ -15,6 +15,7 @@ import {
   markCmoMcpRegistrationRequest,
 } from "@/lib/auth-oauth-provider.js";
 import { OAUTH_REFRESH_TOKEN_PREFIX } from "@/lib/auth-oauth-token-prefixes.js";
+import { socialProviderOptions } from "@/lib/auth-social-providers.js";
 import prisma from "@/lib/db/prisma";
 import { requireMainnetOnlyFeatureForMethods } from "@/middleware/mainnet-only-feature";
 import {
@@ -48,6 +49,10 @@ app.use("*", requestNetworkMiddleware);
 // Better Auth's setPassword is server-only (no HTTP route). Web's server auth
 // client calls POST /auth/set-password when linking a credential account.
 app.post("/set-password", handleSetPassword);
+
+app.get("/social-providers", (c) =>
+  c.json({ twitter: Boolean(socialProviderOptions.twitter) }),
+);
 
 // OAuth issuer metadata (mounted under /auth). Must register before the catch-all.
 app.get("/.well-known/oauth-authorization-server", (c) =>

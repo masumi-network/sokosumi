@@ -16,6 +16,7 @@ describe("SignInErrorNotice", () => {
 
   it.each([
     ["account_not_linked", "accountNotLinked"],
+    ["x_account_exists", "xAccountExists"],
     ["access_denied", "cancelled"],
     ["state_mismatch", "expired"],
     ["state_not_found", "expired"],

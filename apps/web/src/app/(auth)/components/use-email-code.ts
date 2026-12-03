@@ -34,6 +34,7 @@ interface EmailCodeSignUpFields {
 interface UseEmailCodeOptions {
   eventType: "signIn" | "signUp";
   returnUrl: string | undefined;
+  xSignUpAttempt?: string;
   /** Work that must be on its way before the page leaves. */
   beforeLeaving?: () => Promise<unknown>;
 }
@@ -69,6 +70,7 @@ function didRemoveSignInMethods(data: unknown): boolean {
 export function useEmailCode({
   eventType,
   returnUrl,
+  xSignUpAttempt,
   beforeLeaving,
 }: UseEmailCodeOptions) {
   const t = useTranslations("Auth.SocialButtons");
@@ -162,7 +164,12 @@ export function useEmailCode({
   ): Promise<EmailCodeError | undefined> {
     let result: Awaited<ReturnType<typeof authClient.signIn.emailOtp>>;
     try {
-      result = await authClient.signIn.emailOtp({ email, otp, ...fields });
+      result = await authClient.signIn.emailOtp({
+        email,
+        otp,
+        ...fields,
+        ...(xSignUpAttempt ? { xSignUpAttempt } : {}),
+      });
     } catch {
       // No answer, e.g. offline: refused like an unknown one, so the field
       // clears and the same code can go again. A failure once the code was
@@ -177,7 +184,11 @@ export function useEmailCode({
       finishAuthInPlace({
         eventType,
         // A password sign-up counts as one, whichever request carried it.
-        provider: fields?.password === undefined ? "email-otp" : "credential",
+        provider: xSignUpAttempt
+          ? "twitter"
+          : fields?.password === undefined
+            ? "email-otp"
+            : "credential",
         returnUrl: destination,
         result: result.data,
         beforeLeaving,

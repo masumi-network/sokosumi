@@ -8076,7 +8076,7 @@ export type SignUpConversionResponse = {
     /**
      * The social provider the user just signed up with, answered to the first claim only. Null when there is no uncounted social sign-up.
      */
-    provider: 'google' | 'microsoft' | null;
+    provider: 'google' | 'microsoft' | 'twitter' | null;
 };
 
 export type SignUpConversionRequest = {

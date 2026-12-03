@@ -29664,6 +29664,7 @@ export const SignUpConversionResponseSchema = {
             enum: [
                 'google',
                 'microsoft',
+                'twitter',
                 null
             ],
             description: 'The social provider the user just signed up with, answered to the first claim only. Null when there is no uncounted social sign-up.',
