@@ -210,25 +210,24 @@ it(
       vi.unstubAllEnvs();
     });
 
-    const dir = mkdtempSync(join(tmpdir(), "child-env-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const file = join(dir, "names.json");
+    let output = "";
     vi.mocked(processModule.spawn).mockImplementationOnce(
-      (_command, _args, options) =>
-        realSpawn(
-          "/usr/bin/awk",
-          [
-            "-v",
-            `file=${file}`,
-            "BEGIN { for (name in ENVIRON) print name > file }",
-          ],
-          options,
-        ),
+      (_command, _args, options) => {
+        const child = realSpawn("/usr/bin/env", [], options);
+        child.stdout?.on("data", (chunk) => {
+          output += chunk;
+        });
+        return child;
+      },
     );
     await runDeployChild({ ...request, artifact: fixture().artifact });
-    expect(readFileSync(file, "utf8").trim().split("\n").sort()).toEqual(
-      ["HOME", targetVariable, "PATH", "TMPDIR"].sort(),
-    );
+    expect(
+      output
+        .trim()
+        .split("\n")
+        .map((line) => line.split("=")[0])
+        .sort(),
+    ).toEqual(["HOME", targetVariable, "PATH", "TMPDIR"].sort());
   },
   childDeadline,
 );
