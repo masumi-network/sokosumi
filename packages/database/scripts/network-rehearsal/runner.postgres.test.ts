@@ -90,7 +90,10 @@ describe.skipIf(!databaseUrl)(
     }
 
     beforeAll(async () => {
-      base = new URL(guardedUrl(databaseUrl, [host, "127.0.0.1"]));
+      const port = new URL(databaseUrl!).port || "5432";
+      base = new URL(
+        guardedUrl(databaseUrl, [`${host}:${port}`, `127.0.0.1:${port}`]),
+      );
       output = await mkdtemp(join(tmpdir(), "network-rehearsal-"));
       admin = new Client(url("postgres"));
       await admin.connect();
@@ -194,7 +197,7 @@ describe.skipIf(!databaseUrl)(
           [
             mode,
             "--allow-host",
-            base.hostname,
+            base.host,
             "--output-dir",
             directory,
             ...(mode === "run"
