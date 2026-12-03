@@ -58,6 +58,7 @@
     }
 
     window.addEventListener("resize", placeAtEnd);
+    document.fonts?.ready?.then(placeAtEnd);
 
     const heroEmail = document.getElementById("hero-email");
     const heroUrl = document.getElementById("hero-url");
@@ -128,7 +129,7 @@
     apply();
   }
 
-  // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Cursor, Codex) ----
+  // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Meta Muse, Codex) ----
   function initAgentStage() {
     const stage = document.querySelector("[data-agent-stage]");
     if (!stage) return;
@@ -161,20 +162,20 @@
       openclaw: {
         name: "OpenClaw",
         pose: "correct",
-        ask: '"Prep Friday\'s short-form demo for TikTok and YouTube Shorts."',
+        ask: '"Prep Friday\'s short demo for TikTok and YouTube Shorts."',
         reply: '"Script and clip are ready for Fri 17:00. Waiting for your tap."',
       },
-      cursor: {
-        name: "Cursor",
+      metamuse: {
+        name: "Meta Muse",
         pose: "idea",
-        ask: '"We just merged the new API release. Turn the changelog into posts."',
-        reply: '"Built a 4-post X thread and a visual carousel from the release notes."',
+        ask: '"Turn our winning Meta ads into this week\'s Reels and posts."',
+        reply: '"Built 3 Reel scripts and 4 social drafts queued for your OK."',
       },
       codex: {
         name: "Codex",
         pose: "correct",
         ask: '"Check our Google Search Ads and trim weak keywords."',
-        reply: '"Paused 6 low-intent terms and proposed a fresh ad group for review."',
+        reply: '"Paused 6 low-intent terms and queued a fresh ad group for review."',
       },
     };
 
@@ -216,6 +217,72 @@
     }
   }
 
+  // ---- Special Friend Invite Card (?ref=<code>) ----
+  function initRefInvite() {
+    const card = document.getElementById("refInviteCard");
+    if (!card) return;
+    const REF_CODE_RE = /^[a-z0-9_-]{4,64}$/i;
+    const REF_STORAGE_KEY = "cmo_waitlist_ref_v1";
+    let ref = "";
+    try {
+      const urlRef = new URLSearchParams(window.location.search).get("ref")?.trim() || "";
+      if (urlRef && REF_CODE_RE.test(urlRef)) {
+        ref = urlRef;
+      } else {
+        const saved = window.sessionStorage?.getItem(REF_STORAGE_KEY) || "";
+        if (saved && REF_CODE_RE.test(saved)) ref = saved;
+      }
+    } catch {}
+    if (!ref) return;
+
+    const imgEl = document.getElementById("refInviteImg");
+    const rarityEl = document.getElementById("refInviteRarity");
+    const titleEl = document.getElementById("refInviteTitle");
+    const codeLabelEl = document.getElementById("refInviteCodeLabel");
+    const submitBtn = document.getElementById("heroSubmitBtn");
+
+    card.hidden = false;
+    if (codeLabelEl) codeLabelEl.textContent = `Invite #${ref.slice(0, 8).toUpperCase()}`;
+    if (submitBtn) {
+      submitBtn.dataset.defaultLabel = "Claim +25 spots";
+      submitBtn.textContent = "Claim +25 spots";
+    }
+
+    function applyReferrerCard(cusoCard) {
+      if (!cusoCard || !cusoCard.name) return;
+      if (imgEl && cusoCard.art) {
+        imgEl.src = cusoCard.art;
+        imgEl.alt = cusoCard.name;
+      }
+      if (rarityEl && cusoCard.rarity) {
+        rarityEl.textContent = cusoCard.rarity;
+        rarityEl.dataset.rarity = String(cusoCard.rarity).toLowerCase();
+        rarityEl.hidden = false;
+      }
+      if (titleEl) {
+        titleEl.textContent = `Your friend pulled ${cusoCard.name} and invited you.`;
+      }
+    }
+
+    if (ref.toLowerCase() === "demo") {
+      applyReferrerCard({
+        name: "Golden-Crown Cuso",
+        rarity: "MYTHIC",
+        art: "/assets/cuso/cards/golden-cmo.jpg",
+      });
+      return;
+    }
+
+    fetch(`/api/waitlist?code=${encodeURIComponent(ref)}`, {
+      headers: { Accept: "application/json" },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.cusoCard) applyReferrerCard(data.cusoCard);
+      })
+      .catch(() => {});
+  }
+
   function initLiveWaitlistCount() {
     const countEl = document.getElementById("wlCount");
     if (!countEl) return;
@@ -231,6 +298,7 @@
 
   initThemeToggle();
   initHeroCuso();
+  initRefInvite();
   initAgentStage();
   initCopyButtons();
   initLiveWaitlistCount();

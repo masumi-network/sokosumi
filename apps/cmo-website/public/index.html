@@ -62,13 +62,32 @@
 
       <p class="hero-lead">Drop your website. Cuso builds your plan, creates daily posts and videos, runs Search Ads, and audits SEO every week.</p>
 
+      <aside class="ref-invite" id="refInviteCard" hidden aria-label="Friend invitation">
+        <div class="ref-invite__art">
+          <img class="ref-invite__thumb" id="refInviteImg" src="/assets/cuso/cards/friendly.jpg" alt="Series 01 Cuso card" width="96" height="96" />
+          <span class="ref-invite__rarity" id="refInviteRarity" hidden>SERIES 01</span>
+        </div>
+        <div class="ref-invite__body">
+          <div class="ref-invite__eyebrow">
+            <span class="ref-invite__pill">Special invite</span>
+            <span class="ref-invite__code" id="refInviteCodeLabel">Mutual spot boost active</span>
+          </div>
+          <h2 class="ref-invite__title" id="refInviteTitle">A founder friend invited you to skip ahead.</h2>
+          <p class="ref-invite__copy" id="refInviteCopy">Join with this invite link and both of you move up the waitlist automatically, plus you pull your own Series 01 Cuso card.</p>
+          <div class="ref-invite__perks">
+            <span class="ref-perk"><strong>You jump +25 spots</strong> on signup</span>
+            <span class="ref-perk"><strong>Your friend jumps +25 spots</strong> too</span>
+          </div>
+        </div>
+      </aside>
+
       <div class="waitlist-wrap">
         <form id="waitlist" class="hero-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
           <label class="sr-only" for="hero-email">Work email</label>
           <input class="cmo-input" id="hero-email" name="email" type="email" autocomplete="email" placeholder="Work email" data-error="hero-waitlist-msg" required />
           <label class="sr-only" for="hero-url">Website URL (optional)</label>
           <input class="cmo-input" id="hero-url" name="website" type="text" inputmode="url" autocomplete="url" placeholder="Website URL (optional)" data-error="hero-waitlist-msg" />
-          <button class="cmo-btn" type="submit">Join the waitlist</button>
+          <button class="cmo-btn" id="heroSubmitBtn" type="submit">Join the waitlist</button>
         </form>
         <p id="hero-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
       </div>
@@ -301,7 +320,7 @@
     <section class="section container">
       <div class="sec-head">
         <h2 class="display">Connect your AI CMO to your own agent.</h2>
-        <p>Already use Claude Code, Hermes, Grok Bot, or OpenClaw every day? Connect Cuso via MCP and let your agent run your marketing with him.</p>
+        <p>Already use Claude Code, Meta Muse, Hermes, or OpenClaw every day? Connect Cuso via MCP and let your agent run your marketing with him.</p>
       </div>
       <div class="u-tray">
         <div class="agent-stage" data-agent-stage>
@@ -330,15 +349,15 @@
           </div>
 
           <div class="agent-hub">
-            <img class="agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" />
+            <img class="agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" width="112" height="112" />
             <div class="agent-hub__chat">
               <div class="agent-msg agent-msg--from">
                 <div class="agent-msg__who" id="agentFromWho">Claude Code</div>
-                <div id="agentFromText">"Draft next week's LinkedIn launch posts for v2.4."</div>
+                <div class="agent-msg__text" id="agentFromText">"Draft next week's LinkedIn launch posts for v2.4."</div>
               </div>
               <div class="agent-msg agent-msg--cuso">
                 <div class="agent-msg__who">Cuso · AI CMO</div>
-                <div id="agentCusoReply">"Done. 4 on-brand drafts are queued in your calendar for your OK."</div>
+                <div class="agent-msg__text" id="agentCusoReply">"Done. 4 on-brand drafts are queued in your calendar for your OK."</div>
               </div>
             </div>
           </div>
@@ -351,10 +370,10 @@
               </span>
               <span class="agent-tile__ping" aria-hidden="true"></span>
             </button>
-            <button class="agent-tile" type="button" data-agent="cursor">
+            <button class="agent-tile" type="button" data-agent="metamuse">
               <span class="agent-tile__left">
-                <span class="agent-icon agent-icon--invert"><img src="/assets/agents/cursor.svg" alt="" /></span>
-                <span>Cursor</span>
+                <span class="agent-icon agent-icon--meta" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+                <span>Meta Muse</span>
               </span>
               <span class="agent-tile__ping" aria-hidden="true"></span>
             </button>
@@ -372,7 +391,7 @@
             <img class="mcp-inline-icon" src="/assets/agents/mcp.svg" alt="" width="15" height="15" />
             <span>Works with any MCP-compatible agent. Click any agent to see Cuso in action.</span>
           </span>
-          <a href="/connect">Connect via MCP →</a>
+          <a href="#waitlist">Join the waitlist →</a>
         </div>
       </div>
     </section>
@@ -406,7 +425,6 @@
           <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
         </a>
         <nav class="footer__links" aria-label="Legal">
-          <a href="/connect">Connect to your agent</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/imprint">Imprint</a>
@@ -424,7 +442,7 @@
           <span>&copy; 2026 Sumico, Inc.</span>
           <span class="foot-ai">
             <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
-            <span>Some content on this site is AI generated. <a href="/ai-act" style="text-decoration:underline;text-underline-offset:3px;">EU AI Act Notice</a></span>
+            <span>Some content on this site is AI generated.</span>
           </span>
         </div>
         <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>

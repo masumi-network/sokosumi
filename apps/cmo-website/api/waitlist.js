@@ -6,6 +6,7 @@
 // The key never reaches the browser.
 
 const {
+  REFERRAL_BOOST,
   TABLE_ID,
   buildPublicWaitlistState,
   clipUpstreamError,
@@ -164,6 +165,7 @@ module.exports = async function handler(req, res) {
       if (cols.Status) values[cols.Status] = "waitlist";
       if (cols["Referral Code"]) values[cols["Referral Code"]] = referralCode;
       if (cols["Referred By"] && validReferrer) values[cols["Referred By"]] = validReferrer;
+      if (cols["Bonus Spots"] && validReferrer) values[cols["Bonus Spots"]] = REFERRAL_BOOST;
 
       const insertedResp = await soko(`/drive/tables/${TABLE_ID}/rows`, apiKey, {
         method: "POST",
@@ -191,7 +193,7 @@ module.exports = async function handler(req, res) {
             cusoCardId: "",
             cusoCard: null,
             sharedOnX: false,
-            bonusSpots: 0,
+            bonusSpots: validReferrer ? REFERRAL_BOOST : 0,
             vipToken: "",
             invitedBy: "",
             inviterRole: "",
