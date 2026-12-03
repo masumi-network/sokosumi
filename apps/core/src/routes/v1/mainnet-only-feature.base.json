@@ -102,7 +102,7 @@
     },
     "cmo_read": {
       "status": 200,
-      "statementCount": 9,
+      "statementCount": 10,
       "providers": []
     },
     "cmo_write": {
@@ -233,6 +233,7 @@
       "SELECT \"public\".\"user\"",
       "SELECT \"public\".\"oauthClient\"",
       "SELECT \"public\".\"soko_bot\"",
+      "SELECT \"public\".\"data_table\"",
       "SELECT \"public\".\"project\"",
       "SELECT \"public\".\"workspace\"",
       "SELECT \"public\".\"marketing_strategy\"",
