@@ -5151,9 +5151,11 @@ async function runRenameSchedule(
   const newName = `Renamed during ${schedule}`;
   const hold = () => new Promise((resolve) => setTimeout(resolve, holdMs));
   let renameLog: ObservedLog = [];
+  // Pool exhaustion exercises pg's actual checkout deadline.
+  const compressTimers = holdMs < 1000 && schedule !== "poolExhausted";
   const observeRename = <T>(call: () => Promise<T>) =>
     observing(() =>
-      compressedTimers.run(holdMs < 1000 ? TIMER_COMPRESSION : 1, () =>
+      compressedTimers.run(compressTimers ? TIMER_COMPRESSION : 1, () =>
         inFlow("renamer", call),
       ),
     ).then(({ outcome, log }) => {
@@ -5604,6 +5606,15 @@ async function runRenameSchedule(
       })),
     });
     renameRaceTrace[`${target.network}:${schedule}:${holdMs}`] = record;
+
+    if (schedule === "poolExhausted" && holdMs >= 5_000) {
+      expect(record.poolWaitingAtRelease).toBe(0);
+      expect(renamed.status, renamed.body).toBe(500);
+      expect(renamed.body).toContain("timeout exceeded when trying to connect");
+      expect(transaction).toBeUndefined();
+      expect(stored).toMatchObject({ name: "Edited while waiting" });
+      return;
+    }
 
     // One transaction on one backend: BEGIN, the UPDATE, the reads, COMMIT.
     // Prisma's update rolls back when the Job is gone, before any read.

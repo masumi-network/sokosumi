@@ -6,7 +6,7 @@ import { attachDatabasePool } from "@vercel/functions";
 import { Pool, type PoolClient } from "pg";
 
 import { getEnv } from "@/config/env";
-import { emitCoreWarning } from "@/lib/evlog";
+import { createCoreLogger } from "@/lib/evlog";
 import { type Network, requireNetworkOn } from "@/lib/network";
 
 type PoolCallback = Parameters<Pool["connect"]>[0];
@@ -15,20 +15,17 @@ class CorePool extends Pool {
   override connect(): Promise<PoolClient>;
   override connect(callback: PoolCallback): void;
   override connect(callback?: PoolCallback) {
-    const started = Date.now();
+    const started = performance.now();
     let waitingCount = this.waitingCount;
     const logSlowCheckout = () => {
-      const waitMs = Date.now() - started;
+      const waitMs = performance.now() - started;
       if (waitMs < 500) return;
-      emitCoreWarning(
-        {
-          operation: "database_pool_checkout",
-          waitMs,
-          totalCount: this.totalCount,
-          waitingCount,
-        },
-        { message: "A PostgreSQL pool checkout took at least 500 ms" },
-      );
+      createCoreLogger({
+        operation: "database_pool_checkout",
+        waitMs: Math.round(waitMs),
+        totalCount: this.totalCount,
+        waitingCount,
+      }).emit();
     };
 
     if (callback) {

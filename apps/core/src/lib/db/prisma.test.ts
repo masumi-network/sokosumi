@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Network } from "@/lib/network";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents } from "@/test/core-log";
 
 const mocks = vi.hoisted(() => ({
   attachDatabasePool: vi.fn(),
@@ -143,23 +143,25 @@ describe("Core database clients", () => {
     expect(pool.options.connectionTimeoutMillis).toBe(5_000);
     // Keep requests queued without opening a socket.
     pool.options.max = 0;
-    const warnings = expectCoreLog(
-      "warn",
-      "A PostgreSQL pool checkout took at least 500 ms",
-    );
-    vi.useFakeTimers();
+    vi.useFakeTimers({
+      toFake: ["Date", "performance", "setTimeout", "clearTimeout"],
+    });
     try {
       const checkout = expect(pool.connect()).rejects.toThrow(
         "timeout exceeded",
       );
+      vi.setSystemTime(Date.now() + 60_000);
       await vi.advanceTimersByTimeAsync(5_000);
       await checkout;
-      expect(warnings[0]?.event).toMatchObject({
-        operation: "database_pool_checkout",
-        waitMs: 5_000,
-        totalCount: 0,
-        waitingCount: 1,
-      });
+      expect(coreLogEvents()).toContainEqual(
+        expect.objectContaining({
+          level: "info",
+          operation: "database_pool_checkout",
+          waitMs: 5_000,
+          totalCount: 0,
+          waitingCount: 1,
+        }),
+      );
     } finally {
       vi.useRealTimers();
       await pool.end();
