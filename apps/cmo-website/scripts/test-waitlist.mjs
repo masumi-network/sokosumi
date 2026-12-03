@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, test } from "vitest";
 import clientSource from "../public/waitlist.js?raw";
@@ -597,4 +599,30 @@ test("client waitlist.js validates inputs, forwards ?ref= code, fires events, an
   assert.deepEqual(redirects, ["/waitlist/?code=abc12345"]);
   assert.deepEqual(dispatched.map((e) => e.type), ["waitlist:joined"]);
   assert.deepEqual(JSON.parse(JSON.stringify(gaEvents)), [["event", "sign_up", { method: "waitlist" }]]);
+});
+
+test("Series 01 Cuso trading card catalog has 16 complete cards summing to 100% pull odds with existing artwork", () => {
+  const { CUSO_CARDS } = require("../api/_waitlist-lib.js");
+  assert.equal(CUSO_CARDS.length, 16);
+  const totalPct = CUSO_CARDS.reduce((sum, c) => sum + c.rarityPct, 0);
+  assert.equal(totalPct, 100);
+  const ids = new Set();
+  for (const card of CUSO_CARDS) {
+    assert.ok(!ids.has(card.id), `duplicate card id: ${card.id}`);
+    ids.add(card.id);
+    assert.ok(card.move && card.trait && card.role && card.number);
+    assert.ok(
+      card.stats &&
+        card.stats.reach > 0 &&
+        card.stats.hooks > 0 &&
+        card.stats.roas > 0 &&
+        card.stats.chaos > 0,
+    );
+    const artFile = path.resolve(
+      process.cwd(),
+      "public",
+      card.art.replace(/^\/+/, ""),
+    );
+    assert.ok(fs.existsSync(artFile), `missing card artwork: ${artFile}`);
+  }
 });

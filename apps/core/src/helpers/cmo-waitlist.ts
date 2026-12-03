@@ -16,14 +16,20 @@ const REFERRAL_BOOST = 25;
 const CUSO_CARD_BOOSTS: Record<string, number> = {
   walking: 10,
   friendly: 10,
+  newsletter: 10,
+  carousel: 10,
+  "seo-miner": 10,
   pointing: 15,
   researching: 15,
   watching: 15,
+  podcast: 15,
   idea: 20,
   thinking: 20,
-  confused: 25,
+  confused: 20,
   correct: 30,
-  angry: 35,
+  "growth-chef": 30,
+  angry: 40,
+  "golden-cmo": 40,
 };
 
 const CANONICAL_COLUMNS = [
