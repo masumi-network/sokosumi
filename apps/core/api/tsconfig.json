@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["sync.mjs"],
+  "compilerOptions": {
+    "allowJs": true,
+    "rootDirs": ["../dist-sync", "../src"]
+  }
+}

@@ -71,7 +71,7 @@ const BUILD_OUTPUTS = [
 ];
 
 /** The function key whose `includeFiles` has to cover the parser. */
-const FUNCTION_KEY = sync ? "api/sync.mjs" : "index.js";
+const FUNCTION_KEY = sync ? "api/sync.mjs" : "dist/index.js";
 
 /**
  * The glob `vercel.json` actually declares, and what it matches.

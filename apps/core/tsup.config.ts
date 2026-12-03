@@ -5,7 +5,9 @@ const outDir = target === "sync" ? "dist-sync" : "dist";
 
 export default defineConfig([
   {
-    entry: { index: `src/${target ?? "index"}.ts` },
+    entry: {
+      [target === "sync" ? "sync" : "index"]: `src/${target ?? "index"}.ts`,
+    },
     format: ["esm"],
     target: "node26",
     outDir,

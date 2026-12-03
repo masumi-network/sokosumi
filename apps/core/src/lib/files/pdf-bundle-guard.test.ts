@@ -190,7 +190,8 @@ describe("the pdfjs packaging guard", () => {
       ) as {
         functions: Record<string, { includeFiles?: string }>;
       };
-      config.functions["index.js"].includeFiles = "dist/soko-bot-runner.mjs";
+      config.functions["dist/index.js"].includeFiles =
+        "dist/soko-bot-runner.mjs";
       writeFileSync(
         `${withoutOurHalf}/vercel.json`,
         JSON.stringify(config, null, 2),
@@ -242,7 +243,7 @@ describe("the pdfjs packaging guard", () => {
       const config = JSON.parse(
         readFileSync(path.join(PACKAGE_ROOT, "vercel.json"), "utf8"),
       ) as { functions: Record<string, { includeFiles?: string }> };
-      config.functions["index.js"].includeFiles =
+      config.functions["dist/index.js"].includeFiles =
         "node_modules/pdfjs-dist/legacy/build/**";
       writeFileSync(
         `${withoutMainsHalf}/vercel.json`,
@@ -300,7 +301,7 @@ describe("the pdfjs packaging guard", () => {
     const config = JSON.parse(
       readFileSync(path.join(PACKAGE_ROOT, "vercel.json"), "utf8"),
     ) as { functions: Record<string, { includeFiles?: string }> };
-    const pattern = config.functions["index.js"].includeFiles;
+    const pattern = config.functions["dist/index.js"].includeFiles;
 
     expect(typeof pattern).toBe("string");
     expect(pattern).toContain("dist/soko-bot-runner.mjs");

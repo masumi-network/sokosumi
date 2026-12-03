@@ -1,3 +1,3 @@
-import { fetchSync } from "../dist-sync/index.js";
+import { fetchSync } from "../dist-sync/sync.js";
 
 export default { fetch: fetchSync };
