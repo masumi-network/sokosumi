@@ -292,8 +292,12 @@ p {
   background: var(--surface);
 }
 
-/* Pressed: it sinks into its shadow and takes the press tint. */
+/*
+ * Pressed: it sinks into its shadow and takes the press tint. An answer
+ * already given stays pressed in, so it reads on a white or a grey row.
+ */
 .button:active:not(:disabled),
+.button[aria-pressed="true"]:not(.button-ghost),
 .button-down {
   transform: translate(var(--offset-button), var(--offset-button));
   box-shadow: none;
@@ -494,13 +498,6 @@ body:has(.app) .site-header {
   box-shadow: var(--shadow-button);
   font-size: 0.75rem;
   font-weight: 600;
-}
-
-/* An answer already given: the picked look, on a button that still acts. */
-.button-secondary[aria-pressed="true"],
-.button-small[aria-pressed="true"]:not(.button-ghost) {
-  border-color: var(--control-line-strong);
-  background: var(--surface);
 }
 
 .start-over {
@@ -966,10 +963,13 @@ textarea {
   outline-offset: 2px;
 }
 
-/* One of the brand's pages is open: it reads as the page you are on. */
+/*
+ * One of the brand's pages is open: it reads as the page you are on. The
+ * sidebar and the phone's top bar are already the tint, so it takes the card.
+ */
 .brand-button[data-active] {
   border-color: var(--control-line-strong);
-  background: var(--surface);
+  background: var(--card);
 }
 
 .brand-name {
@@ -1217,10 +1217,10 @@ textarea {
   background: var(--border);
 }
 
-/* The page you are on: the strong line and the tint. */
+/* The page you are on: the strong line on the card, as the sidebar is the tint. */
 .nav a.active {
   border-color: var(--control-line-strong);
-  background: var(--surface);
+  background: var(--card);
   font-weight: 600;
 }
 

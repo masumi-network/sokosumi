@@ -225,7 +225,7 @@ const RADIUS_DECLARATION =
 const RADIUS_OK =
   /^(?:var\(--radius-(?:button|mark|control|card|pill)\)|50%|0|inherit)$/;
 const IRIS_TEXT =
-  /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--primary(?:-hover)?\)/;
+  /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--(?:primary(?:-hover)?|iris)\)/;
 const SIGNAL_TEXT = /(?<![\w-])(?:color|stroke)\s*:[^;]*var\(--(?:ok|warn)\)/;
 const GRADIENT = /gradient\(/;
 const FONT_SIZE_DECLARATION = /(?<![\w-])font-size\s*:\s*([^;}]*)/;
@@ -469,19 +469,34 @@ function shadowedPickers(css: string): string[] {
     );
 }
 
-/** Picked ones drawn some other way than the strong line and the tint. */
+/** An action button sunk into its shadow on the press tint. */
+function pressedIn(body: string): boolean {
+  return (
+    /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/.test(
+      body,
+    ) &&
+    /box-shadow:\s*none/.test(body) &&
+    /background:\s*var\(--border\)/.test(body)
+  );
+}
+
+/**
+ * Picked ones drawn some other way than the strong line on a tint (the hover
+ * tint, or the card fill where the row is already the tint), or, for an action
+ * button that holds an answer, pressed in.
+ */
 function offLookPicks(css: string): string[] {
   return rulesOf(css)
     .filter(({ selector }) => PICKED.test(selector))
     .filter(
       ({ selector, body }) =>
-        /background[\w-]*:\s*var\(--primary/.test(body) ||
+        /background[\w-]*:\s*var\(--(?:primary|iris)/.test(body) ||
         (PICKED_ITSELF.test(selector) &&
           /(?:background|border-color):/.test(body) &&
-          !(
-            /border-color:\s*var\(--control-line-strong\)/.test(body) &&
-            /background:\s*var\(--surface\)/.test(body)
-          )),
+          !(ACTION_BUTTON.test(selector)
+            ? pressedIn(body)
+            : /border-color:\s*var\(--control-line-strong\)/.test(body) &&
+              /background:\s*var\(--(?:surface|card)\)/.test(body))),
     )
     .map(({ selector }) => selector);
 }
@@ -528,6 +543,20 @@ describe("buttons act, pickers pick", () => {
 
   it("marks the picked one with the strong line and the tint, never Iris", () => {
     expect(offLookPicks(css)).toEqual([]);
+  });
+
+  it("draws the pick where it shows: the card fill on a tinted row, an answer pressed in", () => {
+    // The sidebar and the phone's top bar are already the tint (--surface).
+    for (const selector of [".nav a.active", ".brand-button[data-active]"]) {
+      expect(rule(selector), selector).toMatch(/background:\s*var\(--card\)/);
+    }
+    // An answer already given stays pressed in, on a white or a grey row.
+    const answered = rule('.button[aria-pressed="true"]:not(.button-ghost)');
+    expect(answered).toMatch(
+      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
+    );
+    expect(answered).toMatch(/box-shadow:\s*none/);
+    expect(answered).toMatch(/background:\s*var\(--border\)/);
   });
 
   it("keeps the step bar calm: no step casts a shadow or draws a line of its own but the current one", () => {
@@ -577,6 +606,24 @@ describe("buttons act, pickers pick", () => {
     expect(
       offLookPicks(".tab.active .tab-icon { background: var(--primary); }"),
     ).toEqual([".tab.active .tab-icon"]);
+    expect(
+      offLookPicks(".tab.active .tab-icon { background: var(--iris); }"),
+    ).toEqual([".tab.active .tab-icon"]);
+    expect(
+      offLookPicks(
+        ".nav a.active { border-color: var(--control-line-strong); background: var(--card); }",
+      ),
+    ).toEqual([]);
+    expect(
+      offLookPicks(
+        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset-button), var(--offset-button)); box-shadow: none; background: var(--border); }',
+      ),
+    ).toEqual([]);
+    expect(
+      offLookPicks(
+        '.button[aria-pressed="true"]:not(.button-ghost) { background: var(--border); }',
+      ),
+    ).toEqual(['.button[aria-pressed="true"]:not(.button-ghost)']);
     expect(
       offLookPicks(
         ".nav a.active { border-color: var(--control-line-strong); background: var(--surface); font-weight: 600; }",
@@ -678,6 +725,8 @@ describe("visual system", () => {
       expect(IRIS_TEXT.test("  outline-color: var(--primary-hover);")).toBe(
         true,
       );
+      expect(IRIS_TEXT.test("  color: var(--iris);")).toBe(true);
+      expect(IRIS_TEXT.test("  border-color: var(--iris);")).toBe(true);
       expect(IRIS_TEXT.test("  background: var(--primary);")).toBe(false);
       expect(IRIS_TEXT.test("  color: var(--primary-foreground);")).toBe(false);
     });
