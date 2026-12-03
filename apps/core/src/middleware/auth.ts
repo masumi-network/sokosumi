@@ -503,7 +503,7 @@ export function requireInteractiveAdminAuthContext(
  * @param token - The API key token to verify
  * @param c - The Hono context
  * @returns `true` if the API key is valid and context was set, `false` otherwise
- * @throws 403 `preprod_off` on a Mainnet deployment when a Preprod API key is used while Preprod is switched off
+ * @throws 403 `preprod_off` when a Preprod API key is used while Preprod is switched off, unless the deployment is configured as Preprod
  */
 async function verifyApiKey(
   token: string,
@@ -530,7 +530,7 @@ async function verifyApiKey(
     if (
       networkFromUserApiKeyPrefix(key.prefix) === "preprod" &&
       !isPreprodOn() &&
-      getEnv().NETWORK === "Mainnet"
+      getEnv().configuredNetwork !== "Preprod"
     ) {
       throw forbidden("Preprod is switched off", {
         kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
@@ -564,8 +564,8 @@ async function verifyApiKey(
         role: dbUser.role,
         authenticationMethod: "api_key",
         // From the row the plugin verified, so no read. While Preprod is
-        // switched off on a Mainnet deployment, a Preprod API key is refused
-        // with 403 `preprod_off`.
+        // switched off, a Preprod API key is refused with 403 `preprod_off`
+        // unless the deployment is configured as Preprod.
         ...(isNetworkRoutingEnabled()
           ? {
               apiKeyNetwork: networkFromUserApiKeyPrefix(key.prefix),

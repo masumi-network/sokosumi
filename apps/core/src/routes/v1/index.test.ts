@@ -117,7 +117,7 @@ describe("v1 router", () => {
     };
     expect(body.servers).toEqual([{ url: "/v1" }]);
     expect(body.components?.parameters?.SokosumiNetwork?.description).toContain(
-      "while it is off on a Mainnet deployment, a Preprod API key gets 403 with `kind: preprod_off` on every operation that authenticates the caller",
+      "while it is off, unless the deployment is configured as Preprod, a Preprod API key gets 403 with `kind: preprod_off` on every operation that authenticates the caller",
     );
     expect(body.paths?.["/share/{token}"]?.get?.security).toEqual([]);
     expect(

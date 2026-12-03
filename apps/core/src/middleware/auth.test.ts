@@ -35,6 +35,8 @@ const {
   oauthAccessTokenFindUniqueMock,
   oauthConsentFindFirstMock,
   userFindUniqueMock,
+  rateLimitRedisMock,
+  rateLimitEvalMock,
   prismaCalls,
   networkEnv,
 } = vi.hoisted(() => ({
@@ -46,9 +48,11 @@ const {
   oauthAccessTokenFindUniqueMock: vi.fn(),
   oauthConsentFindFirstMock: vi.fn(),
   userFindUniqueMock: vi.fn(),
+  rateLimitRedisMock: vi.fn(),
+  rateLimitEvalMock: vi.fn(),
   prismaCalls: [] as string[],
   networkEnv: {
-    deploymentNetwork: "Preprod" as "Mainnet" | "Preprod",
+    deploymentNetwork: "Preprod" as "Mainnet" | "Preprod" | undefined,
     preprodOn: false,
     disabledByMasumi: false,
   },
@@ -60,7 +64,8 @@ vi.mock("@/config/env", async (importOriginal) => {
     ...actual,
     getEnv: () => ({
       ...actual.getEnv(),
-      NETWORK: networkEnv.deploymentNetwork,
+      NETWORK: networkEnv.deploymentNetwork ?? "Preprod",
+      configuredNetwork: networkEnv.deploymentNetwork,
       NETWORK_PREPROD_ENABLED: networkEnv.preprodOn,
       missingPreprodMasumiVariables: networkEnv.disabledByMasumi
         ? ["PREPROD_REGISTRY_API_KEY"]
@@ -71,11 +76,21 @@ vi.mock("@/config/env", async (importOriginal) => {
 
 vi.mock("@/lib/auth", () => ({
   auth: {
+    options: {
+      advanced: {
+        cookiePrefix: "sokosumi-test",
+      },
+    },
     api: {
       verifyApiKey: verifyApiKeyMock,
       getSession: getSessionMock,
     },
   },
+}));
+
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedisMock,
 }));
 
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
@@ -150,6 +165,8 @@ describe("authMiddleware", () => {
     networkEnv.deploymentNetwork = "Preprod";
     networkEnv.preprodOn = false;
     networkEnv.disabledByMasumi = false;
+    rateLimitEvalMock.mockResolvedValue(0);
+    rateLimitRedisMock.mockReturnValue(null);
 
     coworkerApiKeyFindUniqueMock.mockResolvedValue(null);
     coworkerApiKeyUpdateManyMock.mockResolvedValue({ count: 1 });
@@ -767,6 +784,8 @@ describe("authMiddleware", () => {
   it.each([
     ["Mainnet", false],
     ["Mainnet", true],
+    [undefined, false],
+    [undefined, true],
     ["Preprod", false],
     ["Preprod", true],
   ] as const)(
@@ -774,9 +793,20 @@ describe("authMiddleware", () => {
     async (deployment, disabledByMasumi) => {
       networkEnv.deploymentNetwork = deployment;
       networkEnv.disabledByMasumi = disabledByMasumi;
+      rateLimitRedisMock.mockReturnValue({
+        status: "ready",
+        eval: rateLimitEvalMock,
+      });
       verifyApiKeyMock.mockResolvedValue({
         valid: true,
-        key: { referenceId: "user_api_key", prefix: "soko_preprod_" },
+        key: {
+          id: "key_preprod",
+          referenceId: "user_api_key",
+          prefix: "soko_preprod_",
+          rateLimitEnabled: true,
+          rateLimitMax: 100,
+          rateLimitTimeWindow: 60_000,
+        },
       });
       let afterActiveUserLookup: number | undefined;
       userFindUniqueMock.mockImplementationOnce(async () => {
@@ -794,7 +824,7 @@ describe("authMiddleware", () => {
       const response = await app.request("http://localhost/", {
         headers: { authorization: "Bearer soko_preprod_token" },
       });
-      if (deployment === "Mainnet") {
+      if (deployment !== "Preprod") {
         expect(response.status).toBe(403);
         expect(await response.json()).toMatchObject({
           kind: "preprod_off",
@@ -807,6 +837,8 @@ describe("authMiddleware", () => {
         });
         expect(afterActiveUserLookup).toBeGreaterThan(0);
         expect(prismaCalls.slice(afterActiveUserLookup)).toEqual([]);
+        expect(rateLimitRedisMock).not.toHaveBeenCalled();
+        expect(rateLimitEvalMock).not.toHaveBeenCalled();
       } else {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({
@@ -817,6 +849,7 @@ describe("authMiddleware", () => {
           authenticationMethod: "api_key",
           ...(disabledByMasumi ? { apiKeyNetwork: "preprod" } : {}),
         });
+        expect(rateLimitEvalMock).toHaveBeenCalledOnce();
       }
     },
   );

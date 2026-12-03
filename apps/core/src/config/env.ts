@@ -700,6 +700,7 @@ const envSchema = baseEnvSchema.superRefine((value, context) => {
 });
 
 export type EnvConfig = z.infer<typeof envSchema> & {
+  configuredNetwork?: "Preprod" | "Mainnet";
   missingPreprodMasumiVariables?: string[];
 };
 
@@ -769,6 +770,7 @@ export function resolveWebRelatedProjectFallbackHost(
 }
 
 export function validateEnv(): EnvConfig {
+  const hasConfiguredNetwork = process.env.NETWORK !== undefined;
   const result = envSchema.safeParse(process.env);
 
   if (!result.success) {
@@ -786,6 +788,9 @@ export function validateEnv(): EnvConfig {
   }
 
   const config: EnvConfig = result.data;
+  if (hasConfiguredNetwork) {
+    config.configuredNetwork = result.data.NETWORK;
+  }
   if (config.NETWORK_PREPROD_ENABLED && isProductionEnvironment(config)) {
     const { missing } = masumiConfiguration(result.data, "preprod");
     if (missing) {

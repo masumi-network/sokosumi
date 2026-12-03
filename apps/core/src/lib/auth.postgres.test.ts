@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import {
   getCurrentAdapter,
   runWithTransaction,
@@ -30,6 +32,7 @@ import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
 import mountCoworkerEvents from "@/routes/v1/coworkers/me/events/get";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
+import { envDefaults } from "@/test/env-defaults";
 import { onSplitLayout } from "@/test/split-layout";
 
 const {
@@ -550,6 +553,115 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           expect(await accepted.json()).toMatchObject({
             actor: "user",
             userId: apiKeyUserId,
+            authenticationMethod: "api_key",
+          });
+        }
+      }
+
+      const { NETWORK: _defaultNetwork, ...withoutNetwork } = envDefaults;
+      const tsxCli = fileURLToPath(
+        new URL("../../node_modules/tsx/dist/cli.mjs", import.meta.url),
+      );
+      const probeScript = [
+        'import { Hono } from "hono";',
+        'import { getEnv } from "@/config/env";',
+        'import { errorHandler } from "@/helpers/error-handler";',
+        'import prisma from "@/lib/db/prisma";',
+        'import { authMiddleware } from "@/middleware/auth";',
+        "(async () => {",
+        "  const env = getEnv();",
+        '  const keys = JSON.parse(process.env.PROBE_KEYS ?? "[]");',
+        "  const results = [];",
+        "  for (const { prefix, network, key } of keys) {",
+        "    let reached = false;",
+        '    const check = new Hono(); check.onError(errorHandler); check.use("*", authMiddleware);',
+        '    check.get("/", (c) => { reached = true; return c.json(c.get("authContext")); });',
+        '    const res = await check.request("http://localhost/", { headers: { authorization: `Bearer ${key}` } });',
+        "    results.push({ prefix, network, status: res.status, reached, body: await res.json() });",
+        "  }",
+        "  await prisma.$disconnect();",
+        '  process.stdout.write(`PROBE_RESULT:${JSON.stringify({ hasNetworkEnv: "NETWORK" in process.env, network: env.NETWORK, configuredNetwork: env.configuredNetwork ?? null, results })}\\n`);',
+        "})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
+      ].join(" ");
+      const absentProbe = await new Promise<{
+        code: number | null;
+        output: string;
+      }>((resolve) => {
+        const child = spawn(process.execPath, [tsxCli, "-e", probeScript], {
+          cwd: fileURLToPath(new URL("../..", import.meta.url)),
+          env: {
+            PATH: process.env.PATH ?? "",
+            ...withoutNetwork,
+            NODE_ENV: "production",
+            SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+            DATABASE_URL: process.env.DATABASE_URL ?? "",
+            ...(process.env.DATABASE_SCHEMA_SHARED
+              ? { DATABASE_SCHEMA_SHARED: process.env.DATABASE_SCHEMA_SHARED }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_MAINNET
+              ? { DATABASE_SCHEMA_MAINNET: process.env.DATABASE_SCHEMA_MAINNET }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_PREPROD
+              ? { DATABASE_SCHEMA_PREPROD: process.env.DATABASE_SCHEMA_PREPROD }
+              : {}),
+            NETWORK_PREPROD_ENABLED: "false",
+            PROBE_KEYS: JSON.stringify(
+              fixtures.map(({ prefix, network }) => ({
+                prefix,
+                network,
+                key: `${prefix ?? ""}${suffix}`,
+              })),
+            ),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let output = "";
+        child.stdout.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.stderr.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.on("close", (code) => resolve({ code, output }));
+      });
+      expect(absentProbe.code).toBe(0);
+      const probeLine = absentProbe.output
+        .split("\n")
+        .find((line) => line.startsWith("PROBE_RESULT:"));
+      const parsedProbe = JSON.parse(
+        probeLine?.slice("PROBE_RESULT:".length) ?? "{}",
+      ) as {
+        hasNetworkEnv: boolean;
+        network: string;
+        configuredNetwork: string | null;
+        results: Array<{
+          prefix: string | null;
+          network: string;
+          status: number;
+          reached: boolean;
+          body: Record<string, unknown>;
+        }>;
+      };
+      expect(parsedProbe.hasNetworkEnv).toBe(false);
+      expect(parsedProbe.network).toBe("Preprod");
+      expect(parsedProbe.configuredNetwork).toBeNull();
+      expect(parsedProbe.results).toHaveLength(fixtures.length);
+      for (const item of parsedProbe.results) {
+        if (item.network === "preprod") {
+          expect(item.status).toBe(403);
+          expect(item.reached).toBe(false);
+          expect(item.body).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+        } else {
+          expect(item.status).toBe(200);
+          expect(item.reached).toBe(true);
+          expect(item.body).toEqual({
+            actor: "user",
+            userId: apiKeyUserId,
+            organizationId: null,
+            role: "admin",
             authenticationMethod: "api_key",
           });
         }
