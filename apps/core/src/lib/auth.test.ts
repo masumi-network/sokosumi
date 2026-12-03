@@ -1725,6 +1725,7 @@ describe("core auth config", () => {
 
     expect(renderEmailCodeEmailMock).toHaveBeenCalledWith({
       locale: "de",
+      connectsX: false,
       code: "042917",
       expiresInMinutes: 10,
     });

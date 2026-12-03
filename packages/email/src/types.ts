@@ -21,6 +21,7 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
 export type EmailBrand = "cmo";
 
 export interface EmailCodeEmailProps extends LocalizedEmailProps {
+  connectsX?: boolean;
   code: string;
   expiresInMinutes: number;
   /** The product the code was asked for from, when it is not Sokosumi. */

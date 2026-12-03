@@ -104,6 +104,7 @@ export async function renderResetPasswordEmail({
 export async function renderEmailCodeEmail({
   brand,
   code,
+  connectsX,
   expiresInMinutes,
   locale,
 }: EmailCodeEmailProps): Promise<RenderedEmail> {
@@ -113,11 +114,17 @@ export async function renderEmailCodeEmail({
   return renderCodeEmail({
     lang,
     brand,
-    body: t("auth.emailCode.message", { minutes: expiresInMinutes, product }),
+    body: t(
+      connectsX ? "auth.emailCode.linkXMessage" : "auth.emailCode.message",
+      { minutes: expiresInMinutes, product },
+    ),
     code,
     footer: t("auth.emailCode.footer"),
     greeting: t("auth.emailCode.greeting"),
-    subject: t("auth.emailCode.subject", { code, product }),
+    subject: t(
+      connectsX ? "auth.emailCode.linkXSubject" : "auth.emailCode.subject",
+      { code, product },
+    ),
     title: t("auth.emailCode.title", { product }),
   });
 }

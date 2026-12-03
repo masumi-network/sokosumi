@@ -31,6 +31,11 @@ export const EMAIL_CODE_SEND_PATH = "/email-otp/send-verification-otp";
 // body cannot set.
 const REMOVES_SIGN_IN_METHODS = "emailCodeSignInRemovesSignInMethods";
 
+export function isXLinkCodeDelivery(ctx?: GenericEndpointContext): boolean {
+  const context = ctx?.context;
+  return !!context && "connectsX" in context && context.connectsX === true;
+}
+
 // Better Auth derives its OTP row and primary key from the email. Separate both
 // for a link so ordinary sends, resends and failed attempts cannot cross purposes.
 function linkCodeAdapter(
@@ -148,6 +153,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               body: { ...ctx.body, email: link.email },
               context: {
                 ...ctx.context,
+                connectsX: true,
                 internalAdapter: linkCodeAdapter(ctx, link),
               },
             }),

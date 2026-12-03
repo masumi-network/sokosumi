@@ -98,13 +98,6 @@ export const validateXUser: NonNullable<
     });
     return { error: EMAIL_REQUIRED };
   }
-  if (source.action === "sign-in" && confirmedEmail && user.email) {
-    const target = await ctx.context.internalAdapter.findUserByEmail(
-      user.email,
-    );
-    if (target && target.user.id !== user.id)
-      return { error: "account_already_linked_to_different_user" };
-  }
   if (source.action !== "link-account") return;
 
   const state = await getOAuthState();

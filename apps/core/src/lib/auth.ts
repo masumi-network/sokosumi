@@ -89,6 +89,7 @@ import { webhookService } from "@/services/webhook.service";
 import { createAuthCaptchaPlugin } from "./auth-captcha.js";
 import {
   emailCodeSignIn,
+  isXLinkCodeDelivery,
   resolveEmailCodeSignUpLoginMethod,
 } from "./auth-email-code-sign-in";
 import { afterAuthRequest } from "./auth-new-session";
@@ -697,6 +698,7 @@ export const auth = betterAuth({
           const renderedEmail = await renderEmailCodeEmail({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
             brand: (await signsInToCmo()) ? "cmo" : undefined,
+            connectsX: isXLinkCodeDelivery(ctx),
             code: otp,
             expiresInMinutes: TIME.EMAIL_CODE_EXPIRES / 60,
           });

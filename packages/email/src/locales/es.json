@@ -28,6 +28,8 @@
       "footer": "Si no solicitaste esta invitación, puedes ignorar este email."
     },
     "emailCode": {
+      "linkXSubject": "Iniciar sesión en {product} y conectar X: {code}",
+      "linkXMessage": "Introduce este código en {product} para iniciar sesión y conectar tu cuenta de X. Caduca en {minutes} minutos.",
       "subject": "Tu código de {product}: {code}",
       "title": "Tu código de {product}",
       "greeting": "Hola",

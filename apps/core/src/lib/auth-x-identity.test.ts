@@ -4,7 +4,10 @@ import { emailOTP } from "better-auth/plugins/email-otp";
 import { oAuthProxy } from "better-auth/plugins/oauth-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { emailCodeSignIn } from "./auth-email-code-sign-in";
+import {
+  emailCodeSignIn,
+  isXLinkCodeDelivery,
+} from "./auth-email-code-sign-in";
 import {
   accountOptions,
   getTwitterProviderOptions,
@@ -46,7 +49,8 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
     }),
   );
   const db = { user: [], session: [], account: [], verification: [] };
-  const delivered: Array<{ email: string; otp: string }> = [];
+  const delivered: Array<{ email: string; otp: string; connectsX: boolean }> =
+    [];
   const generateOTP = vi.fn(() => otp);
   const auth = betterAuth({
     baseURL,
@@ -69,8 +73,8 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
         emailOTP({
           generateOTP,
           resendStrategy: "reuse",
-          sendVerificationOTP: async ({ email, otp }) => {
-            delivered.push({ email, otp });
+          sendVerificationOTP: async ({ email, otp }, ctx) => {
+            delivered.push({ email, otp, connectsX: isXLinkCodeDelivery(ctx) });
           },
         }),
       ),
@@ -240,14 +244,19 @@ describe("X sign-in", () => {
           attempt,
         );
       const sendPath = "/email-otp/send-verification-otp";
-      await client.send(sendPath, { email, type: "sign-in" });
+      await client.send(sendPath, { email, type: "sign-in", connectsX: true });
+      expect(client.delivered.at(-1)?.connectsX).toBe(false);
       expect((await verify(otp)).ok).toBe(false);
       client.generateOTP.mockReturnValue("234567");
       expect(
         (await client.send(sendPath, { email: hint, type: "sign-in" }, attempt))
           .ok,
       ).toBe(true);
-      expect(client.delivered.at(-1)).toEqual({ email, otp: "234567" });
+      expect(client.delivered.at(-1)).toEqual({
+        email,
+        otp: "234567",
+        connectsX: true,
+      });
       expect(
         (await client.send("/sign-in/email-otp", { email, otp: "234567" })).ok,
       ).toBe(false);
@@ -380,7 +389,7 @@ describe("X sign-in", () => {
     );
   });
 
-  it("refuses a confirmed match when another user already owns the subject", async () => {
+  it("signs in the linked subject owner when X reports another user’s email", async () => {
     const client = createAuth(email);
     await signInVerified(client.send, email);
     await signInVerified(client.send, "owner@example.com");
@@ -394,39 +403,51 @@ describe("X sign-in", () => {
     });
     client.cookies.clear();
     const response = await client.callback();
-    expect(
-      new URL(response.headers.get("location")!).searchParams.get("error"),
-    ).toBe("account_already_linked_to_different_user");
-    expect(client.db.session).toHaveLength(2);
-    expect(client.db.account).toMatchObject([{ userId: owner.id }]);
+    expect(response.headers.get("location")).toBe(`${origin}/connections`);
+    expect(await (await client.send("/get-session")).json()).toMatchObject({
+      user: { id: owner.id, email: owner.email },
+    });
+    expect(client.db.account).toMatchObject([
+      { userId: owner.id, accountId: subject },
+    ]);
   });
 
-  it("requires the initiating browser before issuing a pending link on the preview", async () => {
-    const clientOrigin = "https://preview.example.com";
-    const preview = createAuth(email, clientOrigin, true);
-    const production = createAuth(email, origin, true);
-    await signInVerified(preview.send, email);
-    preview.cookies.clear();
-    const start = await preview.send("/sign-in/social", {
-      provider: "twitter",
-      callbackURL: clientOrigin,
-      errorCallbackURL: clientOrigin + "/signin",
-    });
-    const { url } = await start.json();
-    const ret = await production.send(
-      "/callback/twitter?code=x-code&state=" +
-        new URL(url).searchParams.get("state"),
-    );
-    const handoff = new URL(ret.headers.get("location")!);
-    preview.cookies.clear();
-    const completed = await preview.send(
-      handoff.pathname.slice("/auth".length) + handoff.search,
-    );
-    const result = new URL(completed.headers.get("location")!);
-    expect(result.searchParams.get("error")).toBe("x_link_session_required");
-    expect(result.searchParams.has("xAttempt")).toBe(false);
-    expect(preview.db.account).toEqual([]);
-  });
+  it.each([false, true])(
+    "requires the initiating browser before issuing a pending link (proxy=%s)",
+    async (proxy) => {
+      const clientOrigin = proxy ? "https://preview.example.com" : origin;
+      const client = createAuth(email, clientOrigin, proxy);
+      const production = proxy ? createAuth(email, origin, true) : client;
+      await signInVerified(client.send, email);
+      client.cookies.clear();
+      const start = await client.send("/sign-in/social", {
+        provider: "twitter",
+        callbackURL: clientOrigin,
+        errorCallbackURL: clientOrigin + "/signin",
+      });
+      const { url } = await start.json();
+      // Give the other browser the OAuth state cookie too, so this exercises
+      // Core's independent host-bound proof even after OAuth state passes.
+      for (const name of client.cookies.keys()) {
+        if (name.endsWith(".x_sign_up")) client.cookies.delete(name);
+      }
+      const ret = await production.send(
+        "/callback/twitter?code=x-code&state=" +
+          new URL(url).searchParams.get("state"),
+      );
+      const handoff = new URL(ret.headers.get("location")!);
+      const completed = proxy
+        ? await client.send(
+            handoff.pathname.slice("/auth".length) + handoff.search,
+          )
+        : ret;
+      const result = new URL(completed.headers.get("location")!);
+      expect(result.searchParams.get("error")).toBe("x_link_session_required");
+      expect(result.searchParams.has("xAttempt")).toBe(false);
+      expect(client.db.account).toEqual([]);
+      expect(await (await client.send("/get-session")).json()).toBeNull();
+    },
+  );
 
   it("isolates codes for two attempts at the same email address", async () => {
     const client = createAuth(email);
