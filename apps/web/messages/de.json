@@ -6185,7 +6185,8 @@
           "connections": "Verbindungen",
           "yourSokoBot": "Dein Soko Bot",
           "sokoBotsTeam": "Team",
-          "sokoBotNav": "Soko Bot"
+          "sokoBotNav": "Soko Bot",
+          "agentsNav": "Agenten"
         },
         "ChatLists": {
           "title": "Letzte Chats",
