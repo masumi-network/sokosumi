@@ -95,7 +95,8 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" --pattern 'vitest-flake-samples-*' --dir "$RUNNER_TEMP/flake-samples"
 
       - name: Restore the previous nightly ledger
-        if: github.event_name == 'schedule'
+        id: restore
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -116,7 +117,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: ${{ github.event_name == 'schedule' && 'nightly-vitest-flake-ledger' || 'vitest-flake-dispatch' }}
+          name: ${{ steps.restore.outcome == 'success' && 'nightly-vitest-flake-ledger' || 'vitest-flake-report' }}
           path: ${{ runner.temp }}/flake-ledger.json
           if-no-files-found: error
           overwrite: true
