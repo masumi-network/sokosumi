@@ -10,7 +10,9 @@ import { MakeTasksDialog } from "./make-tasks-dialog";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/actions/task/action", () => ({ createTask: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}));
 
 const todos = [
   { line: 2, text: "Send the deck" },
@@ -28,13 +30,13 @@ function created(name: string, identifier: string | null = null) {
 function renderDialog(
   overrides: {
     isStillOpen?: (todo: DocumentTodo) => boolean;
-    persist?: () => Promise<void>;
+    persist?: () => Promise<boolean>;
     inOrganization?: boolean;
   } = {},
 ) {
   const onCreated = vi.fn();
   const onOpenChange = vi.fn();
-  const persist = overrides.persist ?? vi.fn(async () => {});
+  const persist = overrides.persist ?? vi.fn(async () => true);
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MakeTasksDialog
@@ -58,6 +60,7 @@ describe("MakeTasksDialog", () => {
   beforeEach(() => {
     vi.mocked(createTask).mockReset();
     vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.warning).mockReset();
   });
 
   it("creates a private Draft Task for each ticked to-do and links each one", async () => {
@@ -159,9 +162,9 @@ describe("MakeTasksDialog", () => {
     vi.mocked(createTask).mockImplementation(async (params) =>
       created(params?.name ?? ""),
     );
-    let saved!: () => void;
+    let saved!: (ok: boolean) => void;
     const persist = vi.fn(
-      () => new Promise<void>((resolve) => (saved = resolve)),
+      () => new Promise<boolean>((resolve) => (saved = resolve)),
     );
     const { onOpenChange } = renderDialog({ persist });
 
@@ -172,9 +175,26 @@ describe("MakeTasksDialog", () => {
     await waitFor(() => expect(persist).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    saved();
+    saved(true);
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("offers no way to leave when the linked document is not saved", async () => {
+    vi.mocked(createTask).mockImplementation(async (params) =>
+      created(params?.name ?? ""),
+    );
+    const { onOpenChange } = renderDialog({ persist: async () => false });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
+    );
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(
+      "3 Draft Tasks created, but the document is not saved yet. Stay on it until it is.",
+    );
   });
 
   it("announces progress and offers no untranslated Close button", async () => {

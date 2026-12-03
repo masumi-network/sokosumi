@@ -11199,7 +11199,8 @@
         "creating": "Creating {done} of {count}…",
         "created": "{count, plural, one {# Draft Task created} other {# Draft Tasks created}}",
         "openTasks": "Open tasks",
-        "failed": "{count, plural, =0 {Could not create the Tasks. Try again.} one {Created # Task, then stopped. Try again for the rest.} other {Created # Tasks, then stopped. Try again for the rest.}}"
+        "failed": "{count, plural, =0 {Could not create the Tasks. Try again.} one {Created # Task, then stopped. Try again for the rest.} other {Created # Tasks, then stopped. Try again for the rest.}}",
+        "createdNotSaved": "{count, plural, one {# Draft Task created, but the document is not saved yet. Stay on it until it is.} other {# Draft Tasks created, but the document is not saved yet. Stay on it until it is.}}"
       }
     },
     "Drive": {

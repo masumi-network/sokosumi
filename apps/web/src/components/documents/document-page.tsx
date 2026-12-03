@@ -43,11 +43,7 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
-import {
-  type DocumentTodo,
-  linkTodo,
-  openTodos,
-} from "@/lib/documents/document-todos";
+import type { DocumentTodo } from "@/lib/documents/document-todos";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
@@ -66,6 +62,8 @@ const DocumentEditor = dynamic(loadEditor, { ssr: false });
 if (typeof window !== "undefined") void loadEditor();
 
 type Save = "saved" | "saving" | "offline" | "readonly" | "error";
+/** How one save ended. */
+type SaveOutcome = "saved" | "conflict" | "readonly" | "offline";
 
 interface Props {
   id: string;
@@ -141,6 +139,8 @@ export function DocumentPage(props: Props) {
   // The to-dos Make Tasks opened with; kept while the dialog animates out.
   const [makeTasks, setMakeTasks] = useState<DocumentTodo[]>([]);
   const [makeTasksOpen, setMakeTasksOpen] = useState(false);
+  // Read from the editor (its parser) when the text settles, not on each key.
+  const [todos, setTodos] = useState<DocumentTodo[]>([]);
   // A fresh dialog (ticks, progress) each time it opens.
   const [makeTasksKey, setMakeTasksKey] = useState(0);
   const makeTasksButton = useRef<HTMLButtonElement>(null);
@@ -152,6 +152,8 @@ export function DocumentPage(props: Props) {
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
   const dirty = useRef(false);
   const saving = useRef<false | "busy" | "again">(false);
+  /** The save that is out now, so a caller can wait for it. */
+  const inflight = useRef<Promise<SaveOutcome>>(undefined);
   const conflictRef = useRef(false);
   const latest = useRef({ text, etag });
   latest.current = { text, etag };
@@ -183,15 +185,20 @@ export function DocumentPage(props: Props) {
     void flush();
   });
 
-  const flush = useCallback(async () => {
+  const flush = useCallback((): Promise<SaveOutcome> => {
     clearTimeout(timer.current);
     // One save at a time: a second PUT with the same `If-Match` would race
     // the first. The change that arrived meanwhile goes out right after.
     if (saving.current) {
       saving.current = "again";
-      return;
+      return inflight.current ?? Promise.resolve("saved");
     }
     saving.current = "busy";
+    inflight.current = put();
+    return inflight.current;
+  }, [props.id, draft, getText]);
+
+  async function put(): Promise<SaveOutcome> {
     const body = getText();
     const at = edits.current;
     const tag = latest.current.etag;
@@ -207,11 +214,11 @@ export function DocumentPage(props: Props) {
       if (res.response?.status === 409) {
         setConflict(true);
         setSave("error");
-        return;
+        return "conflict";
       }
       if (res.response?.status === 403) {
         setSave("readonly");
-        return;
+        return "readonly";
       }
       if (res.response && res.response.status >= 500)
         throw new Error("save failed");
@@ -226,15 +233,37 @@ export function DocumentPage(props: Props) {
         // Typed while the request was out: save again.
         timer.current = setTimeout(flush, AUTOSAVE_MS);
       }
+      return "saved";
     } catch {
       // Network down: the draft in IndexedDB keeps the text, retried on `online`.
       setSave("offline");
+      return "offline";
     } finally {
       const again = (saving.current as string) === "again";
       saving.current = false;
       if (again && !conflictRef.current) void flush();
     }
-  }, [props.id, draft, getText]);
+  }
+
+  /** Resolves once no save is out, including the ones a save queues. */
+  async function settled(): Promise<void> {
+    if (!saving.current) return;
+    await inflight.current;
+    return settled();
+  }
+
+  /**
+   * Saves the text Make Tasks just linked. Waits out a save already in
+   * flight (and the one it queued); true only once the links are on the server.
+   */
+  const saveLinked = useCallback(async () => {
+    // The draft is already kept; a late timer would mark it unsaved again.
+    clearTimeout(draftTimer.current);
+    await settled();
+    if (conflictRef.current) return false;
+    if (!dirty.current) return true;
+    return (await flush()) === "saved";
+  }, [flush]);
 
   const onChange = useCallback(() => {
     edits.current += 1;
@@ -247,7 +276,10 @@ export function DocumentPage(props: Props) {
     );
     // Word count and outline follow a moment after typing stops.
     clearTimeout(derivedTimer.current);
-    derivedTimer.current = setTimeout(() => setText(getText()), 500);
+    derivedTimer.current = setTimeout(() => {
+      setText(getText());
+      setTodos(editor.current?.todos() ?? []);
+    }, 500);
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, AUTOSAVE_MS);
   }, [draft, flush, getText]);
@@ -315,33 +347,19 @@ export function DocumentPage(props: Props) {
   }
 
   const headings = useMemo(() => documentOutline(text), [text]);
-  const todos = useMemo(() => openTodos(text), [text]);
 
   /** Links a to-do's line to its new Task, wherever the line is now. */
   const linkCreatedTask = useCallback(
     (todo: DocumentTodo, label: string, href: string) => {
-      const view = editor.current?.view;
-      if (!view) return;
-      const now = openTodos(view.state.sliceDoc()).filter(
-        (x) => x.text === todo.text,
-      );
-      const at = now.find((x) => x.line === todo.line) ?? now[0];
-      if (!at) return;
-      const line = view.state.doc.line(at.line);
-      view.dispatch({
-        changes: {
-          from: line.from,
-          to: line.to,
-          insert: linkTodo(line.text, label, href),
-        },
-      });
+      if (!editor.current?.linkTodo(todo, label, href)) return;
       // Kept now, not on the debounced timers: the user may leave right away.
-      const next = view.state.sliceDoc();
+      const next = getText();
       latest.current.text = next;
       setText(next);
+      setTodos(editor.current.todos());
       void saveDraft(draft, next);
     },
-    [draft],
+    [draft, getText],
   );
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
   const label = {
@@ -538,7 +556,7 @@ export function DocumentPage(props: Props) {
                 ref={makeTasksButton}
                 onClick={() => {
                   // The live text, not the debounced copy.
-                  setMakeTasks(openTodos(getText()));
+                  setMakeTasks(editor.current?.todos() ?? []);
                   setMakeTasksKey((k) => k + 1);
                   setMakeTasksOpen(true);
                 }}
@@ -586,7 +604,10 @@ export function DocumentPage(props: Props) {
                 onToggleSource={() => setSource((s) => !s)}
                 onToggleFocus={() => setFocus((f) => !f)}
                 onToggleOutline={() => setOutline((o) => !o)}
-                onReady={() => setEditorReady(true)}
+                onReady={() => {
+                  setEditorReady(true);
+                  setTodos(editor.current?.todos() ?? []);
+                }}
                 onUpload={onUpload}
                 onTyping={onTyping}
                 labels={labels}
@@ -637,13 +658,9 @@ export function DocumentPage(props: Props) {
         onOpenChange={setMakeTasksOpen}
         todos={makeTasks}
         isStillOpen={(todo) =>
-          openTodos(getText()).some((x) => x.text === todo.text)
+          editor.current?.todos().some((x) => x.text === todo.text) ?? false
         }
-        persist={async () => {
-          // The draft is already kept; a late timer would mark it unsaved again.
-          clearTimeout(draftTimer.current);
-          if (dirty.current) await flush();
-        }}
+        persist={saveLinked}
         onCloseFocus={() =>
           makeTasksButton.current?.isConnected
             ? makeTasksButton.current.focus()

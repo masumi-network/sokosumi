@@ -39,8 +39,8 @@ export function MakeTasksDialog(props: {
   /** Read from the live editor: false once the line has a Task. */
   isStillOpen(todo: DocumentTodo): boolean;
   onCreated(todo: DocumentTodo, label: string, href: string): void;
-  /** Saves the linked text; resolves once it is kept. */
-  persist(): Promise<void>;
+  /** Saves the linked text; true once it is on the server. */
+  persist(): Promise<boolean>;
   /** The Make Tasks button is gone once every to-do has a Task. */
   onCloseFocus(): void;
 }) {
@@ -77,8 +77,13 @@ export function MakeTasksDialog(props: {
       made += 1;
       setDone(made);
     }
-    await props.persist();
+    const saved = await props.persist();
     props.onOpenChange(false);
+    if (!saved) {
+      // A conflict or a lost connection needs the user here, on the Document.
+      toast.warning(t("createdNotSaved", { count: made }));
+      return;
+    }
     toast.success(t("created", { count: made }), {
       action: { label: t("openTasks"), onClick: () => router.push("/tasks") },
     });

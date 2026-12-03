@@ -39,6 +39,18 @@ describe("openTodos", () => {
     expect(openTodos(text)).toEqual([{ line: 11, text: "Real to-do" }]);
   });
 
+  it("skips an indented code block but keeps a task nested in a list", () => {
+    const text = [
+      "Run this:",
+      "",
+      "    - [ ] command example",
+      "",
+      "- Launch",
+      "    - [ ] Nested to-do",
+    ].join("\n");
+    expect(openTodos(text)).toEqual([{ line: 6, text: "Nested to-do" }]);
+  });
+
   it("skips empty checkboxes and checkboxes inside code blocks", () => {
     expect(openTodos("- [ ] \n```\n- [ ] not a todo\n```")).toEqual([]);
   });
