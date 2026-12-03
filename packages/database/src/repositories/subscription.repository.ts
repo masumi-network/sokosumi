@@ -70,6 +70,44 @@ async function getLatestStartedActiveSubscriptionByReferenceId(
   });
 }
 
+function selectActiveAndLatestSubscription(
+  rows: readonly Subscription[],
+  now: Date,
+): { active: Subscription | null; latest: Subscription | null } {
+  const latest = rows[0] ?? null;
+  const activeStatuses = new Set<string>(ACTIVE_SUBSCRIPTION_STATUSES);
+
+  const inPeriodActive = rows
+    .filter(
+      (row) =>
+        activeStatuses.has(row.status) &&
+        row.periodStart !== null &&
+        row.periodStart <= now &&
+        row.periodEnd !== null &&
+        row.periodEnd > now,
+    )
+    .toSorted(
+      (left, right) => right.updatedAt.getTime() - left.updatedAt.getTime(),
+    );
+
+  const currentInPeriod =
+    inPeriodActive.find((row) => row.stripeSubscriptionId) ??
+    inPeriodActive[0] ??
+    null;
+
+  const latestStartedActive =
+    rows.find(
+      (row) =>
+        activeStatuses.has(row.status) &&
+        (row.periodStart === null || row.periodStart <= now),
+    ) ?? null;
+
+  return {
+    active: currentInPeriod ?? latestStartedActive,
+    latest,
+  };
+}
+
 export const subscriptionRepository = {
   async getSubscriptionByStripeSubscriptionId(
     stripeSubscriptionId: string,
@@ -119,5 +157,23 @@ export const subscriptionRepository = {
         now,
       ))
     );
+  },
+
+  async resolveActiveAndLatestSubscriptionByReferenceId(
+    referenceId: string,
+    tx: SharedDb,
+    now: Date = new Date(),
+  ): Promise<{ active: Subscription | null; latest: Subscription | null }> {
+    const rows = await tx.subscription.findMany({
+      where: {
+        referenceId,
+      },
+      orderBy: [
+        { periodEnd: { sort: "desc", nulls: "last" } },
+        { updatedAt: "desc" },
+      ],
+    });
+
+    return selectActiveAndLatestSubscription(rows, now);
   },
 };

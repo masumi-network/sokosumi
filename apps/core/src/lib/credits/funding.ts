@@ -1,15 +1,24 @@
-import { CreditBucketReferenceType } from "@sokosumi/database";
 import {
+  CreditBucketReferenceType,
+  EnterpriseContractStatus,
+} from "@sokosumi/database";
+import {
+  buildOrganizationBillingPlanFromRecords,
+  buildOrganizationCreditBucketScopeContext,
+  type CreditBucketScopeContext,
   creditBucketActivatesAtOrBefore,
-  resolveOrganizationBillingPlan,
 } from "@sokosumi/database/helpers";
 import {
+  type CreditsViewBucketRow,
   creditBucketRepository,
+  memberRepository,
   subscriptionRepository,
 } from "@sokosumi/database/repositories";
 import { convertCentsToCredits } from "@sokosumi/utils";
-import { getEnterpriseContractBillingSummary } from "@/helpers/enterprise-contract-summary";
-import { getCredits } from "@/lib/credits/balance";
+import {
+  resolveEnterprisePeriodEndForDisplay,
+  resolveNextEnterpriseActivationAt,
+} from "@/helpers/enterprise-contract-summary";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { chargesCredits, requireChargingNetwork } from "./policy";
 
@@ -311,6 +320,104 @@ export interface CreditsApiPayload {
   credits: CreditsPayload;
 }
 
+function isEnterpriseBucketType(
+  referenceType: CreditBucketReferenceType | null,
+): boolean {
+  return (
+    referenceType === CreditBucketReferenceType.ENTERPRISE_PERIOD ||
+    referenceType === CreditBucketReferenceType.ENTERPRISE_TOP_UP
+  );
+}
+
+function isNonExtraBucketType(
+  referenceType: CreditBucketReferenceType | null,
+): boolean {
+  return (
+    referenceType === CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD ||
+    isEnterpriseBucketType(referenceType)
+  );
+}
+
+function matchesSpendableScope(
+  row: CreditsViewBucketRow,
+  scopeContext: CreditBucketScopeContext,
+  projectId: string | null | undefined,
+): boolean {
+  if (scopeContext.workspace === "personal") {
+    return true;
+  }
+
+  if (scopeContext.poolAccess === "none") {
+    return false;
+  }
+
+  const projectMatches = projectId
+    ? row.projectId === null || row.projectId === projectId
+    : row.projectId === null;
+  if (!projectMatches) {
+    return false;
+  }
+
+  if (row.referenceType === null) {
+    return true;
+  }
+  if (
+    row.referenceType === CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD
+  ) {
+    return row.userId === null;
+  }
+  if (!isEnterpriseBucketType(row.referenceType)) {
+    return true;
+  }
+  return scopeContext.poolAccess === "enterprise";
+}
+
+function summarizeSubscriptionPeriodBuckets(
+  rows: readonly CreditsViewBucketRow[],
+  period: CurrentSubscriptionPeriod | null,
+  organizationId: string | null,
+  now: Date,
+): SubscriptionCredits | null {
+  if (!period) {
+    return null;
+  }
+
+  const periodBuckets = rows.filter(
+    (row) =>
+      row.referenceType ===
+        CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD &&
+      (organizationId ? row.userId === null : true) &&
+      row.expiresAt !== null &&
+      row.expiresAt > period.periodStart &&
+      row.expiresAt <= period.periodEnd &&
+      row.createdAt < now,
+  );
+
+  if (periodBuckets.length === 0) {
+    return {
+      remaining: 0,
+      total: 0,
+      used: 0,
+    };
+  }
+
+  const normalizedCents = summarizeCurrentPeriodSubscriptionBuckets(
+    periodBuckets.map((bucket) =>
+      currentPeriodBucketContribution(
+        bucket.totalCents,
+        bucket.lifetimeUsedCents,
+        bucket.periodUsedCents,
+      ),
+    ),
+  );
+
+  return {
+    total: convertCentsToCredits(normalizedCents.totalCents),
+    used: convertCentsToCredits(normalizedCents.usedCents),
+    remaining: convertCentsToCredits(normalizedCents.remainingCents),
+  };
+}
+
 export async function buildCreditsPayload(params: {
   /** Null reads the Organization pool alone, for a Soko Bot acting on its own. */
   userId: string | null;
@@ -324,29 +431,200 @@ export async function buildCreditsPayload(params: {
   if (!chargesCredits(params.scope.network)) {
     return withoutCredits(params.organizationId);
   }
-  const projectScope = { projectId: params.projectId };
-  const totalCredits = await getCredits(
-    params.scope,
-    params.userId,
-    params.organizationId,
-    params.scope.sharedDb,
-    projectScope,
+
+  const now = new Date();
+  const sharedDb = params.scope.sharedDb;
+
+  let scopeContext: CreditBucketScopeContext;
+  let latestSubscription: Awaited<
+    ReturnType<
+      typeof subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId
+    >
+  >["active"];
+  let enterpriseContractInfo: {
+    billingPlan: Extract<
+      ReturnType<typeof buildOrganizationBillingPlanFromRecords>,
+      { mode: "enterprise_contract" }
+    >;
+    centsPerMonth: bigint;
+    contractId: string;
+  } | null = null;
+
+  if (!params.organizationId) {
+    if (params.userId === null) {
+      throw new Error("A personal credit balance needs a user");
+    }
+    const subscriptions =
+      await subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+        params.referenceId,
+        sharedDb,
+        now,
+      );
+    latestSubscription = subscriptions.active ?? subscriptions.latest;
+    scopeContext = {
+      workspace: "personal",
+      userId: params.userId,
+    };
+  } else {
+    const [activeContract, orgSubscriptions, refSubscriptions, member] =
+      await Promise.all([
+        sharedDb.enterpriseContract.findFirst({
+          where: {
+            organizationId: params.organizationId,
+            status: EnterpriseContractStatus.active,
+            activatedAt: {
+              not: null,
+            },
+          },
+          orderBy: [{ updatedAt: "desc" }],
+        }),
+        subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+          params.organizationId,
+          sharedDb,
+          now,
+        ),
+        params.referenceId === params.organizationId
+          ? Promise.resolve(null)
+          : subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+              params.referenceId,
+              sharedDb,
+              now,
+            ),
+        params.userId === null
+          ? Promise.resolve(null)
+          : memberRepository.getMemberByUserIdAndOrganizationId(
+              params.userId,
+              params.organizationId,
+              sharedDb,
+            ),
+      ]);
+
+    const billingPlan = buildOrganizationBillingPlanFromRecords(
+      activeContract,
+      orgSubscriptions.active,
+      now,
+    );
+    scopeContext = buildOrganizationCreditBucketScopeContext({
+      userId: params.userId,
+      organizationId: params.organizationId,
+      billingPlan,
+      member,
+    });
+    const resolvedSubscriptions = refSubscriptions ?? orgSubscriptions;
+    latestSubscription =
+      resolvedSubscriptions.active ?? resolvedSubscriptions.latest;
+
+    if (billingPlan.mode === "enterprise_contract" && activeContract) {
+      enterpriseContractInfo = {
+        billingPlan,
+        centsPerMonth: activeContract.centsPerMonth,
+        contractId: activeContract.id,
+      };
+    }
+  }
+
+  const subscriptionPeriod = getCurrentSubscriptionPeriod(
+    latestSubscription,
+    now,
   );
-  const latestSubscription =
-    (await subscriptionRepository.resolveActiveSubscriptionByReferenceId(
-      params.referenceId,
-      params.scope.sharedDb,
-    )) ??
-    (await subscriptionRepository.getLatestSubscriptionByReferenceId(
-      params.referenceId,
-      params.scope.sharedDb,
-    ));
-  const subscriptionCredits = await getCurrentSubscriptionCredits({
-    subscription: latestSubscription,
-    userId: params.userId,
-    organizationId: params.organizationId,
-    scope: params.scope,
-  });
+  const [walletBuckets, enterprisePeriods] = await Promise.all([
+    creditBucketRepository.readWalletBucketsForCreditsView(
+      params.scope.network,
+      scopeContext,
+      {
+        now,
+        subscriptionPeriod,
+      },
+      sharedDb,
+    ),
+    enterpriseContractInfo
+      ? sharedDb.enterpriseContractPeriod.findMany({
+          where: { contractId: enterpriseContractInfo.contractId },
+          orderBy: { periodStart: "asc" },
+          select: { periodEnd: true, periodStart: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const enterpriseWalletBase = enterpriseContractInfo
+    ? {
+        activatedAt: enterpriseContractInfo.billingPlan.activatedAt,
+        currentPeriodEnd: resolveEnterprisePeriodEndForDisplay(
+          enterprisePeriods ?? [],
+          now,
+          enterpriseContractInfo.billingPlan.isConsumable,
+        ),
+        endsAt: enterpriseContractInfo.billingPlan.endsAt,
+        isConsumable: enterpriseContractInfo.billingPlan.isConsumable,
+        monthlyCredits: convertCentsToCredits(
+          enterpriseContractInfo.centsPerMonth,
+        ),
+        nextActivationAt: resolveNextEnterpriseActivationAt(
+          enterprisePeriods ?? [],
+          now,
+        ),
+        purchasedSeats: enterpriseContractInfo.billingPlan.purchasedSeats,
+      }
+    : null;
+
+  let totalCents = 0n;
+  const spendableExtraProjectRows: CreditsViewBucketRow[] = [];
+  const spendableExtraPoolRows: CreditsViewBucketRow[] = [];
+  const projectBucketRows: CreditsViewBucketRow[] = [];
+  const enterpriseBucketRows: CreditsViewBucketRow[] = [];
+
+  const listSeparateProjectBuckets =
+    Boolean(params.organizationId) &&
+    !params.projectId &&
+    scopeContext.workspace === "organization" &&
+    scopeContext.poolAccess !== "none";
+  const listEnterpriseBuckets =
+    Boolean(params.organizationId) &&
+    scopeContext.workspace === "organization" &&
+    scopeContext.poolAccess === "enterprise";
+
+  for (const row of walletBuckets) {
+    const inSpendableScope = matchesSpendableScope(
+      row,
+      scopeContext,
+      params.projectId,
+    );
+    if (inSpendableScope) {
+      totalCents += row.remainingCents;
+      if (row.remainingCents > 0n && !isNonExtraBucketType(row.referenceType)) {
+        if (params.projectId && row.projectId !== null) {
+          spendableExtraProjectRows.push(row);
+        } else {
+          spendableExtraPoolRows.push(row);
+        }
+      }
+    }
+
+    if (
+      listSeparateProjectBuckets &&
+      row.projectId !== null &&
+      row.remainingCents > 0n &&
+      !isNonExtraBucketType(row.referenceType)
+    ) {
+      projectBucketRows.push(row);
+    }
+
+    if (
+      listEnterpriseBuckets &&
+      row.remainingCents > 0n &&
+      isEnterpriseBucketType(row.referenceType)
+    ) {
+      enterpriseBucketRows.push(row);
+    }
+  }
+
+  const totalCredits = convertCentsToCredits(totalCents);
+  const subscriptionCredits = summarizeSubscriptionPeriodBuckets(
+    walletBuckets,
+    subscriptionPeriod,
+    params.organizationId,
+    now,
+  );
   const subscription = mapSubscription(
     latestSubscription
       ? {
@@ -355,35 +633,7 @@ export async function buildCreditsPayload(params: {
         }
       : null,
   );
-  const bucketRows =
-    await creditBucketRepository.listAvailableBucketsWithBalances(
-      params.scope.network,
-      params.userId,
-      params.organizationId,
-      params.scope.sharedDb,
-      projectScope,
-    );
-
-  // The organization's own view lists every Project's credits as extra rows,
-  // outside its totals (ADR 0067).
-  const projectBucketRows =
-    params.organizationId && !params.projectId
-      ? await creditBucketRepository.listProjectBucketsWithBalances(
-          params.scope.network,
-          params.userId,
-          params.organizationId,
-          params.scope.sharedDb,
-        )
-      : [];
-
-  const enterpriseBucketRows = params.organizationId
-    ? await creditBucketRepository.listEnterprisePoolBucketsWithBalances(
-        params.scope.network,
-        params.userId,
-        params.organizationId,
-        params.scope.sharedDb,
-      )
-    : [];
+  const bucketRows = [...spendableExtraProjectRows, ...spendableExtraPoolRows];
 
   const nonSubAggregates = bucketRows.reduce(
     (acc, row) => ({
@@ -446,6 +696,7 @@ export async function buildCreditsPayload(params: {
     buffer,
     total,
   };
+  const emptyCredits = { remaining: 0, total: 0, used: 0 };
 
   return {
     scope: params.organizationId ? "organization" : "personal",
@@ -460,11 +711,13 @@ export async function buildCreditsPayload(params: {
       buckets,
       enterprise,
     },
-    enterprise: await resolveEnterpriseWallet({
-      extraEnterprise: enterprise,
-      organizationId: params.organizationId,
-      scope: params.scope,
-    }),
+    enterprise: enterpriseWalletBase
+      ? {
+          ...enterpriseWalletBase,
+          buckets: enterprise?.buckets ?? [],
+          credits: enterprise?.credits ?? emptyCredits,
+        }
+      : null,
     credits,
   };
 }
@@ -479,43 +732,5 @@ function withoutCredits(organizationId: string | null): CreditsApiPayload {
     extra: { credits: none, buckets: [], enterprise: null },
     enterprise: null,
     credits: { subscription: null, buffer: 0, total: 0 },
-  };
-}
-
-async function resolveEnterpriseWallet(params: {
-  extraEnterprise: CreditsApiPayload["extra"]["enterprise"];
-  organizationId: string | null;
-  scope: NetworkScope;
-}): Promise<CreditsApiPayload["enterprise"]> {
-  if (!params.organizationId) {
-    return null;
-  }
-
-  const billingPlan = await resolveOrganizationBillingPlan(
-    params.organizationId,
-    params.scope.sharedDb,
-  );
-  if (billingPlan.mode !== "enterprise_contract") {
-    return null;
-  }
-
-  const summary = await getEnterpriseContractBillingSummary(
-    params.scope,
-    billingPlan,
-    params.organizationId,
-    params.scope.sharedDb,
-  );
-  const emptyCredits = { remaining: 0, total: 0, used: 0 };
-
-  return {
-    activatedAt: summary.activatedAt,
-    buckets: params.extraEnterprise?.buckets ?? [],
-    credits: params.extraEnterprise?.credits ?? emptyCredits,
-    currentPeriodEnd: summary.currentPeriodEnd,
-    endsAt: summary.endsAt,
-    isConsumable: summary.isConsumable,
-    monthlyCredits: summary.monthlyCredits,
-    nextActivationAt: summary.nextActivationAt,
-    purchasedSeats: summary.purchasedSeats,
   };
 }
