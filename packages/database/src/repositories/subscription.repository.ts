@@ -19,6 +19,25 @@ function subscriptionPeriodStartedAtOrBefore(
   };
 }
 
+function compareInPeriodActiveSubscriptions(
+  left: Pick<Subscription, "id" | "periodEnd" | "updatedAt">,
+  right: Pick<Subscription, "id" | "periodEnd" | "updatedAt">,
+): number {
+  const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
+  if (updatedDiff !== 0) {
+    return updatedDiff;
+  }
+  const leftEnd = left.periodEnd?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const rightEnd = right.periodEnd?.getTime() ?? Number.NEGATIVE_INFINITY;
+  if (rightEnd !== leftEnd) {
+    return rightEnd - leftEnd;
+  }
+  if (left.id === right.id) {
+    return 0;
+  }
+  return left.id < right.id ? 1 : -1;
+}
+
 /**
  * Active subscription whose billing period contains `now`
  * (`periodStart <= now < periodEnd`). Use when credits/UI must reflect the
@@ -41,7 +60,11 @@ async function getCurrentInPeriodActiveSubscriptionByReferenceId(
         gt: now,
       },
     },
-    orderBy: [{ updatedAt: "desc" }],
+    orderBy: [
+      { updatedAt: "desc" },
+      { periodEnd: { sort: "desc", nulls: "last" } },
+      { id: "desc" },
+    ],
   });
 
   return rows.find((row) => row.stripeSubscriptionId) ?? rows[0] ?? null;
@@ -66,6 +89,7 @@ async function getLatestStartedActiveSubscriptionByReferenceId(
     orderBy: [
       { periodEnd: { sort: "desc", nulls: "last" } },
       { updatedAt: "desc" },
+      { id: "desc" },
     ],
   });
 }
@@ -86,9 +110,7 @@ function selectActiveAndLatestSubscription(
         row.periodEnd !== null &&
         row.periodEnd > now,
     )
-    .toSorted(
-      (left, right) => right.updatedAt.getTime() - left.updatedAt.getTime(),
-    );
+    .toSorted(compareInPeriodActiveSubscriptions);
 
   const currentInPeriod =
     inPeriodActive.find((row) => row.stripeSubscriptionId) ??
@@ -171,6 +193,7 @@ export const subscriptionRepository = {
       orderBy: [
         { periodEnd: { sort: "desc", nulls: "last" } },
         { updatedAt: "desc" },
+        { id: "desc" },
       ],
     });
 

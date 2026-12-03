@@ -49,28 +49,6 @@ function boundValues(): unknown[] {
   return prismaQueryRawMock.mock.calls[0]?.slice(1).flat(Infinity) ?? [];
 }
 
-/** Concatenated SQL text fragments passed to `$queryRaw`. */
-function rawSqlText(): string {
-  const call = prismaQueryRawMock.mock.calls[0];
-  if (!call) return "";
-  const collect = (part: unknown): string => {
-    if (typeof part === "string") return part;
-    if (Array.isArray(part)) return part.map(collect).join("");
-    if (part && typeof part === "object" && "strings" in part) {
-      const sql = part as { strings: string[]; values?: unknown[] };
-      return sql.strings
-        .map(
-          (chunk, i) =>
-            chunk +
-            (i < (sql.values?.length ?? 0) ? collect(sql.values![i]) : ""),
-        )
-        .join("");
-    }
-    return "";
-  };
-  return collect(call[0]) + call.slice(1).map(collect).join("");
-}
-
 describe("GET /transactions/total", () => {
   beforeEach(() => {
     prismaQueryRawMock.mockReset();
@@ -78,7 +56,7 @@ describe("GET /transactions/total", () => {
     taskFindFirstMock.mockResolvedValue({ id: "task_123" });
   });
 
-  it("returns the net credits and row count for one Task using candidate narrowing", async () => {
+  it("returns the net credits and row count for one Task", async () => {
     // 1.5 credits spent, 0.5 refunded.
     prismaQueryRawMock.mockResolvedValue([{ count: 2n, net: 10_000_000_000n }]);
 
@@ -90,11 +68,6 @@ describe("GET /transactions/total", () => {
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ credits: 1, count: 2, network: "mainnet" });
     expect(JSON.stringify(boundValues())).toContain("task_123");
-    const sql = rawSqlText();
-    expect(sql).toContain("candidate_txs AS MATERIALIZED");
-    expect(sql).toContain("JOIN candidate_txs");
-    expect(sql).not.toContain("credit_consumption");
-    expect(sql).not.toContain("soko_bot_usage");
     // Only a Task the member may open in this workspace.
     expect(taskFindFirstMock).toHaveBeenCalledWith({
       where: expect.objectContaining({
@@ -109,7 +82,7 @@ describe("GET /transactions/total", () => {
     });
   });
 
-  it("aggregates unfiltered totals directly from Transaction with no relation joins", async () => {
+  it("returns unfiltered workspace totals", async () => {
     prismaQueryRawMock.mockResolvedValue([
       { count: 12n, net: 50_000_000_000n },
     ]);
@@ -119,27 +92,20 @@ describe("GET /transactions/total", () => {
 
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ credits: 5, count: 12, network: "mainnet" });
-    const sql = rawSqlText();
-    expect(sql).not.toContain("LEFT JOIN");
-    expect(sql).not.toContain("credit_consumption");
-    expect(sql).not.toContain("taskEvent");
   });
 
-  it("narrows projectId totals with candidate_txs and skips display-only tables", async () => {
+  it("returns projectId-scoped totals", async () => {
     prismaQueryRawMock.mockResolvedValue([{ count: 3n, net: 20_000_000_000n }]);
+    const projectId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 
     const response = await createApp().request(
-      "/total?scope=workspace&projectId=aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      `/total?scope=workspace&projectId=${projectId}`,
     );
     const body = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ credits: 2, count: 3, network: "mainnet" });
-    const sql = rawSqlText();
-    expect(sql).toContain("candidate_txs AS MATERIALIZED");
-    expect(sql).toContain("JOIN candidate_txs");
-    expect(sql).not.toContain("soko_bot_schedule");
-    expect(sql).not.toContain("contact_list");
+    expect(JSON.stringify(boundValues())).toContain(projectId);
   });
 
   it("refuses a Task the member may not open without reading the ledger", async () => {

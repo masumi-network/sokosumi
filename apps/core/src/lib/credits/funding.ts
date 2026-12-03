@@ -426,13 +426,17 @@ export async function buildCreditsPayload(params: {
   /** Cuso's Project: its Project credits count with the pool (ADR 0067). */
   projectId?: string | null;
   scope: NetworkScope;
+  /** Request-start snapshot timestamp; defaults to `new Date()`. */
+  now?: Date;
 }): Promise<CreditsApiPayload> {
   // A Network that charges no credits has no balance and no plan: nothing is read.
   if (!chargesCredits(params.scope.network)) {
     return withoutCredits(params.organizationId);
   }
 
-  const now = new Date();
+  // Evaluate spendable balance, subscription period, and bucket lists at one
+  // consistent request-start timestamp rather than re-reading `new Date()` per query.
+  const now = params.now ?? new Date();
   const sharedDb = params.scope.sharedDb;
 
   let scopeContext: CreditBucketScopeContext;

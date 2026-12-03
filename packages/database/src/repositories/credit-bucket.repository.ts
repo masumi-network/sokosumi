@@ -213,15 +213,27 @@ export const creditBucketRepository = {
           ? Prisma.sql`cb."organizationId" = ${scopeContext.organizationId} AND (${currentSubPeriodSql})`
           : Prisma.sql`cb."organizationId" = ${scopeContext.organizationId}`;
 
+    const lifetimeUsedSql = subscriptionPeriod
+      ? Prisma.sql`
+          CASE
+            WHEN (${currentSubPeriodSql}) THEN COALESCE(SUM(cc.amount), 0)::bigint
+            ELSE 0::bigint
+          END
+        `
+      : Prisma.sql`0::bigint`;
+
     const periodUsedSql = subscriptionPeriod
       ? Prisma.sql`
-          COALESCE(
-            SUM(cc.amount) FILTER (
-              WHERE cc."createdAt" >= ${subscriptionPeriod.periodStart}
-                AND cc."createdAt" < ${now}
-            ),
-            0
-          )::bigint
+          CASE
+            WHEN (${currentSubPeriodSql}) THEN COALESCE(
+              SUM(cc.amount) FILTER (
+                WHERE cc."createdAt" >= ${subscriptionPeriod.periodStart}
+                  AND cc."createdAt" < ${now}
+              ),
+              0
+            )::bigint
+            ELSE 0::bigint
+          END
         `
       : Prisma.sql`0::bigint`;
 
@@ -230,7 +242,7 @@ export const creditBucketRepository = {
         SELECT
           cb.id,
           cb.amount,
-          COALESCE(SUM(cc.amount), 0)::bigint AS "lifetimeUsedCents",
+          ${lifetimeUsedSql} AS "lifetimeUsedCents",
           (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS "remainingCents",
           ${periodUsedSql} AS "periodUsedCents",
           cb."expiresAt",

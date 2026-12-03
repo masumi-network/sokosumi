@@ -3,6 +3,7 @@ import {
   CreditBucketReferenceType,
   EnterpriseContractStatus,
 } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   buildOrganizationCreditBucketScopeContext,
   resolveOrganizationBillingPlan,
@@ -28,6 +29,7 @@ import {
   type BuildTransactionHistoryParams,
   findTransactionHistoryPage,
   sumTransactionHistory,
+  type TransactionHistoryPrismaClient,
 } from "./history";
 
 const enabled =
@@ -371,8 +373,8 @@ describe.runIf(enabled)(
         const contractId = randomUUID();
         const postTermContractId = randomUUID();
         const subIds = [randomUUID(), randomUUID(), randomUUID()];
-        const txIds = Array.from({ length: 16 }, () => randomUUID());
-        const bucketIds = Array.from({ length: 14 }, () => randomUUID());
+        const txIds = Array.from({ length: 17 }, () => randomUUID());
+        const bucketIds = Array.from({ length: 15 }, () => randomUUID());
 
         try {
           await prisma.user.createMany({
@@ -641,6 +643,13 @@ describe.runIf(enabled)(
                 amount: 18n * CREDIT,
                 createdAt: bucketCreated,
               },
+              // Overdrawn personal bucket (remaining -3 credits: must reduce spendable and stay out of extra.buckets).
+              {
+                id: txIds[16],
+                userId,
+                amount: 4n * CREDIT,
+                createdAt: bucketCreated,
+              },
             ],
           });
 
@@ -787,6 +796,16 @@ describe.runIf(enabled)(
                 createdAt: bucketCreated,
                 expiresAt: null,
               },
+              // Overdrawn personal bucket (4 credits granted, 7 consumed => -3 remaining).
+              {
+                id: bucketIds[14],
+                userId,
+                sourceTransactionId: txIds[16],
+                amount: 4n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: bucketCreated,
+                expiresAt: null,
+              },
             ],
           });
 
@@ -805,6 +824,14 @@ describe.runIf(enabled)(
                 bucketId: bucketIds[2],
                 transactionId: txIds[3],
                 amount: 5n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              {
+                // Overdraws bucketIds[14] by 3 credits (4 granted - 7 consumed = -3).
+                id: randomUUID(),
+                bucketId: bucketIds[14],
+                transactionId: txIds[3],
+                amount: 7n * CREDIT,
                 createdAt: bucketCreated,
               },
               {
@@ -855,8 +882,8 @@ describe.runIf(enabled)(
           }
 
           // Pin key money invariants explicitly:
-          // Personal: current sub remaining 6 + top-up 25 + active next-period sub 13 = 44 (future-activated 17 excluded; sub.credits stays 10/4/6).
-          expect(actualByIndex[0]?.spendable).toBe(44);
+          // Personal: current sub remaining 6 + top-up 25 + active next-period sub 13 - overdrawn 3 = 41 (future-activated 17 excluded; sub.credits stays 10/4/6).
+          expect(actualByIndex[0]?.spendable).toBe(41);
           expect(actualByIndex[0]?.subscription?.credits).toEqual({
             total: 10,
             used: 4,
@@ -1359,6 +1386,57 @@ describe.runIf(enabled)(
             credits: 0,
             count: 12,
           });
+
+          // Pin PostgreSQL execution plans (EXPLAIN FORMAT JSON) for the optimized total paths.
+          const explainSumPlan = async (
+            filter: BuildTransactionHistoryParams,
+          ): Promise<string> => {
+            let capturedPlan = "";
+            const explainingClient: TransactionHistoryPrismaClient = {
+              $queryRaw: (async (
+                query: TemplateStringsArray | PrismaRaw.Sql,
+                ...values: unknown[]
+              ) => {
+                const sql = Array.isArray(query)
+                  ? PrismaRaw.sql(
+                      query as unknown as TemplateStringsArray,
+                      ...values,
+                    )
+                  : (query as PrismaRaw.Sql);
+                const explained = await db.$queryRaw<
+                  Array<{ "QUERY PLAN": unknown }>
+                >`EXPLAIN (FORMAT JSON) ${sql}`;
+                capturedPlan = JSON.stringify(explained);
+                return [{ count: 0n, net: 0n }];
+              }) as TransactionHistoryPrismaClient["$queryRaw"],
+            };
+            await sumTransactionHistory(filter, explainingClient);
+            return capturedPlan;
+          };
+
+          const unfilteredPlan = await explainSumPlan(base);
+          expect(unfilteredPlan).toContain('"Relation Name":"Transaction"');
+          expect(unfilteredPlan).not.toContain('"Relation Name":"Job"');
+          expect(unfilteredPlan).not.toContain('"Relation Name":"taskEvent"');
+          expect(unfilteredPlan).not.toContain(
+            '"Relation Name":"credit_consumption"',
+          );
+
+          const taskPlan = await explainSumPlan({ ...base, taskId });
+          expect(taskPlan).toContain('"CTE Name":"candidate_txs"');
+          expect(taskPlan).not.toContain(
+            '"Relation Name":"credit_consumption"',
+          );
+          expect(taskPlan).not.toContain('"Relation Name":"soko_bot_usage"');
+          expect(taskPlan).not.toContain('"Relation Name":"contact_list"');
+
+          const projectPlan = await explainSumPlan({ ...base, projectId });
+          expect(projectPlan).toContain('"CTE Name":"candidate_txs"');
+          expect(projectPlan).not.toContain(
+            '"Relation Name":"soko_bot_schedule"',
+          );
+          expect(projectPlan).not.toContain('"Relation Name":"contact_list"');
+          expect(projectPlan).not.toContain('"Relation Name":"coworker"');
         } finally {
           await db.creditConsumption.deleteMany({
             where: { id: projectBucketConsumptionId },
@@ -1389,6 +1467,279 @@ describe.runIf(enabled)(
           });
           await prisma.organization.deleteMany({ where: { id: orgId } });
           await prisma.user.deleteMany({ where: { id: userId } });
+        }
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "pins exact boundary cutoffs, large overdrawn bigint buckets, and tied overlapping active subscriptions on PostgreSQL",
+      async () => {
+        const scope = createNetworkScope("mainnet");
+        const db = scope.networkDb;
+        const fixedNow = new Date("2026-10-15T12:00:00.000Z");
+        const created = new Date("2026-10-01T00:00:00.000Z");
+        const periodStart = new Date("2026-10-01T00:00:00.000Z");
+        const starterPeriodEnd = new Date("2026-10-16T12:00:00.000Z");
+        const proPeriodEnd = new Date("2026-10-17T12:00:00.000Z");
+        const tiedUpdatedAt = new Date("2026-10-14T12:00:00.000Z");
+
+        const boundaryUserId = randomUUID();
+        const overdrawnUserId = randomUUID();
+        const tiedSubUserId = randomUUID();
+        const subStarterId = randomUUID();
+        const subProId = randomUUID();
+        const txIds = Array.from({ length: 7 }, () => randomUUID());
+        const bucketIds = Array.from({ length: 5 }, () => randomUUID());
+
+        try {
+          await prisma.user.createMany({
+            data: [
+              {
+                id: boundaryUserId,
+                name: "Boundary User",
+                email: `${boundaryUserId}@example.test`,
+                emailVerified: true,
+                createdAt: created,
+                updatedAt: created,
+              },
+              {
+                id: overdrawnUserId,
+                name: "Overdrawn Bigint User",
+                email: `${overdrawnUserId}@example.test`,
+                emailVerified: true,
+                createdAt: created,
+                updatedAt: created,
+              },
+              {
+                id: tiedSubUserId,
+                name: "Tied Sub User",
+                email: `${tiedSubUserId}@example.test`,
+                emailVerified: true,
+                createdAt: created,
+                updatedAt: created,
+              },
+            ],
+          });
+          await prisma.subscription.createMany({
+            data: [
+              {
+                id: subStarterId,
+                plan: "starter",
+                referenceId: tiedSubUserId,
+                stripeSubscriptionId: `sub_starter_${subStarterId}`,
+                status: "active",
+                periodStart,
+                periodEnd: starterPeriodEnd,
+                updatedAt: tiedUpdatedAt,
+              },
+              {
+                id: subProId,
+                plan: "pro",
+                referenceId: tiedSubUserId,
+                stripeSubscriptionId: `sub_pro_${subProId}`,
+                status: "active",
+                periodStart,
+                periodEnd: proPeriodEnd,
+                updatedAt: tiedUpdatedAt,
+              },
+            ],
+          });
+
+          await db.transaction.createMany({
+            data: [
+              {
+                id: txIds[0],
+                userId: boundaryUserId,
+                amount: 10n * CREDIT,
+                createdAt: created,
+              },
+              {
+                id: txIds[1],
+                userId: boundaryUserId,
+                amount: 15n * CREDIT,
+                createdAt: created,
+              },
+              {
+                id: txIds[2],
+                userId: boundaryUserId,
+                amount: 20n * CREDIT,
+                createdAt: created,
+              },
+              {
+                id: txIds[3],
+                userId: overdrawnUserId,
+                amount: 8_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: txIds[4],
+                userId: overdrawnUserId,
+                amount: -5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: txIds[5],
+                userId: overdrawnUserId,
+                amount: -5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: txIds[6],
+                userId: tiedSubUserId,
+                amount: 20n * CREDIT,
+                createdAt: created,
+              },
+            ],
+          });
+
+          await db.creditBucket.createMany({
+            data: [
+              // Expires at exact `fixedNow`: strictly excluded (`expiresAt > now`).
+              {
+                id: bucketIds[0],
+                userId: boundaryUserId,
+                sourceTransactionId: txIds[0],
+                amount: 10n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: created,
+                expiresAt: fixedNow,
+              },
+              // Activates at exact `fixedNow`: inclusively included (`activatesAt <= now`).
+              {
+                id: bucketIds[1],
+                userId: boundaryUserId,
+                sourceTransactionId: txIds[1],
+                amount: 15n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: created,
+                activatesAt: fixedNow,
+                expiresAt: null,
+              },
+              // Activates 1ms after `fixedNow`: excluded.
+              {
+                id: bucketIds[2],
+                userId: boundaryUserId,
+                sourceTransactionId: txIds[2],
+                amount: 20n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: created,
+                activatesAt: new Date(fixedNow.getTime() + 1),
+                expiresAt: null,
+              },
+              // Huge non-subscription bucket whose SUM(consumptions) = 10e18 exceeds int64 max,
+              // while remainder (8e18 - 10e18 = -2e18) fits signed bigint. Must not throw 22003.
+              {
+                id: bucketIds[3],
+                userId: overdrawnUserId,
+                sourceTransactionId: txIds[3],
+                amount: 8_000_000_000_000_000_000n,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: created,
+                expiresAt: null,
+              },
+              // Subscription grant expiring at the Pro period end for tied active subscriptions.
+              {
+                id: bucketIds[4],
+                userId: tiedSubUserId,
+                sourceTransactionId: txIds[6],
+                amount: 20n * CREDIT,
+                referenceType:
+                  CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+                createdAt: created,
+                expiresAt: proPeriodEnd,
+              },
+            ],
+          });
+
+          await db.creditConsumption.createMany({
+            data: [
+              {
+                id: randomUUID(),
+                bucketId: bucketIds[3],
+                transactionId: txIds[4],
+                amount: 5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: randomUUID(),
+                bucketId: bucketIds[3],
+                transactionId: txIds[5],
+                amount: 5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+            ],
+          });
+
+          const boundaryPayload = await buildCreditsPayload({
+            userId: boundaryUserId,
+            organizationId: null,
+            referenceId: boundaryUserId,
+            scope,
+            now: fixedNow,
+          });
+          expect(boundaryPayload.spendable).toBe(15);
+          expect(boundaryPayload.extra.credits).toEqual({
+            total: 15,
+            remaining: 15,
+            used: 0,
+          });
+          expect(boundaryPayload.extra.buckets).toHaveLength(1);
+
+          const overdrawnPayload = await buildCreditsPayload({
+            userId: overdrawnUserId,
+            organizationId: null,
+            referenceId: overdrawnUserId,
+            scope,
+            now: fixedNow,
+          });
+          expect(overdrawnPayload.spendable).toBe(0);
+          expect(overdrawnPayload.extra.buckets).toEqual([]);
+
+          const [legacyActive, combinedSubs] = await Promise.all([
+            subscriptionRepository.resolveActiveSubscriptionByReferenceId(
+              tiedSubUserId,
+              scope.sharedDb,
+              fixedNow,
+            ),
+            subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+              tiedSubUserId,
+              scope.sharedDb,
+              fixedNow,
+            ),
+          ]);
+          expect(legacyActive?.id).toBe(subProId);
+          expect(combinedSubs.active?.id).toBe(subProId);
+
+          const tiedPayload = await buildCreditsPayload({
+            userId: tiedSubUserId,
+            organizationId: null,
+            referenceId: tiedSubUserId,
+            scope,
+            now: fixedNow,
+          });
+          expect(tiedPayload.subscription?.plan).toBe("pro");
+          expect(tiedPayload.subscription?.credits).toEqual({
+            total: 20,
+            used: 0,
+            remaining: 20,
+          });
+        } finally {
+          await db.creditConsumption.deleteMany({
+            where: { bucketId: { in: bucketIds } },
+          });
+          await db.creditBucket.deleteMany({
+            where: { id: { in: bucketIds } },
+          });
+          await db.transaction.deleteMany({ where: { id: { in: txIds } } });
+          await prisma.subscription.deleteMany({
+            where: { id: { in: [subStarterId, subProId] } },
+          });
+          await prisma.user.deleteMany({
+            where: {
+              id: { in: [boundaryUserId, overdrawnUserId, tiedSubUserId] },
+            },
+          });
         }
       },
       TIMEOUT,
