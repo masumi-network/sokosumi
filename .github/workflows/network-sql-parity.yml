@@ -1,123 +1,76 @@
-name: Nightly Vitest flake hunt
+name: Network switch SQL parity
 
 on:
   schedule:
-    - cron: "47 2 * * *"
+    - cron: "37 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
-
-concurrency:
-  group: nightly-vitest-flakes-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  # Three parallel suites, with one dependency build per suite. Expect about
-  # 20–30 minutes elapsed and 40–55 runner minutes at current PR CI timings.
-  sample:
-    name: Sample ${{ matrix.suite }}
+  parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - suite: core
-            package: "@sokosumi/core"
-          - suite: web
-            package: web
-          - suite: database
-            package: "@sokosumi/database"
+        layout: [today, split]
     env:
       DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
-      PACKAGE: ${{ matrix.package }}
+      DATABASE_URL_UNPOOLED: postgresql://user:password@localhost:5432/sokosumi
     steps:
+      - name: Start PostgreSQL
+        run: >-
+          nohup docker run --name postgres --publish 5432:5432
+          --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 > /tmp/postgres.log 2>&1 &
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          ref: main
       - uses: ./.github/actions/setup
-
-      - name: Build test dependencies
-        run: pnpm exec turbo run build prisma:generate --filter="$PACKAGE^..." --filter=@sokosumi/database --output-logs=errors-only
-
-      - name: Run three shuffled repetitions
+      - name: Build Core dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
+      - name: Wait for PostgreSQL
+        run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
+      - name: Apply migrations
+        run: pnpm prisma:migrate:deploy
+      - name: Split the database into shared, mainnet and preprod
+        if: matrix.layout == 'split'
+        env:
+          PSQL: docker exec -i postgres psql
+          PG_DUMP: docker exec postgres pg_dump
         run: |
-          mkdir -p "$RUNNER_TEMP/flake-samples"
-          first_seed=$(node -p 'require("node:crypto").randomInt(1, 2 ** 31 - 2)')
-          for repetition in 1 2 3; do
-            seed=$((first_seed + repetition - 1))
-            prefix="$RUNNER_TEMP/flake-samples/$seed"
-            echo "::group::$PACKAGE repetition $repetition (seed $seed)"
-            status=0
-            timeout --kill-after=30s 15m pnpm --filter "$PACKAGE" --fail-if-no-match exec vitest run \
-              --retry=0 --passWithNoTests=false \
-              --sequence.shuffle.files --sequence.shuffle.tests --sequence.seed="$seed" \
-              --reporter=default --reporter=json --outputFile.json="$prefix.json" || status=$?
-            echo "$status" > "$prefix.exit"
-            echo "::endgroup::"
-          done
+          packages/database/scripts/split-network-layout.sh "$DATABASE_URL"
+          cat >> "$GITHUB_ENV" <<'ENV'
+          DATABASE_SCHEMA_SHARED=shared
+          DATABASE_SCHEMA_MAINNET=mainnet
+          DATABASE_SCHEMA_PREPROD=preprod
+          SPLIT_LAYOUT_RUN=must-pass
+          ENV
+      - name: Check recorded SQL and business results
+        env:
+          PARITY_SQL: "1"
+          RUN_DATABASE_INTEGRATION_TESTS: "true"
+          POSTGRES_TEST_DATABASE_PER_WORKER: "true"
+        run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
 
-      - name: Upload samples
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: vitest-flake-samples-${{ matrix.suite }}
-          path: ${{ runner.temp }}/flake-samples/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
-
-  report:
-    name: Summarize Vitest failures
-    needs: sample
-    if: ${{ !cancelled() }}
+  # Pull requests only print the Web cache sites missing from the Network
+  # switch's classification list; this job fails on them.
+  cache-inventory:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: vitest-flake-samples-*
-          path: ${{ runner.temp }}/flake-samples
-
-      - name: Restore the previous nightly ledger
-        if: github.event_name == 'schedule'
+          ref: main
+      - uses: ./.github/actions/setup
+      # Test Web's turbo task builds these first; vitest runs directly so a
+      # cached pass without the variable is never replayed.
+      - name: Build Web dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
+      - name: Check the cache-site classification
         env:
-          GH_TOKEN: ${{ github.token }}
+          NETWORK_CACHE_INVENTORY: "1"
+        # Web's vitest config passes on no match; fail closed if the file moves.
         run: |
-          previous_run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
-            -f name=nightly-vitest-flake-ledger | jq -r --arg branch "$GITHUB_REF_NAME" --arg run "$GITHUB_RUN_ID" '
-              [.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch
-                and (.workflow_run.id | tostring) != $run)]
-              | max_by(.created_at) | .workflow_run.id // empty')
-          if [[ -n "$previous_run" ]]; then
-            gh run download "$previous_run" --name nightly-vitest-flake-ledger --dir "$RUNNER_TEMP/previous-ledger"
-          fi
-
-      - name: Write the failure table and ledger
-        if: ${{ !cancelled() }}
-        run: node scripts/ci/vitest-flake-ledger.ts
-
-      - name: Upload ledger
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: ${{ github.event_name == 'schedule' && 'nightly-vitest-flake-ledger' || 'vitest-flake-dispatch' }}
-          path: ${{ runner.temp }}/flake-ledger.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 30
+          test -f apps/web/src/lib/network/network-cache-inventory.test.ts
+          pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false
