@@ -42,6 +42,7 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
+import { copyFormatted } from "@/lib/utils/copy-formatted.client";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
@@ -382,6 +383,19 @@ export function DocumentPage(props: Props) {
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => window.print()}>
                 {t("exportPdf")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  copyFormatted(getText()).then(
+                    (formatted) =>
+                      toast.success(
+                        t(formatted ? "copiedFormatted" : "copied"),
+                      ),
+                    () => toast.error(t("copyFailed")),
+                  )
+                }
+              >
+                {t("copyFormatted")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() =>
