@@ -20,11 +20,14 @@ afterEach(() => {
 });
 
 it.each([
-  ["production", "production", undefined, true, true, true, true],
-  ["production", undefined, undefined, false, true, true, true],
-  ["development", "production", undefined, false, false, true, true],
-  ["production", "preview", undefined, false, true, false, true],
-  ["production", "production", "false", false, true, true, false],
+  ["production", "production", undefined, true, true, true, true, "info"],
+  ["production", undefined, undefined, false, true, true, true, "error"],
+  ["production", "", undefined, false, true, false, true, "info"],
+  ["development", undefined, undefined, false, false, true, true, "info"],
+  ["development", "production", undefined, false, false, true, true, "info"],
+  ["production", "preview", undefined, false, true, false, true, "info"],
+  ["production", "production", "false", false, true, true, false, "info"],
+  ["production", undefined, "", false, true, true, false, "info"],
   [
     "node-sentinel",
     "platform-sentinel",
@@ -33,20 +36,23 @@ it.each([
     false,
     false,
     false,
+    "info",
   ],
-])(
+] as const)(
   "logs only the payment runtime booleans for runtime row %#",
-  async (nodeEnv, platformEnv, ci, production, node, platform, ciAbsent) => {
+  async (nodeEnv, platformEnv, ci, production, node, platform, ciAbsent, level) => {
     vi.stubEnv("NODE_ENV", nodeEnv);
     vi.stubEnv("VERCEL_ENV", platformEnv);
     vi.stubEnv("CI", ci);
 
+    if (level === "error") expectCoreLog("error", "");
+    logMasumiPaymentRuntime();
     logMasumiPaymentRuntime();
     await Promise.resolve();
 
     expect(coreLogEvents()).toHaveLength(1);
     const event = coreLogEvents()[0];
-    expect(event.level).toBe("info");
+    expect(event.level).toBe(level);
     const {
       timestamp: _timestamp,
       level: _level,
