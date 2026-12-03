@@ -62,7 +62,7 @@ export function SeoRunButton({
       <Button
         size="sm"
         variant={variant}
-        // Not the disabled attribute: that drops focus. The button's own text says a check runs.
+        // Not the disabled attribute: that drops focus.
         aria-disabled={!ready || undefined}
         aria-describedby={describedBy}
         className={cn(

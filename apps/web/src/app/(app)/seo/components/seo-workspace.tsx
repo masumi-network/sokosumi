@@ -390,7 +390,7 @@ export function SeoWorkspace({
       </p>
     );
   const { canRequestAnalysis } = model.data.availableActions;
-  // Setup owns the first run action until submission. Once accepted, the header keeps its disabled run and schedule menu.
+  // Setup owns the first run action until submission. Once accepted, the header keeps its run and schedule menu.
   const runAudit =
     model.waitingForGoogle ||
     (model.filters.tab === "agent" && setup && setup.check !== "running")

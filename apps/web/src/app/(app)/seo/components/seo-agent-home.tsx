@@ -570,17 +570,11 @@ function SeoAgentPanel({
             />
             {firstCheck ? (
               // A narrowed view has no setup card, so the first check starts
-              // here. The button stays while its check runs, so keyboard
-              // focus stays too.
+              // here. A check in flight does not hold back another.
               <Button
                 size="sm"
                 variant="outline"
-                // Not the disabled attribute: that drops focus from the button.
-                aria-disabled={checkRunning || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                onClick={() => {
-                  if (!checkRunning) model.setDialog("analysis");
-                }}
+                onClick={() => model.setDialog("analysis")}
               >
                 <Play />
                 {t("runAnalysis")}
