@@ -6,10 +6,9 @@ import { FlashToast } from "@/components/flash-toast.client";
 import { GlobalModalsContextProvider } from "@/components/modals/global-modals-context";
 import { ButtonLoadingAnnouncer } from "@/components/ui/button-loading-bar";
 import { Toaster } from "@/components/ui/sonner";
+import { BrowserTimeSync } from "@/i18n/browser-time-sync";
 import { GLOBAL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { pickMessages } from "@/i18n/pick-messages";
-import { TimeFormatSync } from "@/i18n/time-format-sync";
-import { TimeZoneSync } from "@/i18n/time-zone-sync";
 
 import { DocumentLocale } from "./document-locale";
 
@@ -23,8 +22,7 @@ function RootProviders({ children, locale, messages }: RootProvidersProps) {
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
       <DocumentLocale />
-      <TimeZoneSync />
-      <TimeFormatSync />
+      <BrowserTimeSync />
       <ButtonLoadingAnnouncer>
         <GlobalModalsContextProvider>
           <div className="bg-background">{children}</div>
