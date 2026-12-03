@@ -937,6 +937,14 @@ describe("SEO audit first run", () => {
     // The button keeps the name of the check it starts; the badge beside it says one runs.
     expect(button).toHaveAccessibleName("Run full audit");
     expect(screen.getByText("Check running")).toBeVisible();
+    // A pause while it runs disables the same button in place: focus stays, and the button points to the reason.
+    const paused = structuredClone(running);
+    paused.availableActions.canRequestAnalysis = false;
+    view.rerender(page(setupCard(paused)));
+    expect(document.activeElement).toBe(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(copy.setup.pausedReason);
+    view.rerender(page(setupCard(running)));
     // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
     // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
     // estimate.
@@ -1304,14 +1312,20 @@ describe("SEO audit first run", () => {
     ];
     network(workspace);
     await renderWorkspace(workspace);
-    // The disabled start keeps its reason while the other check runs.
+    // The run is disabled in place and keeps its reason while the other check runs: no second start button.
     const setup = within(screen.getByTestId("seo-setup"));
-    const run = setup.getByRole("button", { name: copy.setup.pausedStart });
+    expect(
+      setup.queryByRole("button", { name: copy.setup.pausedStart }),
+    ).toBeNull();
+    const run = setup.getByRole("button", { name: copy.runFullAudit });
     expect(run).toHaveAttribute("aria-disabled", "true");
     expect(run).toHaveAccessibleDescription(copy.setup.pausedReason);
     expect(setup.getByText(copy.setup.checkRunningBadge)).toBeVisible();
     // The header run names the check and points to the same reason: the workspace notice gives way to setup.
-    const header = screen.getByRole("button", { name: copy.runFullAudit });
+    const [header, ...others] = screen
+      .getAllByRole("button", { name: copy.runFullAudit })
+      .filter((button) => !screen.getByTestId("seo-setup").contains(button));
+    expect(others).toEqual([]);
     expect(header).toHaveAttribute("aria-disabled", "true");
     expect(header).toHaveAccessibleDescription(copy.setup.pausedReason);
     await user.click(run);

@@ -316,17 +316,21 @@ export function SeoSetupCard({
               <div className="flex flex-wrap items-center gap-2">
                 {/* The button stays while its check runs, so keyboard focus stays too. A check in flight does not hold back
                     another, so the button names the check it starts; the badge beside it says what runs. A paused
-                    dispatch shows its reason and a disabled button below instead. */}
-                {run.ready ? (
-                  <Button
-                    size="sm"
-                    variant={setup.check === "next" ? "primary" : "outline"}
-                    onClick={() => model.openAnalysis(run.kind)}
-                  >
-                    {setup.failed ? <RotateCw /> : <Play />}
-                    {t(run.label)}
-                  </Button>
-                ) : null}
+                    dispatch disables it in place and points to the reason, so focus stays on a pause as well. */}
+                <Button
+                  size="sm"
+                  variant={setup.check === "next" ? "primary" : "outline"}
+                  // Not the disabled attribute: that drops focus from the button.
+                  aria-disabled={!run.ready || undefined}
+                  aria-describedby={pausedReason ? PAUSED_REASON_ID : undefined}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  onClick={() => {
+                    if (run.ready) model.openAnalysis(run.kind);
+                  }}
+                >
+                  {setup.failed ? <RotateCw /> : <Play />}
+                  {t(run.label)}
+                </Button>
                 <SeoCheckRunning workspace={model.data} />
               </div>
             )}
@@ -351,17 +355,20 @@ export function SeoSetupCard({
                 >
                   {pausedReason}
                 </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-disabled="true"
-                  aria-describedby={PAUSED_REASON_ID}
-                  className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
-                >
-                  <Play />
-                  {t("setup.pausedStart")}
-                </Button>
+                {/* A check in flight keeps its run button above, disabled in place: no second start. */}
+                {run ? null : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-disabled="true"
+                    aria-describedby={PAUSED_REASON_ID}
+                    className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
+                  >
+                    <Play />
+                    {t("setup.pausedStart")}
+                  </Button>
+                )}
               </div>
             ) : null}
           </SeoStep>
