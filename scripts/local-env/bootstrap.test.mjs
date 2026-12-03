@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseEnv } from "node:util";
 import { describe, it } from "vitest";
 
 import {
@@ -257,6 +257,7 @@ describe("bootstrapLocalEnv primary reuse", () => {
           "CI=",
           'DESCRIPTION="first',
           'NODE_ENV=inside-description"',
+          "LABEL: ",
           "NODE_ENV=development",
           "  export NODE_ENV = production",
           "VERCEL_ENV: preview",
@@ -272,15 +273,15 @@ describe("bootstrapLocalEnv primary reuse", () => {
         const core = await readFile(paths.core, "utf8");
         assert.equal(paths.reusedFrom, source === "primary" ? primary : null);
         assert.equal(await readFile(paths.web, "utf8"), settings);
-        assert.deepEqual(
-          { ...parseEnv(core) },
-          {
-            BETTER_AUTH_SECRET: "local-fixture",
-            CI: "",
-            DESCRIPTION: "first\nNODE_ENV=inside-description",
-          },
-        );
-        assert.doesNotMatch(core, /^\s*VERCEL_ENV:/m);
+        const { parse } = createRequire(
+          new URL("../../apps/core/package.json", import.meta.url),
+        )("dotenv");
+        assert.deepEqual(parse(core), {
+          BETTER_AUTH_SECRET: "local-fixture",
+          CI: "",
+          LABEL: "",
+          DESCRIPTION: "first\nNODE_ENV=inside-description",
+        });
       } finally {
         await rm(root, { force: true, recursive: true });
       }

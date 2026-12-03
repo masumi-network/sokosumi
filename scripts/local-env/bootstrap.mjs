@@ -125,10 +125,10 @@ export function isPlaceholderValue(value) {
  */
 function omitCoreRuntimeSettings(contents) {
   const assignment =
-    /^[^\S\r\n]*(?:export\s+)?([\w.-]+)(?:\s*=|:\s+)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]*)[^\S\r\n]*(?:#[^\r\n]*)?$/gm;
-  return contents.replace(assignment, (line, key) =>
+    /^(\s*)(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?[^\S\r\n]*(?:#[^\r\n]*)?$/gm;
+  return contents.replace(assignment, (line, whitespace, key) =>
     key === "NODE_ENV" || key === "VERCEL_ENV"
-      ? `# ${key}=  # Core runtime classification comes from the process`
+      ? `${whitespace}# ${key}=  # Core runtime classification comes from the process`
       : line,
   );
 }
