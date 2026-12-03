@@ -11,7 +11,7 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
   try {
     const suite = join(directory, "vitest-flake-samples-core");
     mkdirSync(suite);
-    for (const seed of [101, 102]) {
+    for (const seed of [101, 102, 103]) {
       writeFileSync(join(suite, `${seed}.exit`), "1\n");
       writeFileSync(
         join(suite, `${seed}.json`),
@@ -27,9 +27,11 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
                   fullName: "checks | output",
                   status: "failed",
                   failureMessages: [
-                    seed === 101
-                      ? "AssertionError: expected 1 to be 2"
-                      : "AssertionError [ERR_ASSERTION]: expected 1 to be 2",
+                    [
+                      "AssertionError: expected 1 to be 2",
+                      "AssertionError [ERR_ASSERTION]: expected 1 to be 2",
+                      "Error: promise resolved instead of rejecting\n    at Assertion.__VITEST_REJECTS__ (file:///vitest/index.js:2181:33)",
+                    ][seed - 101],
                   ],
                 },
                 {
@@ -41,7 +43,7 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
                 },
                 {
                   fullName: "starts",
-                  status: "failed",
+                  status: seed === 103 ? "passed" : "failed",
                   failureMessages: ["TypeError: missing client"],
                 },
               ],
@@ -50,7 +52,7 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
         }),
       );
     }
-    writeFileSync(join(suite, "103.exit"), "124\n");
+    writeFileSync(join(suite, "104.exit"), "124\n");
 
     const run = collectRun(directory, directory, {
       id: "3",
@@ -62,14 +64,14 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
         file: "apps/core/example.test.ts",
         test: "checks | output",
         kind: "assertion",
-        count: 2,
-        seeds: [101, 102],
+        count: 3,
+        seeds: [101, 102, 103],
       },
       expect.objectContaining({ test: "starts", kind: "error", count: 2 }),
       expect.objectContaining({ test: "settles", kind: "timeout", count: 1 }),
     ]);
     expect(run.problems).toContain(
-      "core, seed 103: no usable Vitest report (exit 124)",
+      "core, seed 104: no usable Vitest report (exit 124)",
     );
     expect(run.problems).toContain("web: 0/3 exit records");
 
@@ -83,7 +85,7 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
     );
     expect(ledger.map(({ id }) => id)).toEqual(["2", "3"]);
     expect(summary(run, ledger)).toContain(
-      "| checks &#124; output | assertion | 101, 102 | 2 | 2 |",
+      "| checks &#124; output | assertion | 101, 102, 103 | 3 | 2 |",
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });

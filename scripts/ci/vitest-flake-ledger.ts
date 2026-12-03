@@ -41,7 +41,9 @@ function failureKind(messages: string[]): Failure["kind"] {
     return "timeout";
   }
   return messages.some((message) =>
-    /^AssertionError(?: \[[^\]]+\])?:/m.test(message),
+    /^(?:AssertionError(?: \[[^\]]+\])?:|\s+at Assertion\.__VITEST_(?:RESOLVES|REJECTS)__\b)/m.test(
+      message,
+    ),
   )
     ? "assertion"
     : "error";
