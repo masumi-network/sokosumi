@@ -292,6 +292,23 @@ describe("bootstrapLocalEnv primary reuse", () => {
     },
   );
 
+  it("preserves a large CRLF file while omitting its Core runtime assignment", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
+    try {
+      await seedExampleApps(root);
+      const comments = "# local settings\r\n".repeat(50_000);
+      const content = `${comments}NODE_ENV=test\r\nCI=local\r\n`;
+      await writeFile(path.join(root, "apps/core/.env.example"), content);
+      const paths = await bootstrapLocalEnv(root);
+      assert.equal(
+        await readFile(paths.core, "utf8"),
+        `${comments}# NODE_ENV=  # Core runtime classification comes from the process\r\nCI=local\r\n`,
+      );
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   it("refuses conflicting loader interpretations and preserves the source text", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
     try {

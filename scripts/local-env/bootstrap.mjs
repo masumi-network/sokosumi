@@ -130,13 +130,45 @@ export function isPlaceholderValue(value) {
  * @param {string} contents
  */
 function omitCoreRuntimeSettings(contents) {
-  const assignment =
-    /^(\s*)(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:(?:\r\n|\s)+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?[^\S\r\n\u2028\u2029]*(?:#.*)?$/gm;
-  const settings = contents.replace(assignment, (line, whitespace, key) =>
-    key === "NODE_ENV" || key === "VERCEL_ENV"
-      ? `${whitespace}# ${key}=  # Core runtime classification comes from the process`
-      : line,
-  );
+  const parts = contents.split(/(\r\n|[\r\n\u2028\u2029])/);
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = parts[i];
+    const assignment = /^(\s*)(?:export\s+)?([\w.-]+)\s*(=|:(?=\s|$))/.exec(
+      line,
+    );
+    if (!assignment) continue;
+
+    const [prefix, indent, key, separator] = assignment;
+    const start = i;
+    let value = line.slice(prefix.length).trimStart();
+    // Dotenv takes the next line as the value when the newline follows the colon.
+    if (separator === ":" && prefix === line && i + 2 < parts.length) {
+      i += 2;
+      value = parts[i].trimStart();
+    }
+    const quote = value[0];
+    if (quote === "'" || quote === '"' || quote === "`") {
+      let offset = 1;
+      while (i < parts.length) {
+        while (offset < value.length && value[offset] !== quote) {
+          offset += value[offset] === "\\" ? 2 : 1;
+        }
+        if (offset < value.length) break;
+        i += 2;
+        value = parts[i] ?? "";
+        offset = 0;
+      }
+      // Leave an unterminated assignment for the loader checks below.
+      if (i >= parts.length) break;
+    }
+
+    if (key === "NODE_ENV" || key === "VERCEL_ENV") {
+      parts[start] =
+        `${indent}# ${key}=  # Core runtime classification comes from the process`;
+      parts.fill("", start + 1, i + 1);
+    }
+  }
+  const settings = parts.join("");
   for (const parse of [requireFromCore("dotenv").parse, parseEnv]) {
     const parsed = parse(settings);
     for (const key of ["NODE_ENV", "VERCEL_ENV"]) {
