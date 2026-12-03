@@ -640,6 +640,8 @@ export function DocumentPage(props: Props) {
           openTodos(getText()).some((x) => x.text === todo.text)
         }
         persist={async () => {
+          // The draft is already kept; a late timer would mark it unsaved again.
+          clearTimeout(draftTimer.current);
           if (dirty.current) await flush();
         }}
         onCloseFocus={() =>
