@@ -83,11 +83,21 @@ vi.mock("@marsidev/react-turnstile", async () => {
   return { Turnstile };
 });
 
-function Consumer({ entry = "signin" }: { entry?: AuthCaptchaEntry }) {
-  const { widget, runWithCaptcha } = useAuthCaptcha(entry);
+function Consumer({
+  entry = "signin",
+  deferMount,
+}: {
+  entry?: AuthCaptchaEntry;
+  deferMount?: boolean;
+}) {
+  const { widget, activate, runWithCaptcha } = useAuthCaptcha(
+    entry,
+    deferMount ? { deferMount } : undefined,
+  );
   const [busy, setBusy] = useState(false);
   return (
-    <form>
+    <form onFocus={activate}>
+      <input aria-label="Email" />
       {widget}
       <button
         type="button"
@@ -306,5 +316,84 @@ describe("useAuthCaptcha", () => {
     await userEvent.click(screen.getByText("Submit"));
     expect(result).toHaveBeenCalledWith({});
     expect(submitAction).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it("defers mounting Turnstile until field focus when deferMount is enabled", async () => {
+    const user = userEvent.setup();
+    render(<Consumer deferMount />);
+
+    expect(widgetProps).toBeUndefined();
+    expect(screen.queryByText("Solve challenge")).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Email"));
+
+    expect(screen.getByText("Solve challenge")).toBeInTheDocument();
+    expect(widgetProps?.options?.action).toBe("auth");
+  });
+
+  it("mounts Turnstile on submit even when the user never focused a field", async () => {
+    render(<Consumer deferMount />);
+
+    expect(screen.queryByText("Solve challenge")).not.toBeInTheDocument();
+
+    // Trigger submit directly without focusing any form field first.
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    expect(screen.getByText("Solve challenge")).toBeInTheDocument();
+    expect(submitAction).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByText("Solve challenge"));
+
+    await waitFor(() =>
+      expect(submitAction).toHaveBeenCalledExactlyOnceWith(verifiedOptions),
+    );
+  });
+
+  it("gives a cold-mounted Turnstile widget a longer wait budget so slow script loads do not false-fail", async () => {
+    vi.useFakeTimers();
+    render(<Consumer deferMount />);
+
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    // Past the 8s warm-mount timeout, a cold mount must still be waiting for
+    // the script download + invisible solve instead of showing a load error.
+    await act(async () => vi.advanceTimersByTimeAsync(9_000));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(track).not.toHaveBeenCalledWith("Security Check", {
+      entry: "signin",
+      step: "load_error",
+    });
+
+    await act(async () => {
+      screen.getByText("Solve challenge").click();
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(submitAction).toHaveBeenCalledExactlyOnceWith(verifiedOptions);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reports a load error if a cold-mounted Turnstile widget still has no token after 16 seconds", async () => {
+    vi.useFakeTimers();
+    render(<Consumer deferMount />);
+
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1_500));
+    expect(screen.getByRole("alert")).toHaveTextContent("error");
+    expect(track).toHaveBeenCalledWith("Security Check", {
+      entry: "signin",
+      step: "load_error",
+    });
+    expect(result).toHaveBeenCalledWith(null);
+    expect(submitAction).not.toHaveBeenCalled();
   });
 });

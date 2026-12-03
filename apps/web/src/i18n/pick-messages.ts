@@ -86,3 +86,23 @@ export function pickMessages(
 
   return result;
 }
+
+function isMessageTree(node: unknown): node is AbstractIntlMessages {
+  return typeof node === "object" && node !== null && !Array.isArray(node);
+}
+
+/** `inner` laid over `outer`, namespace by namespace; `inner` wins a clash. */
+export function mergeMessages(
+  outer: AbstractIntlMessages,
+  inner: AbstractIntlMessages,
+): AbstractIntlMessages {
+  const result: AbstractIntlMessages = { ...outer };
+  for (const [key, value] of Object.entries(inner)) {
+    const existing = result[key];
+    result[key] =
+      isMessageTree(existing) && isMessageTree(value)
+        ? mergeMessages(existing, value)
+        : value;
+  }
+  return result;
+}

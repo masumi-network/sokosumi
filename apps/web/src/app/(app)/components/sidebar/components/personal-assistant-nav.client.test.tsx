@@ -463,7 +463,7 @@ describe("PersonalAssistantNav live status", () => {
     expect(screen.getByRole("link", { name: /Mo/ })).toHaveAccessibleName(
       /ERROR/,
     );
-    expect(direct).not.toHaveTextContent("Presence.online");
+    expect(direct).not.toHaveTextContent("online");
 
     recovered = true;
     const row = screen.getByRole("link", { name: /Mo/ });
@@ -564,14 +564,14 @@ describe("PersonalAssistantNav live status", () => {
     const failed = () =>
       screen.queryByTestId("dm-sidebar-bot-status")?.className ?? "";
     expect(failed()).toContain("bg-semantic-destructive");
-    expect(direct).not.toHaveTextContent("Presence.online");
+    expect(direct).not.toHaveTextContent("online");
 
     // Hiding the second row in <Activity> runs its layout-effect cleanup while
     // the first row is still mounted and in ERROR.
     rerender(<Harness showFirst showSecond secondMode="hidden" />);
 
     expect(failed()).toContain("bg-semantic-destructive");
-    expect(direct).not.toHaveTextContent("Presence.online");
+    expect(direct).not.toHaveTextContent("online");
 
     // Revealing the second row and unmounting the first still leaves the second
     // row publishing ERROR.
@@ -579,14 +579,14 @@ describe("PersonalAssistantNav live status", () => {
     rerender(<Harness showFirst={false} showSecond secondMode="visible" />);
 
     expect(failed()).toContain("bg-semantic-destructive");
-    expect(direct).not.toHaveTextContent("Presence.online");
+    expect(direct).not.toHaveTextContent("online");
 
     // Clearing the last live row restores the default online presence.
     rerender(
       <Harness showFirst={false} showSecond={false} secondMode="visible" />,
     );
 
-    expect(direct).toHaveTextContent("Presence.online");
+    expect(direct).toHaveTextContent("online");
     expect(failed()).toBe("");
   });
 });

@@ -5,7 +5,7 @@ import { OtherWorkspaceRoomsLive } from "@/components/chat/use-other-workspace-r
 import { SidebarProvider } from "@/components/ui/sidebar";
 import QueryProvider from "@/contexts/query-provider";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
-import { APP_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 
 import { AppShellLoadingFrame } from "./components/app-shell-loading-frame";
 import { AuthSessionGuard } from "./components/auth-session-guard";
@@ -31,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default function AppLayout({ children }: AppLayoutProps) {
   return (
-    <ClientMessageBoundary paths={APP_MESSAGE_PATHS}>
+    <ClientMessageBoundary paths={APP_SHELL_MESSAGE_PATHS}>
       <QueryProvider>
         <AuthSessionGuard>
           <OtherWorkspaceRoomsLive />

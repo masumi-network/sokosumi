@@ -97,7 +97,7 @@ export default async function AuthLayout({
     ) : (
       <ThemedLogo
         LogoComponent={SokosumiLogo}
-        priority
+        loading="eager"
         width={100}
         height={13}
       />
@@ -115,7 +115,11 @@ export default async function AuthLayout({
             // header links back to the product instead.
             <div className="inline-flex min-h-6 items-center">{logo}</div>
           ) : (
-            <Link href="/" className="inline-flex min-h-6 items-center">
+            <Link
+              href="/"
+              prefetch={false}
+              className="inline-flex min-h-6 items-center"
+            >
               {logo}
             </Link>
           )}
