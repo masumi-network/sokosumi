@@ -29,7 +29,8 @@ export const SEO_FIGURE_ICON = {
   clicks: MousePointerClick,
 } satisfies Record<string, LucideIcon>;
 
-/** One figure: a small tinted chip that opens the tab behind its number. The icon has the colour of its chart. */
+/** One figure: a small tinted chip that opens the tab behind its number. The icon has the colour of its chart, or a
+ * neutral colour where that colour does not reach 3:1 on the chip. */
 function Figure({
   tint,
   icon: Icon,
@@ -128,7 +129,8 @@ export function SeoAgentFigures({
         <Figure
           tint="bg-chart-4-quinary"
           icon={SEO_FIGURE_ICON.searches}
-          iconClass="text-chart-4"
+          // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
+          iconClass="text-muted-foreground"
           onOpen={open("rankings")}
         >
           {report("agent.figures.searches", {
