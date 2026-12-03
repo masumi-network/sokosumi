@@ -70,22 +70,25 @@ describe("X email sign-up", () => {
   it("automatically sends a captcha-protected link code and submits that attempt", async () => {
     signIn.mockResolvedValue({ error: { code: "INVALID_OTP" } });
     const user = userEvent.setup();
-    render(<XEmailSignUp attempt="link-attempt" linkEmailHint="a…@e…" />);
+    render(
+      <XEmailSignUp attempt="link-attempt" linkEmailHint="a…@example.com" />,
+    );
     const field = await screen.findByRole("textbox", { name: "codeLabel" });
     await waitFor(() =>
       expect(sendVerificationOtp).toHaveBeenCalledWith({
         type: "sign-in",
-        email: "a…@e…",
+        email: "a…@example.com",
         xLinkAttempt: "link-attempt",
         fetchOptions: captchaFetchOptions,
       }),
     );
     expect(sendVerificationOtp).toHaveBeenCalledOnce();
+    expect(screen.getByText("linkReason")).toBeVisible();
     expect(emailStatus).not.toHaveBeenCalled();
     await user.type(field, "234567");
     await user.click(screen.getByRole("button", { name: "linkTitle" }));
     expect(signIn).toHaveBeenCalledWith({
-      email: "a…@e…",
+      email: "a…@example.com",
       otp: "234567",
       xLinkAttempt: "link-attempt",
     });

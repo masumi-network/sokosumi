@@ -2,7 +2,7 @@ import { membershipAgeOrderBy } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { forbidden, notFound } from "@/helpers/error";
-import prisma from "@/lib/db/prisma";
+import prisma, { type DbClient } from "@/lib/db/prisma";
 
 export interface ActiveOrganizationFacts {
   preferredOrganizationId: string | null;
@@ -35,26 +35,26 @@ export function pickActiveOrganizationId({
 
 export async function resolveActiveOrganizationIdForSession(
   userId: string,
+  db: DbClient,
 ): Promise<string | null> {
-  const [user, personalWorkspace, memberships] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: { preferredOrganizationId: true },
-    }),
-    prisma.workspace.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.member.findMany({
-      where: { userId },
-      orderBy: [...membershipAgeOrderBy],
-      select: { organizationId: true },
-    }),
-  ]);
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: {
+      preferredOrganizationId: true,
+      workspace: { select: { id: true } },
+      members: {
+        orderBy: [...membershipAgeOrderBy],
+        select: { organizationId: true },
+      },
+    },
+  });
+  if (!user) return null;
   return pickActiveOrganizationId({
-    preferredOrganizationId: user?.preferredOrganizationId ?? null,
-    hasPersonalWorkspace: personalWorkspace !== null,
-    organizationIds: memberships.map((membership) => membership.organizationId),
+    preferredOrganizationId: user.preferredOrganizationId,
+    hasPersonalWorkspace: user.workspace !== null,
+    organizationIds: user.members.map(
+      (membership) => membership.organizationId,
+    ),
   });
 }
 

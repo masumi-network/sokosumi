@@ -124,6 +124,7 @@ export function XEmailSignUp({
                   setCodeError(undefined);
                 }}
                 email={email}
+                notice={linkEmailHint && sentAt ? t("linkReason") : undefined}
                 unsent={Boolean(linkEmailHint && !sentAt)}
                 error={codeError}
                 sentAt={sentAt}

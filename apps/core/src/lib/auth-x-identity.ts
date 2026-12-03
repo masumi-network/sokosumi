@@ -49,7 +49,7 @@ type PendingLink = z.infer<typeof pendingLinkSchema>;
 
 function emailHint(email: string) {
   const [name, domain] = email.split("@");
-  return `${name?.[0]}…@${domain?.[0]}…`;
+  return `${name?.[0]}…@${domain}`;
 }
 
 async function liveSession(ctx: GenericEndpointContext) {

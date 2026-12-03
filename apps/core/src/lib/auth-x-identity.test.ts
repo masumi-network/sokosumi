@@ -236,7 +236,7 @@ describe("X sign-in", () => {
       expect(destination.href).not.toContain(encodeURIComponent(email));
       const attempt = destination.searchParams.get("xAttempt")!;
       const hint = destination.searchParams.get("xEmailHint");
-      expect(hint).toBe("a…@e…");
+      expect(hint).toBe("a…@example.com");
       const verify = (code: string, address = hint) =>
         client.send(
           "/sign-in/email-otp",

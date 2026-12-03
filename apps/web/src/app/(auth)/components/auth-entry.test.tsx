@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthEntrySearchParams } from "./auth-entry";
 
 const cookiesMock = vi.fn();
+const isXSignInEnabledMock = vi.fn(() => false);
 const getMock = vi.fn();
 const authFlowMock = vi.fn();
 const getEnvPublicConfigMock = vi.fn();
@@ -31,6 +32,12 @@ const CMO = {
   // The request's callback is CMO.xyz's, so the pages wear its look.
   brand: "cmo",
 };
+
+vi.mock("@/auth/components/x-email-sign-up", () => ({
+  XEmailSignUp: ({ linkEmailHint }: { linkEmailHint?: string }) => (
+    <p>{linkEmailHint}</p>
+  ),
+}));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("@/lib/services/organization.service", () => ({
@@ -99,7 +106,7 @@ vi.mock("@/auth/components/oauth-hand-back", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/auth/auth.server", () => ({
-  isXSignInEnabled: async () => false,
+  isXSignInEnabled: () => isXSignInEnabledMock(),
   getSession: () => getSessionMock(),
   getOAuthClientPublic: (clientId: string) =>
     getOAuthClientPublicMock(clientId),
@@ -155,6 +162,23 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
     // The unreadable-invitation case silences console.error.
     vi.restoreAllMocks();
   });
+
+  it.each([
+    ["a…@sub.example.com", true],
+    ["ada@sub.example.com", false],
+    ["a…@sub.example.com/path", false],
+  ])(
+    "opens X code entry only for a masked local part and valid domain (%s)",
+    async (hint, accepted) => {
+      isXSignInEnabledMock.mockReturnValueOnce(true);
+      await renderPage({
+        error: "x_link_code_required",
+        xAttempt: "a".repeat(64),
+        xEmailHint: hint,
+      });
+      expect(screen.queryByText(hint) !== null).toBe(accepted);
+    },
+  );
 
   it("opens the flow in this page's mode", async () => {
     await renderPage();

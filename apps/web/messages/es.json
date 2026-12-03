@@ -1534,6 +1534,7 @@
       "sendingCode": "Enviando el código…",
       "linkTitle": "Iniciar sesión y conectar X",
       "linkDescription": "Introduce el código del correo para iniciar sesión en tu cuenta y conectar X.",
+      "linkReason": "Ya hay una cuenta de Sokosumi con este correo. Te enviamos un código para confirmar que es tuya.",
       "linkExpired": "La solicitud ha caducado. Vuelve a iniciar sesión con X para recibir un código nuevo.",
       "title": "Verifica tu correo para continuar con X",
       "description": "Introduce un correo para tu cuenta de Sokosumi. Te enviaremos un código de verificación.",

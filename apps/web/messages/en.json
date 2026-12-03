@@ -1534,6 +1534,7 @@
       "sendingCode": "Sending your code…",
       "linkTitle": "Sign in and connect X",
       "linkDescription": "Enter the code from your email to sign in to your existing account and connect X.",
+      "linkReason": "This email already belongs to a Sokosumi account. We sent you a code to confirm it’s yours.",
       "linkExpired": "This request has expired. Start again with X to get a new code.",
       "title": "Verify your email to continue with X",
       "description": "Enter an email address for your Sokosumi account. We’ll send you a verification code.",

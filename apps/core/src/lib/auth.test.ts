@@ -992,10 +992,13 @@ describe("core auth config", () => {
 
     expect(config.basePath).toBe("/auth");
     // The default export of `@/lib/db/prisma` is the `shared` client.
-    expect(prismaAdapterMock).toHaveBeenCalledWith(prismaMock, {
-      provider: "postgresql",
-      transaction: true,
-    });
+    expect(prismaAdapterMock).toHaveBeenCalledWith(
+      expect.objectContaining({ user: prismaMock.user }),
+      {
+        provider: "postgresql",
+        transaction: true,
+      },
+    );
     expect(config.plugins).toEqual(
       expect.arrayContaining([
         "admin-plugin",
@@ -2328,6 +2331,7 @@ describe("core auth config", () => {
     expect(result.data.activeOrganizationId).toBe("org_pref");
     expect(resolveActiveOrganizationIdForSessionMock).toHaveBeenCalledWith(
       "user_123",
+      prismaMock,
     );
   });
 

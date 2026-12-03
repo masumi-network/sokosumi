@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
+import { z } from "zod";
 
 import AuthFlow, { type AuthMode } from "@/auth/components/auth-flow";
 import ChatInviteNotice from "@/auth/components/chat-invite-notice";
@@ -56,7 +57,8 @@ export async function renderAuthEntry(
     (error === "x_email_required" ||
       (error === "x_link_code_required" &&
         typeof xEmailHint === "string" &&
-        /^.…@.…$/u.test(xEmailHint))) &&
+        xEmailHint.slice(1, 3) === "…@" &&
+        z.regexes.email.test(xEmailHint.replace("…", "")))) &&
     typeof xAttempt === "string" &&
     /^[a-f0-9]{64}$/.test(xAttempt)
   ) {
