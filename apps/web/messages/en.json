@@ -1119,7 +1119,7 @@
       "kind": {
         "task": "Task",
         "task_schedule": "Task schedule",
-        "bot_schedule": "Bot follow-up",
+        "bot_schedule": "Schedule",
         "social_post": "Social post",
         "studio_job": "Studio generation",
         "job": "Agent result",
