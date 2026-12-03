@@ -1053,7 +1053,7 @@ describe("core auth config", () => {
     // The plugin counts requests per timeWindow in milliseconds, while
     // TIME.RATE_LIMIT_WINDOW is a seconds value: 100 requests per 60 s.
     expect(apiKeyConfig.rateLimit).toEqual({
-      enabled: true,
+      enabled: false,
       timeWindow: 60_000,
       maxRequests: 100,
     });

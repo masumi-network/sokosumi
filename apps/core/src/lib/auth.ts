@@ -148,6 +148,11 @@ const apiKeyNetwork = z.enum(NETWORKS).optional();
 const apiKeyListBody = z.looseObject({
   apiKeys: z.array(z.looseObject({ prefix: z.string().nullable() })),
 });
+const createdUserApiKey = z.looseObject({
+  id: z.string(),
+  configId: z.literal("default"),
+  rateLimitEnabled: z.literal(false),
+});
 const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
 const mcpResource = mcpResourceIdentifier(betterAuthBaseUrl);
@@ -470,6 +475,20 @@ export const auth = betterAuth({
       return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (
+        ctx.path === "/api-key/create" &&
+        ctx.body?.rateLimitEnabled === undefined
+      ) {
+        const created = createdUserApiKey.safeParse(ctx.context.returned);
+        if (created.success) {
+          await prisma.apikey.update({
+            where: { id: created.data.id },
+            data: { rateLimitEnabled: true },
+          });
+          return ctx.json({ ...created.data, rateLimitEnabled: true });
+        }
+      }
+
       if (ctx.path === "/api-key/list") {
         const list = apiKeyListBody.safeParse(ctx.context.returned);
         if (list.success) {
@@ -734,7 +753,9 @@ export const auth = betterAuth({
         charactersLength: USER_API_KEY_PREFIXES.mainnet.length + 6,
       },
       rateLimit: {
-        enabled: true,
+        // Core enforces the rolling window. The create hook enables that
+        // limit for new keys whose caller did not provide a server override.
+        enabled: false,
         // The plugin measures timeWindow in milliseconds; TIME is a seconds
         // table. The value is snapshotted onto each ApiKey row at creation.
         timeWindow: TIME.RATE_LIMIT_WINDOW * 1_000,

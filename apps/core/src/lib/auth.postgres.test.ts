@@ -39,6 +39,12 @@ vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
 }));
 
+const rateLimitRedis = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedis,
+}));
+
 vi.mock("@/clients/stripe.client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/clients/stripe.client")>();
@@ -468,41 +474,74 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
     });
 
-    it("returns the stored user-key throttle and retry delay on the Coworker events route", async () => {
-      const warnings = expectCoreLog("warn", "Failed to validate API key:");
-      const key = randomUUID();
-      const now = new Date();
-      await prisma.apikey.create({
-        data: {
-          key: keyHash(key),
-          referenceId: apiKeyUserId,
-          enabled: true,
-          rateLimitEnabled: true,
-          rateLimitTimeWindow: 60_000,
-          rateLimitMax: 100,
-          requestCount: 100,
-          lastRequest: now,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      const app = new OpenAPIHonoWithAuth();
-      app.onError(errorHandler);
-      mountCoworkerEvents(app);
+    it(
+      "accepts two hours of steady API-key polling and returns 429 for a burst past the rolling limit",
+      async () => {
+        const minted = await post(
+          "/api-key/create",
+          { name: "Polling key" },
+          { cookie },
+        );
+        expect(minted.status).toBe(200);
+        const { id, key, rateLimitEnabled, rateLimitMax } = await minted.json();
+        expect(rateLimitEnabled).toBe(true);
+        expect(rateLimitMax).toBe(100);
 
-      const response = await app.request("/me/events", {
-        headers: { authorization: `Bearer ${key}` },
-      });
+        const timestamps: number[] = [];
+        rateLimitRedis.mockReturnValue({
+          status: "ready",
+          eval: async (
+            _script: string,
+            keyCount: number,
+            storageKey: string,
+            window: number,
+            max: number,
+          ) => {
+            expect(keyCount).toBe(1);
+            expect(storageKey.endsWith(`:${id}`)).toBe(true);
+            expect(window).toBe(60_000);
+            expect(max).toBe(100);
+            while (
+              timestamps[0] !== undefined &&
+              timestamps[0] <= Date.now() - window
+            )
+              timestamps.shift();
+            if (timestamps.length === max)
+              return timestamps[0]! + window - Date.now();
+            timestamps.push(Date.now());
+            return 0;
+          },
+        });
+        const app = new OpenAPIHonoWithAuth();
+        app.onError(errorHandler);
+        mountCoworkerEvents(app);
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+          for (let poll = 0; poll < 480; poll += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(15_000);
+          }
 
-      expect(response.status).toBe(429);
-      const retryAfter = Number(response.headers.get("Retry-After"));
-      expect(retryAfter).toBeGreaterThan(0);
-      expect(retryAfter).toBeLessThanOrEqual(60);
-      expect(await response.json()).toMatchObject({
-        retryAfterSeconds: retryAfter,
-      });
-      expect(warnings).toHaveLength(1);
-    });
+          vi.advanceTimersByTime(60_000);
+          for (let request = 0; request < 100; request += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(100);
+          }
+          const response = await app.request("/me/events", {
+            headers: { authorization: `Bearer ${key}` },
+          });
+          expect(response.status).toBe(429);
+          expect(response.headers.get("Retry-After")).toBe("50");
+          expect(await response.json()).toMatchObject({
+            retryAfterSeconds: 50,
+          });
+        } finally {
+          vi.useRealTimers();
+          rateLimitRedis.mockReset();
+        }
+      },
+      SETUP_TIMEOUT,
+    );
 
     it(
       "reserves private Coworker registration for platform admins",
