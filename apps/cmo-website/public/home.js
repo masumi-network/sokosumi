@@ -283,6 +283,54 @@
       .catch(() => {});
   }
 
+  // ---- Platform Pills Hover / Tap Descriptions ----
+  function initPlatformPills() {
+    const grid = document.getElementById("platformGrid");
+    const detail = document.getElementById("platformDetail");
+    if (!grid || !detail) return;
+    const pills = Array.from(grid.querySelectorAll(".logo-pill[data-platform]"));
+    if (!pills.length) return;
+
+    const defaultHtml = detail.innerHTML;
+    let pinned = null;
+
+    function show(pill) {
+      pills.forEach((p) => p.classList.toggle("is-active", p === pill));
+      if (!pill) {
+        detail.classList.remove("is-active");
+        detail.innerHTML = defaultHtml;
+        return;
+      }
+      const name = pill.dataset.platform || "";
+      const desc = pill.dataset.desc || "";
+      detail.classList.add("is-active");
+      detail.textContent = "";
+      const strong = document.createElement("span");
+      strong.className = "platform-detail__name";
+      strong.textContent = name;
+      const sep = document.createElement("span");
+      sep.className = "platform-detail__sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.textContent = "·";
+      const copy = document.createElement("span");
+      copy.textContent = desc;
+      detail.append(strong, sep, copy);
+    }
+
+    for (const pill of pills) {
+      pill.addEventListener("mouseenter", () => show(pill));
+      pill.addEventListener("focus", () => show(pill));
+      pill.addEventListener("click", () => {
+        pinned = pinned === pill ? null : pill;
+        show(pinned);
+      });
+    }
+
+    grid.addEventListener("mouseleave", () => {
+      show(pinned);
+    });
+  }
+
   function initLiveWaitlistCount() {
     const countEl = document.getElementById("wlCount");
     if (!countEl) return;
@@ -299,6 +347,7 @@
   initThemeToggle();
   initHeroCuso();
   initRefInvite();
+  initPlatformPills();
   initAgentStage();
   initCopyButtons();
   initLiveWaitlistCount();
