@@ -419,8 +419,11 @@ it(
     let group: number | undefined;
     vi.mocked(processModule.spawn).mockImplementationOnce(
       (_command, _args, options) => {
-        const child = realSpawn("/bin/sleep", ["30"], options);
+        const child = realSpawn("/bin/sh", ["-c", "exit 0"], options);
         group = child.pid;
+        child.once("exit", () => {
+          expect.soft(() => process.emit("SIGQUIT", "SIGQUIT")).not.toThrow();
+        });
         return child;
       },
     );
@@ -429,6 +432,10 @@ it(
     const probe = vi
       .spyOn(process, "kill")
       .mockImplementation((pid, signal) => {
+        if (group && pid === -group && signal === "SIGKILL") {
+          // Model cancellation finding the group after its last member exited.
+          throw Object.assign(new Error(), { code: "EPERM" });
+        }
         if (group && pid === -group && signal === 0) {
           // Model a descendant whose pipes closed before the kernel reaped it.
           if (groupState === "present") {
@@ -448,13 +455,45 @@ it(
       const result = await runDeployChild({
         ...request,
         artifact: fixture().artifact,
-        timeoutMs: 1,
       });
       expect(result.output).toContain("cancelled");
       expect(groupState).toBe("absent");
     } finally {
       probe.mockRestore();
     }
+  },
+  childDeadline,
+);
+
+it(
+  "rejects on the first unexpected cancellation probe error",
+  async () => {
+    const kill = process.kill.bind(process);
+    let probes = 0;
+    vi.mocked(processModule.spawn).mockImplementationOnce(
+      (_command, _args, options) => {
+        const child = realSpawn("/bin/sleep", ["30"], options);
+        const probe = vi
+          .spyOn(process, "kill")
+          .mockImplementation((pid, signal) => {
+            if (child.pid && pid === -child.pid && signal === 0) {
+              probes++;
+              throw Object.assign(new Error(), { code: "EINVAL" });
+            }
+            return kill(pid, signal);
+          });
+        onTestFinished(() => probe.mockRestore());
+        return child;
+      },
+    );
+    await expect(
+      runDeployChild({
+        ...request,
+        artifact: fixture().artifact,
+        timeoutMs: 1,
+      }),
+    ).rejects.toThrow(/^cancelled group could not be verified$/);
+    expect(probes).toBe(1);
   },
   childDeadline,
 );
@@ -477,7 +516,7 @@ it("refuses cancellation at the deadline when a descendant survives", async () =
             // Release the launcher while leaving its descendant in the same group.
             cancelledAt = Date.now();
             child.stdin?.end();
-            return true;
+            throw Object.assign(new Error(), { code: "EPERM" });
           }
           if (group && pid === -group && signal === 0) {
             kill(pid, 0); // Confirm the real group still exists before modeling EPERM.
@@ -487,7 +526,12 @@ it("refuses cancellation at the deadline when a descendant survives", async () =
         });
       onTestFinished(() => {
         probe.mockRestore();
-        if (group) kill(-group, "SIGKILL");
+        if (!group) return;
+        try {
+          kill(-group, "SIGKILL");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        }
       });
       return child;
     },

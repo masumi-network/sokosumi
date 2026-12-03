@@ -146,7 +146,8 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
     try {
       process.kill(-pgid, "SIGKILL");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ESRCH" && code !== "EPERM") throw error;
     }
   };
   const signals = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const;

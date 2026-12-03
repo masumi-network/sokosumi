@@ -21,8 +21,9 @@ import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
 const base = process.env.NETWORK_DEPLOY_TEST_DATABASE_URL;
 const fixtures = join(import.meta.dirname, "__fixtures__");
 const shared = join(fixtures, "shared");
-// Slowest local PG test below 8 s; headroom includes cold CI Node and Docker startup.
-const deadline = 60_000;
+// Slowest local PG test below 8 s in the initial measurements; headroom includes cold CI Node and Docker startup.
+// 45 s readiness + 5 s group poll + 10 s verification + 5 s backend poll leaves 10 s for setup and cleanup.
+const deadline = 75_000;
 
 async function freePort() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -136,7 +137,7 @@ async function waitingEngine(
   await expect
     .poll(
       async () => {
-        engine = await Promise.race([
+        const observed = await Promise.race([
           closed,
           db
             .query(`
@@ -145,11 +146,15 @@ async function waitingEngine(
       WHERE a.datname=current_database() AND a.datid=l.database AND l.locktype='advisory'
         AND (l.classid,l.objid,l.objsubid,l.granted)=(0,72707369,1,true)
         AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))`)
-            .then(({ rows }) => rows[0]),
+            .then(({ rows }) => rows[0])
+            .catch((error: Error) => error),
         ]);
+        if (observed instanceof Error) throw observed;
+        engine = observed;
         return engine;
       },
       // Readiness peaked at 2,813 ms in four completed rounds after a prior 15 s timeout.
+      // The slowest successful observation across all rounds took 12.7 s.
       { timeout: 45_000, interval: 75 },
     )
     .toBeDefined();
