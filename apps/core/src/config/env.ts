@@ -198,6 +198,14 @@ const baseEnvSchema = z.object({
   // in the same form. Unset or empty means nobody.
   CMO_SUBSCRIPTION_SKIP_ALLOWLIST: emailAllowlistSchema,
 
+  // Sokosumi Drive DataTable storing CMO.XYZ waitlist signups, referrals, and VIP invites.
+  CMO_WAITLIST_TABLE_ID: z
+    .uuid()
+    .default("01a111e2-9c09-7180-9552-44161a45e89d"),
+  CMO_WEBSITE_BASE_URL: z.url().default("https://www.cmo.xyz"),
+  // Polar discount ID applied automatically on monthly plan checkouts for VIP-invited users (100% off first month).
+  CMO_VIP_FREE_MONTH_DISCOUNT_ID: z.string().trim().min(1).optional(),
+
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
   CMO_OAUTH_CLIENT_ID: z.string().trim().min(1).optional(),

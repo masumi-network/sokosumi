@@ -28,4 +28,4 @@ The company name, legal form, geographic address, authorized representative and 
 
 ## Policies
 
-Read our [Terms of Service](/terms), [Privacy Policy](/privacy) and [Data Processing Agreement](/dpa).
+Read our [Terms of Service](/terms), [Privacy Policy](/privacy), [Data Processing Agreement](/dpa) and [EU AI Act Notice](/ai-act).

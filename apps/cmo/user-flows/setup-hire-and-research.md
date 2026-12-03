@@ -4,7 +4,7 @@
 
 **Steps**
 
-1. Taps "Try Cuso free" on www.cmo.xyz (or opens app.cmo.xyz, which goes straight to Log in), signs up with an email code and enters their website.
+1. Taps "Try Cuso free" on www.cmo.xyz, opens a personal VIP skip-the-waitlist link (`www.cmo.xyz/invite/?token=...`, which carries the single-use token across sign-up regardless of email or OS), or opens app.cmo.xyz, signs up and enters their website.
 2. Picks where Cuso goes (a new organization by default).
 3. Watches Cuso read the site: steps tick off live without a separate "What I found so far" preview card.
 4. Answers his yes/no questions one at a time (or skips them for later); once the Brand Brain reveal is saved and questions are answered or skipped, "See your brand" unlocks immediately without waiting for research cleanup.

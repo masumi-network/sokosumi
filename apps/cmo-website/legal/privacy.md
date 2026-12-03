@@ -47,7 +47,7 @@ Account information needed to authenticate you and information needed to bill fo
 
 ## AI processing and publication
 
-You interact with Cuso, an AI system, when using the agent. His posts and pictures can be AI-generated; talking-video presenters and voices can be synthetic. Supported TikTok and Facebook flows apply AI labels. A footer notice does not label every exported post or satisfy every platform disclosure requirement. Customers must retain required labels and review any additional disclosure needed for their publication.
+You interact with Cuso, an AI system, when using the agent. His posts and pictures can be AI-generated; talking-video presenters and voices can be synthetic. Supported TikTok and Facebook flows apply AI labels. A footer notice does not label every exported post or satisfy every platform disclosure requirement. Customers must retain required labels and review any additional disclosure needed for their publication. See our [EU AI Act Notice](/ai-act) for further AI transparency information.
 
 Relevant instructions, messages, brand research, files and connected data are sent to AI providers to generate and assess text, images, voices and video. We use Vercel AI Gateway and model providers, and fal.ai for supported media generation. A job can pass through more than one provider. Avoid sending information that the job does not need.
 
