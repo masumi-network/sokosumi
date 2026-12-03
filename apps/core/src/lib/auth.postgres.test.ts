@@ -515,6 +515,29 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
             message: "Preprod is switched off",
           });
           expect(reached).toBe(false);
+
+          vi.stubEnv("NETWORK", "Preprod");
+          vi.resetModules();
+          try {
+            const { authMiddleware: preprodDeploymentAuth } = await import(
+              "@/middleware/auth"
+            );
+            const preprodAccepted = await requestWithKey(
+              key,
+              preprodDeploymentAuth,
+            );
+            expect(preprodAccepted.status).toBe(200);
+            expect(await preprodAccepted.json()).toEqual({
+              actor: "user",
+              userId: apiKeyUserId,
+              organizationId: null,
+              role: "admin",
+              authenticationMethod: "api_key",
+            });
+          } finally {
+            vi.stubEnv("NETWORK", "Mainnet");
+            vi.resetModules();
+          }
         } else {
           expect(accepted.status).toBe(200);
           expect(await accepted.json()).toMatchObject({
