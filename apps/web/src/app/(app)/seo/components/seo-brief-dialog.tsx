@@ -37,7 +37,6 @@ import {
   SEO_SCROLL_DIALOG_BODY_CLASS,
   SEO_SCROLL_DIALOG_CLASS,
   SEO_SCROLL_DIALOG_FOOTER_CLASS,
-  useScrollDialogFit,
 } from "./seo-scroll-dialog";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -120,7 +119,6 @@ function BriefEditor({
   const [pageId, setPageId] = useState(selectedPage ?? pages[0]?.id ?? "");
   const [error, setError] = useState<"conflict" | "error" | null>(null);
   const saving = useRef(false);
-  const fitBody = useScrollDialogFit();
   const formId = useId();
   const page = briefPage(draft.pages, pageId);
   const followUp = initial.followUps.find((item) => item.pageId === pageId);
@@ -165,7 +163,6 @@ function BriefEditor({
   return (
     <>
       <form
-        ref={fitBody}
         id={formId}
         className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-5")}
         onFocus={revealFocused}
