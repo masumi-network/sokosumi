@@ -52,7 +52,7 @@ const {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoomUserMember: {
-      findMany: vi.fn().mockResolvedValue([{ userId: "reader" }]),
+      findMany: chatRoomUserMemberFindManyMock,
     },
     chatRoomMention: {
       findUnique: findUniqueMock,
@@ -133,11 +133,11 @@ vi.mock("@/services/chat-message-skills.service", () => ({
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtimeById: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeById: publishChatRoomMessageRealtimeByIdMock,
 }));
 
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 // A Soko Bot mention leaves this service for its own dispatcher, which
@@ -146,13 +146,13 @@ vi.mock("./chat-room-soko-bot-dispatch.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("./chat-room-soko-bot-dispatch.service")
   >()),
-  runSokoBotMentionDispatch: vi.fn().mockResolvedValue(undefined),
+  runSokoBotMentionDispatch: runSokoBotMentionDispatchMock,
 }));
 
 const { persistChatHumanMentionsMock, emitChatMessageNotificationsMock } =
   vi.hoisted(() => ({
-    persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatMessageNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    persistChatHumanMentionsMock: vi.fn(),
+    emitChatMessageNotificationsMock: vi.fn(),
   }));
 vi.mock("@/helpers/chat-human-mentions", () => ({
   persistChatHumanMentions: persistChatHumanMentionsMock,
@@ -167,6 +167,18 @@ import {
   ROOM_SENT_STALE_MS,
 } from "./chat-room-mention-state";
 import { runSokoBotMentionDispatch } from "./chat-room-soko-bot-dispatch.service";
+
+const {
+  chatRoomUserMemberFindManyMock,
+  publishChatRoomMessageRealtimeByIdMock,
+  publishChatRoomsChangedMock,
+  runSokoBotMentionDispatchMock,
+} = vi.hoisted(() => ({
+  chatRoomUserMemberFindManyMock: vi.fn(),
+  publishChatRoomMessageRealtimeByIdMock: vi.fn(),
+  publishChatRoomsChangedMock: vi.fn(),
+  runSokoBotMentionDispatchMock: vi.fn(),
+}));
 
 const publishRealtimeMock = vi.mocked(publishChatRoomMessageRealtimeById);
 
@@ -233,6 +245,12 @@ function pendingMention(
 }
 
 beforeEach(() => {
+  chatRoomUserMemberFindManyMock.mockResolvedValue([{ userId: "reader" }]);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
+  runSokoBotMentionDispatchMock.mockResolvedValue(undefined);
+  persistChatHumanMentionsMock.mockResolvedValue([]);
+  emitChatMessageNotificationsMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   getSokosumiProviderMock.mockReturnValue(() => "mock-model");
   createCoworkerConversationMock.mockResolvedValue({ id: "provider_conv_1" });

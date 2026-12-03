@@ -47,7 +47,7 @@ vi.mock("@/lib/db/prisma", () => {
     sokoBotMemoryRevision: { findFirst: memoryFindFirstMock },
     sokoBotNudge: {
       findMany: nudgeFindManyMock,
-      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateMany: sokoBotNudgeUpdateManyMock,
     },
     task: { findMany: taskFindManyMock },
     sokoBotSchedule: {
@@ -55,20 +55,20 @@ vi.mock("@/lib/db/prisma", () => {
       create: scheduleCreateMock,
     },
     // No organization: the stand-up has no raise block.
-    workspace: { findUnique: vi.fn().mockResolvedValue(null) },
+    workspace: { findUnique: workspaceFindUniqueMock },
     $transaction: (callback: (tx: unknown) => Promise<unknown>) =>
       callback(client),
   };
   return { default: client };
 });
 vi.mock("@/services/chat-signal-views.service", () => ({
-  listChatOpenLoops: vi.fn().mockResolvedValue([]),
+  listChatOpenLoops: listChatOpenLoopsMock,
 }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
 
 vi.mock("@/services/soko-bot-activity-stats.service", () => ({
-  activityStats: vi.fn().mockResolvedValue(null),
+  activityStats: activityStatsMock,
   activityStatsLines: () => ["## This week in numbers", "- (stats)", ""],
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
@@ -79,7 +79,7 @@ vi.mock("@/services/soko-bot-integrations.service", () => ({
     messages,
 }));
 vi.mock("@/services/contacts-context.service", () => ({
-  calendarPeopleBlock: vi.fn().mockResolvedValue([]),
+  calendarPeopleBlock: calendarPeopleBlockMock,
 }));
 vi.mock("@/lib/soko-bot/mail-triage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/soko-bot/mail-triage")>()),
@@ -95,6 +95,20 @@ import {
   localDayStart,
   proactiveGate,
 } from "./soko-bot-proactive.service";
+
+const {
+  sokoBotNudgeUpdateManyMock,
+  workspaceFindUniqueMock,
+  listChatOpenLoopsMock,
+  activityStatsMock,
+  calendarPeopleBlockMock,
+} = vi.hoisted(() => ({
+  sokoBotNudgeUpdateManyMock: vi.fn(),
+  workspaceFindUniqueMock: vi.fn(),
+  listChatOpenLoopsMock: vi.fn(),
+  activityStatsMock: vi.fn(),
+  calendarPeopleBlockMock: vi.fn(),
+}));
 
 describe("isIdleSokoBot", () => {
   const now = new Date("2026-11-25T08:00:00.000Z");
@@ -230,6 +244,11 @@ function whereHasOwnerVisibility(where: unknown, userId: string): boolean {
 }
 
 beforeEach(() => {
+  sokoBotNudgeUpdateManyMock.mockResolvedValue({ count: 0 });
+  workspaceFindUniqueMock.mockResolvedValue(null);
+  listChatOpenLoopsMock.mockResolvedValue([]);
+  activityStatsMock.mockResolvedValue(null);
+  calendarPeopleBlockMock.mockResolvedValue([]);
   vi.clearAllMocks();
   getEnvMock.mockReturnValue({ SOKO_BOT_PROACTIVE_PAUSED: false });
   botFindUniqueOrThrowMock.mockResolvedValue({

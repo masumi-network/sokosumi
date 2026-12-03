@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { configureSqlTables, netTable } from "@sokosumi/database/sql-tables";
-import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { resolveProjectReaderAccess } from "@/types/project";
 import {
@@ -11,12 +19,14 @@ import {
   projectCountQuery,
 } from "./project-activity";
 
+const hasGrantedWorkspaceAccessMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/helpers/vendor-grants", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/helpers/vendor-grants")>();
   return {
     ...actual,
-    hasGrantedWorkspaceAccess: vi.fn().mockResolvedValue(true),
+    hasGrantedWorkspaceAccess: hasGrantedWorkspaceAccessMock,
   };
 });
 
@@ -38,6 +48,10 @@ function id(n: number) {
 
 // Opt-in real Postgres proof. A pair of isolated, transactional schemas models only
 // columns consumed by the query; this is not an authenticated application test.
+beforeEach(() => {
+  hasGrantedWorkspaceAccessMock.mockResolvedValue(true);
+});
+
 describe.skipIf(!enabled)("project activity SQL against PostgreSQL", () => {
   it("orders globally across pages, with stable ties, creation fallback and reader-visible activity only", async () => {
     if (!db) throw new Error("Missing integration database");

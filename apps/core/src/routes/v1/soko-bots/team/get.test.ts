@@ -51,7 +51,7 @@ vi.mock("@/middleware/workspace", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -66,6 +66,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 
 import app from "../index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 const USER_ID = "user_1";
 const WORKSPACE_ID = "01960001-0001-7001-8001-000000000010";
@@ -116,6 +118,10 @@ function member(userId: string, sokoBots: unknown[]) {
     user: { id: userId, name: userId, image: null, sokoBots },
   };
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("GET /team", () => {
   beforeEach(() => {

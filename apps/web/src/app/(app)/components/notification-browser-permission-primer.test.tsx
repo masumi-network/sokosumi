@@ -122,6 +122,7 @@ describe("NotificationBrowserPermissionPrimer", () => {
       },
     };
     activatePushMock.mockResolvedValue(true);
+    recordPushRepairOutcomeMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -340,7 +341,6 @@ describe("NotificationBrowserPermissionPrimer", () => {
    * and take the card away as though the press had worked.
    */
   it("carries the registration past a press that fails", async () => {
-    expectConsole("error", "Failed to record the push repair outcome");
     expectConsole("error", "Failed to restore the push subscription");
     setNotificationPermission("granted");
     repairOutcome = "quiet";

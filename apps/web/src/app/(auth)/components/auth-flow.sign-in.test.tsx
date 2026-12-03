@@ -100,7 +100,8 @@ async function continueWith(
   email: string,
 ) {
   await user.type(emailField(), email);
-  await user.click(screen.getByRole("button", { name: "continueWithEmail" }));
+  // A marked Continue reads its last-used label after its own.
+  await user.click(screen.getByRole("button", { name: /^continueWithEmail/ }));
 }
 
 function detour() {
@@ -278,6 +279,11 @@ describe("AuthFlow signIn", () => {
     render(<AuthFlow mode="signIn" lastUsedMethod="email-otp" />);
 
     expect(screen.getByText("lastUsed")).toBeInTheDocument();
+    // Announced once, as part of the button's name; the pill is hidden.
+    expect(
+      screen.getByRole("button", { name: "continueWithEmail (lastUsed)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("lastUsed")).toHaveAttribute("aria-hidden", "true");
     await continueWith(user, "ada@example.com");
 
     await waitFor(() =>

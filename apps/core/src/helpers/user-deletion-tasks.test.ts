@@ -6,6 +6,8 @@ import {
 import { PrismaRaw } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
+
 import { CalendarErasureBlockedError } from "./calendar-erasure";
 import { lastVendorAdminBlockerWhere } from "./deletion-evaluate";
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
@@ -37,7 +39,9 @@ const {
   captureMessageMock,
   eraseWorkspaceCalendarDataMock,
   lockWorkspaceCalendarForErasureMock,
+  layout,
 } = vi.hoisted(() => ({
+  layout: { split: false, on: false },
   cancelNotificationEmailsMock: vi.fn(),
   captureMessageMock: vi.fn(),
   taskFileFindManyMock: vi.fn(),
@@ -94,6 +98,11 @@ vi.mock("@/helpers/calendar-erasure", async (importOriginal) => ({
 }));
 
 vi.mock("@/helpers/user-deletion-network", () => network);
+vi.mock("@/lib/network", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/network")>()),
+  networkUsesSharedSchema: () => !layout.split,
+  isPreprodOn: () => layout.on,
+}));
 vi.mock("@/helpers/user-deletion-crossing-rules", () => rules);
 
 vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
@@ -114,6 +123,8 @@ vi.mock("@sentry/node", () => ({
 describe("prepareTasksForUserDeletion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    layout.split = false;
+    layout.on = false;
     taskFileFindManyMock.mockResolvedValue([]);
     for (const mock of Object.values({ ...network, ...rules })) {
       mock.mockResolvedValue(undefined);
@@ -409,6 +420,143 @@ describe("prepareTasksForUserDeletion", () => {
       }),
     });
     expect(deleteTaskFileIfOwnedMock).not.toHaveBeenCalled();
+  });
+
+  describe("a surviving claim transaction after rollback", () => {
+    function refusal(key = "task_payment_claim_transactionId_fkey") {
+      return Object.assign(new Error("Database refusal"), {
+        code: "P2003",
+        meta: {
+          modelName: "User",
+          driverAdapterError: {
+            cause: {
+              kind: "ForeignKeyConstraintViolation",
+              constraint: { index: key },
+            },
+          },
+        },
+      });
+    }
+
+    beforeEach(() => {
+      layout.split = true;
+    });
+
+    it.each([
+      "task_payment_claim_transactionId_fkey",
+      "task_payment_claim_refundTransactionId_fkey",
+    ])("returns the neutral blocker for %s and skips cleanup", async (key) => {
+      const entries = expectCoreLog(
+        "warn",
+        "Account deletion refused by a task payment claim",
+      );
+      transactionMock.mockRejectedValue(refusal(key));
+      const result = prepareTasksForUserDeletion("user_delete", {
+        $transaction: transactionMock,
+      } as never);
+      await expect(result).rejects.toMatchObject({
+        status: "BAD_REQUEST",
+        body: {
+          code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+          message:
+            "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+        },
+      });
+      expect(deleteTaskFileIfOwnedMock).not.toHaveBeenCalled();
+      expect(cancelNotificationEmailsMock).not.toHaveBeenCalled();
+      expect(queryRawMock).not.toHaveBeenCalled();
+      expect(entries).toHaveLength(1);
+      expect(entries[0].event.warnings).toEqual([
+        {
+          message: "Account deletion refused by a task payment claim",
+          why: "A task payment claim still references an account transaction.",
+          details: { operation: "prepare_user_deletion", constraint: key },
+          requestLogIndex: expect.any(Number),
+        },
+      ]);
+    });
+
+    it.each([
+      ["public", false, false],
+      ["Preprod on", true, true],
+    ] as const)("keeps the original error on %s", async (_name, split, on) => {
+      layout.split = split;
+      layout.on = on;
+      const error = refusal();
+      transactionMock.mockRejectedValue(error);
+      await expect(
+        prepareTasksForUserDeletion("user_delete", {
+          $transaction: transactionMock,
+        } as never),
+      ).rejects.toBe(error);
+    });
+
+    it.each([
+      "task_payment_claim_transactionId_fkey",
+      "task_payment_claim_refundTransactionId_fkey",
+    ])("preserves %s reached from another model operation", async (key) => {
+      const error = refusal(key);
+      error.meta.modelName = "Transaction";
+      transactionMock.mockRejectedValue(error);
+      await expect(
+        prepareTasksForUserDeletion("user_delete", {
+          $transaction: transactionMock,
+        } as never),
+      ).rejects.toBe(error);
+    });
+
+    it.each([
+      "code",
+      "model",
+      "kind",
+      "PG18 restrict",
+      "other table",
+      "fields",
+      "message only",
+      "no meta",
+      "no adapter",
+      "no cause",
+      "no constraint",
+      "malformed meta",
+      "timeout",
+      "arbitrary",
+    ])("preserves error identity for %s", async (change) => {
+      const error = refusal();
+      const cause = error.meta.driverAdapterError.cause;
+      if (change === "code") error.code = "23503";
+      if (change === "model") error.meta.modelName = "Transaction";
+      if (change === "kind") cause.kind = "OtherConstraintViolation";
+      // PostgreSQL 18 maps RESTRICT to RestrictViolation; keep the old 500 there.
+      if (change === "PG18 restrict") cause.kind = "RestrictViolation";
+      if (change === "other table")
+        cause.constraint.index = "other_task_payment_claim_transactionId_fkey";
+      if (change === "fields")
+        Object.assign(cause, { constraint: { fields: ["transactionId"] } });
+      if (change === "message only")
+        Object.assign(error, {
+          meta: {},
+          message: "task_payment_claim_transactionId_fkey",
+        });
+      if (change === "no meta") Object.assign(error, { meta: undefined });
+      if (change === "no adapter")
+        Object.assign(error.meta, { driverAdapterError: null });
+      if (change === "no cause")
+        Object.assign(error.meta.driverAdapterError, { cause: undefined });
+      if (change === "no constraint")
+        Object.assign(cause, { constraint: null });
+      if (change === "malformed meta") Object.assign(error, { meta: "User" });
+      if (change === "timeout") error.code = "P2028";
+      if (change === "arbitrary")
+        Object.assign(error, { code: undefined, meta: undefined });
+      transactionMock.mockRejectedValue(error);
+      await expect(
+        prepareTasksForUserDeletion("user_delete", {
+          $transaction: transactionMock,
+        } as never),
+      ).rejects.toBe(error);
+      expect(deleteTaskFileIfOwnedMock).not.toHaveBeenCalled();
+      expect(cancelNotificationEmailsMock).not.toHaveBeenCalled();
+    });
   });
 
   it("deletes only private work and leaves public work in place", async () => {

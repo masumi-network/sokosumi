@@ -20,6 +20,8 @@ import {
   expectPersonApprovalRequired,
 } from "@/test-fixtures/person-approval";
 
+const organizationFindFirstMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -57,7 +59,7 @@ vi.mock("@/helpers/organization", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     organization: {
-      findFirst: vi.fn().mockResolvedValue({ slug: "acme-org" }),
+      findFirst: organizationFindFirstMock,
     },
     workspace: { findUnique: workspaceFindUniqueMock },
     $transaction: prismaTransactionMock,
@@ -100,6 +102,10 @@ function createApp(
 beforeAll(async () => {
   const module = await import("./post");
   mountApproveVendorGrant = module.default;
+});
+
+beforeEach(() => {
+  organizationFindFirstMock.mockResolvedValue({ slug: "acme-org" });
 });
 
 describe("POST /organizations/{id}/vendor-grants/{grantId}/approve", () => {

@@ -200,12 +200,12 @@ describe("CreateDirectDialog", () => {
     expect(
       screen.getByRole("heading", { name: "Draft.title" }),
     ).toBeInTheDocument();
-    pending.reject(new Error("Connection lost"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Draft.openFailed"),
-    );
-    await user.click(screen.getByRole("button", { name: "Dialog.create" }));
-    expect(createDirectRoomActionMock).toHaveBeenLastCalledWith({
+    await act(async () => pending.reject(new Error("Connection lost")));
+    expect(toast.error).toHaveBeenCalledWith("Draft.openFailed");
+    const create = screen.getByRole("button", { name: "Dialog.create" });
+    expect(create).not.toHaveAttribute("aria-busy");
+    await user.click(create);
+    expect(createDirectRoomActionMock).toHaveBeenNthCalledWith(2, {
       memberUserIds: ["user-self"],
     });
     expect(assignMock).toHaveBeenCalledWith("/chat/rooms/room-direct");

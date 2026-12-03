@@ -16,20 +16,26 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/services/soko-bot-version.service", () => ({
-  getDefaultSokoBotVersionId: vi.fn().mockResolvedValue("v1"),
+  getDefaultSokoBotVersionId: getDefaultSokoBotVersionIdMock,
 }));
 
 const { assignCodeMock } = vi.hoisted(() => ({ assignCodeMock: vi.fn() }));
 vi.mock("@/services/soko-bot-avatar-code.service", () => ({
-  giveNewSokoBotAvatar: assignCodeMock.mockResolvedValue(null),
+  giveNewSokoBotAvatar: assignCodeMock,
 }));
 
 vi.mock("@/services/soko-bot-proactive.service", () => ({
-  ensureSystemSchedules: vi.fn().mockResolvedValue(undefined),
+  ensureSystemSchedules: ensureSystemSchedulesMock,
 }));
 
 import { CUSO_FACE_URL } from "@/lib/cuso-face";
 import { createSharedSokoBot } from "./soko-bot-shared-create.service";
+
+const { getDefaultSokoBotVersionIdMock, ensureSystemSchedulesMock } =
+  vi.hoisted(() => ({
+    getDefaultSokoBotVersionIdMock: vi.fn(),
+    ensureSystemSchedulesMock: vi.fn(),
+  }));
 
 const BOT_ID = "01960001-0001-7001-8001-000000000099";
 
@@ -60,6 +66,12 @@ function recordingTx(
     chatRoom: { create: record("chatRoom.create", { id: "room" }) },
   };
 }
+
+beforeEach(() => {
+  assignCodeMock.mockResolvedValue(null);
+  getDefaultSokoBotVersionIdMock.mockResolvedValue("v1");
+  ensureSystemSchedulesMock.mockResolvedValue(undefined);
+});
 
 describe("createSharedSokoBot", () => {
   beforeEach(() => {

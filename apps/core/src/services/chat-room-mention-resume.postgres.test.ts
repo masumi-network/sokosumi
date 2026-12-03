@@ -19,6 +19,16 @@ import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
+const {
+  publishChatRoomMessageRealtimeMock,
+  invalidateChatRoomMessageReadersMock,
+  dispatchNotificationPublishMock,
+} = vi.hoisted(() => ({
+  publishChatRoomMessageRealtimeMock: vi.fn(),
+  invalidateChatRoomMessageReadersMock: vi.fn(),
+  dispatchNotificationPublishMock: vi.fn(),
+}));
+
 const inspectStatements = networkStatementInspector();
 
 const harness = vi.hoisted(() => ({
@@ -26,7 +36,7 @@ const harness = vi.hoisted(() => ({
   preprod: false,
   startTurn: vi.fn(),
   conversation: vi.fn(),
-  publishById: vi.fn().mockResolvedValue(undefined),
+  publishById: vi.fn(),
 }));
 vi.mock("@/lib/network", async (original) => ({
   ...(await original<typeof import("@/lib/network")>()),
@@ -48,17 +58,17 @@ vi.mock("@/services/soko-bot-control-plane.service", async (original) => ({
   sokoBotControlPlane: { startTurn: harness.startTurn },
 }));
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
   publishChatRoomMessageRealtimeById: harness.publishById,
 }));
 vi.mock("@/helpers/chat-room-message-created-effects", () => ({
-  invalidateChatRoomMessageReaders: vi.fn().mockResolvedValue(undefined),
+  invalidateChatRoomMessageReaders: invalidateChatRoomMessageReadersMock,
 }));
 // The separate publisher can run before or after collection. Keep the
 // durable notification write real and capture statements up to that handoff.
 vi.mock("@/helpers/notification-publish", async (original) => ({
   ...(await original<typeof import("@/helpers/notification-publish")>()),
-  dispatchNotificationPublish: vi.fn().mockResolvedValue(undefined),
+  dispatchNotificationPublish: dispatchNotificationPublishMock,
 }));
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
@@ -86,6 +96,13 @@ const targets = ["Soko Bot", "Coworker"] as const;
 const paths = ["dispatch", "reclaim", "retry"] as const;
 type Target = (typeof targets)[number];
 type Path = (typeof paths)[number];
+
+beforeEach(() => {
+  harness.publishById.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+  invalidateChatRoomMessageReadersMock.mockResolvedValue(undefined);
+  dispatchNotificationPublishMock.mockResolvedValue(undefined);
+});
 
 describe.skipIf(!enabled)("detached chat mentions on PostgreSQL", () => {
   let db: typeof import("@/lib/db/prisma").default;

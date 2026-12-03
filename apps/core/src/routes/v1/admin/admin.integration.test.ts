@@ -2,6 +2,11 @@ import type { z } from "@hono/zod-openapi";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { adminSeoAlerts } from "@/schemas/admin-seo-alerts.schema";
 
+const { queryRawMock, projectSeoObservationGroupByMock } = vi.hoisted(() => ({
+  queryRawMock: vi.fn(),
+  projectSeoObservationGroupByMock: vi.fn(),
+}));
+
 type SeoAlertQueryRow = Omit<
   z.output<typeof adminSeoAlerts>,
   "pageSize" | "failurePercent" | "importGraceMinutes"
@@ -59,26 +64,10 @@ vi.mock("@/services/admin-seo-alert-handled", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
-    $queryRaw: vi.fn().mockResolvedValue([
-      {
-        total: 0,
-        critical: 0,
-        warning: 0,
-        info: 0,
-        handled: 0,
-        reopened: 0,
-        billingTotal: 0,
-        pricingAttention: 0,
-        billing: [],
-        connectionTotal: 0,
-        reconnect: 0,
-        connections: [],
-        items: [],
-      } satisfies SeoAlertQueryRow,
-    ]),
+    $queryRaw: queryRawMock,
     user: { findMany: searchUsersMock },
     organization: { findMany: searchOrganizationsMock },
-    projectSeoObservation: { groupBy: vi.fn().mockResolvedValue([]) },
+    projectSeoObservation: { groupBy: projectSeoObservationGroupByMock },
     projectSeoImpactVerdict: {
       groupBy: vi.fn(async () => [
         { state: "waiting_crawl", _count: { _all: 1 } },
@@ -108,6 +97,27 @@ function mockSession(role: string) {
     user: { id: "user_1", role },
   });
 }
+
+beforeEach(() => {
+  queryRawMock.mockResolvedValue([
+    {
+      total: 0,
+      critical: 0,
+      warning: 0,
+      info: 0,
+      handled: 0,
+      reopened: 0,
+      billingTotal: 0,
+      pricingAttention: 0,
+      billing: [],
+      connectionTotal: 0,
+      reconnect: 0,
+      connections: [],
+      items: [],
+    } satisfies SeoAlertQueryRow,
+  ]);
+  projectSeoObservationGroupByMock.mockResolvedValue([]);
+});
 
 describe("admin router (real mount, real auth + admin guard)", () => {
   beforeEach(() => {

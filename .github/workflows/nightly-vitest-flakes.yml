@@ -1,0 +1,141 @@
+name: Nightly Vitest flake hunt
+
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: nightly-vitest-flakes-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Expect about 20–30 minutes elapsed and 35–45 runner minutes.
+  sample:
+    name: Sample ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: core
+            package: "@sokosumi/core"
+          - suite: web
+            package: web
+    env:
+      DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
+      PACKAGE: ${{ matrix.package }}
+      VITEST_SHUFFLE_TESTS: "true"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Build test dependencies
+        run: pnpm exec turbo run build prisma:generate --filter="$PACKAGE^..." --filter=@sokosumi/database --output-logs=errors-only
+
+      - name: Run three shuffled repetitions
+        run: |
+          mkdir -p "$RUNNER_TEMP/flake-samples"
+          first_seed=$(node -p 'require("node:crypto").randomInt(1, 2 ** 31 - 2)')
+          for repetition in 1 2 3; do
+            seed=$((first_seed + repetition - 1))
+            prefix="$RUNNER_TEMP/flake-samples/$seed"
+            echo "::group::$PACKAGE repetition $repetition (seed $seed)"
+            status=0
+            timeout --kill-after=30s 12m pnpm --filter "$PACKAGE" --fail-if-no-match exec vitest run \
+              --retry=0 --passWithNoTests=false \
+              --sequence.shuffle.files --sequence.seed="$seed" \
+              --reporter=default --reporter=json --outputFile.json="$prefix.json" || status=$?
+            echo "$status" > "$prefix.exit"
+            echo "::endgroup::"
+          done
+
+      - name: Upload samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: vitest-flake-samples-${{ matrix.suite }}
+          path: ${{ runner.temp }}/flake-samples/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  report:
+    name: Summarize Vitest failures
+    needs: sample
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Download sample reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --pattern 'vitest-flake-samples-*' --dir "$RUNNER_TEMP/flake-samples"
+
+      - name: Restore the previous nightly ledger
+        id: restore
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          list_ledgers() {
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+              -f name="$1" -f per_page=100 | jq -c --arg branch "$GITHUB_REF_NAME" --arg run "$GITHUB_RUN_ID" '
+                [.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch
+                  and (.workflow_run.id | tostring) != $run)]'
+          }
+
+          previous=$(list_ledgers nightly-vitest-flake-ledger | jq -c 'max_by(.created_at)')
+          previous_run=$(jq -r '.workflow_run.id // empty' <<< "$previous")
+          if [[ -n "$previous_run" ]]; then
+            gh run download "$previous_run" --name nightly-vitest-flake-ledger --dir "$RUNNER_TEMP/previous-ledger"
+          fi
+
+          # A failed restore kept that night's samples separately. Fold them in
+          # once downloads work again, starting after the last complete ledger.
+          since=$(jq -r '.created_at // ""' <<< "$previous")
+          missed_runs=$(list_ledgers nightly-vitest-flake-recovery | jq -r --arg since "$since" '
+            .[] | select(.created_at > $since) | .workflow_run.id')
+          for run_id in $missed_runs; do
+            gh run download "$run_id" --name nightly-vitest-flake-recovery --dir "$RUNNER_TEMP/recovered-ledgers/$run_id"
+          done
+
+      - name: Write the failure table and ledger
+        if: ${{ !cancelled() }}
+        env:
+          LEDGER_RESTORE_FAILED: ${{ steps.restore.outcome == 'failure' }}
+        run: node scripts/ci/vitest-flake-ledger.ts
+
+      - name: Upload ledger
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: >-
+            ${{ github.event_name != 'schedule' && 'vitest-flake-report'
+                || steps.restore.outcome == 'success' && 'nightly-vitest-flake-ledger'
+                || 'nightly-vitest-flake-recovery' }}
+          path: ${{ runner.temp }}/flake-ledger.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30

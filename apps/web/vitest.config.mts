@@ -91,6 +91,8 @@ export default defineConfig({
     ],
   },
   test: {
+    mockReset: true,
+    restoreMocks: true,
     passWithNoTests: true,
     /**
      * Leave the machine half its cores. Vitest otherwise takes all but one,
@@ -110,7 +112,12 @@ export default defineConfig({
      * rules: `src/test/setup.ts` and `AGENTS.md` ("App-Specific Testing").
      */
     isolate: false,
-    sequence: { shuffle: { files: true } },
+    sequence: {
+      shuffle: {
+        files: true,
+        tests: process.env.VITEST_SHUFFLE_TESTS === "true",
+      },
+    },
     /**
      * Vitest 5 dropped `environmentMatchGlobs`. Two projects is the
      * equivalent: pure `.test.ts` files stay in node; `.tsx` and DOM/hook

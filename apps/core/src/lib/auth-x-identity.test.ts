@@ -1,3 +1,4 @@
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { betterAuth } from "better-auth/minimal";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -23,7 +24,18 @@ const profile = {
 };
 const otp = "123456";
 
-function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
+function createAuth(
+  confirmedEmail?: string,
+  {
+    baseURL = origin,
+    proxy = false,
+    claimedEmail,
+  }: {
+    baseURL?: string;
+    proxy?: boolean;
+    claimedEmail?: string | undefined;
+  } = {},
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request) => {
@@ -41,7 +53,7 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
         });
       }
       if (url.pathname === "/2/users/me")
-        return Response.json({ data: profile });
+        return Response.json({ data: { ...profile, email: claimedEmail } });
       throw new Error(`Unexpected provider request to ${url.pathname}`);
     }),
   );
@@ -180,25 +192,92 @@ describe("X sign-in", () => {
     );
   });
 
-  it("requires explicit linking even when X confirms an existing email", async () => {
-    const { callback, db, send } = createAuth(email);
+  it("links a confirmed X email and signs in its existing user", async () => {
+    const { callback, cookies, db, send } = createAuth(email);
+    await signInVerified(send, email);
+    const { user } = await (await send("/get-session")).json();
+    cookies.clear();
+
+    expect((await callback()).headers.get("location")).toBe(
+      `${origin}/connections`,
+    );
+    expect(await (await send("/get-session")).json()).toMatchObject({
+      user: { id: user.id, email, name: "Original" },
+    });
+    expect(db.user).toHaveLength(1);
+    expect(db.account).toMatchObject([
+      {
+        providerId: "twitter",
+        accountId: subject,
+        userId: user.id,
+        providerHandle: "@ada",
+        accessToken: null,
+        refreshToken: null,
+      },
+    ]);
+  });
+
+  it.each([undefined, email])(
+    "keeps the existing user signed out with only a claimed email of %s",
+    async (claimedEmail) => {
+      const { callback, cookies, db, send } = createAuth(undefined, {
+        claimedEmail,
+      });
+      await signInVerified(send, email);
+      cookies.clear();
+
+      if (claimedEmail) expectAccountNotLinkedLogs();
+      const location = new URL(
+        (await callback()).headers.get("location") ?? "",
+      );
+      expect(location.searchParams.get("error")).toBe(
+        claimedEmail ? "x_account_exists" : "x_email_required",
+      );
+      expect(await (await send("/get-session")).json()).toBeNull();
+      expect(db.user).toHaveLength(1);
+      expect(db.account).toEqual([]);
+    },
+  );
+
+  it("signs in the linked subject owner when X reports another user’s email", async () => {
+    const { callback, cookies, db, send } = createAuth(email);
+    await signInVerified(send, email);
+    await signInVerified(send, "owner@example.com");
+    const { user: owner } = await (await send("/get-session")).json();
+    expect((await callback("/link-social")).headers.get("location")).toBe(
+      `${origin}/connections`,
+    );
+    cookies.clear();
+
+    expect((await callback()).headers.get("location")).toBe(
+      `${origin}/connections`,
+    );
+    expect(await (await send("/get-session")).json()).toMatchObject({
+      user: { id: owner.id, email: owner.email },
+    });
+    expect(db.account).toMatchObject([
+      { userId: owner.id, accountId: subject },
+    ]);
+  });
+
+  it("requires a verified local email for automatic linking", async () => {
+    const { callback, cookies, db, send } = createAuth(email);
     expect(
       (
-        await send("/email-otp/send-verification-otp", {
+        await send("/sign-up/email", {
           email,
-          type: "sign-in",
+          name: "Original",
+          password: "Strong-test-password",
         })
       ).ok,
     ).toBe(true);
-    expect(
-      (await send("/sign-in/email-otp", { email, otp, name: "Original" })).ok,
-    ).toBe(true);
-    const response = await callback();
-    expect(
-      new URL(response.headers.get("location") ?? "").searchParams.get("error"),
-    ).toBe("x_account_exists");
-    expect(db.user).toHaveLength(1);
-    expect(db.account).toEqual([]);
+    cookies.clear();
+
+    expectAccountNotLinkedLogs();
+    const location = new URL((await callback()).headers.get("location") ?? "");
+    expect(location.searchParams.get("error")).toBe("x_account_exists");
+    expect(await (await send("/get-session")).json()).toBeNull();
+    expect(db.account).toMatchObject([{ providerId: "credential" }]);
   });
 
   it("connects X from a signed-in session and stores the handle on the link", async () => {
@@ -245,9 +324,12 @@ describe("X sign-in", () => {
     "checks the callback's $browser with proxy=$proxy",
     async ({ proxy, browser }) => {
       const clientOrigin = proxy ? "https://preview.example.com" : origin;
-      const client = createAuth("other@example.com", clientOrigin, proxy);
+      const client = createAuth("other@example.com", {
+        baseURL: clientOrigin,
+        proxy,
+      });
       const production = proxy
-        ? createAuth("other@example.com", origin, true)
+        ? createAuth("other@example.com", { proxy: true })
         : client;
       await signInVerified(client.send, email);
       const start = await client.send("/link-social", {
@@ -361,8 +443,11 @@ describe("X sign-in", () => {
 
   it("starts email confirmation in the preview after the production OAuth proxy", async () => {
     const previewOrigin = "https://preview.example.com";
-    const preview = createAuth(undefined, previewOrigin, true);
-    const production = createAuth(undefined, origin, true);
+    const preview = createAuth(undefined, {
+      baseURL: previewOrigin,
+      proxy: true,
+    });
+    const production = createAuth(undefined, { proxy: true });
     const start = await preview.send("/sign-in/social", {
       provider: "twitter",
       callbackURL: `${previewOrigin}/`,
@@ -390,6 +475,14 @@ describe("X sign-in", () => {
     expect(preview.db.user).toEqual([]);
   });
 });
+
+function expectAccountNotLinkedLogs() {
+  expectConsole(
+    "warn",
+    /^\S+ WARN \[Better Auth\]: User already exist but account isn't linked to twitter/,
+  );
+  expectConsole("error", /^\S+ ERROR \[Better Auth\]: account_not_linked/);
+}
 
 async function signInVerified(
   send: ReturnType<typeof createAuth>["send"],

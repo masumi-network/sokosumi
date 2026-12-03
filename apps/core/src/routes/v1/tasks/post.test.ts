@@ -17,6 +17,8 @@ import { issueEvaluationReceipt } from "@/services/task-tag-suggestions.service"
 import { expectCoreLogWhys } from "@/test/core-log";
 import mountPostTask, { createTaskRequestSchema } from "./post";
 
+const requireAssignedOrganizationSeatMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -25,9 +27,9 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 
-const loadCatalogMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
-const grantReadMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
-const cachedSuggestionsMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const loadCatalogMock = vi.hoisted(() => vi.fn());
+const grantReadMock = vi.hoisted(() => vi.fn());
+const cachedSuggestionsMock = vi.hoisted(() => vi.fn());
 vi.mock("@/services/task-tag-suggestions.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/task-tag-suggestions.service")
@@ -81,7 +83,7 @@ const {
   projectUpdateManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   requestWorkspaceGrantMock: vi.fn(),
-  resolveEffectiveDesignMdMock: vi.fn().mockResolvedValue(null),
+  resolveEffectiveDesignMdMock: vi.fn(),
   requireTaskAssignableCoworkerMock: vi.fn(),
   requireTaskAssignableSokoBotMock: vi.fn(),
   requireTaskAssignableUserMock: vi.fn(),
@@ -210,7 +212,7 @@ vi.mock("@/helpers/soko-bot-task-assign", () => ({
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 
 vi.mock("@/helpers/design-md-effective", () => ({
@@ -275,6 +277,14 @@ function mockWorkspaceGrantInTransaction(
   };
   requestWorkspaceGrantMock.mockResolvedValue({ grant, created });
 }
+
+beforeEach(() => {
+  loadCatalogMock.mockResolvedValue([]);
+  grantReadMock.mockResolvedValue(null);
+  cachedSuggestionsMock.mockResolvedValue(null);
+  resolveEffectiveDesignMdMock.mockResolvedValue(null);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+});
 
 describe("createTaskRequestSchema", () => {
   beforeEach(() => {
@@ -1311,7 +1321,7 @@ describe("POST /tasks", () => {
     const projectId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
     const briefingUrl =
       "https://store.public.blob.vercel-storage.com/projects/project_1/project_files_token/BRIEFING.md";
-    projectFindFirstMock.mockResolvedValueOnce({
+    projectFindFirstMock.mockResolvedValue({
       id: projectId,
       filesToken: null,
       designMdUrl: null,

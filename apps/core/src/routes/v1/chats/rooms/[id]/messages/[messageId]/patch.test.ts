@@ -9,6 +9,12 @@ import {
 
 import mountPatchChatRoomMessage from "./patch";
 
+const { chatRoomMessageGroupByMock, publishChatRoomMessageRealtimeMock } =
+  vi.hoisted(() => ({
+    chatRoomMessageGroupByMock: vi.fn(),
+    publishChatRoomMessageRealtimeMock: vi.fn(),
+  }));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -39,7 +45,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     $transaction: prismaTransactionMock,
   },
 }));
@@ -63,11 +69,11 @@ vi.mock("@/services/chat-message-signals.service", () => ({
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 
 const { rewriteChatNotificationPreviewsMock } = vi.hoisted(() => ({
-  rewriteChatNotificationPreviewsMock: vi.fn().mockResolvedValue(undefined),
+  rewriteChatNotificationPreviewsMock: vi.fn(),
 }));
 
 vi.mock("@/helpers/chat-notification-fanout", () => ({
@@ -90,7 +96,7 @@ const tx = {
     findUnique: memberFindUniqueMock,
   },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
     update: messageUpdateMock,
   },
@@ -160,6 +166,13 @@ async function patchMessage(body: unknown, auth = userAuthContext) {
     body: JSON.stringify(body),
   });
 }
+
+beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+  rewriteChatNotificationPreviewsMock.mockResolvedValue(undefined);
+});
 
 describe("PATCH /chats/rooms/:id/messages/:messageId", () => {
   beforeEach(() => {

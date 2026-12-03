@@ -164,9 +164,9 @@ const {
   chatRoomUserMemberFindFirstMock: vi.fn(),
   chatRoomUserMemberFindManyMock: vi.fn(),
   workspaceFindUniqueMock: vi.fn(),
-  projectFindManyMock: vi.fn().mockResolvedValue([]),
+  projectFindManyMock: vi.fn(),
   runtimeEventFindFirstMock: vi.fn(),
-  socialPostFindManyMock: vi.fn().mockResolvedValue([]),
+  socialPostFindManyMock: vi.fn(),
   uploadGrantMock: vi.fn(),
   speakMock: vi.fn(),
   chatRoomFindManyMock: vi.fn(),
@@ -194,7 +194,7 @@ const {
   taskFindFirstMock: vi.fn(),
   taskFindManyMock: vi.fn(),
   taskCountMock: vi.fn(),
-  taskGroupByMock: vi.fn().mockResolvedValue([]),
+  taskGroupByMock: vi.fn(),
   marketplace: { list: vi.fn(), rate: vi.fn() },
   images: {
     access: vi.fn(),
@@ -668,7 +668,7 @@ vi.mock("@/services/file-index.service", () => ({
   downloadBlob: files.download,
 }));
 const { taskChargeEventsMock } = vi.hoisted(() => ({
-  taskChargeEventsMock: vi.fn().mockResolvedValue([]),
+  taskChargeEventsMock: vi.fn(),
 }));
 
 // PostgreSQL's clock is the test clock here.
@@ -687,8 +687,8 @@ vi.mock("@/lib/db/prisma", () => ({
     // No account to choose between: the destination rule has nothing to ask
     // (its own cases are in social-destination.test.ts).
     projectSocialConnection: {
-      findFirst: vi.fn().mockResolvedValue(null),
-      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: async () => null,
+      findMany: async () => [],
     },
     sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirstMock },
     taskEvent: { findMany: taskChargeEventsMock },
@@ -823,86 +823,89 @@ vi.mock("@/services/soko-bot-mcp.service", async (importOriginal) => ({
   listMcpServersForBot: mcpServerListMock,
 }));
 vi.mock("@/lib/db/transaction", () => ({
-  serializableTransaction: serializableTransactionMock.mockImplementation(
-    async (operation) =>
-      operation({
-        projectSeoAnalysis: { findUnique: async () => null },
-        $queryRaw: transactionTurnLockMock,
-        $executeRaw: subtaskMove.executeRaw,
-        sokoBotEventInbox: { findMany: eventClaims.inbox },
-        sokoBotTaskActionClaim: {
-          findUnique: eventClaims.findUnique,
-          create: eventClaims.create,
-          update: eventClaims.update,
-        },
-        sokoBot: {
-          findFirst: transactionBotFindFirstMock,
-          findUnique: transactionBotFindUniqueMock,
-          findUniqueOrThrow: transactionBotFindUniqueOrThrowMock,
-          update: transactionBotUpdateMock,
-          updateMany: transactionBotUpdateManyMock,
-        },
-        sokoBotMemoryRevision: {
-          create: transactionMemoryRevisionCreateMock,
-          findUnique: transactionMemoryRevisionFindUniqueMock,
-        },
-        sokoBotContextSnapshot: {
-          findUnique: transactionSnapshotFindUniqueMock,
-        },
-        sokoBotRuntimeEvent: {
-          findFirst: runtimeEventFindFirstMock,
-          findMany: vi.fn().mockResolvedValue([]),
-        },
-        sokoBotDelegation: {
-          findUnique: delegationFindUniqueMock,
-          create: delegationCreateMock,
-          update: delegationUpdateMock,
-          updateMany: transactionDelegationUpdateManyMock,
-        },
-        sokoBotPendingDecision: {
-          create: transactionDecisionCreateMock,
-          findFirst: transactionDecisionFindFirstMock,
-        },
-        sokoBotEffectOutbox: { upsert: vi.fn().mockResolvedValue({}) },
-        sokoBotToolCall: {
-          count: transactionToolCallCountMock,
-          create: transactionToolCallCreateMock,
-          findUnique: transactionToolCallFindUniqueMock,
-          findMany: transactionToolCallFindManyMock,
-          update: transactionToolCallUpdateMock,
-          updateMany: toolCallUpdateManyMock,
-          upsert: vi.fn().mockResolvedValue({}),
-        },
-        project: { findFirst: transactionProjectFindFirstMock },
-        workspace: { findFirst: transactionWorkspaceFindFirstMock },
-        sokoBotTurn: {
-          findUnique: turnFindUniqueMock,
-          findFirst: transactionTurnFindFirstMock,
-          updateMany: transactionTurnUpdateManyMock,
-        },
-        task: {
-          count: transactionTaskCountMock,
-          create: transactionTaskCreateMock,
-          findFirst: transactionTaskFindFirstMock,
-          findUnique: subtaskMove.taskFindUnique,
-          findMany: subtaskMove.taskFindMany,
-          update: transactionTaskUpdateMock,
-        },
-        job: { count: transactionJobCountMock },
-        taskEvent: {
-          findMany: transactionTaskEventFindManyMock,
-          create: transactionTaskEventCreateMock,
-        },
-        sokoBotTaskWatch: { upsert: transactionTaskWatchUpsertMock },
-        chatRoomMessage: { create: transactionChatMessageCreateMock },
-        chatRoomMention: {
-          createMany: transactionChatMentionCreateManyMock,
-          findMany: mentionFindManyMock,
-        },
-        chatRoom: { update: transactionChatRoomUpdateMock },
-      }),
-  ),
+  serializableTransaction: serializableTransactionMock,
 }));
+
+beforeEach(() => {
+  serializableTransactionMock.mockImplementation(async (operation) =>
+    operation({
+      projectSeoAnalysis: { findUnique: async () => null },
+      $queryRaw: transactionTurnLockMock,
+      $executeRaw: subtaskMove.executeRaw,
+      sokoBotEventInbox: { findMany: eventClaims.inbox },
+      sokoBotTaskActionClaim: {
+        findUnique: eventClaims.findUnique,
+        create: eventClaims.create,
+        update: eventClaims.update,
+      },
+      sokoBot: {
+        findFirst: transactionBotFindFirstMock,
+        findUnique: transactionBotFindUniqueMock,
+        findUniqueOrThrow: transactionBotFindUniqueOrThrowMock,
+        update: transactionBotUpdateMock,
+        updateMany: transactionBotUpdateManyMock,
+      },
+      sokoBotMemoryRevision: {
+        create: transactionMemoryRevisionCreateMock,
+        findUnique: transactionMemoryRevisionFindUniqueMock,
+      },
+      sokoBotContextSnapshot: {
+        findUnique: transactionSnapshotFindUniqueMock,
+      },
+      sokoBotRuntimeEvent: {
+        findFirst: runtimeEventFindFirstMock,
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      sokoBotDelegation: {
+        findUnique: delegationFindUniqueMock,
+        create: delegationCreateMock,
+        update: delegationUpdateMock,
+        updateMany: transactionDelegationUpdateManyMock,
+      },
+      sokoBotPendingDecision: {
+        create: transactionDecisionCreateMock,
+        findFirst: transactionDecisionFindFirstMock,
+      },
+      sokoBotEffectOutbox: { upsert: vi.fn().mockResolvedValue({}) },
+      sokoBotToolCall: {
+        count: transactionToolCallCountMock,
+        create: transactionToolCallCreateMock,
+        findUnique: transactionToolCallFindUniqueMock,
+        findMany: transactionToolCallFindManyMock,
+        update: transactionToolCallUpdateMock,
+        updateMany: toolCallUpdateManyMock,
+        upsert: vi.fn().mockResolvedValue({}),
+      },
+      project: { findFirst: transactionProjectFindFirstMock },
+      workspace: { findFirst: transactionWorkspaceFindFirstMock },
+      sokoBotTurn: {
+        findUnique: turnFindUniqueMock,
+        findFirst: transactionTurnFindFirstMock,
+        updateMany: transactionTurnUpdateManyMock,
+      },
+      task: {
+        count: transactionTaskCountMock,
+        create: transactionTaskCreateMock,
+        findFirst: transactionTaskFindFirstMock,
+        findUnique: subtaskMove.taskFindUnique,
+        findMany: subtaskMove.taskFindMany,
+        update: transactionTaskUpdateMock,
+      },
+      job: { count: transactionJobCountMock },
+      taskEvent: {
+        findMany: transactionTaskEventFindManyMock,
+        create: transactionTaskEventCreateMock,
+      },
+      sokoBotTaskWatch: { upsert: transactionTaskWatchUpsertMock },
+      chatRoomMessage: { create: transactionChatMessageCreateMock },
+      chatRoomMention: {
+        createMany: transactionChatMentionCreateManyMock,
+        findMany: mentionFindManyMock,
+      },
+      chatRoom: { update: transactionChatRoomUpdateMock },
+    }),
+  );
+});
 vi.mock("@vercel/functions", () => ({
   waitUntil: vi.fn((promise: Promise<unknown>) => {
     void promise;
@@ -928,7 +931,7 @@ vi.mock("@/lib/soko-bot/coworker-question-room", async (importOriginal) => ({
   createOrGetCoworkerQuestionRoom: createOrGetCoworkerQuestionRoomMock,
 }));
 const { unreadCountsMock } = vi.hoisted(() => ({
-  unreadCountsMock: vi.fn().mockResolvedValue(new Map()),
+  unreadCountsMock: vi.fn(),
 }));
 const {
   scheduleCmoBrandMediaMock,
@@ -936,10 +939,8 @@ const {
   trySeedProjectTrendWatchlistMock,
 } = vi.hoisted(() => ({
   scheduleCmoBrandMediaMock: vi.fn(),
-  syncTrackedCompetitorsFromBrandBrainMock: vi
-    .fn()
-    .mockResolvedValue(undefined),
-  trySeedProjectTrendWatchlistMock: vi.fn().mockResolvedValue(null),
+  syncTrackedCompetitorsFromBrandBrainMock: vi.fn(),
+  trySeedProjectTrendWatchlistMock: vi.fn(),
 }));
 vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -958,7 +959,7 @@ vi.mock("@/routes/v1/chats/rooms/room-unread", () => ({
   getChatRoomUnreadCounts: unreadCountsMock,
 }));
 vi.mock("@/helpers/access-control", () => ({
-  requireJobRead: vi.fn().mockResolvedValue(undefined),
+  requireJobRead: async () => undefined,
   requireTaskReadForWorkspace: taskFindFirstMock,
   requireTaskAssignableCoworker: requireTaskAssignableCoworkerMock,
   buildTaskWriteAccessWhere: (userId: string) => ({
@@ -1014,8 +1015,8 @@ vi.mock("@/helpers/chat-room-message-realtime", () => ({
 }));
 const { persistChatHumanMentionsMock, emitChatMessageNotificationsMock } =
   vi.hoisted(() => ({
-    persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatMessageNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    persistChatHumanMentionsMock: vi.fn(),
+    emitChatMessageNotificationsMock: vi.fn(),
   }));
 vi.mock("@/helpers/chat-human-mentions", () => ({
   persistChatHumanMentions: persistChatHumanMentionsMock,
@@ -1174,76 +1175,84 @@ function memoryMarkdown(activeGoal: string): string {
   ].join("\n");
 }
 
-describe("SokoBotRuntimeService authorization", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    availabilityMock.mockResolvedValue({
-      disabled: false,
-      disabledAt: null,
-      disabledReason: null,
-    });
-    getEnvMock.mockReturnValue({
-      SOKO_BOT_ENABLED: true,
-      SOKO_BOT_EVE_PROJECT_ID: "prj_soko_bot",
-      SOKO_BOT_EVE_ENVIRONMENT: "production",
-    });
-    toolCallCreateMock.mockResolvedValue({});
-    toolCallUpdateMock.mockResolvedValue({});
-    transactionToolCallUpdateMock.mockResolvedValue({});
-    delegationCreateMock.mockResolvedValue({});
-    requireTaskAssignableCoworkerMock.mockResolvedValue(undefined);
-    transactionProjectFindFirstMock.mockResolvedValue({ id: "project_1" });
-    transactionTaskCreateMock.mockImplementation(
-      async (args: { data: Record<string, unknown> }) => ({
-        id: "task_created",
-        name: args.data.name,
-        status: args.data.status,
-        assigneeId: args.data.assigneeId,
-      }),
-    );
-    transactionTaskUpdateMock.mockImplementation(
-      async (args: { data: Record<string, unknown> }) => ({
-        id: "task_1",
-        name: args.data.name ?? "Launch",
-        status: args.data.status ?? TaskStatus.DRAFT,
-        assigneeId: args.data.assigneeId ?? null,
-      }),
-    );
-    transactionWorkspaceFindFirstMock.mockResolvedValue({
-      id: SCOPE.workspaceId,
-      organizationId: null,
-    });
-    workspaceFindFirstMock.mockResolvedValue({
-      id: SCOPE.workspaceId,
-      organizationId: null,
-    });
-    turnUpdateManyMock.mockResolvedValue({ count: 1 });
-    botUpdateManyMock.mockResolvedValue({ count: 1 });
-    transactionTurnUpdateManyMock.mockResolvedValue({ count: 1 });
-    transactionBotUpdateManyMock.mockResolvedValue({ count: 1 });
-    transactionBotFindFirstMock.mockResolvedValue(botRow());
-    transactionTurnFindFirstMock.mockResolvedValue({
-      id: SCOPE.turnId,
-      eveSessionId: null,
-    });
-    transactionToolCallFindUniqueMock.mockResolvedValue(null);
-    transactionToolCallCountMock.mockResolvedValue(0);
-    transactionToolCallCreateMock.mockResolvedValue({});
-    transactionTaskEventFindManyMock.mockResolvedValue([]);
-    transactionTaskEventCreateMock.mockResolvedValue({ id: "event_1" });
-    transactionTaskWatchUpsertMock.mockResolvedValue({});
-    applyGuardedTaskStatusUpdateMock.mockResolvedValue(undefined);
-    emitChatDirectMessageNotificationsMock.mockResolvedValue(undefined);
-    notifyTaskStatusEventMock.mockResolvedValue(undefined);
-    publishTaskEventDataMock.mockResolvedValue(undefined);
-    publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
-    transactionDecisionCreateMock.mockResolvedValue({
-      id: DECISION_ID,
-      status: "PENDING",
-      expiresAt: new Date(Date.now() + 60_000),
-    });
+beforeEach(() => {
+  projectFindManyMock.mockResolvedValue([]);
+  socialPostFindManyMock.mockResolvedValue([]);
+  taskGroupByMock.mockResolvedValue([]);
+  taskChargeEventsMock.mockResolvedValue([]);
+  unreadCountsMock.mockResolvedValue(new Map());
+  syncTrackedCompetitorsFromBrandBrainMock.mockResolvedValue(undefined);
+  trySeedProjectTrendWatchlistMock.mockResolvedValue(null);
+  persistChatHumanMentionsMock.mockResolvedValue([]);
+  emitChatMessageNotificationsMock.mockResolvedValue(undefined);
+  availabilityMock.mockResolvedValue({
+    disabled: false,
+    disabledAt: null,
+    disabledReason: null,
   });
+  getEnvMock.mockReturnValue({
+    SOKO_BOT_ENABLED: true,
+    SOKO_BOT_EVE_PROJECT_ID: "prj_soko_bot",
+    SOKO_BOT_EVE_ENVIRONMENT: "production",
+  });
+  toolCallCreateMock.mockResolvedValue({});
+  toolCallUpdateMock.mockResolvedValue({});
+  transactionToolCallUpdateMock.mockResolvedValue({});
+  delegationCreateMock.mockResolvedValue({});
+  requireTaskAssignableCoworkerMock.mockResolvedValue(undefined);
+  transactionProjectFindFirstMock.mockResolvedValue({ id: "project_1" });
+  transactionTaskCreateMock.mockImplementation(
+    async (args: { data: Record<string, unknown> }) => ({
+      id: "task_created",
+      name: args.data.name,
+      status: args.data.status,
+      assigneeId: args.data.assigneeId,
+    }),
+  );
+  transactionTaskUpdateMock.mockImplementation(
+    async (args: { data: Record<string, unknown> }) => ({
+      id: "task_1",
+      name: args.data.name ?? "Launch",
+      status: args.data.status ?? TaskStatus.DRAFT,
+      assigneeId: args.data.assigneeId ?? null,
+    }),
+  );
+  transactionWorkspaceFindFirstMock.mockResolvedValue({
+    id: SCOPE.workspaceId,
+    organizationId: null,
+  });
+  workspaceFindFirstMock.mockResolvedValue({
+    id: SCOPE.workspaceId,
+    organizationId: null,
+  });
+  turnUpdateManyMock.mockResolvedValue({ count: 1 });
+  botUpdateManyMock.mockResolvedValue({ count: 1 });
+  transactionTurnUpdateManyMock.mockResolvedValue({ count: 1 });
+  transactionBotUpdateManyMock.mockResolvedValue({ count: 1 });
+  transactionBotFindFirstMock.mockResolvedValue(botRow());
+  transactionTurnFindFirstMock.mockResolvedValue({
+    id: SCOPE.turnId,
+    eveSessionId: null,
+  });
+  transactionToolCallFindUniqueMock.mockResolvedValue(null);
+  transactionToolCallCountMock.mockResolvedValue(0);
+  transactionToolCallCreateMock.mockResolvedValue({});
+  transactionTaskEventFindManyMock.mockResolvedValue([]);
+  transactionTaskEventCreateMock.mockResolvedValue({ id: "event_1" });
+  transactionTaskWatchUpsertMock.mockResolvedValue({});
+  applyGuardedTaskStatusUpdateMock.mockResolvedValue(undefined);
+  emitChatDirectMessageNotificationsMock.mockResolvedValue(undefined);
+  notifyTaskStatusEventMock.mockResolvedValue(undefined);
+  publishTaskEventDataMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+  transactionDecisionCreateMock.mockResolvedValue({
+    id: DECISION_ID,
+    status: "PENDING",
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+});
 
+describe("SokoBotRuntimeService authorization", () => {
   describe("Core tool dispatch", () => {
     function serviceForDispatch() {
       toolCallFindUniqueMock.mockResolvedValue(null);
@@ -2545,6 +2554,23 @@ describe("SokoBotRuntimeService authorization", () => {
 
   it("fails closed when capability was not granted for turn", async () => {
     const service = new SokoBotRuntimeService();
+
+    turnFindUniqueMock.mockResolvedValue({
+      id: SCOPE.turnId,
+      sokoBotId: SCOPE.sokoBotId,
+      requestedByUserId: SCOPE.userId,
+      workspaceId: SCOPE.workspaceId,
+      capabilityNames: ["create_task"],
+      contextSnapshot: {
+        id: "01960001-0001-7001-8001-000000000004",
+        packet: { memory: { version: 1 } },
+      },
+      eveSessionId: SCOPE.sessionId,
+      status: "RUNNING",
+      deadlineAt: new Date(Date.now() + 60_000),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      sokoBot: botRow(),
+    });
 
     // The turn row is what grants capabilities, so it is read first and the
     // check fails closed on what it says — not on a caller-supplied claim.
@@ -4191,6 +4217,7 @@ describe("SokoBotRuntimeService authorization", () => {
   it("keeps 1 reservation and 1 Task across all 12 Deploy 1 <-> Deploy 2 mixed-version writer/trigger cells and interleaved PENDING retries", async () => {
     const TRIGGER_TASK_ID = "01960001-0001-7001-8001-000000000097";
     const TRIGGER_EVENT_ID = "evt_trigger_matrix";
+    toolCallUpdateManyMock.mockResolvedValue({ count: 0 });
     const omittedInput = { name: "Send summary", status: "DRAFT" };
     const explicitInput = {
       name: "Send summary",
@@ -9282,6 +9309,7 @@ describe("SokoBotRuntimeService chat reading", () => {
 
   it("lists the owner's unread chats on an owner turn, including rooms the bot is not in", async () => {
     // First query: the bot's own rooms. Second: every room of the owner's.
+    // Third: the owner's direct rooms, which are outside this fixture.
     chatRoomFindManyMock
       .mockResolvedValueOnce([
         {
@@ -9318,7 +9346,8 @@ describe("SokoBotRuntimeService chat reading", () => {
           sokoBotMembers: [],
           userMembers: [{ mutedAt: null }],
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     unreadCountsMock.mockResolvedValue(
       new Map([
         ["room_dm", { channel: 2, thread: 1, total: 3 }],
@@ -16691,6 +16720,14 @@ describe("Content Studio image tools", () => {
   };
   beforeEach(() => {
     images.credits.mockReturnValue(4);
+    getEnvMock.mockReturnValue({
+      SOKO_BOT_ENABLED: true,
+      BLOB_READ_WRITE_TOKEN: "token",
+    });
+    workspaceFindUniqueMock.mockResolvedValue({
+      id: SCOPE.workspaceId,
+      organizationId: "org-1",
+    });
     images.access.mockResolvedValue({ organizationId: null });
     toolCallCountMock.mockResolvedValue(0);
   });
@@ -16863,6 +16900,9 @@ describe("Content Studio image tools", () => {
     ["another assistant", { askedByKind: "ASSISTANT" }],
     ["another bot", { turn: { ...ownerChat.turn, chainDepth: 1 } }],
   ])("refuses to spend for %s", async (_label, override) => {
+    scheduleRunOriginMock.mockResolvedValue({
+      schedule: { systemKey: "standup" },
+    });
     await expect(
       generate({ ...ownerChat, ...override }, request, "call-3"),
     ).rejects.toThrow("only when a person asks in chat");
@@ -16870,6 +16910,10 @@ describe("Content Studio image tools", () => {
   });
 
   it("leaves the month's pictures to Core in Cuso's own runs, and makes them when the owner asks in chat", async () => {
+    images.create.mockResolvedValue({ id: "job-1", status: "QUEUED" });
+    scheduleRunOriginMock.mockResolvedValue({
+      schedule: { systemKey: "standup" },
+    });
     const dailyRun = {
       ...ownerChat,
       turn: { ...ownerChat.turn, source: "SCHEDULE", versionId: "cmo-v1" },
@@ -16899,6 +16943,7 @@ describe("Content Studio image tools", () => {
   });
 
   it("generates for a teammate who asks in chat, on the owner's credits", async () => {
+    images.create.mockResolvedValue({ id: "job-1", status: "QUEUED" });
     await expect(
       generate({ ...ownerChat, askedByKind: "TEAMMATE" }, request, "call-7"),
     ).resolves.toBeDefined();
@@ -16951,10 +16996,6 @@ describe("Content Studio image tools", () => {
           styleReferenceId: STYLE,
           headline: "Fresh every week",
         },
-      });
-      workspaceFindUniqueMock.mockResolvedValue({
-        id: SCOPE.workspaceId,
-        organizationId: "org-1",
       });
     });
     afterEach(() => {
@@ -17410,6 +17451,7 @@ describe("Content Studio image tools", () => {
   });
 
   it("reports a finished image, checking access before the provider", async () => {
+    images.assetFindFirst.mockResolvedValue(null);
     images.getJob.mockResolvedValue({
       id: "job-1",
       status: "SUCCEEDED",
@@ -17442,10 +17484,6 @@ describe("Content Studio image tools", () => {
     };
     beforeEach(() => {
       images.getJob.mockResolvedValue(ready);
-      workspaceFindUniqueMock.mockResolvedValue({
-        id: SCOPE.workspaceId,
-        organizationId: "org-1",
-      });
       images.assetFindFirst.mockResolvedValue({
         blobPathname: "studio/asset-7.png",
         contentType: "image/png",
@@ -17517,13 +17555,6 @@ describe("Content Studio image tools", () => {
   });
 
   describe("Social media by file id", () => {
-    beforeEach(() => {
-      workspaceFindUniqueMock.mockResolvedValue({
-        id: SCOPE.workspaceId,
-        organizationId: "org-1",
-      });
-    });
-
     it("turns a Drive file id into the reference the Social service stores", async () => {
       files.loadLive.mockResolvedValue([
         {
@@ -17998,6 +18029,9 @@ describe("Content Studio video tools", () => {
   });
 
   it("stops a turn after two videos and spends only when a person asks in chat", async () => {
+    scheduleRunOriginMock.mockResolvedValue({
+      schedule: { systemKey: "standup" },
+    });
     toolCallCountMock.mockResolvedValue(2);
     await expect(generate(ownerChat, request, "call-v6")).rejects.toThrow(
       "at most 2 videos",

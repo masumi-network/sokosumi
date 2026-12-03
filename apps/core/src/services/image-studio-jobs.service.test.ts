@@ -261,7 +261,7 @@ function jobRow(overrides: Record<string, unknown> = {}) {
 
 describe("image studio job submission", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    submitToQueueMock.mockResolvedValue({ kind: "queued", requestId: "fal-1" });
     getEnvMock.mockReturnValue({
       FAL_KEY: "k",
       BLOB_READ_WRITE_TOKEN: "shared-public-store-token",
