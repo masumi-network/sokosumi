@@ -599,7 +599,9 @@ function WorkspaceCalendarView({
   }
 
   // A Task's "Block time" lands here: open New event for it, then drop the
-  // params so a reload or Back does not open it again.
+  // params so a reload or Back does not open it again. Wait until the page is
+  // rendered in the URL's zone: writing the browser's zone renders it again,
+  // which would drop the form.
   useTimeout(
     () => {
       openForm(null, null, false, null, {
@@ -608,7 +610,7 @@ function WorkspaceCalendarView({
       });
       void setState({ block: null, blockTitle: null });
     },
-    state.block ? 0 : null,
+    state.block && state.timezone === renderedTimezone ? 0 : null,
   );
 
   useEventListener("document", "keydown", (event) => {

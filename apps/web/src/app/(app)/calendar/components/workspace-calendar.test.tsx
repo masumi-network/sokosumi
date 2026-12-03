@@ -830,6 +830,16 @@ describe("WorkspaceCalendar", () => {
       });
     });
 
+    it("waits for the page in the browser's zone before opening a Task's block, so the re-render does not drop it", async () => {
+      renderCalendar(
+        "?view=week&timezone=America/Los_Angeles&block=t-1&blockTitle=Plan",
+        { connections: [own], items: [], renderedTimezone: "UTC" },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+      expect(urlUpdates.some((params) => !params.get("block"))).toBe(false);
+    });
+
     it("opens the Task from time blocked for it", () => {
       renderCalendar("?view=week&timezone=UTC", {
         connections: [own],
