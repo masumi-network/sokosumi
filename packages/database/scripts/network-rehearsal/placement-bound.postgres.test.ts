@@ -15,6 +15,7 @@ import {
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 // Measured locally at load 24: the slowest case 0.4 s, the setup hook under
 // 1 s. The limits leave room for CI's slower runner.
+// The subset, sequence and view cases also measured under one second each.
 const timeout = 30_000;
 const hookTimeout = 120_000;
 
@@ -196,6 +197,63 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     await expect(lockSchemas(db)).rejects.toThrow(
       "Schema shared cannot be bound",
     );
+  });
+
+  it("holds the public namespace alone until the transaction ends", async () => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    await begin(a);
+    const namespaces = await lockSchemas(a, undefined, ["public"]);
+    expect(Object.keys(namespaces)).toEqual(["public"]);
+    const change = await blocked(b, "ALTER SCHEMA public RENAME TO moved");
+    try {
+      expect(change.waited).toBe(true);
+      expect(await lockSchemas(a, namespaces, ["public"])).toEqual(namespaces);
+    } finally {
+      await a.query("ROLLBACK");
+      await change.statement;
+    }
+  });
+
+  it.each([
+    "DROP SEQUENCE preprod.empty_id_seq",
+    "ALTER SEQUENCE preprod.empty_id_seq RENAME TO moved",
+    "ALTER SEQUENCE preprod.empty_id_seq SET SCHEMA shared",
+  ])("holds a sequence through concurrent DDL: %s", async (ddl) => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    await a.query(
+      "ALTER SEQUENCE preprod.empty_id_seq OWNED BY NONE; ALTER TABLE preprod.empty ALTER COLUMN id DROP DEFAULT",
+    );
+    await begin(a);
+    await lockSchemas(a);
+    const relations = await inventory(a, [
+      { schema: "preprod", name: "empty_id_seq", kind: "sequence" },
+    ]);
+    const [sequence] = await lockRelations(a, relations, "ACCESS EXCLUSIVE");
+    await expect(boundCounts(a, sequence)).rejects.toThrow(
+      "is not an ordinary table",
+    );
+    const change = await blocked(b, ddl);
+    try {
+      expect(change.waited).toBe(true);
+    } finally {
+      await a.query("ROLLBACK");
+      await change.statement;
+    }
+  });
+
+  it("refuses a view with an extra rule", async () => {
+    const db = await connect(tiny);
+    await begin(db);
+    await db.query(
+      "CREATE VIEW public.visible AS SELECT note FROM mainnet.p; CREATE RULE skip_delete AS ON DELETE TO public.visible DO INSTEAD NOTHING",
+    );
+    await expect(
+      inventory(db, [{ schema: "public", name: "visible", kind: "view" }]),
+    ).rejects.toThrow("public.visible has a rule");
+    await db.query("ROLLBACK");
+    expect(await sentinels(db)).toEqual(untouched);
   });
 
   it("Prior schema swap refuses before access", async () => {
