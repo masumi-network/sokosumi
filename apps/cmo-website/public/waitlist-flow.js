@@ -8,7 +8,7 @@
       name: "Coffee-Run Cuso",
       rarity: "COMMON",
       rarityPct: 10,
-      boost: 10,
+      boost: 2,
       role: "OPS",
       art: "/assets/cuso/cards/walking.jpg",
       move: "Morning Standup Sprint",
@@ -21,7 +21,7 @@
       name: "Day-One Cuso",
       rarity: "COMMON",
       rarityPct: 10,
-      boost: 10,
+      boost: 2,
       role: "LAUNCH",
       art: "/assets/cuso/cards/friendly.jpg",
       move: "Soft-Launch Wave",
@@ -34,7 +34,7 @@
       name: "Postman Cuso",
       rarity: "COMMON",
       rarityPct: 9,
-      boost: 10,
+      boost: 2,
       role: "EMAIL",
       art: "/assets/cuso/cards/newsletter.jpg",
       move: "48% Open Rate",
@@ -47,7 +47,7 @@
       name: "Slide-Deck Cuso",
       rarity: "COMMON",
       rarityPct: 8,
-      boost: 10,
+      boost: 2,
       role: "SOCIAL",
       art: "/assets/cuso/cards/carousel.jpg",
       move: "Swipe Trap",
@@ -60,7 +60,7 @@
       name: "Keyword-Miner Cuso",
       rarity: "COMMON",
       rarityPct: 7,
-      boost: 10,
+      boost: 2,
       role: "SEO",
       art: "/assets/cuso/cards/seo-miner.jpg",
       move: "Long-Tail Strike",
@@ -73,7 +73,7 @@
       name: "Sniper-CTA Cuso",
       rarity: "UNCOMMON",
       rarityPct: 8,
-      boost: 15,
+      boost: 3,
       role: "CONVERSION",
       art: "/assets/cuso/cards/pointing.jpg",
       move: "Zero-Friction Funnel",
@@ -86,7 +86,7 @@
       name: "Spy-Glass Cuso",
       rarity: "UNCOMMON",
       rarityPct: 7,
-      boost: 15,
+      boost: 3,
       role: "INTEL",
       art: "/assets/cuso/cards/researching.jpg",
       move: "Competitor X-Ray",
@@ -99,7 +99,7 @@
       name: "Trend-Surfer Cuso",
       rarity: "UNCOMMON",
       rarityPct: 7,
-      boost: 15,
+      boost: 3,
       role: "TRENDS",
       art: "/assets/cuso/cards/watching.jpg",
       move: "48-Hour Head Start",
@@ -112,7 +112,7 @@
       name: "Hot-Mic Cuso",
       rarity: "UNCOMMON",
       rarityPct: 6,
-      boost: 15,
+      boost: 3,
       role: "CONTENT",
       art: "/assets/cuso/cards/podcast.jpg",
       move: "12 Clips from 1 Take",
@@ -125,7 +125,7 @@
       name: "Mad-Scientist Cuso",
       rarity: "RARE",
       rarityPct: 6,
-      boost: 20,
+      boost: 5,
       role: "STRATEGY",
       art: "/assets/cuso/cards/idea.jpg",
       move: "30-Day Masterplan",
@@ -138,7 +138,7 @@
       name: "Chessmaster Cuso",
       rarity: "RARE",
       rarityPct: 5,
-      boost: 20,
+      boost: 5,
       role: "GROWTH",
       art: "/assets/cuso/cards/thinking.jpg",
       move: "4-Week Checkmate",
@@ -151,7 +151,7 @@
       name: "Algo-Whisperer Cuso",
       rarity: "RARE",
       rarityPct: 5,
-      boost: 20,
+      boost: 5,
       role: "VIRAL",
       art: "/assets/cuso/cards/confused.jpg",
       move: "Feed Hijack",
@@ -164,7 +164,7 @@
       name: "ROAS-DJ Cuso",
       rarity: "EPIC",
       rarityPct: 4,
-      boost: 30,
+      boost: 8,
       role: "PAID ADS",
       art: "/assets/cuso/cards/correct.jpg",
       move: "4.8x Drop the Beat",
@@ -177,7 +177,7 @@
       name: "Michelin-Chef Cuso",
       rarity: "EPIC",
       rarityPct: 4,
-      boost: 30,
+      boost: 8,
       role: "BRAND",
       art: "/assets/cuso/cards/growth-chef.jpg",
       move: "Let Him Cook",
@@ -190,7 +190,7 @@
       name: "Deadline-Boss Cuso",
       rarity: "MYTHIC",
       rarityPct: 2,
-      boost: 40,
+      boost: 12,
       role: "EXECUTION",
       art: "/assets/cuso/cards/angry.jpg",
       move: "Zero Missed Days",
@@ -203,7 +203,7 @@
       name: "Golden-Crown Cuso",
       rarity: "MYTHIC",
       rarityPct: 2,
-      boost: 40,
+      boost: 12,
       role: "LEGENDARY",
       art: "/assets/cuso/cards/golden-cmo.jpg",
       move: "Category King",
@@ -361,21 +361,14 @@
     if (!card) return;
     const rarityKey = String(card.rarity || "COMMON").toLowerCase();
     els.shareCard.dataset.rarity = rarityKey;
-    els.cardEdition.textContent = `SERIES 01 · #${card.number}`;
+    els.cardEdition.textContent = `CARD #${card.number}`;
     els.cardRole.textContent = card.role;
     els.cardRarity.textContent = `${card.rarity} · ${card.rarityPct}%`;
     els.cardName.textContent = card.name;
     els.cardBoost.textContent = `+${card.boost} SPOTS`;
     els.cardImg.src = card.art;
     els.cardImg.alt = card.name;
-    els.cardArtTag.textContent =
-      rarityKey === "mythic"
-        ? "1ST ED. HOLO"
-        : rarityKey === "epic"
-          ? "PRISM FOIL"
-          : rarityKey === "rare"
-            ? "GOLD FOIL"
-            : "SERIES 01";
+    els.cardArtTag.textContent = card.role;
     els.cardMove.textContent = card.move;
     els.cardTrait.textContent = card.trait;
 
@@ -397,8 +390,8 @@
     if (!els.deckGrid) return;
     const ownedId = state?.cusoCard?.id || "";
     els.deckHint.textContent = isDemo
-      ? "Demo mode: click any card to preview its finish and stats."
-      : "Your card is locked in. Everyone gets 1 pull.";
+      ? "Demo mode: click any card to preview it."
+      : "Every waitlist signup gets one Cuso card.";
     els.deckGrid.innerHTML = "";
     for (const card of SERIES_01_CARDS) {
       const tile = document.createElement(isDemo ? "button" : "div");
@@ -453,11 +446,11 @@
       const card = hydrateCard(state.cusoCard || DEMO_CARD);
       renderCard(card);
       renderDeckGrid();
-      els.s2Meta.textContent = `Step 2 of 3 · ${card.rarity} pull · +${card.boost} spots unlocked`;
-      els.s2Title.textContent = `You pulled ${card.name}.`;
+      els.s2Meta.textContent = `Step 2 of 3 · +${card.boost} spots unlocked`;
+      els.s2Title.textContent = `You got ${card.name}.`;
       els.s2Lead.innerHTML = state.sharedOnX
         ? `You already unlocked your <strong>+50 spots</strong> X boost. Download your card or share it anytime.`
-        : `Share your card on X to jump another <strong>50 spots</strong>.`;
+        : `Share your card on X to jump another <strong>50 spots</strong>, or skip ahead.`;
       els.shareXBtn.textContent = state.sharedOnX
         ? "Post again on X"
         : "Share on X (+50 spots)";
@@ -587,7 +580,7 @@
     if (busy || !state) return;
     const card = hydrateCard(state.cusoCard || DEMO_CARD);
     const link = inviteLinkFor(state.referralCode);
-    const tweetText = `I just pulled ${card.name} (${card.rarity} · PWR ${powerScore(card)}) on the @cmoxyz waitlist! Draw your Cuso card and jump +25 spots with my invite:`;
+    const tweetText = `I got ${card.name} on the @cmoxyz waitlist! Join with my invite link and we both jump +25 spots:`;
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(link)}`;
     window.open(intentUrl, "_blank", "noopener,noreferrer");
 
@@ -709,7 +702,7 @@
     // Header row inside card
     ctx.fillStyle = palette.muted;
     ctx.font = '800 12px ui-monospace, Menlo, monospace';
-    ctx.fillText(`SERIES 01 · #${card.number}`, ix + 16, iy + 28);
+    ctx.fillText(`CARD #${card.number}`, ix + 16, iy + 28);
 
     const rarityLabel = `${card.rarity} · ${card.rarityPct}%`;
     ctx.font = '900 11px Inter, system-ui, sans-serif';
@@ -818,7 +811,7 @@
     ctx.fillText("CMO.XYZ", rx, 118);
 
     // Rarity pill on right
-    const rightBadge = `${card.rarity} PULL · TOP ${card.rarityPct}% · +${card.boost} SPOTS`;
+    const rightBadge = `${card.rarity} · +${card.boost} SPOTS`;
     ctx.font = '800 15px Inter, system-ui, sans-serif';
     const badgeW = ctx.measureText(rightBadge).width + 28;
     ctx.fillStyle = "#FF51FF";
@@ -833,7 +826,7 @@
     // Big headline
     ctx.fillStyle = isDark ? "#FFFFFF" : "#111111";
     ctx.font = '400 50px "Dela Gothic One", sans-serif';
-    wrapCanvasText(ctx, `I pulled ${card.name}.`, rx, 254, w - rx - 60, 62);
+    wrapCanvasText(ctx, `I got ${card.name}.`, rx, 254, w - rx - 60, 62);
 
     ctx.fillStyle = isDark ? "#CBC3DA" : "#4E4B55";
     ctx.font = '600 23px Inter, system-ui, sans-serif';
@@ -857,7 +850,7 @@
 
     ctx.fillStyle = isDark ? "#A9A0BC" : "#5B5864";
     ctx.font = '700 18px Inter, system-ui, sans-serif';
-    ctx.fillText("Crack your Cuso capsule at www.cmo.xyz", rx, 610);
+    ctx.fillText("Open your Cuso card pack at www.cmo.xyz", rx, 610);
 
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -929,8 +922,8 @@
     els.deckDrawer.hidden = !nextOpen;
     els.toggleDeckBtn.setAttribute("aria-expanded", String(nextOpen));
     els.toggleDeckBtn.textContent = nextOpen
-      ? "Hide Series 01 Cusos"
-      : "See all 16 Series 01 Cusos";
+      ? "Hide all 16 Cuso cards"
+      : "See all 16 Cuso cards";
     if (nextOpen) {
       renderDeckGrid();
       els.deckDrawer.scrollIntoView({ behavior: "smooth", block: "nearest" });

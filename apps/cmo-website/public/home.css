@@ -458,8 +458,8 @@ a { color: inherit; }
   margin: 12px auto 0;
   padding: 9px 16px;
   border-radius: 6px;
-  border: 1px solid var(--line-color);
-  background: var(--tray);
+  border: 1px solid transparent;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -467,9 +467,13 @@ a { color: inherit; }
   font-size: 13.5px;
   line-height: 1.4;
   color: var(--mute);
-  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
 }
 .platform-detail.is-active {
+  opacity: 1;
+  pointer-events: auto;
   border-color: var(--border);
   background: var(--card);
   color: var(--fg);

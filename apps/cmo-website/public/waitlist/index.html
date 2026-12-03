@@ -43,63 +43,66 @@
       </div>
     </section>
 
-    <!-- STEP 1: One-shot Cuso Mystery Card Draw -->
+    <!-- STEP 1: Sealed Cuso Card Pack -->
     <section class="stage-panel" id="stage1">
-      <div class="step-counter">Step 1 of 3 · Series 01</div>
+      <div class="step-counter">Step 1 of 3</div>
       <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
-      <p class="s3-lead" id="s1Lead">Draw your mystery card to pull 1 of 16 collectible Cuso cards and jump up the waitlist right now.</p>
+      <p class="s3-lead" id="s1Lead">You're on the list. You don't need to do anything else, and we'll reach out by email when your spot opens. Want to move up a few spots? Open your Cuso card pack.</p>
       <div class="s1-ref-badge" id="s1RefBadge" hidden>Friend invite applied · +25 spots for you and your friend</div>
       <div class="mystery-stage">
-        <button type="button" class="mystery-card" id="capsuleBtn" aria-label="Draw my Cuso card">
-          <span class="mystery-card__inner">
+        <button type="button" class="mystery-card card-pack" id="capsuleBtn" aria-label="Open my Cuso card pack">
+          <span class="card-pack__crimp card-pack__crimp--top" aria-hidden="true"></span>
+          <span class="card-pack__tear" aria-hidden="true"><span>TEAR TO OPEN</span></span>
+          <span class="mystery-card__inner card-pack__body">
             <span class="mystery-card__sheen" aria-hidden="true"></span>
             <span class="mystery-card__top">
               <span>CMO.XYZ</span>
-              <span>SERIES 01</span>
+              <span>1 CARD</span>
             </span>
             <span class="mystery-card__emblem" aria-hidden="true">
-              <span class="mystery-card__seal">?</span>
+              <img class="card-pack__mascot" src="/assets/cuso/friendly-gs-dark.svg" alt="" width="68" height="68" />
             </span>
             <span class="mystery-card__bottom">
-              <span class="mystery-card__label">MYSTERY CUSO</span>
-              <span class="mystery-card__sub">1 OF 16 COLLECTIBLE CARDS</span>
+              <span class="mystery-card__label">CUSO CARD PACK</span>
+              <span class="mystery-card__sub">1 OF 16 CUSO CARDS INSIDE</span>
             </span>
           </span>
+          <span class="card-pack__crimp card-pack__crimp--bottom" aria-hidden="true"></span>
         </button>
       </div>
       <div>
-        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Draw my Cuso card</button>
+        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Open card pack</button>
       </div>
       <p class="flow-err" id="stage1Err" hidden></p>
     </section>
 
-    <!-- STEP 2: Collectible Cuso Trading Card + Share on X -->
+    <!-- STEP 2: Cuso Card + Share on X -->
     <section class="stage-panel" id="stage2">
       <div class="step-counter" id="s2Meta">Step 2 of 3 · Boost unlocked</div>
-      <h1 class="s3-h1" id="s2Title">You pulled Mad-Scientist Cuso.</h1>
-      <p class="s3-lead" id="s2Lead">Share your card on X to jump another <strong>50 spots</strong>.</p>
+      <h1 class="s3-h1" id="s2Title">You got Mad-Scientist Cuso.</h1>
+      <p class="s3-lead" id="s2Lead">Share your card on X to jump another <strong>50 spots</strong>, or skip ahead.</p>
 
       <div class="tcg-stage">
         <div class="tcg-tilt" id="tcgTilt">
-          <article class="tcg-card" id="shareCard" data-rarity="rare" aria-label="Collectible Cuso card">
+          <article class="tcg-card" id="shareCard" data-rarity="rare" aria-label="Your Cuso card">
             <div class="tcg-foil" aria-hidden="true"></div>
             <div class="tcg-glare" aria-hidden="true"></div>
             <div class="tcg-inner">
               <div class="tcg-header">
-                <span class="tcg-edition" id="cardEdition">SERIES 01 · #10/16</span>
+                <span class="tcg-edition" id="cardEdition">CARD #10/16</span>
                 <span class="tcg-role" id="cardRole">STRATEGY</span>
                 <span class="tcg-rarity" id="cardRarity">RARE · 6%</span>
               </div>
 
               <div class="tcg-title-row">
                 <h2 class="tcg-name" id="cardName">Mad-Scientist Cuso</h2>
-                <span class="tcg-boost" id="cardBoost">+20 SPOTS</span>
+                <span class="tcg-boost" id="cardBoost">+5 SPOTS</span>
               </div>
 
               <div class="tcg-art-frame">
                 <img class="tcg-art" id="cardImg" src="/assets/cuso/cards/idea.jpg" alt="Mad-Scientist Cuso" width="800" height="600" />
                 <div class="tcg-art-sheen" aria-hidden="true"></div>
-                <span class="tcg-art-tag" id="cardArtTag">1ST ED.</span>
+                <span class="tcg-art-tag" id="cardArtTag">STRATEGY</span>
               </div>
 
               <div class="tcg-ability">
@@ -157,17 +160,19 @@
           <button type="button" class="cmo-btn" id="downloadCardBtn">Download PNG</button>
         </div>
         <div class="flow-actions-sub">
-          <button type="button" class="skip-link" id="toggleDeckBtn" aria-expanded="false">See all 16 Series 01 Cusos</button>
+          <button type="button" class="skip-link" id="toggleDeckBtn" aria-expanded="false">See all 16 Cuso cards</button>
           <span class="flow-dot" aria-hidden="true">·</span>
           <button type="button" class="skip-link" id="skipXBtn">Skip for now</button>
         </div>
       </div>
 
-      <!-- Optional Series 01 Collector Index -->
-      <section class="deck-drawer" id="deckDrawer" hidden aria-label="Series 01 Cuso collection">
+      <p class="waitlist-reassure">You're all set. You don't need to do anything else, and we'll reach out by email as soon as your spot opens.</p>
+
+      <!-- Optional All 16 Cards Drawer -->
+      <section class="deck-drawer" id="deckDrawer" hidden aria-label="All 16 Cuso cards">
         <div class="deck-drawer__head">
-          <strong>Series 01 · 16 Collectible Cusos</strong>
-          <span id="deckHint">Your card is unlocked. Everyone gets 1 pull.</span>
+          <strong>All 16 Cuso cards</strong>
+          <span id="deckHint">Every waitlist signup gets one Cuso card.</span>
         </div>
         <div class="deck-grid" id="deckGrid"></div>
       </section>
@@ -178,8 +183,8 @@
     <!-- STEP 3: Copy Personal Invite Link -->
     <section class="stage-panel" id="stage3">
       <div class="step-counter" id="s3Meta">Step 3 of 3</div>
-      <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. Keep climbing.</h1>
-      <p class="s3-lead">Share your invite link with founder friends. Each person who joins gets <strong>+25 spots</strong> and bumps you up <strong>+25 spots</strong> too.</p>
+      <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. You're all set.</h1>
+      <p class="s3-lead">You don't need to do anything else. We'll reach out by email as soon as your spot opens. Want to move up faster? Share your invite link and both you and your friend jump <strong>+25 spots</strong>.</p>
       <div class="s3-invite-tray">
         <div class="s3-invite-inner">
           <div class="s3-mini-card" id="s3MiniCard" hidden>
@@ -189,7 +194,7 @@
                 <strong id="s3CardName">Mad-Scientist Cuso</strong>
                 <span class="s3-mini-card__rarity" id="s3CardRarity">RARE</span>
               </div>
-              <span class="s3-mini-card__meta" id="s3CardMeta">PWR 339 · +20 spots locked</span>
+              <span class="s3-mini-card__meta" id="s3CardMeta">PWR 339 · +5 spots unlocked</span>
             </div>
             <button type="button" class="cmo-btn s3-mini-card__btn" id="viewCardAgainBtn">View card</button>
           </div>
@@ -201,7 +206,7 @@
           </div>
           <div class="s3-foot-meta">
             <span><strong id="s3RefCount">0 friends joined</strong> (+25 spots each)</span>
-            <span id="s3TotalBoost">+20 total spots climbed</span>
+            <span id="s3TotalBoost">+5 total spots climbed</span>
           </div>
         </div>
       </div>
