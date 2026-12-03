@@ -71,6 +71,7 @@ function renderForm({
           start,
           end,
           connectionId: null,
+          visibility: "BUSY",
           guests,
           location: "",
           description: "",
