@@ -4,7 +4,7 @@ import {
   X402_MAX_TIMEOUT_SECONDS,
   X402_SUPPORTED_SCHEMES,
 } from "@sokosumi/masumi/schemas";
-import { type Address, type Hex, verifyTypedData } from "viem";
+import type { Address, Hex } from "viem";
 import {
   parseSignedX402Authorization,
   parseX402BaseUnits,
@@ -105,6 +105,7 @@ async function hasValidEip3009Signature(
   }
 
   try {
+    const { verifyTypedData } = await import("viem");
     return await verifyTypedData({
       address: charged.evmWalletAddress as Address,
       domain: {

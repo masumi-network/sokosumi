@@ -1,4 +1,3 @@
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { CORE_API_ERROR_KINDS, OAUTH_SCOPE_CMO_MCP } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -14,8 +13,6 @@ import {
   cmoMcpResourceMetadataUrl,
   resolveCmoMcpHostHeader,
 } from "@/lib/cmo-mcp/resource.js";
-import { createCmoMcpServer } from "@/lib/cmo-mcp/server.js";
-import { getCmoMcpSkillCatalog } from "@/lib/cmo-mcp/skills.js";
 
 /**
  * Dedicated CMO.xyz (Cuso) MCP server (`/mcp/cmo` and `https://mcp.cmo.xyz`,
@@ -179,6 +176,15 @@ app.post("/", async (c) => {
     hostHeader,
   };
 
+  const [
+    { createMcpHandler },
+    { createCmoMcpServer },
+    { getCmoMcpSkillCatalog },
+  ] = await Promise.all([
+    import("@modelcontextprotocol/server"),
+    import("@/lib/cmo-mcp/server.js"),
+    import("@/lib/cmo-mcp/skills.js"),
+  ]);
   const skillCatalog = await getCmoMcpSkillCatalog();
 
   // Default responseMode ("auto") returns JSON for normal calls and upgrades

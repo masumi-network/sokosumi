@@ -1,8 +1,3 @@
-import {
-  ComposioError,
-  ComposioToolkitNotFoundError,
-  ComposioToolNotFoundError,
-} from "@composio/core";
 import { z } from "@hono/zod-openapi";
 import type { Context, Next } from "hono";
 import { getEnv } from "@/config/env";
@@ -154,7 +149,18 @@ export function mapControlPlaneError(error: unknown): never {
   throw error;
 }
 
-export function mapIntegrationError(error: unknown): never {
+export async function mapIntegrationError(error: unknown): Promise<never> {
+  if (error instanceof SokoBotIntegrationError) {
+    if (error.kind === "NOT_CONFIGURED" || error.kind === "NOT_FOUND")
+      throw notFound(error.message);
+    if (error.kind === "UNKNOWN_PROVIDER") throw notFound(error.message);
+    throw unprocessableEntity(error.message);
+  }
+  const {
+    ComposioError,
+    ComposioToolkitNotFoundError,
+    ComposioToolNotFoundError,
+  } = await import("@composio/core");
   if (
     error instanceof ComposioToolNotFoundError ||
     error instanceof ComposioToolkitNotFoundError
@@ -163,12 +169,6 @@ export function mapIntegrationError(error: unknown): never {
   }
   if (error instanceof ComposioError) {
     throw unprocessableEntity(`Composio: ${error.message}`);
-  }
-  if (error instanceof SokoBotIntegrationError) {
-    if (error.kind === "NOT_CONFIGURED" || error.kind === "NOT_FOUND")
-      throw notFound(error.message);
-    if (error.kind === "UNKNOWN_PROVIDER") throw notFound(error.message);
-    throw unprocessableEntity(error.message);
   }
   throw error;
 }

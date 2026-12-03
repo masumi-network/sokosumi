@@ -17,7 +17,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "rm -rf dist && tsup",
-    "vercel-build": "pnpm --filter @sokosumi/database prisma:generate && pnpm run build && node scripts/check-bundle-includes.mjs && tsx scripts/check-network-layout.mts && pnpm --filter @sokosumi/database prisma:migrate:deploy",
+    "vercel-build": "pnpm --filter @sokosumi/database prisma:generate && CORE_BUILD_TARGET=api pnpm run build && node scripts/check-bundle-includes.mjs && tsx scripts/check-network-layout.mts && pnpm --filter @sokosumi/database prisma:migrate:deploy",
+    "vercel-build:sync": "pnpm --filter @sokosumi/database prisma:generate && rm -rf dist-sync && CORE_BUILD_TARGET=sync tsup && node scripts/check-bundle-includes.mjs sync",
     "start": "node dist/index.js",
     "format": "biome format --write .",
     "format:check": "biome format .",

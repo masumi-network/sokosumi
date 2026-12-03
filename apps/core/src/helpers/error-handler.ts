@@ -15,10 +15,35 @@ import {
   type ErrorResponse,
   getErrorName,
   type HTTPExceptionMetadata,
+  serviceUnavailable,
   shouldReportHttpException,
 } from "./error.js";
 
 const RESERVED_ERROR_BODY_KEYS = new Set(["error", "message", "meta", "kind"]);
+const POOL_CHECKOUT_TIMEOUT = "database_pool_checkout_timeout";
+const PG_CHECKOUT_TIMEOUT_MESSAGES = [
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+];
+
+function isPoolCheckoutTimeout(error: Error): boolean {
+  if (
+    PG_CHECKOUT_TIMEOUT_MESSAGES.includes(error.message) ||
+    (error.cause instanceof Error &&
+      PG_CHECKOUT_TIMEOUT_MESSAGES.includes(error.cause.message))
+  ) {
+    return true;
+  }
+
+  return (
+    (error.name === "PrismaClientKnownRequestError" ||
+      error.name === "PrismaClientUnknownRequestError") &&
+    (("code" in error && error.code === "P2024") ||
+      PG_CHECKOUT_TIMEOUT_MESSAGES.some((message) =>
+        error.message.trimEnd().endsWith(`\n${message}`),
+      ))
+  );
+}
 
 function shouldMarkWideEventError(error: Error): boolean {
   if (error instanceof HTTPException) {
@@ -137,6 +162,20 @@ function recordRequestFailure(error: Error): void {
  * Logs parsing errors for debugging
  */
 export const errorHandler: ErrorHandler = (error, c) => {
+  if (isPoolCheckoutTimeout(error)) {
+    const message = "Database is temporarily unavailable";
+    // A wrapped Prisma error can include the failed query's arguments.
+    Sentry.captureException(new Error(message), {
+      level: "warning",
+      fingerprint: [POOL_CHECKOUT_TIMEOUT],
+      tags: { error_type: POOL_CHECKOUT_TIMEOUT },
+    });
+    error = serviceUnavailable(message, {
+      kind: POOL_CHECKOUT_TIMEOUT,
+      retryAfterSeconds: 5,
+      reportToSentry: false,
+    });
+  }
   const budgetFailure = error instanceof AiGatewayBudgetError;
   if (!budgetFailure && shouldMarkWideEventError(error)) {
     recordRequestFailure(error);

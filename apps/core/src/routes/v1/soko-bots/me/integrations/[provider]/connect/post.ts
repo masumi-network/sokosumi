@@ -51,7 +51,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
       return ok(c, connectSokoBotIntegrationResponseSchema.parse(result));
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

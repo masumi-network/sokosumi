@@ -57,19 +57,21 @@ const SPECIFIERS = [
   "pdfjs-dist/legacy/build/pdf.worker.mjs",
 ];
 
+const sync = process.argv[2] === "sync";
+
 /**
  * Build outputs the same glob has to carry, checked by path rather than
  * by resolution because they are emitted by tsup, not installed.
  */
 const BUILD_OUTPUTS = [
   {
-    file: "dist/soko-bot-runner.mjs",
+    file: `${sync ? "dist-sync" : "dist"}/soko-bot-runner.mjs`,
     why: "Soko Bot turns run in a sandbox from this file",
   },
 ];
 
 /** The function key whose `includeFiles` has to cover the parser. */
-const FUNCTION_KEY = "dist/index.js";
+const FUNCTION_KEY = sync ? "api/sync.mjs" : "dist/index.js";
 
 /**
  * The glob `vercel.json` actually declares, and what it matches.

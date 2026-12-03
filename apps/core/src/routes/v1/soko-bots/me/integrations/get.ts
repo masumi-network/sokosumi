@@ -34,7 +34,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
       return ok(c, sokoBotIntegrationsSchema.parse(result));
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

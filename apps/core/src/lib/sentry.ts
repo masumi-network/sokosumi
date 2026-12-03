@@ -1,17 +1,17 @@
 import * as Sentry from "@sentry/node";
-import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import { getEnv } from "../config/env.js";
 import { PREPROD_MASUMI_WARNING } from "../config/masumi.js";
 import { getEnvSecrets, redactDeep } from "./secret-redaction.js";
 
 let reportedMissingPreprodMasumi = false;
 
-export function initSentry() {
+export async function initSentry() {
   const env = getEnv();
 
   if (!env.SENTRY_DSN) {
     return;
   }
+  const { nodeProfilingIntegration } = await import("@sentry/profiling-node");
   const composioAccountPath = new URL(
     "/api/v3.1/connected_accounts/",
     env.COMPOSIO_API_BASE_URL ?? "https://backend.composio.dev",

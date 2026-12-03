@@ -12,55 +12,57 @@ import { SokoBotIntegrationError } from "@/services/composio-integration-tools.s
 
 import { mapIntegrationError, mapTurn } from "./helpers";
 
-function thrownStatus(error: unknown): number {
+async function thrownStatus(error: unknown): Promise<number> {
   try {
-    mapIntegrationError(error);
+    return await mapIntegrationError(error);
   } catch (mapped) {
     if (mapped instanceof HTTPException) return mapped.status;
     throw mapped;
   }
 }
 
-describe("mapIntegrationError", () => {
-  it("maps ComposioToolNotFoundError to 404", () => {
-    expect(thrownStatus(new ComposioToolNotFoundError("missing tool"))).toBe(
-      404,
-    );
-  });
-
-  it("maps ComposioToolkitNotFoundError to 404", () => {
+describe("mapIntegrationError", async () => {
+  it("maps ComposioToolNotFoundError to 404", async () => {
     expect(
-      thrownStatus(new ComposioToolkitNotFoundError("missing toolkit")),
+      await thrownStatus(new ComposioToolNotFoundError("missing tool")),
     ).toBe(404);
   });
 
-  it("maps ComposioToolFetchError (401/5xx) to 422, not 404", () => {
+  it("maps ComposioToolkitNotFoundError to 404", async () => {
+    expect(
+      await thrownStatus(new ComposioToolkitNotFoundError("missing toolkit")),
+    ).toBe(404);
+  });
+
+  it("maps ComposioToolFetchError (401/5xx) to 422, not 404", async () => {
     const error = new ComposioToolFetchError("Unable to retrieve tool", {
       cause: { status: 401 },
     });
-    expect(thrownStatus(error)).toBe(422);
+    expect(await thrownStatus(error)).toBe(422);
   });
 
-  it("maps ComposioToolkitFetchError (401/5xx) to 422, not 404", () => {
+  it("maps ComposioToolkitFetchError (401/5xx) to 422, not 404", async () => {
     const error = new ComposioToolkitFetchError("Unable to retrieve toolkit", {
       cause: { status: 503 },
     });
-    expect(thrownStatus(error)).toBe(422);
+    expect(await thrownStatus(error)).toBe(422);
   });
 
-  it("maps a generic ComposioError to 422", () => {
-    expect(thrownStatus(new ComposioError("other failure"))).toBe(422);
+  it("maps a generic ComposioError to 422", async () => {
+    expect(await thrownStatus(new ComposioError("other failure"))).toBe(422);
   });
 
-  it("maps wrapped upstream integration errors to 422", () => {
+  it("maps wrapped upstream integration errors to 422", async () => {
     expect(
-      thrownStatus(new SokoBotIntegrationError("Composio (list tools): 401")),
+      await thrownStatus(
+        new SokoBotIntegrationError("Composio (list tools): 401"),
+      ),
     ).toBe(422);
   });
 
-  it("maps wrapped not-found integration errors to 404", () => {
+  it("maps wrapped not-found integration errors to 404", async () => {
     expect(
-      thrownStatus(
+      await thrownStatus(
         new SokoBotIntegrationError(
           "Composio (list tools): missing",
           "NOT_FOUND",
