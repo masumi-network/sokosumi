@@ -16,6 +16,7 @@ import {
   PenLine,
   Receipt,
   Store,
+  Ticket,
   TrendingUp,
   Users,
   WalletCards,
@@ -157,6 +158,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "cmoSpend",
     href: "/admin/cmo-spend",
     Icon: Receipt,
+    group: "operations",
+  },
+  {
+    key: "cmoWaitlist",
+    href: "/admin/cmo-waitlist",
+    Icon: Ticket,
     group: "operations",
   },
   {

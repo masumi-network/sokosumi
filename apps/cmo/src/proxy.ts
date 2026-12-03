@@ -1,4 +1,4 @@
-import { listCmoCusos } from "@sokosumi/core-client";
+import { listCmoCusos, redeemCmoVipInvite } from "@sokosumi/core-client";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
@@ -7,6 +7,7 @@ import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
+import { parseVipToken, VIP_INVITE_COOKIE } from "./lib/vip-invite";
 
 /**
  * Renews Sokosumi access before a page renders. When renewal changes the
@@ -46,6 +47,27 @@ export async function proxy(request: NextRequest) {
     const response = NextResponse.next();
     if (signedIn && request.cookies.has(SIGNED_OUT_COOKIE)) {
       response.cookies.delete(SIGNED_OUT_COOKIE);
+    }
+    const vipToken = parseVipToken(
+      request.cookies.get(VIP_INVITE_COOKIE)?.value,
+    );
+    if (signedIn && request.cookies.has(VIP_INVITE_COOKIE)) {
+      if (!vipToken) {
+        response.cookies.delete(VIP_INVITE_COOKIE);
+      } else {
+        const redeemed = await asSignedInPersonInPage(request.headers)
+          .then((person) =>
+            redeemCmoVipInvite({ ...person, body: { token: vipToken } }),
+          )
+          .catch(() => undefined);
+        const status = redeemed?.response?.status;
+        if (
+          status !== undefined &&
+          (status < 500 || status === 404 || status === 409)
+        ) {
+          response.cookies.delete(VIP_INVITE_COOKIE);
+        }
+      }
     }
     // An address that names a Cuso's Project (the picker, a shared link, a
     // provider callback) opens him; this device opens him next time too.

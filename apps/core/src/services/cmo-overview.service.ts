@@ -218,6 +218,8 @@ export interface CmoOverview {
     viewerCanManage: boolean;
     /** This person is a tester who may continue without a subscription now. */
     maySkipSubscription: boolean;
+    /** This person has a VIP invite granting their first monthly plan free. */
+    vipFreeMonth?: boolean | undefined;
   };
   /** Real post counts by status from Project Social; no invented metrics. */
   posts: Record<string, number>;
@@ -370,28 +372,36 @@ export async function getCmoOverview(
   // Up next is what is carried out: the approved version's calendar.
   const running = approved ? planOf(approved) : strategy;
   const web = getWebAppBaseUrl().replace(/\/+$/, "");
-  const [credits, viewerCanApprove, billing, maySkipSubscription] =
-    await Promise.all([
-      buildCreditsPayload({
-        userId,
+  const [
+    credits,
+    viewerCanApprove,
+    billing,
+    maySkipSubscription,
+    vipFreeMonthEligible,
+  ] = await Promise.all([
+    buildCreditsPayload({
+      userId,
+      organizationId: payer.organizationId,
+      referenceId: payer.referenceId,
+      projectId: cuso.projectId,
+      scope: createNetworkScope("mainnet"),
+    }),
+    mayApproveMarketingStrategy(
+      userId,
+      {
+        id: cuso.workspaceId,
+        userId: null,
         organizationId: payer.organizationId,
-        referenceId: payer.referenceId,
-        projectId: cuso.projectId,
-        scope: createNetworkScope("mainnet"),
-      }),
-      mayApproveMarketingStrategy(
-        userId,
-        {
-          id: cuso.workspaceId,
-          userId: null,
-          organizationId: payer.organizationId,
-        },
-        prisma,
-        cuso.projectId,
-      ),
-      readCmoBilling(cuso.projectId),
-      maySkipCmoSubscription(userId, cuso.projectId),
-    ]);
+      },
+      prisma,
+      cuso.projectId,
+    ),
+    readCmoBilling(cuso.projectId),
+    maySkipCmoSubscription(userId, cuso.projectId),
+    import("@/helpers/cmo-waitlist").then(({ hasCmoVipFreeMonthEligibility }) =>
+      hasCmoVipFreeMonthEligibility(userId),
+    ),
+  ]);
   const subscribed = await isCmoSubscribed(cuso);
   const updates = await listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN);
   const [drafts, attachments] = await Promise.all([
@@ -564,6 +574,9 @@ export async function getCmoOverview(
       // Owners and admins, as for approving the strategy (ADR 0061).
       viewerCanManage: viewerCanApprove,
       maySkipSubscription,
+      ...(vipFreeMonthEligible && !billing.status && !billing.hasTesterCredits
+        ? { vipFreeMonth: true }
+        : {}),
     },
     posts: Object.fromEntries(
       postGroups.map((group) => [group.status, group._count._all]),

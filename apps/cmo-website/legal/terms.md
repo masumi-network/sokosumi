@@ -42,7 +42,7 @@ Cuso is AI. His text, images, voices and presenters can be generated or altered 
 
 You are responsible for reviewing the content and claims used for your business, including what you authorize Cuso to publish automatically. Check facts, rights, regulated claims, disclosures and platform rules. A review feature does not replace that responsibility. CMO does not provide legal, medical, financial or other professional advice.
 
-Keep required AI labels, provenance information and advertising disclosures. CMO uses AI labels in supported TikTok and Facebook publishing flows; other disclosures can still be required. Do not present fabricated testimonials, synthetic people or cloned voices as genuine endorsements. Obtain the necessary consent and rights before using a person's likeness, image or voice.
+Keep required AI labels, provenance information and advertising disclosures. CMO uses AI labels in supported TikTok and Facebook publishing flows; other disclosures can still be required. Do not present fabricated testimonials, synthetic people or cloned voices as genuine endorsements. Obtain the necessary consent and rights before using a person's likeness, image or voice. See our [EU AI Act Notice](/ai-act) for transparency, risk-boundary and human-oversight details under Regulation (EU) 2024/1689.
 
 ## Your content and our rights
 
