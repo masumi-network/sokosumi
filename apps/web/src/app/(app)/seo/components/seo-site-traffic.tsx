@@ -71,7 +71,8 @@ export function SeoSiteTrafficReportView({
               </p>
             </div>
             {totals || report.daily?.length ? (
-              <dl className="flex gap-6">
+              // A small gap on a phone keeps both totals inside a 320 px screen; they wrap below that.
+              <dl className="flex flex-wrap gap-3 sm:gap-6">
                 {metrics.map((key) => (
                   <div
                     key={key}
