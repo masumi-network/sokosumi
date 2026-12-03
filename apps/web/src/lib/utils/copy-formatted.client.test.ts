@@ -20,19 +20,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("leaves a Document's front matter out of the formatted copy", async () => {
+it("copies the Markdown as given, with rendered HTML beside it", async () => {
   const clipboard = stubClipboard(true);
-  const markdown = "---\ntitle: Plan\n---\n\n# Plan\n\nShip it.\n";
+  const markdown = "---\ntitle: Plan\n---\n\n# Plan\n";
 
   expect(await copyFormatted(markdown)).toBe(true);
 
   const [item] = clipboard.write.mock.calls[0][0] as FakeClipboardItem[];
-  const html = await (await item.items["text/html"]).text();
-  expect(html).toContain("<h1>Plan</h1>");
-  expect(html).not.toContain("title: Plan");
-  expect(await (await item.items["text/plain"]).text()).toBe(
-    "# Plan\n\nShip it.\n",
+  expect(await (await item.items["text/html"]).text()).toContain(
+    "<h1>Plan</h1>",
   );
+  expect(await (await item.items["text/plain"]).text()).toBe(markdown);
 });
 
 it("copies plain text and resolves false where the browser cannot copy formatting", async () => {

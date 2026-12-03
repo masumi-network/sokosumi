@@ -46,6 +46,7 @@ import { copyFormatted } from "@/lib/utils/copy-formatted.client";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
+import { documentBody } from "./document-body";
 import type { DocumentEditorHandle } from "./document-editor";
 import { documentOutline } from "./document-outline";
 
@@ -386,7 +387,7 @@ export function DocumentPage(props: Props) {
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() =>
-                  copyFormatted(getText()).then(
+                  copyFormatted(documentBody(getText())).then(
                     (formatted) =>
                       toast.success(
                         t(formatted ? "copiedFormatted" : "copied"),

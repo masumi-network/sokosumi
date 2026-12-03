@@ -31,7 +31,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function copyWithFormatting() {
+async function copyWithFormatting(initialText = TEXT) {
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <DocumentPage
@@ -39,7 +39,7 @@ async function copyWithFormatting() {
         organizationId={null}
         name="Plan.md"
         pathname="Plan.md"
-        initialText={TEXT}
+        initialText={initialText}
         initialEtag="1"
         readOnly
       />
@@ -58,6 +58,14 @@ it("copies the Document with its formatting from the More menu", async () => {
 
   expect(m.copyFormatted).toHaveBeenCalledWith(TEXT);
   expect(m.success).toHaveBeenCalledWith("Copied with formatting");
+});
+
+it("leaves the Document's front matter out of the copy", async () => {
+  m.copyFormatted.mockResolvedValue(true);
+
+  await copyWithFormatting(`---\nowner: Mara\n---\n\n${TEXT}`);
+
+  expect(m.copyFormatted).toHaveBeenCalledWith(TEXT);
 });
 
 it("says Copied where the browser can copy plain text only", async () => {
