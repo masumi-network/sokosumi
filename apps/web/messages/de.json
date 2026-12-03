@@ -13589,6 +13589,7 @@
         "documentsTitle": "Erwähnt in",
         "documentsEmpty": "Noch kein Dokument erwähnt {name}. Tippe @ in einem Dokument, um den Kontakt zu markieren.",
         "documentsFailed": "Dokumente konnten nicht geladen werden. Schließe den Kontakt und öffne ihn erneut.",
+        "documentsLag": "Eine neue Erwähnung erscheint hier etwa eine Minute nach dem Speichern des Dokuments.",
         "activity": {
           "CREATED": "{who} hat diesen Kontakt hinzugefügt",
           "UPDATED": "{who} hat {fields} geändert",

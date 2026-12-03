@@ -14,16 +14,21 @@ import {
   Compartment,
   EditorSelection,
   type EditorState,
+  Prec,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import {
+  EditorView,
+  keymap,
+  placeholder,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import type { Contact } from "@sokosumi/core-client";
-import { useQuery } from "@tanstack/react-query";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import { useDocumentMentionAria } from "@/hooks/effects/use-document-mention-aria";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
-import { contactsService } from "@/lib/services/contacts.client";
 import { AccessoryBar } from "./accessory-bar";
 import {
   documentTheme,
@@ -32,10 +37,15 @@ import {
   sourceTheme,
   tableBlocks,
 } from "./live-preview";
-import { contactMention, mentionMenuPosition, mentionQuery } from "./mention";
+import { contactMention } from "./mention";
 import { MentionMenu } from "./mention-menu";
 import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
+import {
+  type MentionCaret,
+  type MentionKey,
+  useDocumentMention,
+} from "./use-document-mention";
 
 /** Above this the file opens as Source, where nothing is decorated. */
 export const LARGE_FILE_CHARS = 400_000;
@@ -72,9 +82,6 @@ export interface DocumentEditorHandle {
   setText(text: string): void;
   focus(): void;
 }
-
-/** How many Contacts the @ menu offers at once. */
-const MENTION_LIMIT = 6;
 
 interface Props {
   text: string;
@@ -165,30 +172,11 @@ export default function DocumentEditor(props: Props) {
   } | null>(null);
   const slashRef = useRef(slash);
   slashRef.current = slash;
-  const [mention, setMention] = useState<{
-    position: ReturnType<typeof mentionMenuPosition>;
-    from: number;
-    query: string;
-  } | null>(null);
-  const mentionRef = useLatestRef(mention);
-  /** Where an @ menu was closed with Escape, so typing on does not reopen it. */
-  const dismissedMention = useRef<number | null>(null);
-  const contacts = useQuery({
-    queryKey: ["document-mention", props.organizationId, mention?.query ?? ""],
-    queryFn: async () =>
-      (
-        await contactsService.list(
-          mention?.query
-            ? { search: mention.query, limit: MENTION_LIMIT }
-            : { limit: MENTION_LIMIT },
-        )
-      ).contacts,
-    enabled: mention !== null,
-    staleTime: 30_000,
-    placeholderData: (previous) => previous,
+  const mention = useDocumentMention({
+    organizationId: props.organizationId,
+    onPick: (contact, from) => insertMention(viewRef.current, contact, from),
   });
-  const mentionList = mention ? (contacts.data ?? []) : [];
-  const mentionListRef = useLatestRef(mentionList);
+  const mentionRef = useLatestRef(mention);
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
   indexRef.current = index;
@@ -259,26 +247,6 @@ export default function DocumentEditor(props: Props) {
     v.focus();
   }
 
-  function pickContact(contact: Contact) {
-    const v = viewRef.current;
-    const m = mentionRef.current;
-    if (!v || !m) return;
-    const insert = contactMention(contact);
-    v.dispatch({
-      changes: { from: m.from, to: v.state.selection.main.head, insert },
-      selection: { anchor: m.from + insert.length },
-    });
-    setMention(null);
-    v.focus();
-  }
-
-  /** Items in whichever menu is open, or 0 when none is. */
-  function menuSize() {
-    if (slashRef.current) return items(slashRef.current.query).length;
-    if (mentionRef.current) return mentionListRef.current.length;
-    return 0;
-  }
-
   const viewHandle = useDocumentEditorView<EditorView>(
     host,
     (parent) => {
@@ -297,21 +265,24 @@ export default function DocumentEditor(props: Props) {
           p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
         ),
         documentTheme,
+        mentionKeymap((key) => mentionRef.current.key(key)),
         keymap.of([
           {
             key: "ArrowDown",
             run: () => {
-              const n = menuSize();
-              if (n === 0) return false;
-              setIndex((i) => (i + 1) % n);
+              if (!slashRef.current) return false;
+              setIndex(
+                (i) =>
+                  (i + 1) % Math.max(1, items(slashRef.current!.query).length),
+              );
               return true;
             },
           },
           {
             key: "ArrowUp",
             run: () => {
-              const n = menuSize();
-              if (n === 0) return false;
+              if (!slashRef.current) return false;
+              const n = Math.max(1, items(slashRef.current.query).length);
               setIndex((i) => (i + n - 1) % n);
               return true;
             },
@@ -321,27 +292,14 @@ export default function DocumentEditor(props: Props) {
             run: () => {
               const s = slashRef.current;
               const hit = s && items(s.query)[indexRef.current];
-              if (hit) {
-                apply(hit);
-                return true;
-              }
-              const list = mentionListRef.current;
-              const contact =
-                mentionRef.current &&
-                list[Math.min(indexRef.current, list.length - 1)];
-              if (!contact) return false;
-              pickContact(contact);
+              if (!hit) return false;
+              apply(hit);
               return true;
             },
           },
           {
             key: "Escape",
             run: () => {
-              if (mentionRef.current) {
-                dismissedMention.current = mentionRef.current.from;
-                setMention(null);
-                return true;
-              }
               if (!slashRef.current) return false;
               setSlash(null);
               return true;
@@ -400,29 +358,7 @@ export default function DocumentEditor(props: Props) {
                 setIndex(0);
             }
           } else setSlash(null);
-          const at =
-            sel.empty && !m
-              ? mentionQuery(u.state.sliceDoc(line.from, sel.head))
-              : null;
-          const atFrom = at ? line.from + at.offset : null;
-          if (atFrom !== null && at && atFrom !== dismissedMention.current) {
-            const c = u.view.coordsAtPos(sel.head);
-            if (c) {
-              const win = u.view.dom.ownerDocument.defaultView;
-              setMention({
-                position: mentionMenuPosition(c, {
-                  width: win?.innerWidth ?? 0,
-                  height: win?.innerHeight ?? 0,
-                }),
-                from: atFrom,
-                query: at.query,
-              });
-              if (mentionRef.current?.query !== at.query) setIndex(0);
-            }
-          } else {
-            setMention(null);
-            if (atFrom === null) dismissedMention.current = null;
-          }
+          mentionRef.current.sync(mentionCaret(u, Boolean(m)));
           if (!sel.empty && sel.to - sel.from < 2000) {
             const c = u.view.coordsAtPos(sel.from);
             setBar(c ? { x: c.left, y: c.top } : null);
@@ -496,6 +432,7 @@ export default function DocumentEditor(props: Props) {
     props.source ? "source" : "document",
   );
   viewRef.current = viewHandle.current;
+  useDocumentMentionAria(viewHandle, mention);
 
   const list = slash ? items(slash.query) : [];
   return (
@@ -525,16 +462,16 @@ export default function DocumentEditor(props: Props) {
         onLink={() => viewRef.current && link(viewRef.current)}
         onIndent={() => viewRef.current && indentMore(viewRef.current)}
       />
-      {mention && mentionList.length > 0 && (
-        <MentionMenu
-          position={mention.position}
-          contacts={mentionList}
-          index={Math.min(index, mentionList.length - 1)}
-          labels={props.labels}
-          onPick={pickContact}
-        />
-      )}
-      {bar && viewRef.current && !slash && !mention && (
+      <MentionMenu
+        position={mention.menuPosition}
+        listId={mention.listId}
+        optionId={mention.optionId}
+        contacts={mention.contacts}
+        index={mention.active}
+        labels={props.labels}
+        onPick={mention.pick}
+      />
+      {bar && viewRef.current && !slash && (
         <SelectionToolbar
           x={bar.x}
           y={bar.y}
@@ -549,6 +486,47 @@ export default function DocumentEditor(props: Props) {
       )}
     </div>
   );
+}
+
+/** The @ menu's keys, ahead of the slash menu and the editor's own. */
+function mentionKeymap(key: (pressed: MentionKey) => boolean) {
+  return Prec.high(
+    keymap.of([
+      { key: "ArrowDown", run: () => key("down") },
+      { key: "ArrowUp", run: () => key("up") },
+      { key: "Enter", run: () => key("enter") },
+      { key: "Escape", run: () => key("escape") },
+    ]),
+  );
+}
+
+/** The caret as the @ menu needs it; `slashOpen` keeps the menus apart. */
+function mentionCaret(u: ViewUpdate, slashOpen: boolean): MentionCaret {
+  const sel = u.state.selection.main;
+  const line = u.state.doc.lineAt(sel.head);
+  const win = u.view.dom.ownerDocument.defaultView;
+  return {
+    before: u.state.sliceDoc(line.from, sel.head),
+    lineFrom: line.from,
+    blocked: !sel.empty || slashOpen,
+    coords: u.view.coordsAtPos(sel.head),
+    viewport: { width: win?.innerWidth ?? 0, height: win?.innerHeight ?? 0 },
+  };
+}
+
+/** Replaces the `@query` from `from` to the caret with the contact's mention. */
+function insertMention(
+  view: EditorView | null,
+  contact: Pick<Contact, "id" | "name">,
+  from: number,
+) {
+  if (!view) return;
+  const insert = contactMention(contact);
+  view.dispatch({
+    changes: { from, to: view.state.selection.main.head, insert },
+    selection: { anchor: from + insert.length },
+  });
+  view.focus();
 }
 
 function insertAt(view: EditorView, text: string) {

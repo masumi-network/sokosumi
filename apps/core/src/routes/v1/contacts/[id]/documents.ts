@@ -21,7 +21,7 @@ const route = withCoworkerContextHeaderParameters(
     path: "/{id}/documents",
     tags: ["Contacts"],
     description: [
-      `Documents in Files that tag this contact with an @ mention (a link to \`/contacts?contact={id}\`), newest edit first, at most ${CONTACT_DOCUMENTS_LIMIT}.`,
+      `Documents in Files that tag this contact with an @ mention (the link \`[@Name](/contacts?contact={id})\`; a bare URL does not count), newest edit first, at most ${CONTACT_DOCUMENTS_LIMIT}.`,
       "Lists only files the caller may open. A save shows here once Files has read it, usually within a minute.",
     ].join("\n"),
     request: { params: z.object({ id: z.uuid() }) },

@@ -13589,6 +13589,7 @@
         "documentsTitle": "Mencionado en",
         "documentsEmpty": "Ningún documento menciona a {name} todavía. Escribe @ en un documento para etiquetarlo.",
         "documentsFailed": "No se pudieron cargar los documentos. Cierra el contacto y vuelve a abrirlo.",
+        "documentsLag": "Una nueva mención aparece aquí aproximadamente un minuto después de guardar el documento.",
         "activity": {
           "CREATED": "{who} añadió este contacto",
           "UPDATED": "{who} cambió {fields}",

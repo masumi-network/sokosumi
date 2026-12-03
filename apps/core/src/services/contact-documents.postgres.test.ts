@@ -138,6 +138,16 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
       displayName: "Other person.md",
       text: `Met [@Grace](${contactMentionHref(otherContactId)}).`,
     });
+    // A name with brackets, escaped the way the editor writes it.
+    const board = await seedFile({
+      displayName: "Board.md",
+      text: `Ask [@Ada \\[CEO\\]](${contactMentionHref(contactId)}) first.`,
+    });
+    // The bare URL, or a link without @, is not a mention.
+    await seedFile({
+      displayName: "Pasted link.md",
+      text: `See ${contactMentionHref(contactId)} and [Ada](${contactMentionHref(contactId)}).`,
+    });
     await seedFile({ displayName: "Spreadsheet.csv", text: mention });
     await seedFile({
       displayName: "Old version.md",
@@ -155,8 +165,8 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
       actor: actorFor(ownerId),
       contactId,
     });
-    expect(documents.map((document) => document.id)).toEqual([notes]);
-    expect(documents[0]?.name).toBe("Investor notes.md");
+    expect(documents.map((document) => document.id)).toEqual([board, notes]);
+    expect(documents[1]?.name).toBe("Investor notes.md");
   });
 
   it("answers 404 for a contact outside the workspace", async () => {

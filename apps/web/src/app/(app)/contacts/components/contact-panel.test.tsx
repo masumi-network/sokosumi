@@ -525,5 +525,6 @@ describe("ContactPanel documents", () => {
   it("says how to tag the contact when no Document mentions them", async () => {
     await renderPanel();
     expect(await screen.findByText("documentsEmpty")).toBeTruthy();
+    expect(screen.getByText("documentsLag")).toBeTruthy();
   });
 });

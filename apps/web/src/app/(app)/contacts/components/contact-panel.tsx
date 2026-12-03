@@ -1473,6 +1473,7 @@ function DocumentsSection({ contact }: { contact: ContactDetail }) {
           ))}
         </ul>
       )}
+      <p className="text-muted-foreground mt-3 text-xs">{t("documentsLag")}</p>
     </Section>
   );
 }

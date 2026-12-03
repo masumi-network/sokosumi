@@ -17,6 +17,16 @@ export function contactMentionHref(contactId: string): string {
   return `/contacts?contact=${contactId}`;
 }
 
+/**
+ * A whole @ mention of one contact, `[@Name](/contacts?contact=<id>)`, as a
+ * PostgreSQL regular expression. The name may hold escaped brackets
+ * (`contactMention` in the web editor escapes them). A bare URL in prose or
+ * a different link text is not a mention.
+ */
+export function contactMentionPattern(contactId: string): string {
+  return `\\[@(?:[^\\]\\\\\n]|\\\\.)*\\]\\(/contacts\\?contact=${contactId}\\)`;
+}
+
 export interface ContactDocument {
   id: string;
   name: string;
@@ -26,9 +36,10 @@ export interface ContactDocument {
 /**
  * Markdown and text files in Files that link to one contact.
  *
- * Matches the exact mention link in the indexed text of each file's current
- * version, so it follows saves once the indexer has read them. Chunks overlap
- * by more than the link's length, so a link is never split between two.
+ * Matches whole mention links (`contactMentionPattern`) in the indexed text
+ * of each file's current version, so it follows saves once the indexer has
+ * read them. `strpos` narrows the chunks first; chunks overlap by 240
+ * characters, more than a mention's length, so one is never split.
  * Only files the actor may open are read (`buildAuthorizedResourceSql`).
  */
 export async function listContactDocuments(input: {
@@ -60,6 +71,7 @@ export async function listContactDocuments(input: {
         WHERE fv."resourceId" = fr.id
           AND fv.revision = fr."contentRevision"
           AND strpos(fc.text, ${needle}) > 0
+          AND fc.text ~ ${contactMentionPattern(contact.id)}
       )
     ORDER BY fr."updatedAt" DESC, fr.id DESC
     LIMIT ${CONTACT_DOCUMENTS_LIMIT}

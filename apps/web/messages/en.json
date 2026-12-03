@@ -13589,6 +13589,7 @@
         "documentsTitle": "Mentioned in",
         "documentsEmpty": "No Documents mention {name} yet. Type @ in a Document to tag them.",
         "documentsFailed": "Documents could not load. Close and open the contact again.",
+        "documentsLag": "A new mention shows here about a minute after the Document saves.",
         "activity": {
           "CREATED": "{who} added this contact",
           "UPDATED": "{who} changed {fields}",
