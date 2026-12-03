@@ -61,7 +61,11 @@ import {
   seoScopeControls,
   useSeoDateFields,
 } from "./seo-scope-bar";
-import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
+import {
+  SEO_DISPATCH_PAUSED_ID,
+  seoCheckRunning,
+  seoRunAction,
+} from "./seo-setup-model";
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
@@ -212,8 +216,6 @@ function preloadOnControlIntent(event: { target: EventTarget }) {
 const SKELETON_DELAY_MS = 150;
 const SKELETON_ROWS = ["first", "second"] as const;
 
-/** The notice that says checks are off; the run of the checks card points to it. */
-const SEO_DISPATCH_PAUSED_ID = "seo-dispatch-paused";
 const SEO_TAB_ICONS: Record<SeoTab, LucideIcon> = {
   agent: Bot,
   actions: ListChecks,
