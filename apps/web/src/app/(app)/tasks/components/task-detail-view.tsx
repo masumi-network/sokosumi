@@ -10,7 +10,6 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Fragment, Suspense } from "react";
-import { taskBlockUrl } from "@/app/calendar/calendar-url";
 import { TaskContextSection } from "@/app/tasks/components/task-context-section";
 import { TaskDescription } from "@/app/tasks/components/task-description";
 import { TaskDetailActions } from "@/app/tasks/components/task-detail-actions";
@@ -611,9 +610,7 @@ async function TaskDetailActionsSlot({
             }
           : undefined
       }
-      blockTimeHref={
-        !forceReadOnly && session?.user.id ? taskBlockUrl(task.id) : undefined
-      }
+      blockTime={!forceReadOnly && Boolean(session?.user.id)}
       sendToChat={
         !forceReadOnly &&
         hasAssignedSeat &&

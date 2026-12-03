@@ -107,8 +107,8 @@ export interface TaskDetailActionsProps {
    * the link never grants access.
    */
   sendToChat?: { currentUserId: string };
-  /** "Block time": New event on the Calendar for this Task. Omitted where the viewer cannot plan it. */
-  blockTimeHref?: string;
+  /** "Block time": New event on the Calendar for this Task. False where the viewer cannot plan it. */
+  blockTime?: boolean;
   /** The Task's parent, when it is a sub-task. */
   parentTaskId?: string | null;
   /** The Task's parent chain, root first. */
@@ -143,7 +143,7 @@ export function useTaskDetailActions({
   hasAssignedSeat = false,
   taskBlueprint,
   sendToChat,
-  blockTimeHref,
+  blockTime = false,
 }: TaskDetailActionsProps) {
   const tDetailActions = useTranslations("App.Tasks.Detail.actions");
   const tNewTask = useTranslations("App.Tasks.NewTask");
@@ -306,7 +306,7 @@ export function useTaskDetailActions({
     canRepeat ||
     canDuplicate ||
     sendToChat !== undefined ||
-    blockTimeHref !== undefined ||
+    blockTime ||
     statusActions.length > 0 ||
     canEdit ||
     canManageRelations ||
