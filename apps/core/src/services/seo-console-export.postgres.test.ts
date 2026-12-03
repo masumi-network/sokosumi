@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import prisma from "@/lib/db/prisma";
 import { GSC_INSPECT_TOOL } from "@/lib/seo/native-gsc-inspection";
 import { GSC_PROPERTIES_TOOL } from "@/lib/seo/native-statistics";
@@ -98,6 +106,9 @@ describe.skipIf(!enabled)("private Search Console export history", () => {
       entityId: account.entityId!,
       connectionRevision: `native:${account.id}:${account.revision}`,
     });
+  });
+
+  beforeEach(() => {
     vi.spyOn(composio, "listIntegrationTools").mockResolvedValue(
       searchConsoleToolDescriptors(),
     );

@@ -146,6 +146,8 @@ import {
   withoutUnaskedAds,
 } from "./cmo-strategy.service";
 
+const detectSiteLanguageMock = vi.hoisted(() => vi.fn());
+
 beforeEach(resetCmoServiceMocks);
 
 const HIRE = {
@@ -165,8 +167,12 @@ vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/site-platform", () => ({
-  detectSiteLanguage: vi.fn().mockResolvedValue("German"),
+  detectSiteLanguage: detectSiteLanguageMock,
 }));
+
+beforeEach(() => {
+  detectSiteLanguageMock.mockResolvedValue("German");
+});
 
 describe("requestCmoStrategy", () => {
   const brandBrain = {

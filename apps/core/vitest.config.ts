@@ -207,6 +207,8 @@ export default defineConfig({
     },
   },
   test: {
+    mockReset: true,
+    restoreMocks: true,
     environment: "node",
     exclude: [
       ...configDefaults.exclude,
@@ -224,7 +226,12 @@ export default defineConfig({
         ? ["src/test/postgres-worker-databases.ts"]
         : [],
     // The log prints the seed; `--sequence.seed=<seed>` replays the order.
-    sequence: { shuffle: { files: shuffleFiles, tests: false } },
+    sequence: {
+      shuffle: {
+        files: shuffleFiles,
+        tests: process.env.VITEST_SHUFFLE_TESTS === "true",
+      },
+    },
     /** Same cap as web, for the same reason — see `apps/web/vitest.config.mts`. */
     maxWorkers: process.env.CI ? undefined : "50%",
     projects: [

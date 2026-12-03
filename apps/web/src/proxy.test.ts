@@ -419,22 +419,38 @@ describe("proxy", () => {
     expect(getSessionCookieMock).toHaveBeenCalledTimes(1);
   });
 
-  it("edge-redirects authenticated / through to Welcome (no redirect loop)", async () => {
-    const { NextRequest, NextResponse } = await import("next/server");
+  it("edge-redirects authenticated / to /chat with its query string and no body", async () => {
+    const { NextRequest } = await import("next/server");
     const { proxy } = await import("./proxy");
     const request = new NextRequest(
-      "https://sokosumi-app-preprod-git-codex-evaluate-cookie-prefix-usage.preview.sokosumi.com/",
+      "https://app.example.com/?notice=room-unavailable&filter=a&filter=b",
     );
 
     const response = await proxy(request);
 
-    expect(response).toBeInstanceOf(NextResponse);
-    expect(response?.status).toBe(200);
-    expect(response?.headers.get("location")).toBeNull();
-    expect(response?.headers.get("x-pathname")).toBe("/");
-    expect(response?.headers.get("Cross-Origin-Opener-Policy")).toBe(
-      CROSS_ORIGIN_OPENER_POLICY,
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "https://app.example.com/chat?notice=room-unavailable&filter=a&filter=b",
     );
+    expect(await response.text()).toBe("");
+    for (const { key, value } of documentSecurityHeaders({
+      includeHsts: false,
+    })) {
+      expect(response.headers.get(key)).toBe(value);
+    }
+  });
+
+  it("serves /chat itself without redirecting (no redirect loop)", async () => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+
+    const response = await proxy(
+      new NextRequest("https://app.example.com/chat"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("x-pathname")).toBe("/chat");
   });
 
   it("sets a session join cookie on /join/:token without requiring a session", async () => {

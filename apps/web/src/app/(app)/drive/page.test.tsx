@@ -171,7 +171,7 @@ vi.mock("@/lib/utils/drive-file-list.client", async (importOriginal) => {
 });
 
 const fetchWorkspaceFoldersMock = vi.fn();
-const fetchWorkspaceLabelsMock = vi.fn().mockResolvedValue([]);
+const fetchWorkspaceLabelsMock = vi.fn();
 
 vi.mock("@/lib/utils/file-search.client", async (importOriginal) => {
   const actual =
@@ -479,6 +479,12 @@ function listedStore() {
   return options;
 }
 
+beforeEach(() => {
+  fetchWorkspaceLabelsMock.mockResolvedValue([]);
+  fetchDataRoomsMock.mockResolvedValue([]);
+  fetchWorkspaceFoldersMock.mockResolvedValue([]);
+});
+
 describe("DrivePage workspace remount", () => {
   beforeEach(() => {
     queryClient = createDriveQueryClient();
@@ -504,8 +510,6 @@ describe("DrivePage workspace remount", () => {
     });
 
     listDriveItemsMock.mockResolvedValue([reportsFolder()]);
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     patchDriveFoldersRenameMock.mockResolvedValue({});
     getUsersByIdOrganizationsMock.mockResolvedValue({
       data: {
@@ -1545,8 +1549,6 @@ describe("DrivePage recents view", () => {
 
   it("opens browse for legacy folder links without view=browse", async () => {
     searchParams = new URLSearchParams("folder=Reports");
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
 
     renderDrive();
 
@@ -1563,8 +1565,6 @@ describe("DrivePage recents view", () => {
 
   it("switches to browse when the browse tab is selected", async () => {
     const user = userEvent.setup();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
 
     renderDrive();
 
@@ -2271,8 +2271,6 @@ describe("DrivePage workspace tab and breadcrumb root", () => {
     pushMock.mockReset();
     useSessionMock.mockReset();
     listDriveItemsMock.mockReset();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     listDataTablesMock.mockReset();
     fetchDriveTasksPageMock.mockReset();
     fetchDriveRecentsPageMock.mockReset();
@@ -2460,8 +2458,6 @@ describe("one catalog, not two", () => {
     pushMock.mockReset();
     useSessionMock.mockReset();
     listDriveItemsMock.mockReset();
-    fetchDataRoomsMock.mockReset();
-    fetchDataRoomsMock.mockResolvedValue([]);
     fetchDataRoomMock.mockReset();
     getUsersByIdOrganizationsMock.mockReset();
     fetchDriveTasksPageMock.mockReset();

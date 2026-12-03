@@ -57,18 +57,17 @@ vi.mock("./client", () => ({
   getRestClient: () => getRestClientMock(),
 }));
 
-getRestClientMock.mockImplementation(() => ({
-  batchPublish: batchPublishMock,
-  channels: {
-    get: (...args: unknown[]) => {
-      getMock(...args);
-      return { publish: publishMock };
-    },
-  },
-}));
-
 // A preview case changes the shared env; every test starts from production.
 beforeEach(() => {
+  getRestClientMock.mockImplementation(() => ({
+    batchPublish: batchPublishMock,
+    channels: {
+      get: (...args: unknown[]) => {
+        getMock(...args);
+        return { publish: publishMock };
+      },
+    },
+  }));
   envMock.VERCEL_ENV = "production";
   envMock.VERCEL_GIT_COMMIT_REF = "main";
   envMock.NETWORK_PREPROD_ENABLED = false;

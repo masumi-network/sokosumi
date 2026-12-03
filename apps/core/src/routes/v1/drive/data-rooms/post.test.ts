@@ -20,12 +20,7 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   return { ...actual, authMiddleware: stubAuthMiddleware };
 });
 vi.mock("@/helpers/file-workspace", () => ({
-  resolveFileRequestContext: vi.fn().mockResolvedValue({
-    workspaceId: "ws_1",
-    scope: "organization",
-    ownerId: "org_1",
-    actor: { userId: "u1", organizationId: "org_1", kind: "interactive" },
-  }),
+  resolveFileRequestContext: resolveFileRequestContextMock,
 }));
 vi.mock("@/services/data-room.service", () => ({
   createDataRoom: createDataRoomMock,
@@ -35,7 +30,7 @@ vi.mock("@/services/file-backfill.service", () => ({
   backfillDriveStore: backfillMock,
 }));
 vi.mock("@/services/company.service", () => ({
-  workspaceCompanyLegal: vi.fn().mockResolvedValue(null),
+  workspaceCompanyLegal: workspaceCompanyLegalMock,
 }));
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
@@ -46,6 +41,13 @@ import {
 } from "@/test/background-probe";
 import { expectCoreLog } from "@/test/core-log";
 import mountPost from "./post.js";
+
+const { resolveFileRequestContextMock, workspaceCompanyLegalMock } = vi.hoisted(
+  () => ({
+    resolveFileRequestContextMock: vi.fn(),
+    workspaceCompanyLegalMock: vi.fn(),
+  }),
+);
 
 const ROOM_ID = "0b4f6c9e-8d1a-4f3b-9c2e-5a7d1e3f6b80";
 
@@ -77,6 +79,16 @@ function createRoom() {
     }),
   });
 }
+
+beforeEach(() => {
+  resolveFileRequestContextMock.mockResolvedValue({
+    workspaceId: "ws_1",
+    scope: "organization",
+    ownerId: "org_1",
+    actor: { userId: "u1", organizationId: "org_1", kind: "interactive" },
+  });
+  workspaceCompanyLegalMock.mockResolvedValue(null);
+});
 
 describe("POST /v1/drive/data-rooms", () => {
   beforeEach(() => {

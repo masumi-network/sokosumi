@@ -803,21 +803,26 @@ describe("cmoProductionMessage", () => {
   });
 });
 
+beforeEach(() => {
+  pgClock.now = null;
+  productionLock.free = true;
+});
+
+function stubProduction() {
+  isCmoSubscribed.mockResolvedValue(true);
+  listCmoChannels.mockResolvedValue([]);
+  turnFindFirst.mockResolvedValue({ id: "turn-0" });
+  botFindUniqueOrThrow.mockResolvedValue({ sharedRoomId: "room-1" });
+  botFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
+  cmoRunnerUserId.mockResolvedValue("user-1");
+  startTurn.mockResolvedValue({ turnId: "run-1", status: "QUEUED" });
+  listMediaJobs.mockResolvedValue([]);
+  advanceMedia.mockResolvedValue(undefined);
+  turnCount.mockResolvedValue(0);
+}
+
 describe("advanceCmoProduction", () => {
-  beforeEach(() => {
-    pgClock.now = null;
-    vi.clearAllMocks();
-    isCmoSubscribed.mockResolvedValue(true);
-    listCmoChannels.mockResolvedValue([]);
-    turnFindFirst.mockResolvedValue({ id: "turn-0" });
-    botFindUniqueOrThrow.mockResolvedValue({ sharedRoomId: "room-1" });
-    botFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
-    cmoRunnerUserId.mockResolvedValue("user-1");
-    startTurn.mockResolvedValue({ turnId: "run-1", status: "QUEUED" });
-    listMediaJobs.mockResolvedValue([]);
-    advanceMedia.mockResolvedValue(undefined);
-    turnCount.mockResolvedValue(0);
-  });
+  beforeEach(stubProduction);
 
   it("does not promote a customer complaint in the production brief after a negative cmoPraiseOnly verdict", async () => {
     const point = "The handoff was delayed by three full weeks.";
@@ -1924,6 +1929,11 @@ describe("cmoSyncOrder", () => {
 });
 
 describe("syncCmoProduction", () => {
+  beforeEach(() => {
+    stubProduction();
+    cuso([]);
+  });
+
   it("points Cuso's rhythms at his runner once the hirer left", async () => {
     listCusos.mockResolvedValue([
       {
@@ -2001,7 +2011,6 @@ describe("syncCmoProduction", () => {
 
 describe("a picture that fails on every visual", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     pgClock.now = NOW;
     isCmoSubscribed.mockResolvedValue(true);
     listCmoChannels.mockResolvedValue([]);

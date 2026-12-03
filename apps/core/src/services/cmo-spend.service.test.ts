@@ -11,16 +11,14 @@ const {
   turnChargesSinceMock,
   userFindManyMock,
 } = vi.hoisted(() => ({
-  botFindManyMock: vi.fn().mockResolvedValue([]),
-  evalLaneFindManyMock: vi
-    .fn()
-    .mockResolvedValue([{ workspaceId: "ws_eval", cusoProjectId: null }]),
-  labTurnIdsWhereMock: vi.fn().mockResolvedValue([]),
-  projectMediaChargesMock: vi.fn().mockResolvedValue([]),
-  queryRawMock: vi.fn().mockResolvedValue([]),
-  toolCallFindManyMock: vi.fn().mockResolvedValue([]),
-  turnChargesSinceMock: vi.fn().mockResolvedValue([]),
-  userFindManyMock: vi.fn().mockResolvedValue([]),
+  botFindManyMock: vi.fn(),
+  evalLaneFindManyMock: vi.fn(),
+  labTurnIdsWhereMock: vi.fn(),
+  projectMediaChargesMock: vi.fn(),
+  queryRawMock: vi.fn(),
+  toolCallFindManyMock: vi.fn(),
+  turnChargesSinceMock: vi.fn(),
+  userFindManyMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({

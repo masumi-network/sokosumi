@@ -3,6 +3,18 @@ import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthVariables } from "@/middleware/auth";
 
+const {
+  dispatchReclaimedChatRoomMentionsMock,
+  listStaleSentChatRoomMentionIdsMock,
+  publishChatRoomMessageRealtimeMock,
+  scheduleChatRoomMessageUnfurlsMock,
+} = vi.hoisted(() => ({
+  dispatchReclaimedChatRoomMentionsMock: vi.fn(),
+  listStaleSentChatRoomMentionIdsMock: vi.fn(),
+  publishChatRoomMessageRealtimeMock: vi.fn(),
+  scheduleChatRoomMessageUnfurlsMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -49,24 +61,24 @@ const {
         findUnique: memberFindUniqueMock,
       },
       chatRoomMessage: {
-        groupBy: vi.fn().mockResolvedValue([]),
+        groupBy: vi.fn(),
         findMany: messageFindManyMock,
         count: messageCountMock,
       },
       chatRoomUserMember: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn(),
       },
       chatRoomReadState: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn(),
       },
       chatRoomMention: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn(),
       },
       notification: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn(),
       },
       chatRoomPinnedMessage: {
-        groupBy: vi.fn().mockResolvedValue([]),
+        groupBy: vi.fn(),
       },
     },
   };
@@ -82,18 +94,18 @@ vi.mock("@vercel/functions", () => ({
 
 vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
   dispatchChatRoomMention: vi.fn(),
-  dispatchReclaimedChatRoomMentions: vi.fn().mockReturnValue([]),
+  dispatchReclaimedChatRoomMentions: dispatchReclaimedChatRoomMentionsMock,
 }));
 vi.mock("@/services/chat-room-mention-state", () => ({
-  listStaleSentChatRoomMentionIds: vi.fn().mockResolvedValue([]),
+  listStaleSentChatRoomMentionIds: listStaleSentChatRoomMentionIdsMock,
 }));
 // A posted message's after-commit effects: realtime publish, link unfurls,
 // and reader invalidation. Not what an auth gate test is about.
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 vi.mock("@/services/chat-room-message-unfurl.service", () => ({
-  scheduleChatRoomMessageUnfurls: vi.fn().mockResolvedValue(undefined),
+  scheduleChatRoomMessageUnfurls: scheduleChatRoomMessageUnfurlsMock,
 }));
 
 // Stream routes: auth/membership only — keep heavy stream deps inert.
@@ -218,6 +230,16 @@ function createApp(authContext: AuthVariables["authContext"]) {
 }
 
 beforeEach(() => {
+  prismaDefaultMock.chatRoomMessage.groupBy.mockResolvedValue([]);
+  prismaDefaultMock.chatRoomUserMember.findMany.mockResolvedValue([]);
+  prismaDefaultMock.chatRoomReadState.findMany.mockResolvedValue([]);
+  prismaDefaultMock.chatRoomMention.findMany.mockResolvedValue([]);
+  prismaDefaultMock.notification.findMany.mockResolvedValue([]);
+  prismaDefaultMock.chatRoomPinnedMessage.groupBy.mockResolvedValue([]);
+  dispatchReclaimedChatRoomMentionsMock.mockReturnValue([]);
+  listStaleSentChatRoomMentionIdsMock.mockResolvedValue([]);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+  scheduleChatRoomMessageUnfurlsMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   prismaDefaultMock.chatRoomMention.findMany.mockResolvedValue([]);
   roomFindFirstMock.mockReset();

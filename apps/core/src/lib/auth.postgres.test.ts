@@ -12,12 +12,14 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
 
+import { errorHandler } from "@/helpers/error-handler";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -25,9 +27,20 @@ import { NETWORKS } from "@/lib/network";
 import { USER_API_KEY_PREFIXES } from "@/lib/user-api-key";
 import { type AuthVariables, authMiddleware } from "@/middleware/auth";
 import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
+import mountCoworkerEvents from "@/routes/v1/coworkers/me/events/get";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 import { onSplitLayout } from "@/test/split-layout";
+
+const {
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+} = vi.hoisted(() => ({
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+}));
 
 vi.hoisted(() => {
   vi.stubEnv("NETWORK", "Mainnet");
@@ -43,6 +56,12 @@ vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
 }));
 
+const rateLimitRedis = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: rateLimitRedis,
+}));
+
 vi.mock("@/clients/stripe.client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/clients/stripe.client")>();
@@ -50,7 +69,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -61,8 +80,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -184,6 +203,12 @@ function requestWithKey(key: string, verify = authMiddleware) {
 function keyHash(key: string) {
   return createHash("sha256").update(key).digest("base64url");
 }
+
+beforeEach(() => {
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+});
 
 describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -509,6 +534,75 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
     });
+
+    it(
+      "accepts two hours of steady API-key polling and returns 429 for a burst past the rolling limit",
+      async () => {
+        const minted = await post(
+          "/api-key/create",
+          { name: "Polling key" },
+          { cookie },
+        );
+        expect(minted.status).toBe(200);
+        const { id, key, rateLimitEnabled, rateLimitMax } = await minted.json();
+        expect(rateLimitEnabled).toBe(true);
+        expect(rateLimitMax).toBe(100);
+
+        const timestamps: number[] = [];
+        rateLimitRedis.mockReturnValue({
+          status: "ready",
+          eval: async (
+            _script: string,
+            keyCount: number,
+            storageKey: string,
+            window: number,
+            max: number,
+          ) => {
+            expect(keyCount).toBe(1);
+            expect(storageKey.endsWith(`:${id}`)).toBe(true);
+            expect(window).toBe(60_000);
+            expect(max).toBe(100);
+            while (
+              timestamps[0] !== undefined &&
+              timestamps[0] <= Date.now() - window
+            )
+              timestamps.shift();
+            if (timestamps.length === max)
+              return timestamps[0]! + window - Date.now();
+            timestamps.push(Date.now());
+            return 0;
+          },
+        });
+        const app = new OpenAPIHonoWithAuth();
+        app.onError(errorHandler);
+        mountCoworkerEvents(app);
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+          for (let poll = 0; poll < 480; poll += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(15_000);
+          }
+
+          vi.advanceTimersByTime(60_000);
+          for (let request = 0; request < 100; request += 1) {
+            expect((await requestWithKey(key)).status).toBe(200);
+            vi.advanceTimersByTime(100);
+          }
+          const response = await app.request("/me/events", {
+            headers: { authorization: `Bearer ${key}` },
+          });
+          expect(response.status).toBe(429);
+          expect(response.headers.get("Retry-After")).toBe("50");
+          expect(await response.json()).toMatchObject({
+            retryAfterSeconds: 50,
+          });
+        } finally {
+          vi.useRealTimers();
+          rateLimitRedis.mockReset();
+        }
+      },
+      SETUP_TIMEOUT,
+    );
 
     it(
       "reserves private Coworker registration for platform admins",

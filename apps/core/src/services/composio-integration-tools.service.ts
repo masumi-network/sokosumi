@@ -9,7 +9,7 @@ import {
   isSokoBotEmailProvider,
   type SokoBotIntegrationProvider,
 } from "@sokosumi/soko-bot";
-import { getComposio } from "@/clients/composio.client";
+import { getComposio, record } from "@/clients/composio.client";
 import { adProviderForToolkit } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
@@ -50,7 +50,11 @@ export class SokoBotIntegrationError extends Error {
       | "UNKNOWN_PROVIDER"
       | "UPSTREAM" = "UPSTREAM",
     /** The Composio call and its HTTP status, for logs that must not carry the message. */
-    readonly details: { operation?: string; status?: number } = {},
+    readonly details: {
+      operation?: string;
+      status?: number;
+      connectionReason?: ConnectionReason;
+    } = {},
   ) {
     super(message);
   }
@@ -281,16 +285,48 @@ function integrationToolSlug(
 /** A Composio call the model is waiting on; well under the turn budget. */
 const COMPOSIO_TIMEOUT_MS = 45_000;
 
+const COMPOSIO_CONNECTION_REASONS = [
+  "auth_refresh_required",
+  "connected_account_deleted",
+  "connected_account_not_found",
+] as const;
+const SLACK_CONNECTION_REASONS = [
+  "account_inactive",
+  "invalid_auth",
+  "token_expired",
+  "token_revoked",
+] as const;
+type ConnectionReason =
+  | (typeof COMPOSIO_CONNECTION_REASONS)[number]
+  | (typeof SLACK_CONNECTION_REASONS)[number]
+  | "invalid_grant";
+
+/** Recognize explicit account errors in the failed tool envelope and keep only a fixed code. */
+function connectionReason(
+  provider: string,
+  ...errors: unknown[]
+): ConnectionReason | undefined {
+  const known: readonly ConnectionReason[] = [
+    ...COMPOSIO_CONNECTION_REASONS,
+    ...(provider === "slack" ? SLACK_CONNECTION_REASONS : []),
+    "invalid_grant",
+  ];
+  for (const error of errors) {
+    const fields = record(error);
+    for (const value of [error, fields?.code, fields?.error, fields?.message]) {
+      if (typeof value !== "string") continue;
+      const code = value.trim().toLowerCase().replace(/[ -]+/g, "_");
+      const reason = known.find((candidate) => code === candidate);
+      if (reason) return reason;
+    }
+  }
+}
+
 async function executeViaRest(
   integration: ComposioIntegrationAccount,
   slug: string,
   args: Record<string, unknown>,
-): Promise<{
-  successful: boolean;
-  error: string | null;
-  data: Record<string, unknown>;
-  status: number;
-}> {
+): Promise<Record<string, unknown>> {
   const env = getEnv();
   const base = (
     env.COMPOSIO_API_BASE_URL ?? "https://backend.composio.dev"
@@ -325,26 +361,23 @@ async function executeViaRest(
     error?: string | { message?: string } | null;
     data?: Record<string, unknown>;
   };
-  if (!response.ok) {
+  if (!response.ok || !body.successful) {
     const message =
-      typeof body.error === "string"
-        ? body.error
-        : (body.error?.message ?? `HTTP ${response.status}`);
+      typeof body.error === "string" ? body.error : body.error?.message;
+    const reason = connectionReason(
+      integration.provider.id,
+      body.error,
+      body.data?.error,
+    );
     throw new SokoBotIntegrationError(
-      `Composio (${slug}): ${message}`,
+      response.ok
+        ? `${integration.provider.name}: ${message ?? "request failed"}`
+        : `Composio (${slug}): ${message ?? `HTTP ${response.status}`}`,
       "UPSTREAM",
-      { operation: slug, status: response.status },
+      { operation: slug, status: response.status, connectionReason: reason },
     );
   }
-  return {
-    successful: body.successful ?? false,
-    error:
-      typeof body.error === "string"
-        ? body.error
-        : (body.error?.message ?? null),
-    data: body.data ?? {},
-    status: response.status,
-  };
+  return body.data ?? {};
 }
 
 /**
@@ -461,16 +494,9 @@ export async function executeIntegrationTool(
   requireComposio();
   // The SDK refuses `version: "latest"` for manual execution; the REST API
   // accepts it, so call it directly with the same key.
-  const result = await withComposio(slug, () =>
+  const data = await withComposio(slug, () =>
     executeViaRest(integration, slug, normalizedArgs),
   );
-  if (!result.successful) {
-    throw new SokoBotIntegrationError(
-      `${integration.provider.name}: ${result.error ?? "request failed"}`,
-      "UPSTREAM",
-      { operation: slug, status: result.status },
-    );
-  }
   if (mode === "record") {
     await fs.mkdir(fixtureDir(), { recursive: true });
     await fs.writeFile(
@@ -480,12 +506,12 @@ export async function executeIntegrationTool(
           slug,
           args: normalizedArgs,
           recordedAt: new Date().toISOString(),
-          data: result.data,
+          data,
         },
         null,
         2,
       ),
     );
   }
-  return compactGitHubToolResult(slug, result.data);
+  return compactGitHubToolResult(slug, data);
 }

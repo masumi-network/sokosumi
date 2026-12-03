@@ -142,7 +142,6 @@ function change(tier: string) {
 describe.skipIf(!db)("two plan changes for one Cuso", () => {
   beforeAll(async () => {
     if (!db) return;
-    m.listPolarProducts.mockResolvedValue(PRODUCTS);
     await db.$executeRaw`INSERT INTO ${sharedTable("organization")} ("id", "name", "slug", "createdAt") VALUES (${ORGANIZATION}, 'Polar Org', ${ORGANIZATION}, NOW())`;
     await db.$executeRaw`INSERT INTO ${sharedTable("workspace")} ("id", "createdAt", "updatedAt", "userId", "organizationId") VALUES (${WORKSPACE}::uuid, NOW(), NOW(), NULL, ${ORGANIZATION})`;
     await db.$executeRaw`INSERT INTO ${sharedTable("project")} ("id", "createdAt", "updatedAt", "workspaceId", "name") VALUES (${PROJECT}::uuid, NOW(), NOW(), ${WORKSPACE}::uuid, 'Cuso project')`;
@@ -159,6 +158,7 @@ describe.skipIf(!db)("two plan changes for one Cuso", () => {
 
   beforeEach(async () => {
     if (!db) return;
+    m.listPolarProducts.mockResolvedValue(PRODUCTS);
     m.changePolarSubscriptionPlan.mockReset();
     await db.polarSubscription.deleteMany({ where: { projectId: PROJECT } });
     await db.polarSubscription.create({

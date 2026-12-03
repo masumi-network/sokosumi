@@ -26,17 +26,17 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: async () => [{ now: new Date() }],
     marketingStrategy: { findUniqueOrThrow: boundary.strategy },
     sokoBotTurn: { findMany: boundary.turns },
-    sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotToolCall: { findMany: sokoBotToolCallFindManyMock },
     socialPost: { updateMany: boundary.cancelPosts },
     evalLane: {
       findUniqueOrThrow: boundary.lane,
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: evalLaneFindManyMock,
     },
-    sokoBot: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    sokoBot: { updateMany: sokoBotUpdateManyMock },
     evalRun: { findFirst: boundary.run, update: boundary.finishRun },
     evalResult: {
       findFirst: boundary.result,
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: evalResultFindManyMock,
       count: boundary.resultCount,
       update: boundary.finish,
     },
@@ -49,7 +49,7 @@ vi.mock("@/services/cmo-production.service", () => ({
   advanceCmoProduction: boundary.advance,
 }));
 vi.mock("@/services/cmo-cuso.service", () => ({
-  findCusoForBot: vi.fn().mockResolvedValue({ id: "cuso", sokoBotId: "bot" }),
+  findCusoForBot: findCusoForBotMock,
 }));
 vi.mock(
   "@/services/soko-bot-control-plane.service",
@@ -65,6 +65,20 @@ import { CMO_EVAL_CASES } from "./eval-cmo-cases";
 import { pollCmoCase } from "./eval-cmo-runner";
 import type { EvalLaneRecord } from "./eval-lanes.service";
 import { tickEvalRuns } from "./eval-runs.service";
+
+const {
+  sokoBotToolCallFindManyMock,
+  evalLaneFindManyMock,
+  sokoBotUpdateManyMock,
+  evalResultFindManyMock,
+  findCusoForBotMock,
+} = vi.hoisted(() => ({
+  sokoBotToolCallFindManyMock: vi.fn(),
+  evalLaneFindManyMock: vi.fn(),
+  sokoBotUpdateManyMock: vi.fn(),
+  evalResultFindManyMock: vi.fn(),
+  findCusoForBotMock: vi.fn(),
+}));
 
 const approvedAt = new Date("2026-11-14T12:00:00Z");
 const startedAt = new Date("2026-11-14T12:01:00Z");
@@ -89,6 +103,11 @@ const month = CMO_EVAL_CASES.find((entry) => entry.kind === "cmo-month")!;
 const context = { resultId: "result", firstOfSuite: false, startedAt };
 
 beforeEach(() => {
+  sokoBotToolCallFindManyMock.mockResolvedValue([]);
+  evalLaneFindManyMock.mockResolvedValue([]);
+  sokoBotUpdateManyMock.mockResolvedValue({ count: 0 });
+  evalResultFindManyMock.mockResolvedValue([]);
+  findCusoForBotMock.mockResolvedValue({ id: "cuso", sokoBotId: "bot" });
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-14T12:02:00Z"));
   vi.clearAllMocks();

@@ -12,6 +12,12 @@ import {
 
 import mountPostChatRoomThreadRead from "./post";
 
+const { chatRoomUserMentionFindManyMock, chatRoomMentionFindManyMock } =
+  vi.hoisted(() => ({
+    chatRoomUserMentionFindManyMock: vi.fn(),
+    chatRoomMentionFindManyMock: vi.fn(),
+  }));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -61,8 +67,8 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: messageFindFirstMock,
       findMany: messageFindManyMock,
     },
-    chatRoomUserMention: { findMany: vi.fn().mockResolvedValue([]) },
-    chatRoomMention: { findMany: vi.fn().mockResolvedValue([]) },
+    chatRoomUserMention: { findMany: chatRoomUserMentionFindManyMock },
+    chatRoomMention: { findMany: chatRoomMentionFindManyMock },
     chatRoomThreadReadState: {
       upsert: threadReadUpsertMock,
       findMany: threadReadFindManyMock,
@@ -189,6 +195,8 @@ function answerThreadReplies(
 }
 
 beforeEach(() => {
+  chatRoomUserMentionFindManyMock.mockResolvedValue([]);
+  chatRoomMentionFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   roomFindFirstMock.mockResolvedValue(room());
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
