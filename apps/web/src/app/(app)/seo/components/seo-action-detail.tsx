@@ -176,7 +176,7 @@ export function SeoActionDetail({
               title={t("fixCheck.help")}
               className={
                 check.result === "fixed"
-                  ? "bg-chart-3-quinary border-chart-3"
+                  ? "bg-chart-3-quinary border-border"
                   : cn(tint.fill, tint.edge)
               }
             >
@@ -309,7 +309,7 @@ export function SeoActionDetail({
                 <pre
                   dir="auto"
                   lang=""
-                  className="bg-chart-3-quinary border-chart-3 rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
+                  className="bg-chart-3-quinary border-border rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
                 >
                   {action.edit.after}
                 </pre>
@@ -351,7 +351,7 @@ export function SeoActionDetail({
                   <pre
                     dir="auto"
                     lang=""
-                    className="bg-chart-3-quinary border-chart-3 rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
+                    className="bg-chart-3-quinary border-border rounded-md border p-3 text-xs whitespace-pre-wrap break-words"
                   >
                     {action.bodyDraft.after}
                   </pre>
