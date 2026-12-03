@@ -23,6 +23,20 @@ const adminSeoAlertsSchemaResponseTransformer = (data: any) => {
     });
     data.items = data.items.map((item: any) => {
         item.at = new Date(item.at);
+        item.runs = item.runs.map((item: any) => {
+            item.at = new Date(item.at);
+            return item;
+        });
+        if (item.handled) {
+            item.handled.at = new Date(item.handled.at);
+        }
+        if (item.reopened) {
+            item.reopened.at = new Date(item.reopened.at);
+        }
+        item.startedAt = new Date(item.startedAt);
+        if (item.searchConsole) {
+            item.searchConsole.since = new Date(item.searchConsole.since);
+        }
         return item;
     });
     return data;
@@ -5251,6 +5265,22 @@ const projectSeoAnalysisSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const projectSeoAnalysisBatchSchemaResponseTransformer = (data: any) => {
+    data.startedAt = new Date(data.startedAt);
+    data.checks = data.checks.map((item: any) => {
+        if (item.savedAt) {
+            item.savedAt = new Date(item.savedAt);
+        }
+        return item;
+    });
+    return data;
+};
+
+const projectSeoActiveCheckSchemaResponseTransformer = (data: any) => {
+    data.createdAt = new Date(data.createdAt);
+    return data;
+};
+
 const projectSeoMonitorRuleSchemaResponseTransformer = (data: any) => {
     if (data.anchorAt) {
         data.anchorAt = new Date(data.anchorAt);
@@ -5383,6 +5413,12 @@ const projectSeoWorkspaceSchemaResponseTransformer = (data: any) => {
         data.runs = data.runs.map((item: any) => projectSeoRunSchemaResponseTransformer(item));
     }
     data.analyses = data.analyses.map((item: any) => projectSeoAnalysisSchemaResponseTransformer(item));
+    if (data.analysisBatches) {
+        data.analysisBatches = data.analysisBatches.map((item: any) => projectSeoAnalysisBatchSchemaResponseTransformer(item));
+    }
+    if (data.activeCheck) {
+        data.activeCheck = projectSeoActiveCheckSchemaResponseTransformer(data.activeCheck);
+    }
     if (data.auditSearchConsole) {
         data.auditSearchConsole = data.auditSearchConsole.map((item: any) => {
             item.from = new Date(item.from);

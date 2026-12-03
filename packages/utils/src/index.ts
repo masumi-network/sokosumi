@@ -187,6 +187,7 @@ export {
 export { withoutSokosumiLinks } from "./cmo-links.js";
 export {
   CMO_PIECE_CREDITS,
+  CMO_PLAN_CREDITS,
   cmoMonthPieceBudget,
   cmoPieceCredits,
 } from "./cmo-month-credits.js";
@@ -515,6 +516,7 @@ export {
   isOwnedProjectLogoUrl,
   isProjectLogoBlobUrl,
 } from "./project-logo-path.js";
+export { SEO_ALERT_CRITICAL_REASONS } from "./seo-alert-reasons.js";
 export * from "./seo-exports.js";
 export {
   buildSocialAccountAvatarPathname,

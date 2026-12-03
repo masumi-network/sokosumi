@@ -9,14 +9,21 @@ import {
   parseCmoStrategySave,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
+import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
+import { ZodError } from "zod";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 import { jsonInput } from "@/helpers/prisma-json";
 import { COMPETITOR_CHECK_MODEL } from "@/lib/competitors/model";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
-import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
+import {
+  emitCoreWarning,
+  recordCoreWarning,
+  runAsBackgroundWork,
+  tryUseLogger,
+} from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
@@ -1010,6 +1017,36 @@ async function loadDirectProductionTurnGuards(
   };
 }
 
+const SAVE_STRATEGY_REJECTED_REASON_MAX = 400;
+
+function extractSaveStrategyPart(raw: unknown): string | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const part = "part" in raw ? raw.part : undefined;
+  return typeof part === "string" && part.length > 0 ? part : undefined;
+}
+
+function safeSaveStrategyRejectionReason(error: unknown): string {
+  const raw =
+    error instanceof ZodError
+      ? error.issues
+          .map((issue) =>
+            issue.path.length > 0
+              ? `${issue.path.join(".")}: ${issue.message}`
+              : issue.message,
+          )
+          .join("; ")
+      : error instanceof Error
+        ? error.message
+        : "Validation failed";
+  const compact = raw.replace(/\s+/g, " ").trim();
+  if (!compact) return "Validation failed";
+  return compact.length > SAVE_STRATEGY_REJECTED_REASON_MAX
+    ? `${compact.slice(0, SAVE_STRATEGY_REJECTED_REASON_MAX - 3)}...`
+    : compact;
+}
+
 export async function saveCmoRecord(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -1028,6 +1065,12 @@ export async function saveCmoRecord(
     );
   }
   const where = { sokoBotId: authorized.turn.sokoBotId };
+  let saveStrategyProjectId: string | null =
+    authorized.turn.botProjectId ?? null;
+  let saveStrategyPart: string | undefined =
+    input.capability === "save_strategy"
+      ? extractSaveStrategyPart(input.input)
+      : undefined;
   // The write and the cancellation/pause check share one lock, so a
   // cancelled or paused turn's save never lands.
   const write = <T>(save: (tx: Prisma.TransactionClient) => Promise<T>) =>
@@ -1091,7 +1134,24 @@ export async function saveCmoRecord(
               ),
           );
         if (save.brandBrain || save.reveal) {
-          await trySeedProjectTrendWatchlist(saved.projectId);
+          waitUntil(
+            runAsBackgroundWork(() =>
+              trySeedProjectTrendWatchlist(saved.projectId).catch((error) => {
+                emitCoreWarning(
+                  {
+                    operation: "trend_watchlist_auto_seed",
+                    project: { id: saved.projectId },
+                    failure: messageSafeErrorFields(error),
+                  },
+                  {
+                    message: "Could not auto-seed Trend Radar watchlist",
+                    why: "Watchlist seeding threw after Brand Brain save",
+                    fix: "Brand Brain was saved; watchlist seeding retries on the next save or manual add.",
+                  },
+                );
+              }),
+            ),
+          );
         }
         const stored = parseBrandBrain(saved.body);
         // The owner opens on the reveal and answers the questions next, so
@@ -1140,6 +1200,7 @@ export async function saveCmoRecord(
       case "save_strategy": {
         const sent = parseCmoStrategySave(input.input);
         const part = cmoStrategySavePart(input.input);
+        saveStrategyPart = part ?? saveStrategyPart;
         const pieces = part === "pieces";
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
@@ -1155,8 +1216,10 @@ export async function saveCmoRecord(
               id: entry.id,
             })),
           });
+          const cuso = await requireCuso(where);
+          saveStrategyProjectId = cuso.projectId;
           const unread = await unreadCompetitorAdKeywords(
-            (await requireCuso(where)).projectId,
+            cuso.projectId,
             sent.calendar ?? [],
           );
           if (unread.length > 0)
@@ -1393,7 +1456,36 @@ export async function saveCmoRecord(
       }
     }
   };
-  const { targetId, result } = await run().catch((error: unknown) => {
+  const { targetId, result } = await run().catch(async (error: unknown) => {
+    const isValidationRejection =
+      error instanceof SokoBotRuntimeValidationError ||
+      error instanceof CmoNotFoundError ||
+      (error instanceof HTTPException && error.status === 422) ||
+      error instanceof ZodError;
+    if (input.capability === "save_strategy" && isValidationRejection) {
+      if (!saveStrategyProjectId) {
+        saveStrategyProjectId =
+          (await requireCuso(where).catch(() => null))?.projectId ?? null;
+      }
+      recordCoreWarning(
+        {
+          operation: "cmo_save_strategy_rejected",
+          ...(saveStrategyProjectId
+            ? { project: { id: saveStrategyProjectId } }
+            : {}),
+          turn: { id: authorized.turn.id },
+        },
+        {
+          message: "CMO save_strategy rejected with validation error",
+          why: "A strategy save failed Core validation rules",
+          fix: "Inspect part and reason to see which strategy validation rule rejected the save.",
+        },
+        {
+          part: saveStrategyPart ?? "unknown",
+          reason: safeSaveStrategyRejectionReason(error),
+        },
+      );
+    }
     if (
       error instanceof CmoNotFoundError ||
       (error instanceof HTTPException && error.status === 422)

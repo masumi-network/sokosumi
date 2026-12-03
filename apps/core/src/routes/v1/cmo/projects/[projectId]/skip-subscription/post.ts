@@ -5,15 +5,17 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { rethrow } from "@/routes/v1/cmo/helpers";
 import { cmoProjectParamsSchema } from "@/schemas/cmo.schema";
-import { skipCmoSubscription } from "@/services/cmo-billing.service";
+import {
+  CMO_TESTER_CREDITS,
+  skipCmoSubscription,
+} from "@/services/cmo-billing.service";
 
 const route = createRoute({
   method: "post",
   path: "/projects/{projectId}/skip-subscription",
   operationId: "skipCmoSubscriptionForProject",
   tags: ["CMO"],
-  description:
-    "A tester on CMO_SUBSCRIPTION_SKIP_ALLOWLIST continues this Cuso without a CMO subscription: his Project gets 10,000 Tester credits, which open the gate and end the hiring steps' checkout. Granted again once they are used up; refused while a subscription or such credits pay for him.",
+  description: `A tester on CMO_SUBSCRIPTION_SKIP_ALLOWLIST continues this Cuso without a CMO subscription: his Project gets ${CMO_TESTER_CREDITS.toLocaleString("en-US")} Tester credits, which open the gate and end the hiring steps' checkout. Granted again once they are used up; refused while a subscription or such credits pay for him.`,
   request: { params: cmoProjectParamsSchema },
   responses: {
     200: jsonSuccessResponse(

@@ -135,7 +135,6 @@ const nextConfig: NextConfig = {
     },
     ...(!isWebpackDev && { turbopackRustReactCompiler: true }),
     optimizePackageImports: ["lucide-react", "radix-ui", "@lobehub/icons"],
-    turbopackGc: true,
     turbopackLazyDynamicImports: true,
     agentUpgrade: "security",
   },

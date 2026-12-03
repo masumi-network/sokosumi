@@ -2,11 +2,13 @@
 
 import { Plug, RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+import { useSeoConnectionErrorReport } from "@/hooks/effects/use-seo-connection-error-report";
 import { useSession } from "@/lib/auth/auth.client";
+import { cn } from "@/lib/utils";
 import { SeoConnectedAccount } from "./seo-connected-account";
 import { SEO_WRAP_CLASS } from "./seo-shared";
 import {
@@ -18,6 +20,16 @@ import {
 
 /** One control under the other, each at its own width, in every state. */
 const STACK_CLASS = "flex max-w-full min-w-0 flex-col items-start gap-2";
+/** A compact control sits at the end of its row, also when it wraps under the row's text. */
+const COMPACT_STACK_CLASS =
+  "ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 text-right";
+/**
+ * A compact connect joins its row: its one button at the row's end, also when it wraps under the row's
+ * text, and the note and the error on a line of their own, where a long note reads as left-aligned
+ * helper text.
+ */
+const COMPACT_ACTIONS_CLASS = "ml-auto flex max-w-full min-w-0";
+const NOTE_CLASS = "text-muted-foreground empty:sr-only";
 
 type ConnectionButtonProps = {
   provider: SeoConnectionProvider;
@@ -89,14 +101,12 @@ function SeoConnectionControl({
   // The view shows an error next to a button that can try again. A control
   // without that button, and a control that left the view, report none.
   const reported = data?.status === "unavailable" ? null : error;
-  useEffect(() => {
-    onError?.(reported);
-    return () => onError?.(null);
-  }, [onError, reported]);
+  useSeoConnectionErrorReport(onError, reported);
   // The view that takes the error shows it; here it would add a line and move the layout.
   // A shared model belongs to a view that shows its errors already.
   const ownError = onError || shared ? null : error;
   const name = t(`statistics.${provider}`);
+  const stack = compact ? COMPACT_STACK_CLASS : STACK_CLASS;
   // Only the pressed button loads; the others wait.
   const state = (action: SeoConnectionAction) => ({
     loading: model.busy === action,
@@ -121,7 +131,7 @@ function SeoConnectionControl({
   // The state is not known yet, so no button can have the right label. A screen reader hears the wait.
   if (model.status.isPending)
     return (
-      <div role="status" className={STACK_CLASS}>
+      <div role="status" className={stack}>
         <p className="sr-only">{t("connections.checking")}</p>
         <Skeleton className="h-8 w-44" />
       </div>
@@ -129,7 +139,7 @@ function SeoConnectionControl({
   // A later read that fails keeps the state that the last good read gave.
   if (model.status.isError && !data)
     return (
-      <div className={STACK_CLASS}>
+      <div className={stack}>
         <p role="alert" className="text-muted-foreground text-sm">
           {t("connections.loadFailed")}
         </p>
@@ -155,7 +165,7 @@ function SeoConnectionControl({
     );
   if (data?.status === "connected" && !switching)
     return (
-      <div className={STACK_CLASS}>
+      <div className={stack}>
         <SeoConnectedAccount name={name} model={model} />
         {/* The note region of the restart, empty here: a switch fills it, and a screen
             reader announces a change, not a region that appears. */}
@@ -174,70 +184,89 @@ function SeoConnectionControl({
   // Approval runs in a Google window, waits for a retry, or replaces the account.
   // The button then starts over.
   const restart = data?.status === "pending" || model.waiting || switching;
+  // A pending approval offers one action: its retry while it can resume, else a new connection.
+  // A new connection that starts keeps its pressed button, so focus stays on it.
+  const resumable =
+    data?.canResume &&
+    data.pendingConnectionId &&
+    !model.waiting &&
+    model.busy !== "connect";
   // One note at a time: the window that waits says more than the saved state.
   const note = model.waiting
     ? "connections.waiting"
     : data?.status === "pending"
-      ? data.canResume && data.pendingConnectionId
+      ? resumable
         ? "connections.pending"
         : "connections.pendingRestart"
       : data?.status === "needs_reconnect"
         ? "connections.needsReconnect"
         : null;
   return (
-    <div className={STACK_CLASS}>
-      {data?.canResume && data.pendingConnectionId ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={SEO_WRAP_CLASS}
-          {...state("resume")}
-          onClick={() => {
-            void model.resume();
-          }}
-        >
-          <RotateCw />
-          {t("connections.resume", { provider: name })}
-        </Button>
-      ) : null}
-      <Button
-        ref={connectRef}
-        type="button"
-        variant={variant}
-        size="sm"
-        className={SEO_WRAP_CLASS}
-        {...state("connect")}
-        // The page cannot see whether its Google window is still open: a new connection
-        // closes that window and opens a new one, so a closed window never blocks the user.
-        loading={model.busy === "connect" && !model.waiting}
-        onClick={() => {
-          void model.connect();
-        }}
-        // The short text is not unique in a list of sources: the name says which one.
-        aria-label={
-          compact && !restart && data?.status !== "needs_reconnect"
-            ? t("connections.connect", { provider: name })
-            : undefined
-        }
-      >
-        <Plug />
-        {restart
-          ? t("connections.restart", { provider: name })
-          : data?.status === "needs_reconnect"
-            ? t("connections.reconnect", { provider: name })
-            : (connectLabel ?? t("connections.connect", { provider: name }))}
-      </Button>
+    <div className={compact ? "contents" : stack}>
+      <div className={compact ? COMPACT_ACTIONS_CLASS : "contents"}>
+        {/* One slot, no keys: when Google refuses the retry, React reuses its button for the new
+            connection, so keyboard focus stays on the one action left. */}
+        {resumable ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={SEO_WRAP_CLASS}
+            {...state("resume")}
+            onClick={() => {
+              void model.resume();
+            }}
+          >
+            <RotateCw />
+            {t("connections.resume", { provider: name })}
+          </Button>
+        ) : (
+          <Button
+            ref={connectRef}
+            type="button"
+            variant={variant}
+            size="sm"
+            className={SEO_WRAP_CLASS}
+            {...state("connect")}
+            // The page cannot see whether its Google window is still open: a new connection
+            // closes that window and opens a new one, so a closed window never blocks the user.
+            loading={model.busy === "connect" && !model.waiting}
+            onClick={() => {
+              void model.connect();
+            }}
+            // The short text is not unique in a list of sources: the name says which one.
+            aria-label={
+              compact && !restart && data?.status !== "needs_reconnect"
+                ? t("connections.connect", { provider: name })
+                : undefined
+            }
+          >
+            <Plug />
+            {restart
+              ? t("connections.restart", { provider: name })
+              : data?.status === "needs_reconnect"
+                ? t("connections.reconnect", { provider: name })
+                : (connectLabel ??
+                  t("connections.connect", { provider: name }))}
+          </Button>
+        )}
+      </div>
       {/* Mounted while empty: a screen reader announces a change, not a region that appears. */}
       <p
         key="note"
         role="status"
-        className="text-muted-foreground text-sm empty:sr-only"
+        className={cn(NOTE_CLASS, compact ? "basis-full text-xs" : "text-sm")}
       >
         {note ? t(note, { provider: name }) : null}
       </p>
       {ownError ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p
+          role="alert"
+          className={cn(
+            "text-destructive",
+            compact ? "basis-full text-xs" : "text-sm",
+          )}
+        >
           {ownError}
         </p>
       ) : null}

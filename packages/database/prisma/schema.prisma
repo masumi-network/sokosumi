@@ -1642,7 +1642,7 @@ model Transaction {
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
-  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent") @ignore
+
   taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
@@ -1885,7 +1885,6 @@ model Job {
   share PublicShare?
 
   events             JobEvent[]
-  sokoBotDelegations SokoBotDelegation[] @ignore
   delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 
@@ -2723,6 +2722,10 @@ model SokoBot {
   /// When a member took this bot out of the daily stand-up; null = it joins
   /// (on by default, so every live bot speaks without a row written for it).
   leftTeamStandupAt   DateTime?
+  /// Whether this personal bot shares sanitized owner calendar and mail
+  /// context in the Organization Daily Stand-up (#Stand-up); public Tasks
+  /// remain included whenever the bot joins stand-up.
+  shareWorkContextInStandup Boolean @default(true)
   /// Kill switch for everything the bot starts on its own (rhythms, ingest, nudges).
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
@@ -3306,9 +3309,6 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String? @ignore
-  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull) @ignore
-
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
   lastSeenStatus  String?
   lastSeenEventId String?
@@ -3332,7 +3332,6 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
-  @@index([jobId])
   @@map("soko_bot_delegation")
 }
 
@@ -4198,15 +4197,13 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String? @ignore
-  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
   /// "mainnet" or "preprod": the Network of this event's charge. It stays
-  /// when the Transaction is deleted and `transactionId` is cleared. Null on
+  /// when the Transaction and its charge link are deleted. Null on
   /// an uncharged event, and on a row written before the column or by a
   /// release that does not know it. The check `taskEvent_network_check`
   /// holds the two values; it lives in SQL only, because Prisma cannot
   /// express CHECKs.
-  network       String?
+  network String?
 
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
@@ -4215,7 +4212,6 @@ model TaskEvent {
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
-  @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])

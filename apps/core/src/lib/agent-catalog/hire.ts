@@ -14,6 +14,7 @@ import {
   getAgentCost,
 } from "@/helpers/agent-cost";
 import { badRequest, notFound, unprocessableEntity } from "@/helpers/error";
+import { requireMasumiPaymentWrites } from "@/helpers/mainnet-masumi-payment";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import {
   AGENT_PRICING_READ_TRANSACTION_OPTIONS,
@@ -81,6 +82,9 @@ export async function requireAgentForHire(
     throw notFound("Agent not found");
   }
 
+  if (agent.pricing.pricingType === PricingType.FIXED) {
+    requireMasumiPaymentWrites(scope);
+  }
   const cost = getAgentCost(agent, creditCosts);
   if (!isV2HireAgent(agent) && maxCents !== null && cost.cents > maxCents) {
     throw badRequest("Credit cost exceeds maximum accepted credits");

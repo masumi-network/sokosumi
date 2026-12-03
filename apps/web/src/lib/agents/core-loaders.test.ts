@@ -6,6 +6,9 @@ const getAgentsMock = vi.fn();
 const getAgentByIdMock = vi.fn();
 const getPreprodAgentsMock = vi.fn();
 const getRequestNetworkMock = vi.fn();
+const getServerCoreApiBaseUrlMock = vi.fn();
+const cacheLifeMock = vi.fn();
+const cacheTagMock = vi.fn();
 const capturedClient = {
   getConfig: () => ({
     headers: new Headers({ "x-sokosumi-network": "preprod" }),
@@ -29,8 +32,8 @@ vi.mock("@/lib/network/request-network.server", () => ({
 }));
 
 vi.mock("next/cache", () => ({
-  cacheLife: () => undefined,
-  cacheTag: () => undefined,
+  cacheLife: (...args: unknown[]) => cacheLifeMock(...args),
+  cacheTag: (...args: unknown[]) => cacheTagMock(...args),
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -53,9 +56,13 @@ vi.mock("react", async (importOriginal) => {
 });
 
 vi.mock("@/lib/clients/core.catalog.client", () => ({
-  coreCatalogClient: {
-    getAgents: (...args: unknown[]) => getAgentsMock(...args),
-  },
+  createCoreCatalogClient: (baseUrl: string) => ({
+    getAgents: (...args: unknown[]) => getAgentsMock(baseUrl, ...args),
+  }),
+}));
+
+vi.mock("@/lib/clients/utils/core-api-base-url", () => ({
+  getServerCoreApiBaseUrl: () => getServerCoreApiBaseUrlMock(),
 }));
 
 vi.mock("@/lib/clients/core.client", () => ({
@@ -78,6 +85,7 @@ describe("getAllCoreAgents", () => {
       network: "mainnet",
       workspaceId: null,
     });
+    getServerCoreApiBaseUrlMock.mockReturnValue("https://core.test/v1");
   });
 
   it("requests Cardano and x402 so the catalog covers both rails (SOK-922)", async () => {
@@ -92,7 +100,7 @@ describe("getAllCoreAgents", () => {
     const { getAllCoreAgents } = await import("./core-loaders");
     const agents = await getAllCoreAgents();
 
-    expect(getAgentsMock).toHaveBeenCalledWith({
+    expect(getAgentsMock).toHaveBeenCalledWith("https://core.test/v1", {
       cursor: undefined,
       kind: ["cardano", "x402"],
       limit: 100,
@@ -122,6 +130,7 @@ describe("getAllCoreAgents", () => {
 
 describe("catalog Network admission and request memoization", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.resetModules();
     requestCache.entries.clear();
     getAgentsMock.mockReset();
@@ -131,6 +140,60 @@ describe("catalog Network admission and request memoization", () => {
     });
     getPreprodAgentsMock.mockReset();
     createCoreGeneratedClientMock.mockReset().mockResolvedValue(capturedClient);
+    getServerCoreApiBaseUrlMock.mockReturnValue("https://CORE.test:443/v1");
+  });
+
+  it("keeps Mainnet sharing separate from fresh authenticated Preprod requests", async () => {
+    const { getAllCoreAgents } = await import("./core-loaders");
+    getRequestNetworkMock.mockResolvedValueOnce({
+      network: "mainnet",
+      workspaceId: null,
+    });
+    await expect(getAllCoreAgents("mainnet")).resolves.toEqual([
+      { id: "same", name: "Mainnet" },
+    ]);
+    expect(getAgentsMock).toHaveBeenCalledWith(
+      "https://core.test/v1",
+      expect.any(Object),
+    );
+    expect(cacheTagMock).toHaveBeenCalledExactlyOnceWith("core-agents-catalog");
+    expect(cacheLifeMock).toHaveBeenCalledExactlyOnceWith("minutes");
+    expect(createCoreGeneratedClientMock).not.toHaveBeenCalled();
+
+    getRequestNetworkMock.mockResolvedValue({
+      network: "preprod",
+      workspaceId: "workspace",
+    });
+    for (const name of ["Preprod first request", "Preprod second request"]) {
+      requestCache.entries.clear();
+      getPreprodAgentsMock.mockResolvedValueOnce({
+        data: [{ id: "same", name }],
+      });
+      await expect(getAllCoreAgents("preprod")).resolves.toEqual([
+        { id: "same", name },
+      ]);
+    }
+    expect(createCoreGeneratedClientMock).toHaveBeenCalledTimes(2);
+    expect(getServerCoreApiBaseUrlMock).toHaveBeenCalledTimes(1);
+    expect(getAgentsMock).toHaveBeenCalledTimes(1);
+    expect(cacheTagMock).toHaveBeenCalledTimes(1);
+    expect(cacheLifeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a credential-bearing Core URL before sharing the Mainnet result", async () => {
+    getRequestNetworkMock.mockResolvedValueOnce({
+      network: "mainnet",
+      workspaceId: null,
+    });
+    getServerCoreApiBaseUrlMock.mockReturnValue(
+      "https://user:password@core.test/v1",
+    );
+    const { getAllCoreAgents } = await import("./core-loaders");
+    await expect(getAllCoreAgents("mainnet")).rejects.toThrow(
+      "Invalid Core catalog origin",
+    );
+    expect(cacheTagMock).not.toHaveBeenCalled();
+    expect(getAgentsMock).not.toHaveBeenCalled();
   });
 
   it("keeps every Preprod page authenticated and refuses a later denied request despite warm data", async () => {

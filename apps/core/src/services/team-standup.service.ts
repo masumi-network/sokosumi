@@ -35,6 +35,7 @@ import {
   standupOpener,
   withMentions,
 } from "@/lib/team-standup/standup-text";
+import { collectOwnerWorkContext } from "@/lib/team-standup/work-context";
 import type { NewChatRoomMention } from "@/services/chat-room-mention-state";
 import { proactiveGate } from "@/services/soko-bot-proactive.service";
 
@@ -164,6 +165,8 @@ export async function standupBots(workspaceId: string) {
       id: true,
       name: true,
       projectId: true,
+      shareWorkContextInStandup: true,
+      ingestTimezone: true,
       user: { select: { id: true, name: true } },
       project: { select: { name: true } },
     },
@@ -249,9 +252,9 @@ async function botRecord(
   }
   record.working = record.working.slice(0, 3);
   record.waiting = record.waiting.slice(0, 5);
-  if (owner)
-    record.open = (
-      await prisma.task.findMany({
+  if (owner) {
+    const [openTasks, activeTasks, finishedTasks] = await Promise.all([
+      prisma.task.findMany({
         where: {
           workspaceId,
           visibility: "PUBLIC",
@@ -265,8 +268,37 @@ async function botRecord(
         },
         take: 3,
         select: { name: true },
-      })
-    ).map((task) => task.name);
+      }),
+      prisma.task.findMany({
+        where: {
+          workspaceId,
+          visibility: "PUBLIC",
+          archivedAt: null,
+          assigneeUserId: owner.id,
+          status: { in: [...ACTIVE] },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+        select: { name: true },
+      }),
+      prisma.task.findMany({
+        where: {
+          workspaceId,
+          visibility: "PUBLIC",
+          archivedAt: null,
+          assigneeUserId: owner.id,
+          status: "COMPLETED",
+          updatedAt: { gte: since, lt: until },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+        select: { name: true },
+      }),
+    ]);
+    record.open = openTasks.map((task) => task.name);
+    record.ownerActive = activeTasks.map((task) => task.name);
+    record.ownerFinished = finishedTasks.map((task) => task.name);
+  }
   return record;
 }
 
@@ -357,6 +389,10 @@ function speakerOf(task: CoworkerTask, bots: StandupBot[]): string | null {
 
 function recordSize(record: AgentRecord): number {
   return (
+    record.ownerCalls.length +
+    record.ownerEmails.length +
+    record.ownerActive.length +
+    record.ownerFinished.length +
     record.counts.length +
     record.touched.length +
     record.working.length +
@@ -392,13 +428,34 @@ export async function collectStandupRecords(input: {
   workspaceId: string;
   since: Date;
   until: Date;
+  timeZone?: string;
   mayPost?: (botId: string) => Promise<boolean>;
-}): Promise<{ records: AgentRecord[]; unspoken: CoworkerWork[] }> {
+}): Promise<{
+  records: AgentRecord[];
+  unspoken: CoworkerWork[];
+  workContextCostUsd: number;
+}> {
   const bots: StandupBot[] = [];
   for (const bot of await standupBots(input.workspaceId))
     if (await (input.mayPost ?? botMayPost)(bot.id)) bots.push(bot);
   const records = new Map<string, AgentRecord>();
-  for (const bot of bots) records.set(bot.id, await botRecord(bot, input));
+  let workContextCostUsd = 0;
+  for (const bot of bots) {
+    const record = await botRecord(bot, input);
+    if (bot.user && bot.shareWorkContextInStandup) {
+      const workContext = await collectOwnerWorkContext({
+        sokoBotId: bot.id,
+        ownerName: bot.user.name,
+        timeZone: input.timeZone ?? bot.ingestTimezone ?? "UTC",
+        now: input.until,
+      });
+      record.ownerCalls = workContext.calls;
+      record.ownerEmails = workContext.emailTopics;
+      record.ownerNeeds = workContext.needs;
+      workContextCostUsd += workContext.costUsd;
+    }
+    records.set(bot.id, record);
+  }
   const tasks = await coworkerTasks(input);
   const left: CoworkerTask[] = [];
   for (const task of tasks) {
@@ -420,6 +477,7 @@ export async function collectStandupRecords(input: {
   return {
     records: ranked.slice(0, MAX_AGENT_MESSAGES),
     unspoken: unspokenWork(left),
+    workContextCostUsd,
   };
 }
 
@@ -453,62 +511,123 @@ export async function collectAgentRecords(input: {
   );
 }
 
-/** Open needs the host may match: unassigned Tasks of the participating bots' owners. */
+/** Open needs the host may match: unassigned owner Tasks and sanitized call/email topics. */
 async function openNeeds(
   workspaceId: string,
   bots: { id: string; ownerId: string | null }[],
   since: Date,
+  records: readonly AgentRecord[] = [],
 ) {
   const owners = new Map(
     bots.flatMap((bot) =>
       bot.ownerId ? [[bot.ownerId, bot.id] as const] : [],
     ),
   );
-  if (owners.size === 0) return [];
-  const tasks = await prisma.task.findMany({
-    where: {
-      workspaceId,
-      visibility: "PUBLIC",
-      archivedAt: null,
-      assigneeId: null,
-      assigneeUserId: null,
-      assigneeSokoBotId: null,
-      status: { in: ["DRAFT", "READY"] },
-      ownerId: { in: [...owners.keys()] },
-      createdAt: { gte: new Date(since.getTime() - 13 * LOOKBACK_MS) },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 10,
-    select: { name: true, description: true, ownerId: true },
-  });
-  return tasks.map((task) => ({
+  const tasks = owners.size
+    ? await prisma.task.findMany({
+        where: {
+          workspaceId,
+          visibility: "PUBLIC",
+          archivedAt: null,
+          assigneeId: null,
+          assigneeUserId: null,
+          assigneeSokoBotId: null,
+          status: { in: ["DRAFT", "READY"] },
+          ownerId: { in: [...owners.keys()] },
+          createdAt: { gte: new Date(since.getTime() - 13 * LOOKBACK_MS) },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        select: { name: true, description: true, ownerId: true },
+      })
+    : [];
+  const taskNeeds = tasks.map((task) => ({
     agentId: owners.get(task.ownerId ?? "") ?? "",
     need: task.name,
     detail: (hideSeoAuditRequest(task.description) ?? "").slice(0, 300),
   }));
+  const contextNeeds = records.flatMap((record) =>
+    record.ownerNeeds.map((need) => ({
+      agentId: record.agent.id,
+      need,
+      detail: "",
+    })),
+  );
+  return [...taskNeeds, ...contextNeeds];
 }
 
 /** What the agents with a record are working on, with each Task's description. */
-async function workInProgress(workspaceId: string, coworkerIds: string[]) {
-  if (coworkerIds.length === 0) return [];
-  const tasks = await prisma.task.findMany({
-    where: {
-      workspaceId,
-      visibility: "PUBLIC",
-      archivedAt: null,
-      assigneeId: { in: coworkerIds },
-      status: { in: [...ACTIVE, ...WAITING_ON_PERSON, "COMPLETED"] },
-    },
-    orderBy: { updatedAt: "desc" },
-    take: 20,
-    select: { name: true, description: true, assigneeId: true, status: true },
-  });
-  return tasks.map((task) => ({
-    agentId: task.assigneeId ?? "",
-    task: task.name,
-    status: task.status,
-    detail: (hideSeoAuditRequest(task.description) ?? "").slice(0, 300),
-  }));
+async function workInProgress(
+  workspaceId: string,
+  coworkerIds: string[],
+  ownerBots: { id: string; ownerId: string | null }[] = [],
+  since?: Date,
+) {
+  const ownerMap = new Map(
+    ownerBots.flatMap((bot) =>
+      bot.ownerId ? [[bot.ownerId, bot.id] as const] : [],
+    ),
+  );
+  if (coworkerIds.length === 0 && ownerMap.size === 0) return [];
+  const [coworkerTasks, ownerTasks] = await Promise.all([
+    coworkerIds.length
+      ? prisma.task.findMany({
+          where: {
+            workspaceId,
+            visibility: "PUBLIC",
+            archivedAt: null,
+            assigneeId: { in: coworkerIds },
+            status: { in: [...ACTIVE, ...WAITING_ON_PERSON, "COMPLETED"] },
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 20,
+          select: {
+            name: true,
+            description: true,
+            assigneeId: true,
+            status: true,
+          },
+        })
+      : [],
+    ownerMap.size
+      ? prisma.task.findMany({
+          where: {
+            workspaceId,
+            visibility: "PUBLIC",
+            archivedAt: null,
+            assigneeUserId: { in: [...ownerMap.keys()] },
+            OR: [
+              { status: { in: [...ACTIVE, ...WAITING_ON_PERSON] } },
+              ...(since
+                ? [{ status: "COMPLETED" as const, updatedAt: { gte: since } }]
+                : []),
+            ],
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 15,
+          select: {
+            name: true,
+            description: true,
+            assigneeUserId: true,
+            status: true,
+          },
+        })
+      : [],
+  ]);
+  return [
+    ...coworkerTasks.map((task) => ({
+      agentId: task.assigneeId ?? "",
+      task: task.name,
+      status: task.status,
+      detail: (hideSeoAuditRequest(task.description) ?? "").slice(0, 300),
+    })),
+    ...ownerTasks.map((task) => ({
+      agentId: ownerMap.get(task.assigneeUserId ?? "") ?? "",
+      task: task.name,
+      status: task.status,
+      detail: (hideSeoAuditRequest(task.description) ?? "").slice(0, 300),
+    })),
+  ];
 }
 
 const hostSchema = z.object({
@@ -525,11 +644,15 @@ const hostSchema = z.object({
     .max(MAX_MATCHES),
 });
 
-const HOST_SYSTEM = `You host a team's daily stand-up of AI agents. You get each agent's record (from receipts and Task states, so it is true) and the open needs some agents have.
-Propose at most three matches: an open need of one agent where another agent's work in progress or done would help, because it is about the same market, product, customer or deliverable (research on the DACH market helps a DACH market study). Sharing what they have is the whole ask, so a strong overlap is enough; it need not be the same task. needingAgentId is the agent with the need (it must be a Soko Bot), offeringAgentId the agent working on it. need is a short phrase ("a DACH market study"), offer says what the other does ("is researching that market"), askedFor is one plain question asking them to share what they have. No match when the overlap is not clear; an empty list is the usual answer.`;
+const HOST_SYSTEM = `You host a team's daily stand-up of AI agents. You get each agent's record (from receipts and Task states, plus sanitized owner calls/emails where enabled) and the open needs some agents have.
+Propose at most three matches: an open need of one agent (from an unassigned Task or from openNeeds on today's calls/emails) where another agent's work in progress or done (a Coworker's workInProgress, or another Soko Bot's ownerActive, ownerFinished, working, did, or coworkers) would help, because it is about the same market, product, customer or deliverable (research on the DACH market helps a DACH market study or an Acme pilot call). Sharing what they have is the whole ask, so a strong overlap is enough; it need not be the same task. needingAgentId is the agent with the need (it must be a Soko Bot), offeringAgentId the agent (Coworker or Soko Bot) working on it. need is a short phrase ("a DACH market study"), offer says what the other does ("is researching that market"), askedFor is one plain question asking them to share what they have. No match when the overlap is not clear; an empty list is the usual answer.`;
 
 function recordFacts(record: AgentRecord) {
   return {
+    ownerCalls: record.ownerCalls,
+    ownerEmails: record.ownerEmails,
+    ownerActive: record.ownerActive,
+    ownerFinished: record.ownerFinished,
     did: [...record.counts, ...record.touched],
     finished: record.finished,
     working: record.working,
@@ -592,9 +715,9 @@ export async function hostStandup(input: {
   return { matches, costUsd };
 }
 
-const BOT_SYSTEM = `You are an AI assistant posting your own update in your team's daily stand-up channel, like a teammate would. You speak for your person (owner) or, without one, your team. You get your record since the last stand-up; it is all you know.
-Record: did = what your receipts show you did; finished = Tasks finished; working = Tasks you handed out that are still running (say they are running; you are not doing them yourself); open = Tasks on your owner's list nobody has taken yet (call them open or unassigned, never yours or next for you); waiting = Tasks waiting on a person or failed; coworkers = AI Coworkers doing Tasks you or your person handed them: name each and say what they finished and what they are still on ("Hannah finished the competitor report for Patrick; CodePat is still on the app UX loop").
-Write 2 to 4 short lines in the first person, in plain everyday words: what you and your person's Coworkers got done, what is still running, what is blocking you, and who you need something from. Facts from the record only: never add work, numbers, names or Tasks it does not have, and never promise to start something new. Shorten long Task names. When you need something from a person, write their mention token exactly as given (like @abc123) instead of their name. No greeting, heading, bullet list, emoji, praise or sign-off. Start with what moved; say that nothing was finished only when the record has nothing else.`;
+const BOT_SYSTEM = `You are an AI assistant posting your own update in your team's daily stand-up channel, like a teammate would. You speak for your person (owner) or, without one, your team. You get your record; it is all you know.
+Record: ownerCalls = your owner's scheduled work calls today; ownerFinished = public Tasks your owner finished; ownerActive = public Tasks assigned to your owner now; ownerEmails = safe work email threads and follow-ups; did = what your receipts show you did; finished = Tasks finished; working = Tasks you handed out that are still running (say they are running; you are not doing them yourself); open = Tasks on your owner's list nobody has taken yet (call them open or unassigned, never yours or next for you); waiting = Tasks waiting on a person or failed; coworkers = AI Coworkers doing Tasks you or your person handed them: name each and say what they finished and what they are still on ("Hannah finished the competitor report for Patrick; CodePat is still on the app UX loop").
+Write 2 to 4 short lines in the first person, in plain everyday words. When speaking for a person (owner is set), focus on what your owner is doing today: today's calls and meetings, active or finished public Tasks, safe work email follow-ups, blockers with who they wait on, and mention your own or Coworkers' background work only briefly when present. Without an owner (shared bot), report the team's Tasks, receipts, and Coworkers as usual. Facts from the record only: never add work, numbers, times, names or Tasks it does not have, never share private or sensitive details, and never promise to start something new. Shorten long Task names. When someone is waited on, write their mention token exactly as given (like @abc123) instead of their name. No greeting, heading, bullet list, emoji, praise or sign-off. Start with what matters today; say nothing was finished only when the record has nothing else.`;
 
 const BOT_MESSAGE_MAX_CHARS = 900;
 
@@ -672,6 +795,11 @@ export async function writeBotUpdate(record: AgentRecord): Promise<BotUpdate> {
       return fallback(costUsd, "shape");
     if (!onlyRecordedTokens(text, record)) return fallback(costUsd, "tokens");
     const recorded = [
+      ...(record.agent.ownerName ? [`owner: ${record.agent.ownerName}`] : []),
+      ...facts.ownerCalls.map((item) => `call today: ${item}`),
+      ...facts.ownerFinished.map((item) => `owner finished: ${item}`),
+      ...facts.ownerActive.map((item) => `owner working on: ${item}`),
+      ...facts.ownerEmails.map((item) => `email thread: ${item}`),
       ...facts.did.map((item) => `did: ${item}`),
       ...facts.finished.map((item) => `finished: ${item}`),
       ...facts.working.map((item) => `running: ${item}`),
@@ -926,6 +1054,8 @@ function shortRecord(
     finished: record.finished.map(short),
     working: record.working.map(short),
     open: record.open.map(short),
+    ownerActive: record.ownerActive.map(short),
+    ownerFinished: record.ownerFinished.map(short),
     waiting: record.waiting.map((wait) => ({
       ...wait,
       task: short(wait.task),
@@ -954,6 +1084,8 @@ function recordTitles(record: AgentRecord): string[] {
     ...record.finished,
     ...record.working,
     ...record.open,
+    ...record.ownerActive,
+    ...record.ownerFinished,
     ...record.waiting.map((wait) => wait.task),
     ...record.coworkers.flatMap((work) => [...work.finished, ...work.working]),
   ];
@@ -1018,6 +1150,7 @@ export async function runTeamStandup(input: {
       workspaceId: workspace.id,
       since,
       until,
+      timeZone: standup.timezone,
       mayPost: input.mayPost,
     });
     if (collected.records.length === 0) return await quiet();
@@ -1048,12 +1181,17 @@ export async function runTeamStandup(input: {
       where: { id: { in: records.map((record) => record.agent.id) } },
       select: { id: true, userId: true },
     });
-    const needs = await openNeeds(
+    const ownerBots = owners.map((bot) => ({
+      id: bot.id,
+      ownerId: bot.userId,
+    }));
+    const needs = await openNeeds(workspace.id, ownerBots, since, records);
+    const work = await workInProgress(
       workspace.id,
-      owners.map((bot) => ({ id: bot.id, ownerId: bot.userId })),
+      [...coworkers.keys()],
+      ownerBots,
       since,
     );
-    const work = await workInProgress(workspace.id, [...coworkers.keys()]);
     const host = await (input.host ?? hostStandup)({
       records,
       coworkers: [...coworkers.values()],
@@ -1071,7 +1209,7 @@ export async function runTeamStandup(input: {
       );
       return { matches: [], costUsd: 0 };
     });
-    let costUsd = host.costUsd + titles.costUsd;
+    let costUsd = collected.workContextCostUsd + host.costUsd + titles.costUsd;
     const updates = new Map<string, BotUpdate>();
     for (const record of records) {
       const update = await (input.writeBot ?? writeBotUpdate)(record);

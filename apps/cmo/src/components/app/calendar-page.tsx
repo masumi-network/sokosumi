@@ -21,11 +21,12 @@ import {
   formatHasVideo,
   formatName,
 } from "../../lib/channels";
-import { planningLine } from "../../lib/production";
+import { liveMonthGeneration, planningLine } from "../../lib/production";
 import { monthAdCount } from "../../lib/strategy";
 import { dayIn, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
+import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
 
@@ -218,9 +219,24 @@ export function CalendarPage({
   const made = (entry: Entry) => pieceMade(entry, Boolean(mediaFor(entry)));
   const connected = connectedNetworks(overview.channels);
   const waits = waitingLine(overview);
+  const liveProgress = liveMonthGeneration(overview);
+  const planning = planningLine(overview.production);
   // Posts only, the count Today and the chat say; ads are counted apart.
   const { ready, total } = monthMade(overview);
   const ads = monthAdCount(live);
+  const headNotes = [
+    ...(planning
+      ? liveProgress
+        ? []
+        : [planning]
+      : [
+          `${ready} ready${ready < total ? ` · ${total - ready} being made` : ""}`,
+        ]),
+    ...(ads > 0 ? [ads === 1 ? "1 ad" : `${ads} ads`] : []),
+    ...(beyond.size > 0
+      ? [`${beyond.size} more with a bigger plan, in Settings`]
+      : []),
+  ];
   const readable = shown.filter(made);
   const index = readable.findIndex((entry) => entry.id === openId);
   const open = index >= 0 ? readable[index] : undefined;
@@ -228,19 +244,11 @@ export function CalendarPage({
   return (
     <div className="cal">
       {waiting}
+      {liveProgress ? <MonthProgressBox progress={liveProgress} /> : null}
       <div className="card cal-head">
-        <p className="note num">
-          {planningLine(overview.production) ?? (
-            <>
-              {ready} ready
-              {ready < total ? ` · ${total - ready} being made` : ""}
-            </>
-          )}
-          {ads > 0 ? ` · ${ads === 1 ? "1 ad" : `${ads} ads`}` : ""}
-          {beyond.size > 0
-            ? ` · ${beyond.size} more with a bigger plan, in Settings`
-            : ""}
-        </p>
+        {headNotes.length > 0 ? (
+          <p className="note num">{headNotes.join(" · ")}</p>
+        ) : null}
         {waits ? (
           <p className="cal-waits">
             <StatusDisc status="warn" decorative />

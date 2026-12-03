@@ -22,7 +22,10 @@ import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testSchemaNames } from "@/test/split-layout";
 
-import { grantCmoTesterCredits } from "./cmo-billing.service";
+import {
+  CMO_TESTER_CREDITS,
+  grantCmoTesterCredits,
+} from "./cmo-billing.service";
 
 /** The data migration that retypes the credits earlier hires were granted. */
 const starterToTesterSql = readFileSync(
@@ -115,7 +118,7 @@ describe.skipIf(!db)("Tester credits against PostgreSQL", () => {
     });
     expect(buckets).toEqual([
       {
-        amount: 10_000n * CREDIT,
+        amount: BigInt(CMO_TESTER_CREDITS) * CREDIT,
         referenceType: "CMO_TESTER_CREDITS",
         expiresAt: null,
       },

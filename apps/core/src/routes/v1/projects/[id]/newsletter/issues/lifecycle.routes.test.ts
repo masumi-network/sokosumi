@@ -65,7 +65,10 @@ vi.mock("@/services/newsletter-send.service", () => ({
 vi.mock("@sentry/node", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/db/prisma", () => {
   const tx = {
-    projectSeoAnalysis: { findUnique: vi.fn().mockResolvedValue(null) },
+    projectSeoAnalysis: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     newsletterIssue: {
       updateMany: m.updateMany,
       deleteMany: m.remove,

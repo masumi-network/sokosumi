@@ -1,13 +1,154 @@
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   assertNoCandidateImports,
   CANDIDATE_INVENTORY_ROOTS,
   inventoryCandidateImports,
 } from "../../../packages/database/scripts/client-candidate-inventory.js";
+import { fixtureGitEnv } from "./fixture-git-env.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
+const TURBO = path.join(ROOT, "node_modules/.bin/turbo");
+const SCRIPT_TASKS = ["test:scripts", "test:scripts:quick"];
+const turboEnv = () => ({
+  ...Object.fromEntries(
+    Object.entries(fixtureGitEnv()).filter(
+      ([key]) => !key.startsWith("TURBO_"),
+    ),
+  ),
+  TURBO_TELEMETRY_DISABLED: "1",
+});
+
+// A workspace with the repository's own task definitions, a generator held at a
+// barrier before it publishes, and a scanner that records what it saw.
+function scriptTaskFixture() {
+  const dir = mkdtempSync(path.join(tmpdir(), "sokosumi-script-order-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const { tasks } = JSON.parse(
+    readFileSync(path.join(ROOT, "turbo.json"), "utf8"),
+  );
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({
+      name: "fixture",
+      private: true,
+      packageManager: "pnpm@12.23.0",
+      scripts: Object.fromEntries(
+        SCRIPT_TASKS.map((task) => [task, "node scan.mjs"]),
+      ),
+    }),
+    "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+    ".gitignore":
+      ".turbo-cache/\npackages/database/src/generated/\n*.log\nstate/\n",
+    "turbo.json": JSON.stringify({
+      tasks: Object.fromEntries(
+        ["prisma:generate", ...SCRIPT_TASKS.map((task) => `//#${task}`)].map(
+          (task) => [task, tasks[task]],
+        ),
+      ),
+    }),
+    "scan.mjs": `import { existsSync, writeFileSync } from "node:fs";
+writeFileSync("state/scan.log", existsSync("packages/database/src/generated/done") ? "generated" : "missing", { flag: "a" });`,
+    "packages/database/package.json": JSON.stringify({
+      name: "@sokosumi/database",
+      private: true,
+      scripts: { "prisma:generate": "node gen.mjs" },
+    }),
+    "packages/database/gen.mjs": `import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+writeFileSync("../../state/started", "");
+while (!existsSync("../../state/release")) await new Promise((done) => setTimeout(done, 10));
+if (existsSync("../../state/fail")) process.exit(1);
+mkdirSync("src/generated", { recursive: true });
+writeFileSync("src/generated/done", "");`,
+  };
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), content);
+  }
+  mkdirSync(path.join(dir, "state"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, env: fixtureGitEnv() });
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "fixture");
+  return dir;
+}
+
+async function runHeld(dir: string, task: string) {
+  for (const name of ["started", "release", "scan.log"])
+    rmSync(path.join(dir, "state", name), { force: true });
+  const child = spawn(
+    TURBO,
+    ["run", task, "--cache-dir=.turbo-cache", "--output-logs=errors-only"],
+    { cwd: dir, env: turboEnv(), stdio: "ignore" },
+  );
+  const exit = new Promise<number | null>((done) =>
+    child.on("close", (code) => done(code)),
+  );
+  // Barrier: release the generator only after it is running (or turbo restored its output).
+  while (
+    !existsSync(path.join(dir, "state/started")) &&
+    child.exitCode === null
+  )
+    await new Promise((done) => setTimeout(done, 10));
+  writeFileSync(path.join(dir, "state/release"), "");
+  const code = await exit;
+  const log = path.join(dir, "state/scan.log");
+  return { code, scans: existsSync(log) ? readFileSync(log, "utf8") : "" };
+}
+
+it("orders both root script tests after client generation in the real task graph", () => {
+  for (const task of SCRIPT_TASKS) {
+    const plan = JSON.parse(
+      execFileSync(TURBO, ["run", task, "--dry=json"], {
+        cwd: ROOT,
+        env: turboEnv(),
+        encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
+      }),
+    );
+    const root = plan.tasks.find(
+      (entry: { taskId: string }) => entry.taskId === `//#${task}`,
+    );
+    expect(root.dependencies).toContain("@sokosumi/database#prisma:generate");
+    expect(root.resolvedTaskDefinition.cache).toBe(false);
+  }
+});
+
+it("runs the scan once, after cold or restored generation, and never after a failed one", async () => {
+  const dir = scriptTaskFixture();
+  for (const task of SCRIPT_TASKS) {
+    expect(await runHeld(dir, task)).toEqual({ code: 0, scans: "generated" });
+    rmSync(path.join(dir, "packages/database/src/generated"), {
+      recursive: true,
+    });
+    // Cache hit: the generator does not run; turbo restores its outputs first.
+    expect(await runHeld(dir, task)).toEqual({ code: 0, scans: "generated" });
+    expect(
+      existsSync(path.join(dir, "packages/database/src/generated/done")),
+    ).toBe(true);
+  }
+  writeFileSync(
+    path.join(dir, "packages/database/gen.mjs"),
+    `${readFileSync(path.join(dir, "packages/database/gen.mjs"), "utf8")}\n`,
+  );
+  writeFileSync(path.join(dir, "state/fail"), "");
+  for (const task of SCRIPT_TASKS) {
+    const failed = await runHeld(dir, task);
+    expect(failed.code).not.toBe(0);
+    expect(failed.scans).toBe("");
+  }
+});
 
 it("selects the uncached CI config tests for every candidate inventory root", () => {
   const { scripts } = JSON.parse(
@@ -32,3 +173,115 @@ it("selects the uncached CI config tests for every candidate inventory root", ()
 it("production modules resolve without reaching restricted client candidates", () => {
   assertNoCandidateImports(inventoryCandidateImports(ROOT));
 }, 120_000);
+
+function reviewedCopy(files: string[]) {
+  const dir = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "sokosumi-computed-")),
+  );
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(
+      path.join(dir, file),
+      readFileSync(path.join(ROOT, file), "utf8"),
+    );
+  }
+  // The scan reads these files as text only; it never runs them.
+  const unreviewed = (scanned = files) =>
+    inventoryCandidateImports(dir, scanned)
+      .computed.filter((site) => !site.classification)
+      .map(({ from, expression }) => `${from}: ${expression}`);
+  const edit = (file: string, change: (content: string) => string) =>
+    writeFileSync(
+      path.join(dir, file),
+      change(readFileSync(path.join(dir, file), "utf8")),
+    );
+  return { dir, unreviewed, edit };
+}
+
+it("reviews each computed import expression, not the file around it", () => {
+  const files = [
+    "apps/core/vitest.config.ts",
+    "scripts/agent-db/seed-auth-fixtures.mjs",
+  ];
+  for (const file of files) {
+    const { dir, unreviewed, edit } = reviewedCopy([file]);
+    const [site] = inventoryCandidateImports(dir, [file]).computed;
+    expect(site.classification).toBeTruthy();
+    // Unrelated edits and moved lines keep the review.
+    edit(file, (content) => `// unrelated\nconst unrelated = 1;\n\n${content}`);
+    expect(unreviewed()).toEqual([]);
+    // A duplicate of an approved call does not inherit its approval.
+    edit(file, (content) => `${content}\nvoid ${site.expression};\n`);
+    expect(unreviewed()).toEqual([`${file}: ${site.expression}`]);
+    // A changed argument and an added call each need review.
+    const changed = site.expression.replace(/\)$/, ' + "")');
+    edit(file, (content) =>
+      content.replace(
+        `void ${site.expression};`,
+        `void ${changed};\nvoid import(String(unrelated));`,
+      ),
+    );
+    expect(unreviewed()).toEqual([
+      `${file}: ${changed}`,
+      `${file}: import(String(unrelated))`,
+    ]);
+    // A new file with a computed import needs review.
+    const added = "scripts/new-tool.mjs";
+    mkdirSync(path.join(dir, "scripts"), { recursive: true });
+    writeFileSync(path.join(dir, added), "await import(process.argv[2]);\n");
+    edit(file, (content) =>
+      content.replace(`void ${changed};\nvoid import(String(unrelated));`, ""),
+    );
+    expect(unreviewed([file, added])).toEqual([
+      `${added}: import(process.argv[2])`,
+    ]);
+    expect(() =>
+      assertNoCandidateImports(inventoryCandidateImports(dir, [added])),
+    ).toThrow(`${added}: import(process.argv[2])`);
+  }
+});
+
+it("discovers tracked production roots and fails on missing roots, bad configs and relevant unresolved edges", () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "sokosumi-roots-")));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const files: Record<string, string> = {
+    "apps/x/src/a.ts": 'import "./styles.css";\nimport "./font.woff2";\n',
+    "apps/x/src/a.test.ts": 'import "./missing.js";\n',
+    "apps/x/src/types.d.ts": "export {};\n",
+    "packages/y/__tests__/b.ts": 'import "./missing.js";\n',
+    "packages/y/e2e/c.ts": 'import "./missing.js";\n',
+    "scripts/c.mjs": "export {};\n",
+    "other/d.ts": 'import "./missing.js";\n',
+  };
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), content);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: dir, env: fixtureGitEnv() });
+  execFileSync("git", ["add", "."], { cwd: dir, env: fixtureGitEnv() });
+  const result = inventoryCandidateImports(dir);
+  expect(result.roots).toEqual(["apps/x/src/a.ts", "scripts/c.mjs"]);
+  expect(result.exclusions.sort()).toEqual([
+    "apps/x/src/a.test.ts",
+    "apps/x/src/types.d.ts",
+    "packages/y/__tests__/b.ts",
+    "packages/y/e2e/c.ts",
+  ]);
+  // Documented asset exceptions only: style and font imports.
+  assertNoCandidateImports(result);
+  expect(() => inventoryCandidateImports(dir, ["apps/x/src/gone.ts"])).toThrow(
+    "Missing inventory root apps/x/src/gone.ts",
+  );
+  writeFileSync(path.join(dir, "scripts/c.mjs"), 'import "./missing.js";\n');
+  expect(() =>
+    assertNoCandidateImports(inventoryCandidateImports(dir)),
+  ).toThrow("Unresolved candidate edges");
+  writeFileSync(path.join(dir, "apps/x/tsconfig.json"), "{");
+  expect(() => inventoryCandidateImports(dir)).toThrow("Unreadable config");
+  writeFileSync(
+    path.join(dir, "apps/x/tsconfig.json"),
+    JSON.stringify({ compilerOptions: { module: "no-such-module" } }),
+  );
+  expect(() => inventoryCandidateImports(dir)).toThrow("Invalid config");
+});

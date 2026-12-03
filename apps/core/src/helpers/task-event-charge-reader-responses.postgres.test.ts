@@ -2,6 +2,15 @@ import "@hono/zod-openapi";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { watchForStall } from "@/test/stall-report";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  if (!process.env.READER_FIXTURE_FILE) await useHistoricalTaskEventDatabase();
+});
+
 import {
   comparedStates,
   postgres,
@@ -34,15 +43,20 @@ describe.runIf(postgres)("Task charge reader responses", () => {
       );
       if (directory) writeFileSync(join(directory, name), plain);
     }
+    const stall = watchForStall("reader responses", 100_000);
     useReaderClock();
     try {
       for (const state of comparedStates()) {
-        for (const [name, read] of Object.entries(readers(w, state)))
+        for (const [name, read] of Object.entries(readers(w, state))) {
+          stall.at(state + "-" + name);
           save(state + "-" + name, await read());
+        }
       }
       for (const [name, id] of w.tasks)
-        if (name.startsWith("bulk-"))
+        if (name.startsWith("bulk-")) {
+          stall.at(name);
           save(name, await w.request("/tasks/" + id));
+        }
     } finally {
       vi.useRealTimers();
     }

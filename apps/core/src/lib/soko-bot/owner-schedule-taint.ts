@@ -11,6 +11,7 @@ import {
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { stripCustomSchedulePromptFraming } from "@/lib/soko-bot/custom-schedule-prompt";
 import { directChatNeedle } from "@/lib/soko-bot/direct-chat-target";
 import {
   isScheduleAuthorityRevoked,
@@ -671,7 +672,9 @@ export function resolveOwnerScheduleDestinationRoomIds(
   occurrencePrompt: string,
   rooms: readonly ScheduleChannelCandidate[],
 ): string[] {
-  const body = stripScheduleRunPromptHeader(occurrencePrompt);
+  const body = stripScheduleRunPromptHeader(
+    stripCustomSchedulePromptFraming(occurrencePrompt),
+  );
   if (!body || rooms.length === 0) return [];
   const catalog = buildChannelCatalog(rooms);
   if (catalog.sortedCandidates.length === 0) return [];

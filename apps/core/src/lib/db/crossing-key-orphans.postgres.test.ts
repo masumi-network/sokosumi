@@ -90,26 +90,11 @@ async function plantNetworkOrphans(
     VALUES (${untagged}, ${network}, ${transaction})`;
   const delegation = uuidv7();
   await tx.$executeRaw`
-    INSERT INTO ${sharedTable("soko_bot_delegation")} (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId")
-    VALUES (${delegation}::uuid, now(), ${uuidv7()}::uuid, ${uuidv7()}, 'JOB', 'test', ${network === "mainnet" ? job : null})`;
+    INSERT INTO ${sharedTable("soko_bot_delegation")} (id, "updatedAt", "turnId", "toolCallId", kind, action)
+    VALUES (${delegation}::uuid, now(), ${uuidv7()}::uuid, ${uuidv7()}, 'JOB', 'test')`;
   await tx.$executeRaw`
     INSERT INTO ${netTable(network, "soko_bot_delegation_job")} ("delegationId", network, "jobId")
     VALUES (${delegation}::uuid, ${network}, ${job})`;
-}
-
-async function plantTaggedSharedOrphans(
-  tx: Prisma.TransactionClient,
-  tag: "preprod" | null,
-  transaction: string,
-  job: string,
-): Promise<void> {
-  await tx.$executeRaw`
-    INSERT INTO ${sharedTable("taskEvent")} (id, "updatedAt", "taskId", "transactionId", network)
-    VALUES (gen_random_uuid(), now(), gen_random_uuid(), ${transaction}, ${tag})`;
-  await tx.$executeRaw`
-    INSERT INTO ${sharedTable("soko_bot_delegation")}
-      (id, "updatedAt", "turnId", "toolCallId", kind, action, "jobId", network)
-    VALUES (gen_random_uuid(), now(), gen_random_uuid(), gen_random_uuid(), 'JOB', 'test', ${job}, ${tag})`;
 }
 
 async function plantMainnetOnlySharedOrphans(
@@ -151,46 +136,12 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
 
   afterAll(() => vi.unstubAllEnvs());
 
-  it("retains the physical Task event debit key on the shared layout", async () => {
-    const [key] = SHARED_TO_NETWORK_KEYS.filter(
-      ([child, columns]) =>
-        child === "taskEvent" && columns.join(",") === "transactionId",
-    );
-    expect(key).toEqual([
-      "taskEvent",
-      ["transactionId"],
-      "Transaction",
-      "SetNull",
-      "Cascade",
-      true,
-      [],
-      "tagged",
-    ]);
+  it("keeps the Task event debit on the charge link", async () => {
     const rows = await prisma.$queryRaw`
-      SELECT c.convalidated, c.confdeltype::text AS deletion, c.confupdtype::text AS update,
-        array(SELECT attname::text FROM unnest(c.conkey) WITH ORDINALITY AS k(num, ord)
-          JOIN pg_attribute ON attrelid = c.conrelid AND attnum=k.num ORDER BY ord) AS child,
-        array(SELECT attname::text FROM unnest(c.confkey) WITH ORDINALITY AS k(num, ord)
-          JOIN pg_attribute ON attrelid = c.confrelid AND attnum=k.num ORDER BY ord) AS parent,
-        NOT a.attnotnull AS nullable
-      FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
-      WHERE c.conrelid = to_regclass(${sharedTable("taskEvent").sql})
-        AND c.confrelid = to_regclass(${netTable("mainnet", "Transaction").sql})
-        AND c.conname='taskEvent_transactionId_fkey'`;
-    expect(rows).toEqual(
-      onSplitLayout
-        ? []
-        : [
-            {
-              convalidated: true,
-              deletion: "n",
-              update: "c",
-              child: ["transactionId"],
-              parent: ["id"],
-              nullable: true,
-            },
-          ],
-    );
+      SELECT attname FROM pg_attribute
+      WHERE attrelid = to_regclass(${sharedTable("taskEvent").sql})
+        AND attname = 'transactionId' AND NOT attisdropped`;
+    expect(rows).toEqual([]);
   });
 
   it("reports zero for every key on a consistent database in a read-only transaction", async () => {
@@ -215,7 +166,7 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
       await check.end();
     }
     expect(counts).toHaveLength(
-      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length - 2) *
+      (NETWORK_TO_SHARED_KEYS.length + SHARED_TO_NETWORK_KEYS.length) *
         (onSplitLayout ? 2 : 1),
     );
     for (const row of counts) {
@@ -260,27 +211,7 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
             preprod.transaction,
             preprod.job,
           );
-          await plantTaggedSharedOrphans(
-            tx,
-            "preprod",
-            mainnet.transaction,
-            mainnet.job,
-          );
         }
-        // Each tagged orphan on the split layout has a parent on the other
-        // Network. The preprod IDs are absent in public on today's layout.
-        await plantTaggedSharedOrphans(
-          tx,
-          null,
-          preprod.transaction,
-          preprod.job,
-        );
-        await plantTaggedSharedOrphans(
-          tx,
-          null,
-          mainnet.transaction,
-          mainnet.job,
-        );
         await plantMainnetOnlySharedOrphans(tx, randomUUID(), randomUUID());
         await plantMainnetOnlySharedOrphans(
           tx,
@@ -295,11 +226,6 @@ describe.runIf(ON_POSTGRES)("crossing key orphan check", () => {
         );
         const sharedKeys = SHARED_TO_NETWORK_KEYS.map(
           ([child, [column]]) => `${child}.${column}`,
-        ).filter(
-          (key) =>
-            !["taskEvent.transactionId", "soko_bot_delegation.jobId"].includes(
-              key,
-            ),
         );
         expect(
           counts.some((row) =>

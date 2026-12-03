@@ -2,7 +2,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
 
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 

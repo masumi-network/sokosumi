@@ -504,7 +504,6 @@ model Job {
 // Public Share
 
   events             JobEvent[]
-
   delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 

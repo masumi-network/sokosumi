@@ -11,7 +11,8 @@
  *
  * All of it is compared with `refund.base.json`, which this file wrote while
  * it ran on `origin/main`'s code. The closed-Project write-off cases were
- * recorded again after #8557 defined their bucket order:
+ * recorded again after #8557 defined their bucket order. The long holds that
+ * expire Cuso's end were recorded again after #8934 mapped that expiry to 409:
  * RECORD_CREDIT_REFUND_BASE=true RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/lib/credits/refund.postgres.test.ts
  * Without `RECORD_CREDIT_REFUND_BASE` the same command compares. Each layout
  * has its own cases in the file.
@@ -1547,6 +1548,12 @@ describe.runIf(enabled)(
                   },
                   data: { role: "owner" },
                 });
+                if (order === "the end first" && holdMs > 5_000) {
+                  expectCoreLog(
+                    "warn",
+                    "Serializable database transaction expired",
+                  );
+                }
                 const observed = await observe(loaded, world, () =>
                   race(order, end, sokoBotId, chargeId, holdMs, payer),
                 );

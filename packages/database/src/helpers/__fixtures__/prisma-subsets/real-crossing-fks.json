@@ -523,35 +523,5 @@
     "onDelete": "SET NULL",
     "onUpdate": "CASCADE",
     "status": "kept"
-  },
-  {
-    "direction": "shared -> network",
-    "constraintName": "soko_bot_delegation_jobId_fkey",
-    "ownerModel": "SokoBotDelegation",
-    "fieldName": "job",
-    "sourceTable": "soko_bot_delegation",
-    "sourceColumns": ["jobId"],
-    "notNull": [false],
-    "targetModel": "Job",
-    "targetTable": "Job",
-    "targetColumns": ["id"],
-    "onDelete": "SET NULL",
-    "onUpdate": "CASCADE",
-    "status": "retires in 54-13"
-  },
-  {
-    "direction": "shared -> network",
-    "constraintName": "taskEvent_transactionId_fkey",
-    "ownerModel": "TaskEvent",
-    "fieldName": "transaction",
-    "sourceTable": "taskEvent",
-    "sourceColumns": ["transactionId"],
-    "notNull": [false],
-    "targetModel": "Transaction",
-    "targetTable": "Transaction",
-    "targetColumns": ["id"],
-    "onDelete": "SET NULL",
-    "onUpdate": "CASCADE",
-    "status": "retires in 54-7"
   }
 ]

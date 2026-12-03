@@ -2,7 +2,6 @@ import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
-import { reportObject } from "@/helpers/project-seo-public-report";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
@@ -12,6 +11,7 @@ import {
   seoSharingFor,
   seoVisibilityFor,
 } from "@/lib/seo/data-visibility";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import {
   addSeoPageSchema,
   createSeoScopeSchema,
@@ -33,6 +33,8 @@ import {
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { withSeoActionImpact } from "./project-seo-action-impact";
+import { seoActiveCheck } from "./project-seo-analysis-concurrency";
+import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
@@ -52,7 +54,6 @@ import {
   requireSeoPages,
   resolveSeoScope,
   type SeoMutationHooks,
-  seoLinkedTaskWhere,
   seoOwnerData,
   seoOwnerUnique,
   seoOwnerWhere,
@@ -77,11 +78,31 @@ export async function addProjectSeoPage(
     await hooks.authorize?.(tx);
     if (input.relatedToPageId)
       await requireSeoPages(actor, [input.relatedToPageId], tx);
+    const url = normalizeSeoUrl(input.url);
+    // The worker reads http as https and decodes escaped unreserved characters, so a saved page in another
+    // scheme or encoding is this page: reuse it, so one page is never audited and charged twice.
+    // The stored URL keeps its scheme, as some sites serve only http.
+    const key = seoPageIdentityKey(url);
+    const { hostname } = new URL(url);
+    const saved = await tx.projectSeoPage.findMany({
+      where: {
+        ...seoOwnerWhere(actor),
+        OR: ["http", "https"].map((scheme) => ({
+          url: { startsWith: `${scheme}://${hostname}` },
+        })),
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    // The exact page first: re-adding a saved URL returns that page, not an older twin.
+    const twin =
+      saved.find((page) => page.url === url) ??
+      saved.find((page) => seoPageIdentityKey(page.url) === key);
+    if (twin) return commitSeoMutation(tx, twin, hooks);
     const result = await tx.projectSeoPage.upsert({
-      where: seoOwnerUnique(actor, "url", { url: normalizeSeoUrl(input.url) }),
+      where: seoOwnerUnique(actor, "url", { url }),
       create: {
         ...seoOwnerWhere(actor),
-        url: normalizeSeoUrl(input.url),
+        url,
         label: input.label ?? "",
         relationship: input.relationship,
         relatedToPageId: input.relatedToPageId ?? null,
@@ -422,6 +443,7 @@ export async function getProjectSeoWorkspace(
   actor: SeoActor,
   query: SeoWorkspaceQuery = {},
   options: {
+    includeActiveCheck?: boolean;
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
     includeTaskPlans?: boolean | "shared_chat";
@@ -440,7 +462,6 @@ export async function getProjectSeoWorkspace(
     { observations, historyLimited, evidenceLimited, diffBaselines, taskPlans },
     keywords,
     competitors,
-    analyses,
     actionTasks,
     monitors,
     rankSources,
@@ -469,14 +490,6 @@ export async function getProjectSeoWorkspace(
       where: seoOwnerWhere(actor),
       orderBy: { url: "asc" },
     }),
-    prisma.projectSeoAnalysis.findMany({
-      where: {
-        ...seoOwnerWhere(actor),
-        pageIds: { hasSome: scope.pageIds },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
     prisma.projectSeoActionTask.findMany({
       where: seoOwnerWhere(actor),
     }),
@@ -485,53 +498,38 @@ export async function getProjectSeoWorkspace(
     loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
-  const taskIds = [
-    ...new Set([
-      ...observations.flatMap((row) => {
-        const payload = reportObject(row.payload);
-        const strategy = reportObject(payload?.strategy);
-        return row.kind === "audit_full" &&
-          row.source === "seo_coworker" &&
-          row.sourceTaskId &&
-          row.sourceFileId &&
-          (payload?.pageSpeed === undefined ||
-            (strategy &&
-              strategy.markets == null &&
-              strategy.marketNote == null))
-          ? [row.sourceTaskId]
-          : [];
-      }),
+  // One snapshot for the active check, the checks and their Tasks and batches: they never disagree.
+  const {
+    slots,
+    analyses,
+    taskIds,
+    tasks: snapshot,
+    batches: {
+      batches: analysisBatches,
+      pageCheckTaskIds: batchPageCheckTasks,
+    },
+  } = await readSeoCheckSnapshot(actor, {
+    pageIds: scope.pageIds,
+    taskIds: [
+      // A source Task shows its id only to a reader who can open it.
+      ...observations.flatMap((row) =>
+        row.sourceTaskId ? [row.sourceTaskId] : [],
+      ),
       ...actionTasks.map((item) => item.taskId),
-      ...analyses.flatMap((item) => (item.taskId ? [item.taskId] : [])),
-    ]),
-  ];
-  const taskRows = taskIds.length
-    ? await prisma.task.findMany({
-        where: {
-          id: { in: taskIds },
-          ...seoLinkedTaskWhere(actor, privateMetricsAllowed),
-        },
-        select: {
-          id: true,
-          status: true,
-          ownerId: true,
-          projectId: true,
-          assigneeId: true,
-          visibility: true,
-          archivedAt: true,
-          events: {
-            where: { status: "COMPLETED" },
-            orderBy: { createdAt: "desc" },
-            take: 1,
-            select: { createdAt: true },
-          },
-        },
-      })
-    : [];
+    ],
+    observations,
+    pages,
+    privateMetricsAllowed,
+    includeActiveCheck: options.includeActiveCheck !== false,
+    includePrivateIndexing: options.includePrivateIndexing !== false,
+  });
+  const taskRows = snapshot.filter((task) => taskIds.includes(task.id));
+  const activeCheck = slots && seoActiveCheck(slots, snapshot);
   const tasks = taskRows.map((task) => ({
     id: task.id,
     status: task.status,
     completedAt: task.events[0]?.createdAt ?? null,
+    archivedAt: task.archivedAt,
   }));
   const visibleTasks = new Set(tasks.map((task) => task.id));
   const origins = actionTasks
@@ -660,12 +658,18 @@ export async function getProjectSeoWorkspace(
         new Set(scope.pages.map((page) => page.url)),
       ))),
     ...(topicQueries && { privateTopicQueries: topicQueries }),
+    activeCheck,
+    analysisBatches,
     actions,
-    runs: workspace.runs?.map((run) => ({
-      ...run,
-      monitorId:
-        monitorOfTask.get(sourceTask.get(run.observationId) ?? "") ?? null,
-    })),
+    runs: workspace.runs?.map((run) => {
+      const taskId = sourceTask.get(run.observationId) ?? "";
+      return {
+        ...run,
+        monitorId: monitorOfTask.get(taskId) ?? null,
+        ...(run.kind === "page_check" &&
+          batchPageCheckTasks.has(taskId) && { batchPageCheck: true as const }),
+      };
+    }),
   };
   const ranked = withSeoRankings(
     monitored,

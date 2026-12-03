@@ -260,7 +260,7 @@ describe.skipIf(!databaseUrl)(
       );
     }
 
-    it("audits the physical key of a historical Task event", async () => {
+    it("audits the surviving charge link to its tagged Task event", async () => {
       await withDatabase(template, async (db) => {
         await db.query("BEGIN");
         try {
@@ -269,13 +269,17 @@ describe.skipIf(!databaseUrl)(
             ({ table, name }) =>
               table === "taskEvent" && name === "taskEvent_transactionId_fkey",
           );
-          expect(eventKey).toHaveLength(1);
+          expect(eventKey).toHaveLength(0);
+          const linkKey = keys.filter(
+            ({ name }) => name === "task_event_charge_taskEventId_network_fkey",
+          );
+          expect(linkKey).toHaveLength(1);
           await db.query("SET LOCAL session_replication_role = replica");
           await db.query(
-            'INSERT INTO "taskEvent" (id, "taskId", "updatedAt", "transactionId") VALUES ($1,$2,now(),$3)',
-            ["physical-key-event", "fixture-task", "absent-debit"],
+            'INSERT INTO task_event_charge ("taskEventId", network, "transactionId") VALUES ($1,$2,$3)',
+            ["absent-event", "mainnet", "fixture-transaction"],
           );
-          expect(await orphanGate(db, eventKey)).toMatchObject({
+          expect(await orphanGate(db, linkKey)).toMatchObject({
             pass: false,
             detail: "Expected zero. orphan_rows = 1",
           });

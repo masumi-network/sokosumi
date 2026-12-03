@@ -4331,7 +4331,7 @@ export function createCoreClient(getClient: GetCoreClient) {
    * Its own route because it is ~158KB and the studio polls its *state* every
    * three seconds; the catalog used to ride along on that payload. Core sets
    * `private, max-age=300`, and the read is authenticated, so this stays on the
-   * session client rather than moving to `coreCatalogClient` — a cookie-free
+   * session client rather than moving to `createCoreCatalogClient` — a cookie-free
    * call would be refused.
    */
   async function getImageStudioCatalog() {
@@ -5692,8 +5692,8 @@ export function createCoreClient(getClient: GetCoreClient) {
         coreGetAgents({
           client,
           query,
-          // Catalog sharing lives in `'use cache'` loaders via
-          // `coreCatalogClient` — keep this transport `no-store`.
+          // Catalog sharing lives in `'use cache: remote'` loaders via
+          // `createCoreCatalogClient` — keep this transport `no-store`.
           cache: "no-store",
         }),
       "Failed to fetch agents",
@@ -5822,7 +5822,7 @@ export function createCoreClient(getClient: GetCoreClient) {
           client,
           query,
           // Catalog sharing lives in `'use cache'` loaders via
-          // `coreCatalogClient` — keep this transport `no-store`.
+          // `createCoreCatalogClient` — keep this transport `no-store`.
           cache: "no-store",
         }),
       "Failed to fetch categories",

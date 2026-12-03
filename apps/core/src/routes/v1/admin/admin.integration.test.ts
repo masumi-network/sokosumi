@@ -26,7 +26,11 @@ const {
   resolveReviewedClaimMock,
   retryReviewedClaimMock,
   seoImpactRowsMock,
+  reopenMock,
+  markHandledMock,
 } = vi.hoisted(() => ({
+  reopenMock: vi.fn(),
+  markHandledMock: vi.fn(),
   getSessionMock: vi.fn(),
   verifyApiKeyMock: vi.fn(),
   searchUsersMock: vi.fn(),
@@ -47,6 +51,11 @@ vi.mock("@/lib/auth", () => ({
   },
 }));
 
+vi.mock("@/services/admin-seo-alert-handled", () => ({
+  markAdminSeoAlertHandled: markHandledMock,
+  reopenAdminSeoAlert: reopenMock,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: vi.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
@@ -56,6 +65,8 @@ vi.mock("@/lib/db/prisma", () => ({
         critical: 0,
         warning: 0,
         info: 0,
+        handled: 0,
+        reopened: 0,
         billingTotal: 0,
         pricingAttention: 0,
         billing: [],
@@ -124,6 +135,65 @@ describe("admin router (real mount, real auth + admin guard)", () => {
       billingTotal: 0,
       pricingAttention: 0,
       billing: [],
+    });
+  });
+
+  it("marks an SEO alert handled as the signed-in admin, and refuses everyone else", async () => {
+    const alertId = "01960001-0001-7001-8001-000000000001";
+    const runId = "01960001-0001-7001-8001-000000000002";
+    const put = (body: unknown) =>
+      adminRouter.request(`http://localhost/seo-alerts/${alertId}/handled`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const body = {
+      runId,
+      reasons: ["auditFailed", "auditFailed"],
+      note: " fixed ",
+      seenAt: "2026-12-01T10:00:00.000Z",
+    };
+    mockSession("user");
+    expect((await put(body)).status).toBe(403);
+    mockSession("admin");
+    expect((await put({ ...body, reasons: ["notAReason"] })).status).toBe(422);
+    const bodyless = await adminRouter.request(
+      `http://localhost/seo-alerts/${alertId}/handled`,
+      { method: "PUT" },
+    );
+    expect(bodyless.status).toBe(422);
+    expect(markHandledMock).not.toHaveBeenCalled();
+    // The service decides in one statement; the route maps its answer.
+    markHandledMock.mockResolvedValueOnce("notFound");
+    expect((await put(body)).status).toBe(404);
+    markHandledMock.mockResolvedValueOnce("changed");
+    expect((await put(body)).status).toBe(409);
+    markHandledMock.mockResolvedValueOnce("handled");
+    expect((await put(body)).status).toBe(204);
+    expect(markHandledMock).toHaveBeenLastCalledWith({
+      alertId,
+      runId,
+      reasons: ["auditFailed"],
+      note: "fixed",
+      handledBy: "user_1",
+      seenAt: "2026-12-01T10:00:00.000Z",
+    });
+    const reopen = (query: string) =>
+      adminRouter.request(
+        `http://localhost/seo-alerts/${alertId}/handled${query}`,
+        { method: "DELETE" },
+      );
+    expect((await reopen("")).status).toBe(422);
+    // PostgreSQL has no year 0000: the route refuses it before the query fails with a 500.
+    expect((await reopen("?seenAt=0000-01-01T00:00:00.000Z")).status).toBe(422);
+    expect(reopenMock).not.toHaveBeenCalled();
+    reopenMock.mockResolvedValueOnce("changed");
+    expect((await reopen(`?seenAt=${body.seenAt}`)).status).toBe(409);
+    reopenMock.mockResolvedValueOnce("reopened");
+    expect((await reopen(`?seenAt=${body.seenAt}`)).status).toBe(204);
+    expect(reopenMock).toHaveBeenLastCalledWith({
+      alertId,
+      seenAt: body.seenAt,
     });
   });
 

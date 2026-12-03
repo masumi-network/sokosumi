@@ -136,18 +136,18 @@ export const REFERENCE_STYLE_MODELS = [
 ] as const;
 
 /**
- * The alternatives a cmo-v11 picture starts at once, one per entry: three on
- * Muse Image, two on MAI-Image 2.7 (2026-11-21 model test on the layout
- * prompt: Muse 19 of 24 passed at $0.026 a passed picture, MAI 10 of 16 with
- * the richest scenes). MAI needs both sides at 768 px or more, so a wide or
- * tall frame takes Muse in its place. The check model picks the best that
- * passed; GPT Image 2.6 remakes only when none did.
+ * The alternatives a cmo-v11 picture starts at once, one per entry: two on
+ * Muse Image, one on MAI-Image 2.7 (trimmed from 3+2 to save 40% picture
+ * alternatives and 46% MAI-frame image credits while keeping multi-model
+ * diversity; 2026-11-21 model test on the layout prompt: Muse 19 of 24 passed
+ * at $0.026 a passed picture, MAI 10 of 16 with the richest scenes). MAI needs
+ * both sides at 768 px or more, so a wide or tall frame takes Muse in its
+ * place. The check model picks the best that passed; GPT Image 2.6 remakes
+ * only when none did.
  */
 export const PICK_MODELS = [
   "muse-image",
   "muse-image",
-  "muse-image",
-  "mai-image-2-7",
   "mai-image-2-7",
 ] as const;
 export const PICK_REMAKE_MODELS = ["gpt-image-2-6"] as const;
@@ -701,7 +701,7 @@ export function cmoSlotAction(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
   options: {
-    /** Start a new picture as five alternatives (a cmo-v11 Cuso). */
+    /** Start a new picture as three alternatives (a cmo-v11 Cuso). */
     picker?: boolean;
     /** The slot's pick, once made. */
     pick?: CmoSlotPick | null;
@@ -748,7 +748,7 @@ export function cmoSlotAction(
 }
 
 /**
- * A cmo-v11 picture: five alternatives at once, a pick once all are in, a
+ * A cmo-v11 picture: three alternatives at once, a pick once all are in, a
  * remake only when none passed. A pick that chose a job attaches it.
  */
 function pickerAction(
@@ -1584,7 +1584,7 @@ interface MediaContext {
    */
   schedulesEveryPost?: boolean;
   /**
-   * The Cuso's version picks each styled picture from five alternatives
+   * The Cuso's version picks each styled picture from three alternatives
    * (cmo-v11). `versionId` above is the approved strategy's, not the bot's.
    */
   picksPictures?: boolean;

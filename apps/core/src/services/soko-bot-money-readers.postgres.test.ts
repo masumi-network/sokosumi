@@ -2,8 +2,13 @@ import { randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
@@ -12,14 +17,28 @@ import mountAction from "@/routes/v1/admin/soko-bots/[sokoBotId]/actions/post";
 import mountDetail from "@/routes/v1/admin/soko-bots/[sokoBotId]/get";
 import mountUsage, { mountById } from "@/routes/v1/soko-bots/me/usage/get";
 import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
+import type { Sent } from "@/test/statement-log";
 import {
   createFixtureDelegation,
   setHistoricalDelegationJob,
 } from "@/test-fixtures/delegation-job-writes";
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
+
+const useHistoricalColumn = await vi.hoisted(async () => {
+  const { copyHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  const { useDelegationTestCopy } = await import(
+    "@/test-fixtures/delegation-job-history"
+  );
+  return useDelegationTestCopy((source) =>
+    copyHistoricalTaskEventDatabase(source, "task_event_pick_test"),
+  );
+});
 
 vi.mock("@vercel/functions", async (original) => {
   const actual = await original<typeof import("@vercel/functions")>();
@@ -41,6 +60,20 @@ vi.hoisted(() => {
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
+const inspectStatements = networkStatementInspector();
+async function inspectQueries(log: readonly Sent[]) {
+  const values = log.flatMap((row) => row.values).flat(Infinity);
+  expect(values).not.toContain(PREPROD_PAUSE_KEY);
+  expect(values).not.toContain(PREPROD_GENERATION_KEY);
+  await inspectStatements(
+    {
+      texts: log.map((row) => row.text),
+      statements: log.map((row) => row.values),
+      clients: log.map((row) => row.connection),
+    },
+    "mainnet",
+  );
+}
 const since = new Date("2000-01-01");
 const until = new Date("2099-01-01");
 
@@ -232,7 +265,6 @@ async function moneyFixture() {
       },
       network === "mainnet" ? jobId : undefined,
     );
-    if (network !== "mainnet") await setHistoricalDelegationJob(row.id, jobId);
     return row;
   };
   await jobReceipt(legacyJob.id, null);
@@ -352,6 +384,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       (await sokoBotUsageTotals(f.bot.id)).delegatedCredits;
     const baseline = await spent();
     const row = await f.jobReceipt(a.id, "mainnet");
+    await useHistoricalColumn!();
     await setHistoricalDelegationJob(row.id, a.id);
     const key = {
       delegationId_network: { delegationId: row.id, network: "mainnet" },
@@ -368,7 +401,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     await f.main.job.delete({ where: { id: b.id } });
     expect(await spent()).toBe(baseline);
   });
-  it("keeps today's Prisma loads and isolates equal IDs on the split layout", async () => {
+  it("qualifies money reads and isolates equal IDs on the split layout", async () => {
     const f = await moneyFixture();
     const { bot, main, assigned, unassigned } = f;
     const ids = [assigned.id, unassigned.id];
@@ -379,7 +412,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
         credits: 7,
         totalCredits: 23,
       });
-      expect(usage.log).toHaveLength(onSplitLayout ? 5 : 11);
+      await inspectQueries(usage.log);
       if (excludedRefund)
         expect(usage.log.flatMap((row) => row.values)).not.toContain(
           excludedRefund + "#",
@@ -391,7 +424,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           [unassigned.id, 2],
         ]),
       );
-      expect(tasks.log).toHaveLength(onSplitLayout ? 1 : 3);
+      await inspectQueries(tasks.log);
       const stats = await observing(() => activityStats(bot, since, until));
       expect(stats.outcome).toMatchObject({
         botCredits: 7,
@@ -400,7 +433,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           { name: "Unassigned", credits: 2 },
         ],
       });
-      expect(stats.log).toHaveLength(onSplitLayout ? 15 : 18);
+      await inspectQueries(stats.log);
       return {
         usage: usage.outcome,
         tasks: tasks.outcome,
@@ -413,7 +446,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     );
     const empty = await observing(() => sokoBotUsageTotals(randomUUID()));
     expect(empty.outcome).toMatchObject({ delegatedCredits: 0 });
-    expect(empty.log).toHaveLength(onSplitLayout ? 3 : 7);
+    await inspectQueries(empty.log);
     for (const [scope, start, end] of [
       [{ ...bot, workspaceId: randomUUID() }, since, until],
       [bot, new Date("1990-01-01"), since],

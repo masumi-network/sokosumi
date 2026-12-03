@@ -166,13 +166,11 @@ export const sokoBotService = {
   },
 
   async setJoinsTeamStandup(
-    enabled: boolean,
+    input: boolean | { enabled?: boolean; shareWorkContext?: boolean },
     botId?: string,
   ): Promise<SokoBot> {
-    const response = await coreClient.updateMySokoBotTeamStandup(
-      { enabled },
-      botId,
-    );
+    const body = typeof input === "boolean" ? { enabled: input } : input;
+    const response = await coreClient.updateMySokoBotTeamStandup(body, botId);
     return response.data;
   },
 

@@ -18,6 +18,12 @@ import {
   setHistoricalDelegationJob,
 } from "@/test-fixtures/delegation-job-writes";
 
+const useHistoricalColumn = await vi.hoisted(async () =>
+  (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy(),
+);
+
 const flag = vi.hoisted(() => {
   // The split layout's SQL may name Preprod's tables; `flag` switches it on.
   if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
@@ -265,7 +271,6 @@ async function delegate(
     },
     linked ? jobId : undefined,
   );
-  if (!linked && jobId) await setHistoricalDelegationJob(row.id, jobId);
   return row;
 }
 
@@ -573,7 +578,10 @@ describe("Mainnet, on each layout", () => {
         status: "COMPLETED",
       });
       const child = await delegate(turnId, "mainnet", { jobId: linked.id });
-      await setHistoricalDelegationJob(child.id, present ? old.id : null);
+      if (present) {
+        await useHistoricalColumn!();
+        await setHistoricalDelegationJob(child.id, old.id);
+      }
       recordStarts();
       expect(await tick(botId)).toMatchObject({ scanned: 1, woken: 1 });
       expect(starts[0].message).toContain(

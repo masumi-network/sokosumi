@@ -264,6 +264,7 @@ function mountTaskEventRoute(
         () => {
           seoAnalysisTask = true;
         },
+        isAgent && (mode === "context" || mode === "seo-settlement"),
       );
       let eventStatus: TaskStatus | null = status ?? null;
       let chargedMasumiPayment = false;
@@ -314,7 +315,16 @@ function mountTaskEventRoute(
         }
       }
 
-      if (eventStatus === TaskStatus.OUT_OF_CREDITS || transactionId)
+      const recoveryCompletion =
+        eventStatus === TaskStatus.COMPLETED &&
+        isAgent &&
+        (mode === "context" || mode === "seo-settlement") &&
+        body.fullAuditRecovery !== undefined;
+      if (
+        eventStatus === TaskStatus.OUT_OF_CREDITS ||
+        transactionId ||
+        recoveryCompletion
+      )
         await recordAuditCost?.(eventStatus);
 
       const actorData = resolveTaskEventActorFields(authContext);

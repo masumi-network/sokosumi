@@ -8,7 +8,14 @@
  * credits.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
 
 import { createTaskEventTransaction } from "@/helpers/task-credits";
 import { sumTransactionHistory } from "@/lib/credits/history";

@@ -14,6 +14,7 @@ import { scopedObservationChecks } from "@/helpers/seo-checklist-breakdown";
 import { observationPageSpeed } from "@/helpers/seo-page-speed";
 import { scopedReportEvidence } from "@/helpers/seo-report-plan";
 import { scopedSiteSpeed } from "@/helpers/seo-site-speed";
+import { seoAnalysisBatchFields } from "@/lib/seo/analysis-batch";
 import {
   type ProjectSeoWorkspace,
   projectSeoWorkspaceSchema,
@@ -108,7 +109,12 @@ interface ProjectionInput extends SeoRunDiffInput {
   competitors: ProjectSeoCompetitor[];
   analyses: ProjectSeoAnalysis[];
   actionTasks: ProjectSeoActionTask[];
-  tasks: Array<{ id: string; status: string; completedAt: Date | null }>;
+  tasks: Array<{
+    id: string;
+    status: string;
+    completedAt: Date | null;
+    archivedAt?: Date | null;
+  }>;
   marketRecoveryTaskIds?: ReadonlySet<string>;
   privateMetricsAllowed: boolean;
   analysisDispatchEnabled?: boolean;
@@ -240,6 +246,11 @@ export function projectSeoProjection(
         )
         .map((item) => seoIssueKey({ observationId: row.id, ...item })),
     ).size;
+    // A Task the reader cannot open stays hidden: its id names it.
+    const sourceTaskId =
+      row.sourceTaskId && taskStatuses.has(row.sourceTaskId)
+        ? row.sourceTaskId
+        : null;
     const request = row.sourceTaskId
       ? input.analyses.find((item) => item.taskId === row.sourceTaskId)
       : undefined;
@@ -270,7 +281,7 @@ export function projectSeoProjection(
       at: row.createdAt.toISOString(),
       pageIds: row.pageIds,
       observationId: row.id,
-      taskId: row.sourceTaskId,
+      taskId: sourceTaskId,
       status:
         coverage.failed || coverage.modules?.failed ? "partial" : "completed",
       detail:
@@ -302,7 +313,7 @@ export function projectSeoProjection(
       observedAt: row.observedAt.toISOString(),
       pageIds: row.pageIds,
       scopeVersion: row.scopeVersion,
-      sourceTaskId: row.sourceTaskId,
+      sourceTaskId,
       countryCode: data.countryCode || null,
       languageCode: data.languageCode || null,
       devices,
@@ -570,17 +581,17 @@ export function projectSeoProjection(
   const analyses = input.analyses
     .filter((row) => overlaps(row.pageIds))
     .map((row) => {
+      const task = input.tasks.find((task) => task.id === row.taskId);
       return {
         id: row.id,
         kind: row.kind,
-        status: seoAnalysisStatus(
-          row.status,
-          row.taskId ? taskStatuses.get(row.taskId) : undefined,
-        ),
-        taskId: row.taskId,
+        status: seoAnalysisStatus(row.status, task),
+        // A Task the reader cannot open stays hidden: its id names it.
+        taskId: task ? row.taskId : null,
         pageIds: row.pageIds,
         scopeVersion: row.scopeVersion,
         createdAt: row.createdAt.toISOString(),
+        ...seoAnalysisBatchFields(row.request),
       };
     });
   for (const analysis of analyses)

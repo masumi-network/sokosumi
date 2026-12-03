@@ -930,6 +930,30 @@ vi.mock("@/lib/soko-bot/coworker-question-room", async (importOriginal) => ({
 const { unreadCountsMock } = vi.hoisted(() => ({
   unreadCountsMock: vi.fn().mockResolvedValue(new Map()),
 }));
+const {
+  scheduleCmoBrandMediaMock,
+  syncTrackedCompetitorsFromBrandBrainMock,
+  trySeedProjectTrendWatchlistMock,
+} = vi.hoisted(() => ({
+  scheduleCmoBrandMediaMock: vi.fn(),
+  syncTrackedCompetitorsFromBrandBrainMock: vi
+    .fn()
+    .mockResolvedValue(undefined),
+  trySeedProjectTrendWatchlistMock: vi.fn().mockResolvedValue(null),
+}));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  scheduleCmoBrandMedia: scheduleCmoBrandMediaMock,
+}));
+vi.mock("@/services/cmo-competitors.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  syncTrackedCompetitorsFromBrandBrain:
+    syncTrackedCompetitorsFromBrandBrainMock,
+}));
+vi.mock("@/services/trend-watchlist.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  trySeedProjectTrendWatchlist: trySeedProjectTrendWatchlistMock,
+}));
 vi.mock("@/routes/v1/chats/rooms/room-unread", () => ({
   getChatRoomUnreadCounts: unreadCountsMock,
 }));
@@ -18397,19 +18421,20 @@ describe("CMO record saves", () => {
       channels: [{ channel: "linkedin", cadence: "3 a week" }],
       calendar: [],
     };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
     const tx = {
       sokoBot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: SCOPE.sokoBotId,
-          createdAt: new Date("2026-10-01T09:00:00Z"),
-          project: {
-            id: PROJECT,
-            workspaceId: SCOPE.workspaceId,
-            websiteUrl: "https://acme.io",
-            workspace: { organizationId: "org-1" },
-            brandBrain: null,
-          },
-        }),
+        findFirst: vi.fn().mockResolvedValue(cusoBot),
       },
       marketingStrategy: {
         findFirst: vi.fn().mockResolvedValue(null),
@@ -18417,6 +18442,7 @@ describe("CMO record saves", () => {
         update: vi.fn(),
       },
     };
+    botFindFirstMock.mockResolvedValueOnce(cusoBot);
     transactionMock.mockImplementationOnce(
       async (operation: (client: typeof tx) => unknown) => operation(tx),
     );
@@ -18426,6 +18452,11 @@ describe("CMO record saves", () => {
     });
     const service = new SokoBotRuntimeService();
     service["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+    const rejectedWarnings = expectCoreLog(
+      "warn",
+      "CMO save_strategy rejected with validation error",
+      1,
+    );
 
     await expect(
       service["saveCmoRecord"](owner as never, {
@@ -18436,6 +18467,17 @@ describe("CMO record saves", () => {
       }),
     ).rejects.toThrow(/Rule "20-word summary": the summary has 21 words/);
     expect(tx.marketingStrategy.create).not.toHaveBeenCalled();
+    expect(rejectedWarnings[0]?.event).toMatchObject({
+      operation: "cmo_save_strategy_rejected",
+      project: { id: PROJECT },
+      turn: { id: SCOPE.turnId },
+      part: "plan",
+      reason: expect.stringContaining(
+        'Rule "20-word summary": the summary has 21 words',
+      ),
+    });
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("projectId");
+    expect(rejectedWarnings[0]?.event).not.toHaveProperty("turnId");
   });
 
   it("asks for New: on a network without a profile after a patch save too", async () => {
@@ -19162,6 +19204,11 @@ describe("CMO record saves", () => {
     };
 
     try {
+      const scopeWarnings = expectCoreLog(
+        "warn",
+        "CMO save_strategy rejected with validation error",
+        6,
+      );
       transactionMock.mockClear();
       const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
       const scopedSnapshot = {
@@ -19274,6 +19321,17 @@ describe("CMO record saves", () => {
         marketingStrategyId: VERSION_ID,
         id: { in: [POST_IN_SCOPE_ID] },
       });
+      expect(scopeWarnings[0]?.event).toMatchObject({
+        operation: "cmo_save_strategy_rejected",
+        project: { id: PROJECT },
+        turn: { id: SCOPE.turnId },
+        part: "pieces",
+        reason: expect.stringContaining(
+          "This production run is scoped only to changed calendar entries",
+        ),
+      });
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("projectId");
+      expect(scopeWarnings[0]?.event).not.toHaveProperty("turnId");
 
       // 6. Persisted videoOf entry (omitting videoOf in model input), direct entry ID, and mapped SocialPost UUID succeed
       await expect(
@@ -19411,6 +19469,166 @@ describe("CMO record saves", () => {
       }),
     ).rejects.toThrow(/essentials in brandBrain first/);
     expect(tx.brandBrain.upsert).not.toHaveBeenCalled();
+  });
+
+  it("schedules trend watchlist seeding via waitUntil without blocking save_brand_brain", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000c3";
+    const { waitUntil } = await import("@vercel/functions");
+    const waitUntilMock = vi.mocked(waitUntil);
+    const savedAt = new Date("2026-10-05T09:00:00Z");
+    const authorizedOwner: AuthorizedSokoBotRuntime = {
+      scope: createNetworkScope("mainnet"),
+      provenance: { network: "mainnet" },
+      askedByKind: "OWNER",
+      classificationConfidence: 1,
+      toolCallLimit: 50,
+      reader: {
+        userId: SCOPE.userId,
+        audience: "OWNER",
+        sharedScope: null,
+      },
+      turn: {
+        id: SCOPE.turnId,
+        sokoBotId: SCOPE.sokoBotId,
+        actingUserId: SCOPE.userId,
+        requestedByUserId: SCOPE.userId,
+        workspaceId: SCOPE.workspaceId,
+        eveSessionId: SCOPE.sessionId,
+        versionId: "cmo-v1",
+        source: "EVENT",
+        chainDepth: 0,
+      },
+      grant: {
+        userId: SCOPE.userId,
+        sokoBotId: SCOPE.sokoBotId,
+        workspaceId: SCOPE.workspaceId,
+        issuer: "test",
+        audience: "test",
+        subject: SCOPE.userId,
+        jwtId: "jwt-1",
+        sessionId: SCOPE.sessionId,
+        turnId: SCOPE.turnId,
+        contextSnapshotId: "snap-1",
+        memoryRevisionId: null,
+        memoryVersion: 1,
+        capabilities: ["save_brand_brain"],
+        issuedAt: 0,
+        expiresAt: 60_000,
+      },
+    };
+    const makeTx = () => ({
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      sokoBot: {
+        findUnique: vi.fn().mockResolvedValue({ projectId: PROJECT }),
+      },
+      sokoBotTurn: {
+        findUnique: vi.fn().mockResolvedValue({ createdAt: savedAt }),
+      },
+      brandBrain: {
+        findUnique: vi.fn().mockResolvedValue({
+          body: { ...cmoBrandBrains["cal.com"], profile: {} },
+        }),
+        upsert: vi.fn(async (args: { create: { body: unknown } }) => ({
+          id: "brain-1",
+          projectId: PROJECT,
+          body: args.create.body,
+          updatedAt: savedAt,
+        })),
+      },
+    });
+    const revealInput = {
+      reveal: {
+        positioning: "Rockets for founders",
+        insights: [
+          { title: "One", detail: "First" },
+          { title: "Two", detail: "Second" },
+          { title: "Three", detail: "Third" },
+        ],
+        buyers: [],
+      },
+    };
+
+    let finishSeed: () => void = () => {};
+    let seedFinished = false;
+    trySeedProjectTrendWatchlistMock.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          finishSeed = () => {
+            seedFinished = true;
+            resolve(null);
+          };
+        }),
+    );
+    syncTrackedCompetitorsFromBrandBrainMock.mockClear();
+    waitUntilMock.mockClear();
+
+    try {
+      const tx = makeTx();
+      transactionMock.mockImplementationOnce(
+        async (operation: (client: typeof tx) => unknown) => operation(tx),
+      );
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      serializableTransactionMock.mockResolvedValueOnce(undefined);
+
+      const saved = await service["saveCmoRecord"](authorizedOwner, {
+        ...SCOPE,
+        capability: "save_brand_brain",
+        toolCallId: "brain-reveal-1",
+        input: revealInput,
+      });
+
+      expect(saved).toMatchObject({
+        saved: "brandBrain",
+        essentials: true,
+      });
+      // save_brand_brain returns before background watchlist seeding resolves.
+      expect(seedFinished).toBe(false);
+      expect(trySeedProjectTrendWatchlistMock).toHaveBeenCalledWith(PROJECT);
+      expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    } finally {
+      finishSeed();
+    }
+    await waitUntilMock.mock.calls[0]?.[0];
+    expect(seedFinished).toBe(true);
+
+    // A rejected background seed warns without failing save_brand_brain or waitUntil.
+    const warnings = expectCoreLog(
+      "warn",
+      "Could not auto-seed Trend Radar watchlist",
+    );
+    trySeedProjectTrendWatchlistMock.mockRejectedValueOnce(
+      new Error("watchlist offline"),
+    );
+    waitUntilMock.mockClear();
+    const tx2 = makeTx();
+    transactionMock.mockImplementationOnce(
+      async (operation: (client: typeof tx2) => unknown) => operation(tx2),
+    );
+    const service2 = new SokoBotRuntimeService();
+    service2["requireMutationAuthority"] = vi.fn().mockResolvedValue(undefined);
+    serializableTransactionMock.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service2["saveCmoRecord"](authorizedOwner, {
+        ...SCOPE,
+        capability: "save_brand_brain",
+        toolCallId: "brain-reveal-2",
+        input: revealInput,
+      }),
+    ).resolves.toMatchObject({
+      saved: "brandBrain",
+      essentials: true,
+    });
+    expect(waitUntilMock).toHaveBeenCalledTimes(1);
+    await waitUntilMock.mock.calls[0]?.[0];
+    expect(warnings[0]?.event).toMatchObject({
+      operation: "trend_watchlist_auto_seed",
+      project: { id: PROJECT },
+      failure: { errorName: "Error" },
+    });
   });
 
   it("checks the turn's authority inside the transaction that writes", async () => {

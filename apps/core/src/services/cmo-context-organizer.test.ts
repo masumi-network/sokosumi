@@ -321,8 +321,10 @@ describe("organizeCmoContext", () => {
     expect(ids).toContain("strategy:channels");
     expect(ids).toContain(`calendar:2026-12-01..2026-12-07`);
     expect(ids.some((id) => id.startsWith("report:"))).toBe(true);
-    // A thank-you picks nothing on top of the core.
-    expect(context.picked).toEqual([]);
+    // A thank-you picks only the chat rule brand:essentials, with zero Jev picks.
+    expect(logOf(context).picked.map((pick) => [pick.id, pick.why])).toEqual([
+      ["brand:essentials", "rule"],
+    ]);
     expect(emitted[0]?.operation).toBe("cmo_context_organized");
   });
 
@@ -371,7 +373,9 @@ describe("organizeCmoContext", () => {
     expect(week?.why).toBe("jev 0.92");
     // 161 pieces a week do not fit: the lines stop and say how to read more.
     expect(week?.cut).toBe(true);
-    const shown = (context.picked as { content: { more?: string } }[])[0];
+    const shown = (
+      context.picked as { id: string; content: { more?: string } }[]
+    ).find((item) => item.id.startsWith("calendar:"));
     expect(shown?.content.more).toMatch(
       /more: read_calendar from 2026-12-15 to 2026-12-21/,
     );
@@ -405,7 +409,7 @@ describe("organizeCmoContext", () => {
     const log = logOf(context);
     expect(log.jev?.failed).toBe("TimeoutError");
     expect(log.picked.map((pick) => [pick.id, pick.why])).toEqual([
-      ["brand:essentials", "fallback"],
+      ["brand:essentials", "rule"],
       ["calendar:2026-12-01..2026-12-07", "fallback"],
       ["report:report-0", "fallback"],
     ]);
@@ -423,7 +427,18 @@ describe("organizeCmoContext", () => {
     });
     expect(context.brandBrain).toBeDefined();
     expect(context.strategy).toBeDefined();
+    expect(context.writingSkills).toBeDefined();
     expect(context.core).toBeDefined();
+    // Deduplicates top-level fields already present in fullCmoMarketingContext.
+    expect(context.core).not.toHaveProperty("business");
+    expect(context.core).not.toHaveProperty("strategy");
+    expect(context.core).not.toHaveProperty("subscriptionActive");
+    expect(context.core).not.toHaveProperty("connectedChannels");
+    expect(context.core).not.toHaveProperty("existingAccounts");
+    expect(context.core).not.toHaveProperty("writingSkills");
+    expect(context.core).toHaveProperty("today");
+    expect(context.core).toHaveProperty("thisTurn");
+    expect(context.core).toHaveProperty("map");
     expect(bytes(context)).toBeLessThan(34 * 1_024);
   });
 
@@ -498,6 +513,7 @@ describe("organizeCmoContext on a named day", () => {
       picker: async () => new Map(),
     });
     expect(logOf(context).picked.map((pick) => [pick.id, pick.why])).toEqual([
+      ["brand:essentials", "rule"],
       ["calendar:2026-12-08..2026-12-14", "named day"],
     ]);
   });
@@ -691,6 +707,56 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     });
     expect(Array.isArray(entry?.content.offers)).toBe(true);
     expect((entry?.content.offers as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("caps rule-picked brand:essentials on chat turns to CHAT_RULE_BRAND_BUDGET_BYTES (>2.5 KB guard) even with room left for calendar week", async () => {
+    const baseBrain = sources().brandBrain!;
+    const heavyBrain: BrandBrain = {
+      ...baseBrain,
+      summary: "NMKR enterprise tokenization platform. ".repeat(35),
+      audience: Array.from(
+        { length: 10 },
+        (_, i) => `Enterprise team ${i} launching digital passes`,
+      ),
+      products: Array.from(
+        { length: 10 },
+        (_, i) => `NMKR Studio product ${i} for hosted minting`,
+      ),
+      offers: Array.from({ length: 8 }, (_, i) => ({
+        name: `Plan ${i}`,
+        what: `Managed minting bundle ${i} with dedicated webhooks.`,
+        price: `$${(i + 1) * 149}/mo`,
+        cta: "Book a demo",
+        url: `https://nmkr.io/plan-${i}`,
+      })),
+    };
+    const context = await organizeCmoContext({
+      sources: sources({ brandBrain: heavyBrain }),
+      turn: chat("Look at this week and keep our voice aligned."),
+      now: NOW,
+      picker: async ({ topics }) =>
+        new Map(
+          Object.entries(topics).map(([key, title]) => [
+            key,
+            title.startsWith("calendar this week") ? 0.95 : 0.05,
+          ]),
+        ),
+    });
+    const log = logOf(context);
+    const pickedBrand = log.picked.find(
+      (pick) => pick.id === "brand:essentials",
+    );
+    expect(pickedBrand).toMatchObject({
+      id: "brand:essentials",
+      why: "rule",
+      cut: true,
+    });
+    expect(pickedBrand?.bytes).toBeGreaterThan(1_024);
+    expect(pickedBrand?.bytes).toBeLessThanOrEqual(2_750);
+    expect(log.picked.some((pick) => pick.id.startsWith("calendar:"))).toBe(
+      true,
+    );
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
   });
 
   it("reserves room for compact brand:essentials alongside an overflowing named calendar week", async () => {
@@ -897,6 +963,33 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
           expect.stringContaining("marketing-council: Use when "),
         ]),
       });
+
+      // Frozen versions (cmo-v23) still keep channel writingSkills discovery on writing turns,
+      // while non-writing kinds (competitors, strategy) omit core.writingSkills entirely.
+      versionOverride.current = null;
+      const nonOnDemand = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v23" }),
+        turn: chat("Hello!"),
+        now: NOW,
+        picker: async () => new Map(),
+      });
+      expect(nonOnDemand.core).toMatchObject({
+        writingSkills: expect.arrayContaining([
+          expect.stringContaining("linkedin"),
+        ]),
+      });
+
+      versionOverride.current = { ...cmoV29, marketingCouncil: true };
+      const competitors = await organizeCmoContext({
+        sources: sources({ versionId: "cmo-v29" }),
+        turn: {
+          source: "EVENT",
+          clientTurnId: "cmo:competitors:1",
+          message: "Check competitor moves.",
+        },
+        now: NOW,
+      });
+      expect(competitors.core).not.toHaveProperty("writingSkills");
     } finally {
       versionOverride.current = null;
     }

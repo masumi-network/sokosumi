@@ -8,6 +8,10 @@ import { expect, it, onTestFinished } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { linkFixtureEvents } from "@/test/charge-link";
+import {
+  markAdminSeoAlertHandled,
+  reopenAdminSeoAlert,
+} from "./admin-seo-alert-handled";
 import { listAdminSeoAlerts } from "./admin-seo-alerts";
 
 const enabled =
@@ -51,18 +55,20 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`CREATE TABLE ${netTable("mainnet", "task_event_charge")} ("taskEventId" text, network text, "transactionId" text)`;
       for (const ddl of [
         'project_seo_analysis(id uuid, "auditId" uuid, "projectId" uuid, "requestedBy" text, request jsonb, status text, "taskId" text, kind text, "createdAt" timestamp, "updatedAt" timestamp, "failureReason" text)',
-        'seo_audit(id uuid, "workspaceId" uuid, "deletedAt" timestamp, "archivedAt" timestamp)',
+        'seo_audit(id uuid, "workspaceId" uuid, "deletedAt" timestamp, "archivedAt" timestamp, name text, "projectId" uuid)',
         'workspace(id uuid, "userId" text, "organizationId" text)',
-        "organization(id text, slug text)",
-        'project(id uuid, "workspaceId" uuid)',
-        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp)',
+        "organization(id text, slug text, name text)",
+        '"user"(id text, name text, email text)',
+        'project(id uuid, "workspaceId" uuid, name text, "websiteUrl" text)',
+        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp, name text)',
+        'seo_alert_handled("alertId" uuid PRIMARY KEY, "runId" uuid NOT NULL, reasons text[], note text, "handledBy" text NOT NULL, "createdAt" timestamp DEFAULT now(), "updatedAt" timestamp DEFAULT now(), "handledAt" timestamp DEFAULT now())',
         'seo_connection("workspaceId" uuid, "userId" text, provider text, status text, id uuid DEFAULT gen_random_uuid(), "updatedAt" timestamp DEFAULT now())',
         'project_seo_observation(id uuid, "auditId" uuid, "projectId" uuid, "sourceTaskId" text, source text, kind text, "ownerId" text, payload jsonb, "pageIds" uuid[], "createdAt" timestamp)',
       ])
         await tx.$executeRawUnsafe(`CREATE TABLE ${ddl}`);
       const workspace = "00000000-0000-4000-8000-000000000001";
       await tx.$executeRaw`INSERT INTO workspace VALUES (${workspace}::uuid,NULL,'org')`;
-      await tx.$executeRaw`INSERT INTO organization VALUES ('org','audit-ops')`;
+      await tx.$executeRaw`INSERT INTO organization VALUES ('org','audit-ops','Audit Ops')`;
       const id = (n: number) =>
         `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
       // 1 has an older failure followed by a successful result. 6 also recovered, without alerts.
@@ -102,7 +108,12 @@ it.skipIf(!enabled)(
       for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         await tx.$executeRaw`INSERT INTO seo_audit VALUES (${id(n)}::uuid,${workspace}::uuid,NULL)`;
       await tx.$executeRaw`INSERT INTO task VALUES ('6','worker','FAILED',timestamp '2026-10-07')`;
-      await tx.$executeRaw`INSERT INTO "taskEvent" VALUES ('6','FAILED','worker',timezone('UTC',now()),'event')`;
+      await tx.$executeRaw`INSERT INTO "taskEvent" VALUES ('6','FAILED','worker',timezone('UTC',now()),'event','sandbox timed out')`;
+      await tx.$executeRaw`UPDATE task SET name='Shop audit' WHERE id='6'`;
+      // Audit 1 names its site through its Project; the run row has no Project of its own.
+      await tx.$executeRaw`INSERT INTO project VALUES (${id(70)}::uuid,${workspace}::uuid,'Shop project','https://shop.test')`;
+      await tx.$executeRaw`UPDATE seo_audit SET name='Shop audit 1', "projectId"=${id(70)}::uuid WHERE id=${id(1)}::uuid`;
+      await tx.$executeRaw`INSERT INTO "user" VALUES ('owner1','Ada','ada@shop.test'),('owner6','Bo','bo@shop.test')`;
       const payload = {
         pageUrls: ["https://example.test/a"],
         notes: [
@@ -125,7 +136,7 @@ it.skipIf(!enabled)(
       // Autovacuum cannot see the fixture tables created inside this transaction. Give the planner their row counts
       // before the dashboard reads so PostgreSQL can choose a plan for these small tables.
       await tx.$executeRaw`ANALYZE project_seo_analysis, seo_audit, workspace,
-        organization, project, task, ${sharedTable("taskEvent")}, ${netTable("mainnet", "Transaction")},
+        organization, "user", project, task, ${sharedTable("taskEvent")}, ${netTable("mainnet", "Transaction")},
         seo_connection, project_seo_observation`;
       const beforeDisconnect = await alerts({ period: "all", page: 1 });
       await tx.$executeRaw`INSERT INTO seo_connection ("workspaceId","userId",provider,status) VALUES (${workspace}::uuid,'owner2','search_console','NEEDS_RECONNECT'),(${workspace}::uuid,'owner4','search_console','NEEDS_RECONNECT'),(${workspace}::uuid,'owner4','ga4','DISCONNECTED'),(${workspace}::uuid,'owner6','ga4','NEEDS_RECONNECT'),(${workspace}::uuid,'unrelated','ga4','NEEDS_RECONNECT')`;
@@ -139,7 +150,18 @@ it.skipIf(!enabled)(
       expect(report.items.find((row) => row.id === id(10))?.reasons).toEqual([
         "reportRejected",
       ]);
-      expect(report.items).toEqual(beforeDisconnect.items);
+      // A connection change adds its current state to the alert, nothing else.
+      const withoutConnection = (items: typeof report.items) =>
+        items.map(({ searchConsole: _, ...row }) => row);
+      expect(withoutConnection(report.items)).toEqual(
+        withoutConnection(beforeDisconnect.items),
+      );
+      expect(
+        beforeDisconnect.items.find((row) => row.id === id(2))?.searchConsole,
+      ).toBeNull();
+      expect(
+        report.items.find((row) => row.id === id(2))?.searchConsole?.status,
+      ).toBe("NEEDS_RECONNECT");
       const connections = await alerts({
         period: "all",
         page: 1,
@@ -151,6 +173,24 @@ it.skipIf(!enabled)(
         items: [],
       });
       expect(connections.connections).toHaveLength(4);
+      // Default order is status descending; ascending must bring DISCONNECTED first.
+      const statusOrder = async (order: "asc" | "desc") =>
+        (
+          await alerts({
+            period: "all",
+            page: 1,
+            view: "connections",
+            sort: "status",
+            order,
+          })
+        ).connections.map((row) => row.status);
+      expect(await statusOrder("asc")).toEqual([
+        "DISCONNECTED",
+        "NEEDS_RECONNECT",
+        "NEEDS_RECONNECT",
+        "NEEDS_RECONNECT",
+      ]);
+      expect((await statusOrder("desc"))[0]).toBe("NEEDS_RECONNECT");
       expect(
         connections.connections.find((row) => row.userId === "owner6"),
       ).toMatchObject({
@@ -158,6 +198,10 @@ it.skipIf(!enabled)(
         status: "NEEDS_RECONNECT",
         workspaceId: workspace,
         workspaceOrganizationSlug: "audit-ops",
+        workspaceName: "Audit Ops",
+        userName: "Bo",
+        userEmail: "bo@shop.test",
+        auditCount: 1,
       });
       expect(report.items[0]?.severity).toBe("critical");
       expect(report.items.find((row) => row.id === id(4))).toMatchObject({
@@ -169,7 +213,23 @@ it.skipIf(!enabled)(
         reasons: ["pageException", "pageFailureRate"],
         failedPages: 1,
         attemptedPages: 2,
+        // Only the approved URL whose note carries the worker prefix; no note text.
+        failedPageUrls: ["https://example.test/b"],
+        auditName: "Shop audit 1",
+        siteUrl: "https://shop.test",
+        workspaceName: "Audit Ops",
+        requesterId: "owner1",
+        requesterName: "Ada",
+        requesterEmail: "ada@shop.test",
       });
+      expect(report.items.find((row) => row.id === id(5))).toMatchObject({
+        taskName: "Shop audit",
+        taskStatus: "FAILED",
+        workerMessage: "sandbox timed out",
+      });
+      expect(report.items.find((row) => row.id === id(10))?.failureReason).toBe(
+        "The source report or its current authority could not be validated",
+      );
       expect(report.items.find((row) => row.id === id(2))?.reasons).toEqual([
         "gscSkipped",
       ]);
@@ -205,9 +265,42 @@ it.skipIf(!enabled)(
       });
       // Neither a forged note nor a source code outside an array gives an alert.
       expect(report.items.some((row) => row.id === id(9))).toBe(false);
+      // Worker note text, forged or unapproved URLs and the consent property stay in SQL.
       expect(JSON.stringify(report)).not.toMatch(
-        /SECRET|example\.test|private-property|owner[0-9]/,
+        /SECRET|duplicate|fabricated|forged|unapproved|private-property|example\.test\/(?:a|c|only)/,
       );
+      // The severity tile narrows the rows only; the tile counts stay whole.
+      const critical = await alerts({
+        period: "all",
+        page: 1,
+        severity: "critical",
+      });
+      expect(critical).toMatchObject({
+        total: 8,
+        critical: 2,
+        warning: 5,
+        info: 1,
+      });
+      expect(critical.items.map((row) => row.severity)).toEqual([
+        "critical",
+        "critical",
+      ]);
+      const oldestFirst = await alerts({
+        period: "all",
+        page: 1,
+        sort: "at",
+        order: "asc",
+      });
+      const times = oldestFirst.items.map((row) => Date.parse(String(row.at)));
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      const mildFirst = await alerts({
+        period: "all",
+        page: 1,
+        sort: "severity",
+        order: "asc",
+      });
+      expect(mildFirst.items[0]?.severity).toBe("info");
+      expect(mildFirst.items.at(-1)?.severity).toBe("critical");
       // A delayed worker start, paused Task or unrelated actor does not prove overdue execution.
       for (const [n, status, who, minutes] of [
         [20, "RUNNING", "worker", 121],
@@ -227,6 +320,24 @@ it.skipIf(!enabled)(
         (r) => r.reasons.includes("workerOverdue"),
       );
       expect(overdue.map((r) => r.id)).toEqual([id(20)]);
+      // A run with no result yet replaces nothing: an older failure stays next to the overdue run.
+      await tx.$executeRaw`UPDATE project_seo_analysis SET status='failed' WHERE id=${id(220)}::uuid`;
+      const stuck = (await alerts({ period: "all", page: 1 })).items.find(
+        (r) => r.id === id(20),
+      );
+      expect(stuck?.runs.map((r) => r.reasons)).toEqual([
+        ["workerOverdue"],
+        ["auditFailed"],
+      ]);
+      expect(stuck?.severity).toBe("critical");
+      // Each run keeps its own id whatever its place, so a newer run never changes an older run's notification key.
+      expect(stuck?.runs.map((r) => r.id)).toEqual([id(270), id(220)]);
+      // Its newest event is fresh but its critical run is old: a fresher critical run of audit 10 lists first.
+      const byDefault = (await alerts({ period: "all", page: 1 })).items.map(
+        (r) => r.id,
+      );
+      expect(byDefault.indexOf(id(10))).toBeLessThan(byDefault.indexOf(id(20)));
+      await tx.$executeRaw`UPDATE project_seo_analysis SET status='completed' WHERE id=${id(220)}::uuid`;
       await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(87)}::uuid,${id(20)}::uuid,NULL,'active20','seo_coworker','audit_full',NULL,'{}',ARRAY[${id(81)}::uuid],timezone('UTC',now()))`;
       expect(
         (await alerts({ period: "all", page: 1 })).items.some(
@@ -292,6 +403,14 @@ it.skipIf(!enabled)(
         otherApiMicroUsd: 14,
       };
       await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('pendingFullAuditCost',${JSON.stringify(cost)}::jsonb,'limits','{"usd":2.299986}'::jsonb) WHERE "taskId"='metered31'`;
+      const byCustomer = await alerts({
+        period: "30",
+        page: 1,
+        view: "billing",
+        sort: "customer",
+        order: "asc",
+      });
+      expect(byCustomer.billing).toHaveLength(4);
       const incident = async (taskId: string) =>
         (await alerts({ period: "30", page: 1 })).items.find(
           (row) => row.taskId === taskId,
@@ -308,6 +427,26 @@ it.skipIf(!enabled)(
         chargedCredits: null,
         cost,
       });
+      // The cost sort adds the four cost parts in SQL. A run with no verified
+      // cost stays last in both directions.
+      for (const order of ["asc", "desc"] as const) {
+        const rows = (
+          await alerts({
+            period: "30",
+            page: 1,
+            view: "billing",
+            sort: "cost",
+            order,
+          })
+        ).billing;
+        expect(rows.map((row) => row.cost !== null)).toEqual([
+          true,
+          false,
+          false,
+          false,
+        ]);
+        expect(rows[0]?.taskId).toBe("metered31");
+      }
       await tx.$executeRaw`UPDATE task SET status='CREDITS_TOPPED_UP' WHERE id='metered31'`;
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
@@ -336,6 +475,15 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`INSERT INTO ${netTable("mainnet", "Transaction")} VALUES ('real-debit',-9000000000000)`;
       await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",network,cents,"createdAt",id) VALUES ('metered31','COMPLETED','worker','mainnet',9000000000000,timezone('UTC',now()),'settled'),('metered32','COMPLETED','different',NULL,12000000000000,timezone('UTC',now()),'untrusted')`;
       await linkFixtureEvents(tx, [["settled", "real-debit"]]);
+      const recovery = {
+        version: 1,
+        brightData: { succeeded: 1, failed: 1, skipped: 0 },
+        archive: { succeeded: 0, failed: 1, skipped: 0 },
+        unresolved: 1,
+        limitSkipped: 0,
+        failures: [{ url: "https://shop.test/blocked", reason: "unresolved" }],
+      };
+      await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditRecovery',${JSON.stringify(recovery)}::jsonb) WHERE "taskId"='metered31'`;
       const done = await billing();
       expect(done.pricingAttention).toBe(1);
       expect(await incident("metered32")).toMatchObject({
@@ -344,7 +492,17 @@ it.skipIf(!enabled)(
       });
       expect(
         done.billing.find((row) => row.taskId === "metered31"),
-      ).toMatchObject({ status: "settled", chargedCredits: 900, cost });
+      ).toMatchObject({
+        status: "settled",
+        chargedCredits: 900,
+        cost,
+        recovery,
+      });
+      await tx.$executeRaw`UPDATE project_seo_analysis SET request=request || jsonb_build_object('fullAuditRecovery',${JSON.stringify({ ...recovery, failures: [{ url: "https://shop.test/blocked?token=secret", reason: "unresolved" }] })}::jsonb) WHERE "taskId"='metered31'`;
+      expect(
+        (await billing()).billing.find((row) => row.taskId === "metered31")
+          ?.recovery,
+      ).toBeNull();
       expect(
         done.billing.find((row) => row.taskId === "metered32"),
       ).toMatchObject({
@@ -352,6 +510,24 @@ it.skipIf(!enabled)(
         chargedCredits: null,
         cost: null,
       });
+      // Charged sorts by what the table shows: an attempted charge with nothing charged reads 0.
+      await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId",cents,"createdAt",id) VALUES ('metered33','OUT_OF_CREDITS','worker',9000000000000,timezone('UTC',now()),'sort-attempt')`;
+      const shown = (row: {
+        chargedCredits: number | null;
+        attemptedCredits: number | null;
+      }) => row.chargedCredits ?? (row.attemptedCredits != null ? 0 : null);
+      const byCharged = (
+        await alerts({
+          period: "all",
+          page: 1,
+          view: "billing",
+          sort: "charged",
+          order: "asc",
+        })
+      ).billing.map(shown);
+      expect(byCharged.slice(0, 2)).toEqual([0, 900]);
+      expect(byCharged.slice(2).every((value) => value === null)).toBe(true);
+      await tx.$executeRaw`DELETE FROM "taskEvent" WHERE id='sort-attempt'`;
       await tx.$executeRaw`UPDATE task SET status='READY', "assigneeId"='replacement' WHERE id='metered31'`;
       expect(
         (await billing()).billing.find((row) => row.taskId === "metered31"),
@@ -392,14 +568,202 @@ it.skipIf(!enabled)(
       await tx.$executeRaw`INSERT INTO project_seo_analysis VALUES (${id(931)}::uuid,${id(31)}::uuid,NULL,'owner','{}','failed','next31','audit_full',timezone('UTC',now())+interval '1 minute',timezone('UTC',now()),NULL)`;
       await tx.$executeRaw`INSERT INTO task VALUES ('next31','worker','FAILED',timezone('UTC',now()))`;
       await tx.$executeRaw`INSERT INTO "taskEvent" ("taskId",status,"coworkerId","createdAt",id) VALUES ('next31','FAILED','worker',timezone('UTC',now()),'failure')`;
-      expect(await incident("next31")).toMatchObject({
+      // One alert per audit: the newest run fills the row, every alerting run stays listed with its own reasons.
+      const audit31 = await incident("next31");
+      expect(audit31).toMatchObject({
+        id: id(31),
+        runId: id(931),
         severity: "critical",
-        reasons: ["workerFailed"],
+        reasons: ["priceUnverified", "workerFailed"],
+        handled: null,
       });
-      expect(await incident("metered31")).toMatchObject({
-        severity: "critical",
-        reasons: ["priceUnverified"],
+      expect(
+        audit31?.runs.map(({ taskId, reasons, severity }) => ({
+          taskId,
+          reasons,
+          severity,
+        })),
+      ).toEqual([
+        { taskId: "next31", reasons: ["workerFailed"], severity: "critical" },
+        {
+          taskId: "metered31",
+          reasons: ["priceUnverified"],
+          severity: "critical",
+        },
+      ]);
+      expect(audit31?.runs.map((r) => r.id)).toEqual([id(931), id(331)]);
+      expect(await incident("metered31")).toBeUndefined();
+      // Page counts explain the run with the page problem, not the newest run without one.
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(9311)}::uuid,${id(31)}::uuid,NULL,'metered31','seo_coworker','audit_full',NULL,'{"pageRunFailures":2}',ARRAY[${id(9312)}::uuid],timezone('UTC',now()))`;
+      const pages = await incident("next31");
+      expect(pages?.reasons).toContain("pageException");
+      expect(pages).toMatchObject({ failedPages: 2, attemptedPages: 3 });
+      // A newer run below the failure rate does not lend its counts to the older run's rate problem.
+      await tx.$executeRaw`INSERT INTO project_seo_observation VALUES(${id(9313)}::uuid,${id(31)}::uuid,NULL,'next31','seo_coworker','audit_full',NULL,'{"pageRunFailures":1}',ARRAY[${id(9314)}::uuid,${id(9315)}::uuid,${id(9316)}::uuid,${id(9317)}::uuid],timezone('UTC',now()))`;
+      const mixed = await incident("next31");
+      expect(mixed?.runs[0]?.reasons).toContain("pageException");
+      expect(mixed?.runs[0]?.reasons).not.toContain("pageFailureRate");
+      expect(mixed?.reasons).toContain("pageFailureRate");
+      expect(mixed).toMatchObject({ failedPages: 2, attemptedPages: 3 });
+      await tx.$executeRaw`DELETE FROM project_seo_observation WHERE id IN (${id(9311)}::uuid, ${id(9313)}::uuid)`;
+
+      // Handled covers the newest run and the reasons staff saw. A stale run or a reason staff did not see keeps it open.
+      const states = async () => {
+        const open = await alerts({ period: "30", page: 1, state: "open" });
+        const handled = await alerts({
+          period: "30",
+          page: 1,
+          state: "handled",
+        });
+        return { open, handled };
+      };
+      const before = await states();
+      const mark = (runId: string, reasons: string[]) =>
+        tx.$executeRaw`INSERT INTO seo_alert_handled ("alertId","runId",reasons,note,"handledBy") VALUES (${id(31)}::uuid,${runId}::uuid,${reasons}::text[],'refunded','owner1')
+          ON CONFLICT ("alertId") DO UPDATE SET "runId"=EXCLUDED."runId", reasons=EXCLUDED.reasons`;
+      for (const [runId, reasons, cause] of [
+        [id(931), ["workerFailed"], "newReason"],
+        [id(331), ["priceUnverified", "workerFailed"], "newRun"],
+      ] as const) {
+        await mark(runId, [...reasons]);
+        const stillOpen = await states();
+        expect(
+          stillOpen.open.items.find((row) => row.id === id(31))?.reopened
+            ?.cause,
+        ).toBe(cause);
+        expect(stillOpen.handled.handled).toBe(before.open.handled);
+      }
+      await mark(id(931), ["workerFailed", "priceUnverified", "auditFailed"]);
+      const after = await states();
+      expect(after.open.items.some((row) => row.id === id(31))).toBe(false);
+      expect(after.open.total).toBe(before.open.total - 1);
+      expect(after.open.critical).toBe(before.open.critical - 1);
+      expect(after.handled.handled).toBe(before.open.handled + 1);
+      expect(after.handled.items.map((row) => row.id)).toEqual([id(31)]);
+      expect(after.handled.items[0]?.handled).toMatchObject({
+        byName: "Ada",
+        note: "refunded",
       });
+      // A new event on an alerting run after the handling opens the alert again; the old handling shows as reopened.
+      await tx.$executeRaw`UPDATE seo_alert_handled SET "handledAt"=timezone('UTC',now())-interval '1 hour'`;
+      const reopened = await alerts({
+        period: "30",
+        page: 1,
+        state: "reopened",
+      });
+      expect(reopened.items.map((row) => row.id)).toEqual([id(31)]);
+      expect(reopened.items[0]).toMatchObject({
+        handled: null,
+        reopened: { byName: "Ada", note: "refunded", cause: "newEvent" },
+      });
+      expect(reopened.reopened).toBe(1);
+      expect((await states()).open.items.some((row) => row.id === id(31))).toBe(
+        true,
+      );
+      await tx.$executeRaw`UPDATE seo_alert_handled SET "handledAt"=timezone('UTC',now())`;
+      // Row writes are not events: a rename, a recovery note or a repeated rejection keeps the alert handled.
+      await tx.$executeRaw`UPDATE task SET "updatedAt"=timezone('UTC',now())+interval '5 minutes' WHERE id IN ('next31','metered31')`;
+      await tx.$executeRaw`UPDATE project_seo_analysis SET "updatedAt"=timezone('UTC',now())+interval '5 minutes' WHERE "auditId"=${id(31)}::uuid`;
+      expect((await states()).handled.items.map((row) => row.id)).toEqual([
+        id(31),
+      ]);
+      // The PUT write: a page that did not see the stored handling cannot replace it, a run of another audit is refused.
+      const markRun = (
+        runId: string,
+        note: string,
+        seenAt: string | null,
+        alertId = id(31),
+      ) =>
+        markAdminSeoAlertHandled(
+          {
+            alertId,
+            runId,
+            reasons: ["workerFailed", "priceUnverified", "auditFailed"],
+            note,
+            handledBy: "owner1",
+            seenAt,
+          },
+          tx,
+        );
+      const shownAt = async () => {
+        const row = (await states()).handled.items.find(
+          (item) => item.id === id(31),
+        );
+        return row?.handled?.at ?? null;
+      };
+      expect(await markRun(id(931), "stale", null)).toBe("changed");
+      expect(await markRun(id(931), "stale", "2020-01-01T00:00:00.000Z")).toBe(
+        "changed",
+      );
+      expect(await markRun(id(931), "refunded", await shownAt(), id(32))).toBe(
+        "notFound",
+      );
+      const firstAt = await shownAt();
+      expect(await markRun(id(931), "refunded", firstAt)).toBe("handled");
+      // Every write moves the version on, also within one millisecond: the first page's seenAt is now stale.
+      const secondAt = await shownAt();
+      expect(secondAt).toEqual(expect.any(String));
+      expect(secondAt).not.toBe(firstAt);
+      expect(await markRun(id(931), "stale", firstAt)).toBe("changed");
+      // The version now runs ahead of the clock; an event after the save still opens the alert again.
+      await tx.$executeRaw`SAVEPOINT late_event`;
+      await tx.$executeRaw`UPDATE "taskEvent" SET "createdAt"=timezone('UTC',now())+interval '500 microseconds' WHERE "taskId"='next31'`;
+      const lateEvent = await alerts({
+        period: "30",
+        page: 1,
+        state: "reopened",
+      });
+      expect(
+        lateEvent.items.find((row) => row.id === id(31))?.reopened?.cause,
+      ).toBe("newEvent");
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT late_event`;
+      await tx.$executeRaw`RELEASE SAVEPOINT late_event`;
+      // Reopen deletes only the handling staff saw.
+      const reopen = (seenAt: string | null) =>
+        reopenAdminSeoAlert({ alertId: id(31), seenAt: seenAt as string }, tx);
+      const current = await shownAt();
+      expect(await reopen(firstAt)).toBe("changed");
+      expect(await shownAt()).toBe(current);
+      // The same instant without milliseconds matches; a handling deleted after the page loaded is not brought back.
+      const [{ secondsAt }] = await tx.$queryRaw<{ secondsAt: string }[]>`
+        UPDATE seo_alert_handled SET "updatedAt"=date_trunc('second', "updatedAt") WHERE "alertId"=${id(31)}::uuid
+        RETURNING to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "secondsAt"`;
+      expect(await markRun(id(931), "refunded", secondsAt)).toBe("handled");
+      const beforeDelete = await shownAt();
+      // With the seen handling deleted the alert is open; with nothing stored it already is.
+      expect(await reopen(beforeDelete)).toBe("reopened");
+      expect(await shownAt()).toBeNull();
+      expect(await reopen(beforeDelete)).toBe("reopened");
+      expect(await markRun(id(931), "stale", beforeDelete)).toBe("changed");
+      expect(await markRun(id(931), "refunded", null)).toBe("handled");
+      expect(
+        (await states()).handled.items.find((row) => row.id === id(31))?.handled
+          ?.note,
+      ).toBe("refunded");
+      // Without a state the notify job still reads the handled alert.
+      expect(await incident("next31")).toBeDefined();
+      // The period picks which alerts list, never which run is newest: an old newest run keeps the alert handled.
+      await tx.$executeRaw`UPDATE project_seo_analysis SET "updatedAt"=timezone('UTC',now())-interval '40 days' WHERE "taskId"='next31'`;
+      await tx.$executeRaw`UPDATE task SET "updatedAt"=timezone('UTC',now())-interval '40 days' WHERE id='next31'`;
+      await tx.$executeRaw`UPDATE "taskEvent" SET "createdAt"=timezone('UTC',now())-interval '40 days' WHERE "taskId"='next31'`;
+      const oldHead = await states();
+      expect(oldHead.open.items.some((row) => row.id === id(31))).toBe(false);
+      expect(oldHead.handled.items.map((row) => row.runId)).toEqual([id(931)]);
+      // A newest run that stops alerting does not open what staff already handled.
+      await tx.$executeRaw`DELETE FROM "taskEvent" WHERE "taskId"='next31'`;
+      await tx.$executeRaw`UPDATE task SET status='RUNNING', "updatedAt"=timezone('UTC',now()) WHERE id='next31'`;
+      await tx.$executeRaw`UPDATE project_seo_analysis SET status='running', "updatedAt"=timezone('UTC',now()) WHERE "taskId"='next31'`;
+      const recovered = await states();
+      expect(recovered.open.items.some((row) => row.id === id(31))).toBe(false);
+      expect(recovered.handled.items.map((row) => row.runId)).toEqual([
+        id(331),
+      ]);
+      // The head went back to an older run: staff who saw the stored handling can save on it.
+      expect(await markRun(id(331), "again", await shownAt())).toBe("handled");
+      await tx.$executeRaw`DELETE FROM seo_alert_handled`;
+      // With nothing stored, any run of the audit is written.
+      expect(await markRun(id(331), "first", null)).toBe("handled");
+      await tx.$executeRaw`DELETE FROM seo_alert_handled`;
       await tx.$executeRaw`DELETE FROM project_seo_analysis WHERE "taskId"='next31'`;
 
       // An explicitly approved paid Light audit bills on its stored terms (150 minimum, no cap) like a full

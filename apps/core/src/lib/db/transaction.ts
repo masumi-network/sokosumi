@@ -2,13 +2,18 @@ import { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { conflict } from "@/helpers/error";
-import { isPrismaTransactionConflict } from "@/helpers/prisma";
+import {
+  isPrismaTransactionConflict,
+  isPrismaTransactionExpired,
+} from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
 
 /**
- * Stable error kind for 409s caused by serialization failures. Unlike
- * semantic conflicts (e.g. an idempotency key reused with different
- * parameters), these are transient and safe to retry verbatim.
+ * Stable error kind for 409s caused by serialization failures or an expired
+ * default Serializable transaction. Unlike semantic conflicts (e.g. an
+ * idempotency key reused with different parameters), these are transient and
+ * safe to retry verbatim.
  */
 export const CONCURRENCY_CONFLICT_KIND =
   CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT;
@@ -92,6 +97,25 @@ export async function retriedTransactionOn<T>(
         Object.keys(options).length > 0 ? options : undefined,
       );
     } catch (error) {
+      if (
+        timing === undefined &&
+        isolationLevel === Prisma.TransactionIsolationLevel.Serializable &&
+        isPrismaTransactionExpired(error)
+      ) {
+        recordCoreWarning(
+          { operation: "serializable_transaction" },
+          {
+            message: "Serializable database transaction expired",
+            why: "The transaction exceeded Prisma's execution timeout and rolled back.",
+            fix: "If this recurs, check database lock waits and query latency.",
+          },
+          { failure: { code: "P2028" } },
+        );
+        // Replaying the transaction here can spend the full timeout again.
+        throw conflict("The database transaction timed out. Please retry.", {
+          kind: CONCURRENCY_CONFLICT_KIND,
+        });
+      }
       if (!isPrismaTransactionConflict(error)) throw error;
       // Serialization failures are transient: a concurrent writer (for
       // example the turn reconciler heart-beating the same row) won the

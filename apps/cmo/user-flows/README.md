@@ -6,11 +6,11 @@ What an owner typically does with Cuso, from hiring on, and what they expect. Ro
 
 | Flow                                                   | State (2026-12-01)                                                                                                                                   |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Hire and research](setup-hire-and-research.md)        | Invite-only (`CMO_HIRE_ALLOWLIST`). Progress fixed.                                                                                                  |
-| [Brand](setup-brand.md)                                | Works                                                                                                                                                |
-| [Strategy](setup-strategy.md)                          | Works; buyer-aware channel weighting on `cmo-v30`; interactive Marketing Council prompt CTA; one-shot Results OAuth error                            |
+| [Hire and research](setup-hire-and-research.md)        | Invite-only (`CMO_HIRE_ALLOWLIST`). Progress fixed; "What I found so far" removed; "See your brand" unlocks once the reveal lands.                   |
+| [Brand](setup-brand.md)                                | Works; light page-matched bottom action bar                                                                                                          |
+| [Strategy](setup-strategy.md)                          | Works; 3-step loading checklist (no Live box); one-at-a-time question card; light action bar; `cmo-v30` buyer-aware channel weighting                |
 | [Subscribe](setup-subscribe.md)                        | Works; opens on Monthly + Growth (saving on the Yearly switch), posts a month per plan, one legal line                                               |
-| [Launch](setup-launch.md)                              | Works; connect a network to launch, or skip for now and connect inside                                                                               |
+| [Launch](setup-launch.md)                              | Works; connect a network to launch, or skip for now; inline live progress on Today & Calendar                                                        |
 | [Later changes](setup-later-changes.md)                | Works (`cmo-v30` live default); inline social disconnect confirmation; Marketing Council debate & Results prompt CTAs; Connect MCP agent in Settings |
 | [MCP zero-website onboarding](mcp-agent-onboarding.md) | Phase 1: Polar-first `cuso_register`, SEP-2640 skills, direct OAuth callbacks (`mcp.cmo.xyz`)                                                        |
 | [Daily test copy](test-copy.md)                        | Works; for testers only                                                                                                                              |

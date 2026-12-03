@@ -45,6 +45,74 @@ function assessmentParent(
     : null;
 }
 
+/** The pages whose public report already names a Google indexing issue: the private issue there counts once. */
+export function indexingIssuePages(
+  findings: { rowId: string; severity: string; pageUrl: string }[],
+) {
+  return new Set(
+    findings.flatMap((finding) =>
+      finding.rowId === INDEXING_ROW_ID &&
+      SEO_ISSUE_SEVERITIES.has(finding.severity)
+        ? [normalizeSeoUrl(finding.pageUrl)]
+        : [],
+    ),
+  );
+}
+
+/** This viewer's readable Search Console result of one audit Task, or null. */
+function taskIndexing(privateRows: ProjectSeoObservation[], taskId: string) {
+  const source = privateRows.find(
+    (row) =>
+      row.kind === "index_triage" &&
+      row.source === "seo_worker" &&
+      row.visibility === "PRIVATE" &&
+      row.ownerId &&
+      row.sourceTaskId === taskId,
+  );
+  const triage =
+    source && seoTaskIndexingResultSchema.safeParse(source.payload);
+  return triage?.success && triage.data.taskId === taskId ? triage.data : null;
+}
+
+/** The Search Console issues of one audited page and its related URLs that the public report does not name. */
+function pageIndexIssues(
+  valid: ReturnType<typeof taskIndexing>,
+  audited: ReadonlySet<string>,
+  normalized: string,
+  named: boolean,
+) {
+  const assessments = new Map(
+    (valid?.assessments ?? [])
+      .filter(
+        (page) =>
+          assessmentParent(page.pageUrl, valid?.auditPageUrl, audited) ===
+          normalized,
+      )
+      .map((page) => [normalizeSeoUrl(page.pageUrl), page]),
+  );
+  return [...assessments].filter(
+    ([url, page]) =>
+      page.report && page.status === "issue" && !(named && url === normalized),
+  );
+}
+
+/** The Search Console issues one audit Task adds on `scope`, as indexAuditFindings counts them, without its payload. */
+export function auditIndexIssueCount(
+  privateRows: ProjectSeoObservation[],
+  taskId: string,
+  audited: ReadonlySet<string>,
+  scope: ReadonlySet<string>,
+  named: ReadonlySet<string>,
+) {
+  const valid = taskIndexing(privateRows, taskId);
+  if (!valid) return 0;
+  let count = 0;
+  for (const url of audited)
+    if (scope.has(url))
+      count += pageIndexIssues(valid, audited, url, named.has(url)).length;
+  return count;
+}
+
 /** Only the requesting viewer's private rows are loaded by the workspace service. */
 export function newestIndexTriage(
   observations: ProjectSeoObservation[],
@@ -113,43 +181,16 @@ export function indexAuditFindings(
     if (!payload.success) continue;
     const audited = new Set(payload.data.pageUrls.map(normalizeSeoUrl));
     auditedPagesForTask.set(audit.sourceTaskId, audited);
-    const source = privateRows.find(
-      (row) =>
-        row.kind === "index_triage" &&
-        row.source === "seo_worker" &&
-        row.visibility === "PRIVATE" &&
-        row.ownerId &&
-        row.sourceTaskId === audit.sourceTaskId,
-    );
-    const triage =
-      source && seoTaskIndexingResultSchema.safeParse(source.payload);
-    const valid =
-      triage?.success && triage.data.taskId === audit.sourceTaskId
-        ? triage.data
-        : null;
+    const valid = taskIndexing(privateRows, audit.sourceTaskId);
+    const named = indexingIssuePages(payload.data.findings);
     const visibleDate = matchesSeoPeriod(audit.observedAt, query);
     for (const normalized of audited) {
       if (!selectedUrls.has(normalized)) continue;
-      const duplicate = payload.data.findings.some(
-        (finding) =>
-          finding.rowId === INDEXING_ROW_ID &&
-          SEO_ISSUE_SEVERITIES.has(finding.severity) &&
-          normalizeSeoUrl(finding.pageUrl) === normalized,
-      );
-      const assessments = new Map(
-        (valid?.assessments ?? [])
-          .filter(
-            (page) =>
-              assessmentParent(page.pageUrl, valid?.auditPageUrl, audited) ===
-              normalized,
-          )
-          .map((page) => [normalizeSeoUrl(page.pageUrl), page]),
-      );
-      const issues = [...assessments].filter(
-        ([url, page]) =>
-          page.report &&
-          page.status === "issue" &&
-          !(duplicate && url === normalized),
+      const issues = pageIndexIssues(
+        valid,
+        audited,
+        normalized,
+        named.has(normalized),
       );
       if (issues.length)
         counts.set(audit.id, (counts.get(audit.id) ?? 0) + issues.length);
