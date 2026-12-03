@@ -26,4 +26,7 @@ jobs:
       - name: Check the cache-site classification
         env:
           NETWORK_CACHE_INVENTORY: "1"
-        run: pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts
+        # Web's vitest config passes on no match; fail closed if the file moves.
+        run: |
+          test -f apps/web/src/lib/network/network-cache-inventory.test.ts
+          pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false

@@ -87,7 +87,7 @@ it("checks the Network switch cache inventory only nightly and on manual dispatc
   );
   assert.match(
     workflow,
-    /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}run: pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts$/m,
+    /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}# .*\n {8}run: \|\n {10}test -f apps\/web\/src\/lib\/network\/network-cache-inventory\.test\.ts\n {10}pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts --passWithNoTests=false$/m,
   );
   assert.equal(
     workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
