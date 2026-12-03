@@ -33,6 +33,7 @@ for (const overrides of [
     DATABASE_SCHEMA_PREPROD: "public",
   },
   { DATABASE_SCHEMA_SHARED: "" },
+  { NETWORK_PREPROD_ENABLED: "invalid" },
   { DATABASE_SCHEMA_PREPROD: undefined },
   { DATABASE_SCHEMA_PREPROD: "mainnet", DATABASE_SCHEMA_MAINNET: "preprod" },
   { DATABASE_SCHEMA_MAINNET: "custom" },

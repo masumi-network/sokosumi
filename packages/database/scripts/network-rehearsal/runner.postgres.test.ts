@@ -34,19 +34,19 @@ const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 it.each([
   ["elsewhere", "elsewhere", ""],
   ["look-alike", "localhost.example", ""],
-  ["host in user info", "localhost@elsewhere", ""],
+  ["host in user info", "localhost:fixture@elsewhere", ""],
   ["query override", host, "?host=elsewhere"],
   ["multiple hosts", "localhost,elsewhere", ""],
   ["encoded host", "%6cocalhost", ""],
   ["pooled host", "branch-pooler.example", ""],
 ])("refuses a %s URL", (label, hostname, query) => {
   const allow = label === "pooled host" ? hostname : host;
-  const user = label === "host in user info" ? "" : "fixture@";
+  const user = label === "host in user info" ? "" : "fixture:fixture@";
   expect(() =>
     guardedUrl(`postgresql://${user}${hostname}/fixture${query}`, [allow]),
   ).toThrow();
   expect(() =>
-    guardedUrl("postgresql://fixture@localhost/fixture", []),
+    guardedUrl("postgresql://fixture:fixture@localhost/fixture", []),
   ).toThrow();
 });
 

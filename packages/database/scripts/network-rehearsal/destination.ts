@@ -1,4 +1,7 @@
+import { readFileSync, statSync } from "node:fs";
 import { isIP } from "node:net";
+import { isAbsolute } from "node:path";
+import { getCACertificates } from "node:tls";
 import { domainToASCII } from "node:url";
 import { checkMigrateDeployEnv } from "../../src/helpers/migrate-deploy-preflight.js";
 import { sqlTableLayoutFromEnv } from "../../src/sql-tables.js";
@@ -17,6 +20,26 @@ function checkEnvironment(env: Env) {
   for (const source of [env, process.env]) {
     if (Object.keys(source).some((key) => key.startsWith("PG")))
       refuse("Inherited PostgreSQL settings refused.");
+    if (
+      ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"].some(
+        (key) => source[key] !== undefined,
+      ) ||
+      /(?:^|[\s"'])--use[-_](?:openssl|system)[-_]ca(?:[\s"'=]|$)/.test(
+        source.NODE_OPTIONS ?? "",
+      )
+    )
+      refuse("Inherited TLS trust settings refused.");
+  }
+  // The Prisma child reads this setting from the deployment process.
+  const path = process.env.NETWORK_DEPLOY_CA_FILE;
+  const snapshot = env.NETWORK_DEPLOY_CA_FILE;
+  try {
+    if (snapshot !== undefined && snapshot !== path) throw new Error();
+    if (path === undefined) return getCACertificates("bundled");
+    if (!isAbsolute(path) || !statSync(path).isFile()) throw new Error();
+    return readFileSync(path);
+  } catch {
+    return refuse("Invalid PostgreSQL CA file.");
   }
 }
 
@@ -26,7 +49,7 @@ function parseUrl(input: string | undefined) {
     if (
       !input ||
       /[\s\\#\u0000-\u001f\u007f]/u.test(input) ||
-      !/^postgres(?:ql)?:\/\/[^/?]+\/[^/?]+(?:\?[^#]*)?$/i.test(input)
+      !/^postgres(?:ql)?:\/\/[^@/?]+@[^@/?]+\/[^/?]+(?:\?[^#]*)?$/i.test(input)
     )
       throw new Error();
     const url = new URL(input);
@@ -36,12 +59,12 @@ function parseUrl(input: string | undefined) {
     const password = decodeURIComponent(url.password);
     if (
       !user ||
+      !password ||
       !database ||
       database.includes("/") ||
       [user, password, database].some((value) =>
         /[\u0000-\u001f\u007f]/u.test(value),
       ) ||
-      !host ||
       host.includes("%") ||
       !(
         host.startsWith("[") ||
@@ -55,18 +78,19 @@ function parseUrl(input: string | undefined) {
       url.port === "0"
     )
       throw new Error();
-    const params = [...url.searchParams];
+    const query = url.searchParams;
+    const mode = query.get("sslmode");
+    const binding = query.get("channel_binding");
     if (
-      params.length &&
-      !(
-        params.length === 1 &&
-        params[0][0] === "sslmode" &&
-        ["disable", "require", "verify-full"].includes(params[0][1])
-      )
+      query.size !== Number(mode !== null) + Number(binding !== null) ||
+      (mode !== null &&
+        !["disable", "require", "verify-full"].includes(mode)) ||
+      (binding !== null && binding !== "require")
     )
       throw new Error();
     url.port ||= "5432";
-    return { url, host, user, password, database };
+    const credentials = { user, password, database };
+    return { url, host, credentials, mode, channelBinding: binding };
   } catch {
     return refuse("Invalid PostgreSQL destination or URL option.");
   }
@@ -76,13 +100,15 @@ function direct(
   parsed: ReturnType<typeof parseUrl>,
   listeners: readonly string[] | undefined,
   rehearsal: boolean,
+  ca: ReturnType<typeof checkEnvironment>,
 ) {
-  const { url, host, user, password, database } = parsed;
+  const { url, host, credentials } = parsed;
+  url.protocol = "postgresql:";
   url.hostname = host;
-  url.username = encodeURIComponent(user);
-  url.password = encodeURIComponent(password);
-  url.pathname = "/" + encodeURIComponent(database);
-  if (host.includes("-pooler.") || host.endsWith("-pooler"))
+  url.username = encodeURIComponent(credentials.user);
+  url.password = encodeURIComponent(credentials.password);
+  url.pathname = "/" + encodeURIComponent(credentials.database);
+  if (/(?:^|[.-])(?:pooler|pgbouncer)(?:[.-]|$)/.test(host))
     refuse("Direct PostgreSQL endpoint required.");
   const approved = listeners?.some((entry) => {
     const listener = entry.toLowerCase();
@@ -91,32 +117,34 @@ function direct(
   if (listeners && !approved) refuse("PostgreSQL listener is not approved.");
   const local = approved && (host === "127.0.0.1" || host === "localhost");
   const mode =
-    url.searchParams.get("sslmode") ??
-    (rehearsal && local ? "disable" : "verify-full");
+    parsed.mode ??
+    (rehearsal && local && !parsed.channelBinding ? "disable" : "verify-full");
+  if (mode === "disable" && parsed.channelBinding)
+    refuse("Channel binding requires TLS.");
   if (mode === "disable" && !local)
     refuse("Plaintext requires an approved loopback listener.");
-  url.search = "";
-  url.searchParams.set(
-    "sslmode",
-    mode === "disable" ? "disable" : "verify-full",
-  );
+  url.search = mode === "disable" ? "sslmode=disable" : "sslmode=verify-full";
   const address = host.startsWith("[") ? host.slice(1, -1) : host;
-  const config = {
-    host: address,
-    port: Number(url.port),
-    user,
-    password,
-    database,
-  };
   // pg verifies numeric hosts against IP SANs via tls.connect's host option.
   // RFC 6066 forbids sending an IP address as the SNI server name.
-  const ssl = isIP(address)
-    ? { rejectUnauthorized: true }
-    : { rejectUnauthorized: true, servername: host };
+  const ssl =
+    mode === "disable"
+      ? (false as const)
+      : {
+          ca,
+          rejectUnauthorized: true,
+          ...(isIP(address) ? {} : { servername: host }),
+        };
   return {
     url,
     endpointDigest: digest(JSON.stringify([host, url.port])),
-    pgConfig: { ...config, ssl: mode === "disable" ? (false as const) : ssl },
+    pgConfig: {
+      host: address,
+      port: Number(url.port),
+      ...credentials,
+      ssl,
+      enableChannelBinding: parsed.channelBinding === "require",
+    },
   };
 }
 
@@ -125,42 +153,44 @@ export function rehearsalDestination(
   input: string | undefined,
   listeners: readonly string[],
 ) {
-  checkEnvironment(process.env);
+  const ca = checkEnvironment(process.env);
   const parsed = parseUrl(input);
   // Existing rehearsal baselines hashed the original host and escaped path.
   const { hostname, port, pathname } = parsed.url;
   const databaseChecksum = digest(JSON.stringify([hostname, port, pathname]));
-  return { ...direct(parsed, listeners, true), databaseChecksum };
+  return { ...direct(parsed, listeners, true, ca), databaseChecksum };
 }
 
+/** The operator supplies a direct listener. Hostname checks recognize known pooler names.
+ * The Prisma child decides whether its engine supports the requested channel binding.
+ */
 export function admitDestination(
   operation: Operation,
   role: Role,
   env: Env,
   listeners?: readonly string[],
 ) {
-  const layout = sqlTableLayoutFromEnv(env);
+  let layout;
+  try {
+    layout = sqlTableLayoutFromEnv(env);
+  } catch {
+    return refuse("Invalid PostgreSQL schema layout.");
+  }
   if (
     layout.shared !== "shared" ||
     layout.mainnet !== "mainnet" ||
     layout.preprod !== "preprod" ||
-    Object.keys(env).some(
-      (key) =>
-        key.startsWith("DATABASE_SCHEMA_") &&
-        ![
-          "DATABASE_SCHEMA_SHARED",
-          "DATABASE_SCHEMA_MAINNET",
-          "DATABASE_SCHEMA_PREPROD",
-        ].includes(key),
-    )
+    Object.keys(env).filter((key) => key.startsWith("DATABASE_SCHEMA_"))
+      .length !== 3
   )
     refuse("Literal shared, mainnet and preprod schema names required.");
   if (
     !["shared", "mainnet", "preprod"].includes(role) ||
-    !["deploy", "reset", "rehearsal"].includes(operation)
+    !["deploy", "reset", "rehearsal"].includes(operation) ||
+    (operation === "reset" && role !== "preprod")
   )
     refuse("Unknown placement operation or schema role.");
-  checkEnvironment(env);
+  const ca = checkEnvironment(env);
   const input =
     operation === "deploy"
       ? env.DATABASE_URL_UNPOOLED
@@ -171,7 +201,7 @@ export function admitDestination(
   if (operation === "deploy" && env.VERCEL_ENV === "preview") {
     const pooled = parseUrl(env.DATABASE_URL);
     if (
-      pooled.url.searchParams.get("sslmode") === "disable" ||
+      pooled.mode === "disable" ||
       parsed.url.port !== pooled.url.port ||
       !checkMigrateDeployEnv({
         VERCEL: "1",
@@ -186,8 +216,14 @@ export function admitDestination(
     parsed,
     operation === "deploy" ? listeners : (listeners ?? []),
     operation === "rehearsal",
+    ca,
   );
-  const destination = { pgConfig, endpointDigest, role };
+  const destination = {
+    pgConfig,
+    endpointDigest,
+    role,
+    ...(parsed.channelBinding && { channelBinding: parsed.channelBinding }),
+  };
   return pgConfig.ssl
     ? { ...destination, transport: "tls" as const, prismaUrl: url.href }
     : { ...destination, transport: "loopback" as const };

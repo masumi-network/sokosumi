@@ -14,17 +14,8 @@ const timeout = 30_000;
 
 describe.skipIf(!databaseUrl)("node-pg placement destination", () => {
   let scratch: string, ca: string, port: number;
-  let fixture: ReturnType<typeof launch>;
+  let fixture: ReturnType<typeof spawn>;
   let closed: Promise<unknown>;
-  function launch() {
-    return spawn(
-      "bash",
-      [join(fixtures, "destination-postgres.sh"), String(port)],
-      {
-        stdio: ["pipe", "pipe", "inherit"],
-      },
-    );
-  }
   beforeAll(async () => {
     scratch = await mkdtemp(join(tmpdir(), "placement-cert-"));
     ca = join(scratch, "ca.pem");
@@ -35,9 +26,13 @@ describe.skipIf(!databaseUrl)("node-pg placement destination", () => {
       throw new Error("Missing test listener");
     port = address.port;
     await new Promise<void>((done) => reservation.close(() => done()));
-    fixture = launch();
+    fixture = spawn(
+      "bash",
+      [join(fixtures, "destination-postgres.sh"), String(port)],
+      { stdio: ["pipe", "pipe", "inherit"] },
+    );
     closed = once(fixture, "close");
-    const lines = createInterface({ input: fixture.stdout });
+    const lines = createInterface({ input: fixture.stdout! });
     try {
       const cert = await lines[Symbol.asyncIterator]().next();
       if (cert.done) throw new Error("TLS fixture did not start");
@@ -47,7 +42,7 @@ describe.skipIf(!databaseUrl)("node-pg placement destination", () => {
     }
   }, timeout);
   afterAll(async () => {
-    fixture?.stdin.end();
+    fixture?.stdin?.end();
     try {
       if (closed) expect(await closed).toEqual([0, null]);
     } finally {
@@ -55,60 +50,40 @@ describe.skipIf(!databaseUrl)("node-pg placement destination", () => {
     }
   }, timeout);
 
-  it(
-    "Certificate and hostname both authenticate",
-    () => {
-      function probe(host: string, trusted: boolean) {
-        const raw = `postgresql://fixture_owner:secret_canary@${host}:${port}/postgres?sslmode=require`;
-        const child = spawnSync(
-          process.execPath,
-          ["--import", "tsx", join(fixtures, "connect.mts")],
-          {
-            encoding: "utf8",
-            timeout: timeout / 2,
-            env: {
-              ...process.env,
-              DATABASE_SCHEMA_SHARED: "shared",
-              DATABASE_SCHEMA_MAINNET: "mainnet",
-              DATABASE_SCHEMA_PREPROD: "preprod",
-              DATABASE_URL_UNPOOLED: raw,
-              NODE_EXTRA_CA_CERTS: trusted ? ca : undefined,
-            },
+  const invalid = "Invalid PostgreSQL destination or URL option.";
+  const untrusted = expect.stringMatching(
+    /^operation failed \[(UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY)\]\.$/,
+  );
+  const mismatch = "operation failed [ERR_TLS_CERT_ALTNAME_INVALID].";
+  it.each([
+    ["trusted", "localhost", true, ":secret_canary", ""],
+    ["untrusted", "localhost", false, ":secret_canary", untrusted],
+    ["hostname", "127.0.0.1", true, ":secret_canary", mismatch],
+    ["missing credential", "localhost", true, "", invalid],
+    ["empty credential", "localhost", true, ":", invalid],
+  ] as const)(
+    "Certificate and hostname both authenticate (%s)",
+    (_label, host, trusted, password, error) => {
+      const raw = `postgresql://fixture_owner${password}@${host}:${port}/postgres?sslmode=require`;
+      const child = spawnSync(
+        process.execPath,
+        ["--import", "tsx", join(fixtures, "connect.mts")],
+        {
+          encoding: "utf8",
+          timeout: timeout / 2,
+          env: {
+            ...process.env,
+            DATABASE_SCHEMA_SHARED: "shared",
+            DATABASE_SCHEMA_MAINNET: "mainnet",
+            DATABASE_SCHEMA_PREPROD: "preprod",
+            DATABASE_URL_UNPOOLED: raw,
+            NETWORK_DEPLOY_CA_FILE: trusted ? ca : undefined,
           },
-        );
-        const output = child.stdout + child.stderr;
-        for (const secret of [
-          raw,
-          host,
-          "fixture_owner",
-          "secret_canary",
-          "postgresql://",
-          "Warning",
-        ])
-          expect(output).not.toContain(secret);
-        return {
-          status: child.status,
-          stdout: child.stdout.trim(),
-          stderr: child.stderr.trim(),
-        };
-      }
-      expect(probe("localhost", true)).toEqual({
-        status: 0,
-        stdout: "authenticated",
-        stderr: "",
-      });
-      expect(probe("localhost", false)).toMatchObject({
-        status: 1,
-        stdout: "",
-        stderr: expect.stringMatching(
-          /operation failed \[(UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY)\]/,
-        ),
-      });
-      expect(probe("127.0.0.1", true)).toMatchObject({
-        status: 1,
-        stdout: "",
-        stderr: "operation failed [ERR_TLS_CERT_ALTNAME_INVALID].",
-      });
+        },
+      );
+      expect(child.status).toBe(error ? 1 : 0);
+      expect(child.stdout).toBe(error ? "" : "authenticated\n");
+      expect(child.stderr.trimEnd()).toEqual(error);
     },
     timeout,
   );
