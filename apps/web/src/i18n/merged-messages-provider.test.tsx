@@ -38,3 +38,21 @@ describe("MergedMessagesProvider", () => {
     );
   });
 });
+
+describe("MergedMessagesProvider outside production", () => {
+  it("throws on a message its bags do not ship", () => {
+    function Missing() {
+      return <p>{useTranslations("App.Tasks")("title")}</p>;
+    }
+
+    expect(() =>
+      render(
+        <NextIntlClientProvider locale="en" messages={{}}>
+          <MergedMessagesProvider messages={{ App: { Seo: { title: "SEO" } } }}>
+            <Missing />
+          </MergedMessagesProvider>
+        </NextIntlClientProvider>,
+      ),
+    ).toThrow(/MISSING_MESSAGE: Could not resolve `App.Tasks`/);
+  });
+});

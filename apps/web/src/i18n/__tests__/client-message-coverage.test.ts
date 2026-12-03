@@ -155,6 +155,48 @@ describe("findMessageGaps", () => {
         export default function Page() { return <SeoTitle />; }`,
     });
 
+    expect(gaps).toEqual([
+      "seo/layout.tsx: renders children outside its ClientMessageBoundary; wrap every branch that renders it",
+      "seo/page.tsx → seo-title.tsx: Seo.title",
+    ]);
+  });
+
+  it("fails a layout that returns its children unwrapped on one branch", () => {
+    const gaps = gapsIn({
+      "seo-title.tsx": CLIENT_SEO,
+      "app/seo/layout.tsx": `
+        export default function Layout({ children, plain }) {
+          if (plain) return children;
+          return (
+            <ClientMessageBoundary paths={["Seo"]}>{children}</ClientMessageBoundary>
+          );
+        }`,
+      "app/seo/page.tsx": `
+        import { SeoTitle } from "@/seo-title";
+        export default function Page() { return <SeoTitle />; }`,
+    });
+
+    expect(gaps).toEqual([
+      "seo/layout.tsx: renders children outside its ClientMessageBoundary; wrap every branch that renders it",
+      "seo/page.tsx → seo-title.tsx: Seo.title",
+    ]);
+  });
+
+  it("checks a component against every bag it renders under", () => {
+    const gaps = gapsIn({
+      "seo-title.tsx": CLIENT_SEO,
+      "app/seo/page.tsx": `
+        import { SeoTitle } from "@/seo-title";
+        export default function Page() {
+          return (
+            <>
+              <ClientMessageBoundary paths={["Seo"]}><SeoTitle /></ClientMessageBoundary>
+              <ClientMessageBoundary paths={["Other"]}><SeoTitle /></ClientMessageBoundary>
+            </>
+          );
+        }`,
+    });
+
     expect(gaps).toEqual(["seo/page.tsx → seo-title.tsx: Seo.title"]);
   });
 
@@ -212,7 +254,47 @@ describe("findMessageGaps", () => {
     });
 
     expect(gaps).toEqual([
-      "grants/page.tsx → grant-list.tsx: unresolved namespace={pickNamespace(kind)} in app/grants/page.tsx",
+      "grants/page.tsx → grant-list.tsx: unresolved namespace={pickNamespace(kind)} in app/grants/page.tsx; pass a string literal or a top-level UPPER_CASE string constant",
+    ]);
+  });
+
+  it("fails on a lowercase constant that shares the prop's name", () => {
+    const gaps = gapsIn({
+      "grant-list.tsx": GRANT_LIST,
+      "app/grants/page.tsx": `
+        import { GrantList } from "@/grant-list";
+        const namespace = "Grants";
+        export default function Page() {
+          return (
+            <ClientMessageBoundary paths={["Other"]}>
+              <GrantList namespace={namespace} />
+            </ClientMessageBoundary>
+          );
+        }`,
+    });
+
+    expect(gaps).toEqual([
+      "grants/page.tsx → grant-list.tsx: unresolved namespace={namespace} in app/grants/page.tsx; pass a string literal or a top-level UPPER_CASE string constant",
+    ]);
+  });
+
+  it("fails on a spread that can carry the namespace", () => {
+    const gaps = gapsIn({
+      "grant-list.tsx": GRANT_LIST,
+      "app/grants/page.tsx": `
+        import { GrantList } from "@/grant-list";
+        const props = { namespace: "Grants" };
+        export default function Page() {
+          return (
+            <ClientMessageBoundary paths={["Other"]}>
+              <GrantList namespace="Other" {...props} />
+            </ClientMessageBoundary>
+          );
+        }`,
+    });
+
+    expect(gaps).toEqual([
+      "grants/page.tsx → grant-list.tsx: spreads props into <GrantList> in app/grants/page.tsx; pass namespace after the spread",
     ]);
   });
 });

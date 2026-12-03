@@ -2,6 +2,8 @@
 
 import {
   type AbstractIntlMessages,
+  type IntlError,
+  IntlErrorCode,
   NextIntlClientProvider,
   useLocale,
   useMessages,
@@ -14,6 +16,21 @@ interface MergedMessagesProviderProps {
   children: ReactNode;
   messages: AbstractIntlMessages;
 }
+
+/**
+ * Outside production a message the bags do not ship throws, so tests and
+ * `next dev` catch what client-message-coverage.test.ts cannot read.
+ * Production keeps next-intl's default: log and show the key.
+ */
+const onError =
+  process.env.NODE_ENV === "production"
+    ? undefined
+    : (error: IntlError) => {
+        if (error.code === IntlErrorCode.MISSING_MESSAGE) {
+          throw error;
+        }
+        console.error(error);
+      };
 
 /**
  * Adds a route's messages to the bag above it, so a page ships only the
@@ -32,7 +49,7 @@ export function MergedMessagesProvider({
   );
 
   return (
-    <NextIntlClientProvider locale={locale} messages={merged}>
+    <NextIntlClientProvider locale={locale} messages={merged} onError={onError}>
       {children}
     </NextIntlClientProvider>
   );

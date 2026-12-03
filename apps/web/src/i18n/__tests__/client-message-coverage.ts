@@ -62,20 +62,34 @@ function routeFiles(dir: string): string[] {
   });
 }
 
+/**
+ * Exported `UPPER_CASE` string constants by name. A name two files export
+ * with different values is left out, so it reads as unresolved.
+ */
 export function exportedStringConstants(
   dir: string,
   into = new Map<string, string>(),
+  clashing = new Set<string>(),
 ) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      exportedStringConstants(full, into);
+      exportedStringConstants(full, into, clashing);
     } else if (/\.tsx?$/.test(entry.name)) {
       const source = fs.readFileSync(full, "utf8");
       for (const match of source.matchAll(
         /export const ([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/g,
       )) {
-        into.set(match[1] as string, match[2] as string);
+        const [, name, value] = match as unknown as [string, string, string];
+        if (
+          clashing.has(name) ||
+          (into.has(name) && into.get(name) !== value)
+        ) {
+          clashing.add(name);
+          into.delete(name);
+        } else {
+          into.set(name, value);
+        }
       }
     }
   }
@@ -98,6 +112,53 @@ function isCovered(messagePath: string, available: readonly string[]) {
     (bagPath) =>
       messagePath === bagPath || messagePath.startsWith(`${bagPath}.`),
   );
+}
+
+/**
+ * Bags around a module, one layer per file that opens a boundary. A layer
+ * lists every boundary the module renders under in that file; a path is
+ * covered when some layer ships it under each of them.
+ */
+type Layers = ReadonlyArray<ReadonlyArray<readonly string[]>>;
+
+function isCoveredByLayers(messagePath: string, layers: Layers) {
+  return layers.some(
+    (layer) =>
+      layer.length > 0 && layer.every((paths) => isCovered(messagePath, paths)),
+  );
+}
+
+/** The text between the bracket at `open` and its match; -1 if unbalanced. */
+function matchingBracket(code: string, open: number): number {
+  const pair = { "(": ")", "{": "}" } as const;
+  const opener = code[open] as keyof typeof pair;
+  let depth = 0;
+  for (let index = open; index < code.length; index++) {
+    if (code[index] === opener) {
+      depth++;
+    } else if (code[index] === pair[opener] && --depth === 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/** Each `<Name ...>` opening tag in `code`, braces balanced. */
+function openingTags(code: string, name: string): string[] {
+  const tags: string[] = [];
+  const pattern = new RegExp(`<${escapeRegExp(name)}(?![\\w$.])`, "g");
+  for (const match of code.matchAll(pattern)) {
+    let index = match.index + match[0].length;
+    while (index < code.length && code[index] !== ">") {
+      index =
+        code[index] === "{" ? matchingBracket(code, index) + 1 : index + 1;
+      if (index === 0) {
+        break;
+      }
+    }
+    tags.push(code.slice(match.index, index + 1));
+  }
+  return tags;
 }
 
 export function findMessageGaps(options: CoverageOptions): string[] {
@@ -190,30 +251,78 @@ export function findMessageGaps(options: CoverageOptions): string[] {
   }
 
   /**
-   * Bags the layouts above `routeFile` open around it. A layout's bag counts
-   * only when the boundary wraps the slot the route renders in: `{children}`,
-   * or `{modal}` for a route under `@modal`.
+   * The bags a layout opens around `slot`, or a problem when it renders the
+   * slot anywhere outside its boundaries (an early `return children`, a
+   * sibling) or has a shape the guard does not read.
    */
-  function layoutPathsAbove(routeFile: string): string[] {
-    const available: string[] = [];
+  function layoutLayer(
+    layout: string,
+    slot: string,
+  ): { layer: string[][] } | { problem: string } | null {
+    const blocks = boundaryBlocks(layout);
+    if (blocks.length === 0) {
+      return null;
+    }
+    let code = blankComments(graph.read(layout).source);
+    for (const block of blocks) {
+      code =
+        code.slice(0, block.start) +
+        " ".repeat(block.end - block.start) +
+        code.slice(block.end);
+    }
+    const relative = path.relative(appDir, layout);
+    const head = /export default (?:async\s+)?function\s*[\w$]*\s*\(/.exec(
+      code,
+    );
+    const paramsEnd = head
+      ? matchingBracket(code, head.index + head[0].length - 1)
+      : -1;
+    const bodyStart = paramsEnd === -1 ? -1 : code.indexOf("{", paramsEnd);
+    const bodyEnd = bodyStart === -1 ? -1 : matchingBracket(code, bodyStart);
+    if (bodyEnd === -1) {
+      return {
+        problem: `${relative}: export the layout as \`export default function\` so the guard can read where it renders ${slot}`,
+      };
+    }
+    const reference = new RegExp(`(?<![\\w$])${slot}(?![\\w$])`);
+    if (reference.test(code.slice(bodyStart, bodyEnd))) {
+      return {
+        problem: `${relative}: renders ${slot} outside its ClientMessageBoundary; wrap every branch that renders it`,
+      };
+    }
+    const rendersSlot = new RegExp(`\\{\\s*${slot}\\s*\\}`);
+    const wrapping = blocks.filter((block) => rendersSlot.test(block.content));
+    return wrapping.length > 0
+      ? { layer: wrapping.map((block) => block.paths) }
+      : null;
+  }
+
+  /**
+   * Bag layers the layouts above `routeFile` open around it. A layout counts
+   * only when every place it renders the route's slot (`{children}`, or
+   * `{modal}` under `@modal`) sits inside a boundary.
+   */
+  function layoutLayersAbove(routeFile: string) {
+    const layers: string[][][] = [];
+    const problems: string[] = [];
     let dir = path.dirname(routeFile);
     while (dir.startsWith(appDir)) {
       const first = path.relative(dir, routeFile).split(path.sep)[0] ?? "";
       const slot = first.startsWith("@") ? first.slice(1) : "children";
-      const rendersSlot = new RegExp(`\\{\\s*${slot}\\s*\\}`);
       for (const name of ["layout.tsx", "layout.ts"]) {
         const layout = path.join(dir, name);
         if (layout !== routeFile && fs.existsSync(layout)) {
-          for (const block of boundaryBlocks(layout)) {
-            if (rendersSlot.test(block.content)) {
-              available.push(...block.paths);
-            }
+          const result = layoutLayer(layout, slot);
+          if (result && "problem" in result) {
+            problems.push(result.problem);
+          } else if (result) {
+            layers.push(result.layer);
           }
         }
       }
       dir = path.dirname(dir);
     }
-    return available;
+    return { layers, problems };
   }
 
   /**
@@ -221,10 +330,13 @@ export function findMessageGaps(options: CoverageOptions): string[] {
    * layouts' bags, plus the route's own boundary for an import it renders
    * only inside that boundary.
    */
-  function routeEntries(routeFile: string, above: readonly string[]) {
+  function routeEntries(
+    routeFile: string,
+    above: Layers,
+  ): Array<{ file: string; layers: Layers }> {
     const node = graph.read(routeFile);
     if (node.isClient) {
-      return [{ file: routeFile, available: above }];
+      return [{ file: routeFile, layers: above }];
     }
     const blocks = boundaryBlocks(routeFile);
     let outside = blankComments(node.source);
@@ -245,6 +357,7 @@ export function findMessageGaps(options: CoverageOptions): string[] {
             outside,
           ),
       );
+      // Every boundary it renders under in this file must ship what it reads.
       const own = usedOutside
         ? []
         : blocks
@@ -257,12 +370,12 @@ export function findMessageGaps(options: CoverageOptions): string[] {
                   ),
               ),
             )
-            .flatMap((block) => block.paths);
-      return { file, available: [...above, ...own] };
+            .map((block) => block.paths);
+      return { file, layers: own.length > 0 ? [...above, own] : above };
     });
     for (const file of node.imports) {
       if (!bound.has(file)) {
-        entries.push({ file, available: [...above] });
+        entries.push({ file, layers: above });
       }
     }
     return entries;
@@ -270,13 +383,20 @@ export function findMessageGaps(options: CoverageOptions): string[] {
 
   /**
    * Namespaces `files` pass a dynamic module's prop (`namespace="A.B"`) or
-   * hook (`useX("A.B")`). A literal or string constant is read; anything else
-   * is reported, so a namespace the guard cannot see fails instead of passing.
+   * hook (`useX("A.B")`). Only a string literal or a top-level `UPPER_CASE`
+   * string constant is read. Any other expression, or a spread into one of
+   * these components that the prop does not follow, is reported, so a
+   * namespace the guard cannot see fails instead of passing.
    */
   function passedNamespaces(passedAs: string, files: readonly string[]) {
     const pattern = new RegExp(
       `(?<![\\w$.])${passedAs}(?:=(?:"([^"]*)"|'([^']*)'|\\{([^}]*)\\})|\\(([^)]*)\\))`,
       "g",
+    );
+    const takers = new Set(
+      Object.entries(dynamicNamespaces)
+        .filter(([, dynamic]) => dynamic.passedAs === passedAs)
+        .map(([relative]) => path.join(srcDir, relative)),
     );
     return files.flatMap((file) => {
       const relative = path.relative(srcDir, file);
@@ -284,8 +404,29 @@ export function findMessageGaps(options: CoverageOptions): string[] {
         // Its own definition, or forwarding its prop to another one.
         return [];
       }
-      const code = blankComments(graph.read(file).source);
-      return [...code.matchAll(pattern)].flatMap((match) => {
+      const node = graph.read(file);
+      const code = blankComments(node.source);
+      const imported = new Set(
+        node.bindings.flatMap((binding) => binding.names),
+      );
+      const spreads = node.bindings
+        .filter((binding) => takers.has(binding.file))
+        .flatMap((binding) => binding.names)
+        .flatMap((name) =>
+          openingTags(code, name)
+            .filter((tag) => {
+              const spread = tag.lastIndexOf("{...");
+              return (
+                spread !== -1 &&
+                !new RegExp(`\\s${passedAs}=`).test(tag.slice(spread))
+              );
+            })
+            .map(
+              () =>
+                `spreads props into <${name}> in ${relative}; pass ${passedAs} after the spread`,
+            ),
+        );
+      const passed = [...code.matchAll(pattern)].flatMap((match) => {
         const literal = match[1] ?? match[2];
         if (literal !== undefined) {
           return [literal];
@@ -294,25 +435,38 @@ export function findMessageGaps(options: CoverageOptions): string[] {
           .trim()
           .replace(/,$/, "")
           .trim();
-        if (expression === "" || expression === passedAs) {
+        if (expression === "" && match[4] !== undefined) {
           return [];
         }
-        const value =
-          /^(?:"([\w.]+)"|'([\w.]+)'|`([\w.]+)`)$/.exec(expression) ??
-          (/^[\w$]+$/.test(expression)
-            ? new RegExp(
-                `const ${expression}\\s*(?::[^=]+)?=\\s*["']([\\w.]+)["']`,
-              ).exec(code)
-            : null);
-        const resolved =
-          value?.slice(1).find(Boolean) ?? constants.get(expression);
+        const quoted = /^(?:"([\w.]+)"|'([\w.]+)'|`([\w.]+)`)$/.exec(
+          expression,
+        );
+        let resolved = quoted?.slice(1).find(Boolean);
+        if (!resolved && /^[A-Z][A-Z0-9_]*$/.test(expression)) {
+          const declarations = code.match(
+            new RegExp(`\\b(?:const|let|var)\\s+${expression}\\b`, "g"),
+          );
+          const local = new RegExp(
+            `^\\s*(?:export\\s+)?const ${expression}\\s*(?::[^=\\n]+)?=\\s*["']([\\w.]+)["']`,
+            "m",
+          ).exec(code);
+          resolved =
+            declarations?.length === 1
+              ? local?.[1]
+              : !declarations && imported.has(expression)
+                ? constants.get(expression)
+                : undefined;
+        }
         if (resolved) {
           return [resolved];
         }
         const call =
           match[3] === undefined ? `(${expression})` : `={${expression}}`;
-        return [`unresolved ${passedAs}${call} in ${relative}`];
+        return [
+          `unresolved ${passedAs}${call} in ${relative}; pass a string literal or a top-level UPPER_CASE string constant`,
+        ];
       });
+      return [...spreads, ...passed];
     });
   }
 
@@ -350,13 +504,14 @@ export function findMessageGaps(options: CoverageOptions): string[] {
   const gaps = new Set<string>();
   for (const routeFile of routeFiles(appDir)) {
     const { all } = filesFrom(routeFile);
-    for (const { file, available } of routeEntries(
-      routeFile,
-      layoutPathsAbove(routeFile),
-    )) {
+    const { layers: above, problems } = layoutLayersAbove(routeFile);
+    for (const problem of problems) {
+      gaps.add(problem);
+    }
+    for (const { file, layers } of routeEntries(routeFile, above)) {
       for (const clientFile of filesFrom(file).client) {
         for (const messagePath of requiredPaths(clientFile, all)) {
-          if (!isCovered(messagePath, available)) {
+          if (!isCoveredByLayers(messagePath, layers)) {
             gaps.add(
               `${path.relative(appDir, routeFile)} → ${path.relative(srcDir, clientFile)}: ${messagePath}`,
             );
@@ -365,5 +520,5 @@ export function findMessageGaps(options: CoverageOptions): string[] {
       }
     }
   }
-  return [...gaps];
+  return [...gaps].sort();
 }
