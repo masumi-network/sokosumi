@@ -164,6 +164,7 @@ vi.mock("@/lib/db/prisma", () => {
     creditCost: { findMany: async () => [] },
     syncMetadata: { findUnique: async () => null },
     $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    $queryRaw: async () => [],
     // An empty Task list: the board test needs a successful tasks_list.
     // No Task by id: tasks_get answers 404 (the Task detail test).
     task: {
@@ -173,6 +174,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     // One completed Job: the Job status test needs a successful jobs_get.
     job: { findFirst: async () => JOB },
+    taskEvent: { groupBy: async () => [] },
     taskEventMention: { findMany: async () => [] },
   };
   // The list reads its Network's rows through its scope's client.
@@ -947,7 +949,6 @@ function listedTask(description: string): Record<string, unknown> {
     priority: "NONE",
     archivedAt: null,
     number: null,
-    _count: { events: 0, jobs: 0 },
     events: [],
     workspace: {
       id: "0196a000-0000-7000-8000-00000000a001",
