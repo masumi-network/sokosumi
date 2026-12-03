@@ -124,6 +124,8 @@ export interface WorkspaceCalendarProps {
   todayKey: string;
   /** The view the server read the range for. */
   loadedView: CalendarView | null;
+  /** The days Find a time may suggest in; absent or null turns it off. */
+  freeTimeRange?: { fromDay: string; toDay: string } | null;
   items: WorkspaceCalendarEntry[];
   latestDate: string;
   newsletterEnabled?: boolean;
@@ -217,6 +219,7 @@ function WorkspaceCalendarView({
   initialDate,
   todayKey,
   loadedView: _loadedView,
+  freeTimeRange,
   items,
   latestDate,
   newsletterEnabled = false,
@@ -1203,9 +1206,12 @@ function WorkspaceCalendarView({
           formDirty.current = dirty;
         }}
         onDraftChange={setDraft}
+        entries={items}
         onSubmit={submitForm}
         people={people}
+        range={freeTimeRange ?? undefined}
         scopeError={scopeError}
+        timeZone={timeZone}
       />
     ) : panel?.type === "fold" ? (
       <CalendarFoldPanel

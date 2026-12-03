@@ -12339,6 +12339,7 @@
         "clearSearch": "Borrar búsqueda"
       },
       "rail": {
+        "manageCalendars": "Gestionar calendarios",
         "people": "People",
         "you": "you",
         "viewAs": "View as",
@@ -12561,6 +12562,10 @@
         "deleteBody": "El evento se quita de tu calendario de {provider} y se avisa a los invitados. Esto no se puede deshacer.",
         "guestSearch": "Añadir nombre o correo",
         "addNotes": "Añadir notas",
+        "freeTitle": "Sin conflictos visibles",
+        "freeNone": "No vemos tiempo libre en esta vista. Prueba una fecha posterior.",
+        "freeUnseen": "Calendarios que no vemos: {names}.",
+        "freeFound": "{count, plural, one {# hora encontrada} other {# horas encontradas}}",
         "undo": "Deshacer"
       },
       "show": {

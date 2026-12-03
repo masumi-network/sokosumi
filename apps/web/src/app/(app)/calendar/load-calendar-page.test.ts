@@ -236,6 +236,43 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(query.to.toISOString()).toBe("2027-02-28T10:00:00.000Z");
   });
 
+  it("lets Find a time read the week it loaded, meetings and leave included", async () => {
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    expect(page.freeTimeRange).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-07",
+    });
+  });
+
+  it("stops Find a time before the day Core's horizon cuts", async () => {
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "month", date: "2027-02-15" }),
+    });
+    expect(page.freeTimeRange).toEqual({
+      fromDay: "2027-02-01",
+      toDay: "2027-02-28",
+    });
+  });
+
+  it("gives Find a time nothing when the read leaves out meetings or leave, or is someone else's", async () => {
+    for (const searchParams of [
+      { projectId: "project-1" },
+      { viewAs: "user-2" },
+    ]) {
+      const page = await loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve(searchParams),
+      });
+      expect(page.freeTimeRange).toBeNull();
+    }
+    const embed = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({}),
+      types: ["leave"],
+    });
+    expect(embed.freeTimeRange).toBeNull();
+  });
+
   it("lets an embed's layers and default view win, and skips the connections read", async () => {
     await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({ types: "tasks" }),
