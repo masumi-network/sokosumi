@@ -141,7 +141,6 @@ const ORGANIZATION_ENTERPRISE_CONTRACT_EXCLUSIVE =
   "ORGANIZATION_ENTERPRISE_CONTRACT_EXCLUSIVE";
 const ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED =
   "ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED";
-const EMAIL_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 const env = getEnv();
 const apiKeyNetwork = z.enum(NETWORKS).optional();
@@ -673,7 +672,7 @@ export const auth = betterAuth({
     emailCodeSignIn(
       emailOTP({
         otpLength: 6,
-        expiresIn: EMAIL_CODE_EXPIRES_IN_SECONDS,
+        expiresIn: TIME.EMAIL_CODE_EXPIRES,
         allowedAttempts: 5,
         // Per IP, for sending and for signing in with a code. The default (3 a
         // minute) turns away an office or event behind one address. Guessing
@@ -699,7 +698,7 @@ export const auth = betterAuth({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
             brand: (await signsInToCmo()) ? "cmo" : undefined,
             code: otp,
-            expiresInMinutes: EMAIL_CODE_EXPIRES_IN_SECONDS / 60,
+            expiresInMinutes: TIME.EMAIL_CODE_EXPIRES / 60,
           });
 
           // Provider errors can echo the address or code. Report only

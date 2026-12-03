@@ -2,11 +2,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CAPTCHA_PASS } from "@/test/auth-captcha-mock";
+import { CAPTCHA_PASS, captchaFetchOptions } from "@/test/auth-captcha-mock";
 import { XEmailSignUp } from "./x-email-sign-up";
 
 const emailStatus = vi.fn();
 const sendVerificationOtp = vi.fn();
+const signIn = vi.fn();
 const email = "ada@example.com";
 
 vi.mock("next/navigation", () => ({
@@ -24,6 +25,7 @@ vi.mock("@/lib/actions/auth/action", () => ({ handleUtmConversion: vi.fn() }));
 vi.mock("@/components/auth-captcha", () => import("@/test/auth-captcha-mock"));
 vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {
+    signIn: { emailOtp: (...args: unknown[]) => signIn(...args) },
     $fetch: (...args: unknown[]) => emailStatus(...args),
     emailOtp: {
       sendVerificationOtp: (...args: unknown[]) => sendVerificationOtp(...args),
@@ -63,6 +65,31 @@ describe("X email sign-up", () => {
     expect(sendVerificationOtp).toHaveBeenCalledWith(
       expect.objectContaining({ email, type: "sign-in" }),
     );
+  });
+
+  it("automatically sends a captcha-protected link code and submits that attempt", async () => {
+    signIn.mockResolvedValue({ error: { code: "INVALID_OTP" } });
+    const user = userEvent.setup();
+    render(<XEmailSignUp attempt="link-attempt" linkEmailHint="a…@e…" />);
+    const field = await screen.findByRole("textbox", { name: "codeLabel" });
+    await waitFor(() =>
+      expect(sendVerificationOtp).toHaveBeenCalledWith({
+        type: "sign-in",
+        email: "a…@e…",
+        xLinkAttempt: "link-attempt",
+        fetchOptions: captchaFetchOptions,
+      }),
+    );
+    expect(sendVerificationOtp).toHaveBeenCalledOnce();
+    expect(emailStatus).not.toHaveBeenCalled();
+    await user.type(field, "234567");
+    await user.click(screen.getByRole("button", { name: "linkTitle" }));
+    expect(signIn).toHaveBeenCalledWith({
+      email: "a…@e…",
+      otp: "234567",
+      xLinkAttempt: "link-attempt",
+    });
+    expect(await screen.findByText("invalid")).toBeVisible();
   });
 
   it("offers normal sign-in for an existing email without sending a code", async () => {

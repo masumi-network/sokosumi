@@ -46,6 +46,8 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
     }),
   );
   const db = { user: [], session: [], account: [], verification: [] };
+  const delivered: Array<{ email: string; otp: string }> = [];
+  const generateOTP = vi.fn(() => otp);
   const auth = betterAuth({
     baseURL,
     basePath: "/auth",
@@ -65,8 +67,11 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
       xIdentity(),
       emailCodeSignIn(
         emailOTP({
-          generateOTP: () => otp,
-          sendVerificationOTP: async () => {},
+          generateOTP,
+          resendStrategy: "reuse",
+          sendVerificationOTP: async ({ email, otp }) => {
+            delivered.push({ email, otp });
+          },
         }),
       ),
       ...(proxy
@@ -81,7 +86,11 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
     ],
   });
   const cookies = new Map<string, string>();
-  async function send(path: string, body?: unknown) {
+  async function send(
+    path: string,
+    body?: Record<string, unknown>,
+    attempt?: string,
+  ) {
     const request = new Request(`${baseURL}/auth${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: {
@@ -89,7 +98,10 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
         "content-type": "application/json",
         cookie: [...cookies.values()].join("; "),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body:
+        body === undefined
+          ? undefined
+          : JSON.stringify(attempt ? { ...body, xLinkAttempt: attempt } : body),
     });
     const response = await auth.handler(request);
     for (const cookie of response.headers.getSetCookie()) {
@@ -109,10 +121,21 @@ function createAuth(confirmedEmail?: string, baseURL = origin, proxy = false) {
     const state = new URL(url).searchParams.get("state");
     return send(`/callback/twitter?code=x-code&state=${state}`);
   }
-  return { callback, cookies, db, send };
+  return {
+    callback,
+    cookies,
+    db,
+    delivered,
+    generateOTP,
+    send,
+    context: auth.$context,
+  };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("X sign-in", () => {
   it("creates a verified account when X confirms the email", async () => {
@@ -180,25 +203,273 @@ describe("X sign-in", () => {
     );
   });
 
-  it("requires explicit linking even when X confirms an existing email", async () => {
-    const { callback, db, send } = createAuth(email);
+  it.each([false, true])(
+    "proves an existing address and connects X in the initiating browser (proxy=%s)",
+    async (proxy) => {
+      const clientOrigin = proxy ? "https://preview.example.com" : origin;
+      const client = createAuth(email, clientOrigin, proxy);
+      const production = proxy ? createAuth(email, origin, true) : client;
+      await signInVerified(client.send, email);
+      client.cookies.clear();
+      const start = await client.send("/sign-in/social", {
+        provider: "twitter",
+        callbackURL: clientOrigin,
+        errorCallbackURL: clientOrigin + "/signin",
+      });
+      const { url } = await start.json();
+      const returned = await production.send(
+        "/callback/twitter?code=x-code&state=" +
+          new URL(url).searchParams.get("state"),
+      );
+      const handoff = new URL(returned.headers.get("location")!);
+      const completed = proxy
+        ? await client.send(handoff.pathname.slice(5) + handoff.search)
+        : returned;
+      const destination = new URL(completed.headers.get("location")!);
+      expect(destination.searchParams.get("error")).toBe(
+        "x_link_code_required",
+      );
+      expect(destination.href).not.toContain(encodeURIComponent(email));
+      const attempt = destination.searchParams.get("xAttempt")!;
+      const hint = destination.searchParams.get("xEmailHint");
+      expect(hint).toBe("a…@e…");
+      const verify = (code: string, address = hint) =>
+        client.send(
+          "/sign-in/email-otp",
+          { email: address, otp: code },
+          attempt,
+        );
+      const sendPath = "/email-otp/send-verification-otp";
+      await client.send(sendPath, { email, type: "sign-in" });
+      expect((await verify(otp)).ok).toBe(false);
+      client.generateOTP.mockReturnValue("234567");
+      expect(
+        (await client.send(sendPath, { email: hint, type: "sign-in" }, attempt))
+          .ok,
+      ).toBe(true);
+      expect(client.delivered.at(-1)).toEqual({ email, otp: "234567" });
+      expect(
+        (await client.send("/sign-in/email-otp", { email, otp: "234567" })).ok,
+      ).toBe(false);
+      expect((await verify(otp)).ok).toBe(false);
+      expect((await verify("234567", "other@example.com")).ok).toBe(false);
+      const jar = new Map(client.cookies);
+      client.cookies.clear();
+      expect((await verify("234567")).ok).toBe(false);
+      for (const [k, v] of jar) client.cookies.set(k, v);
+      expect(client.db.account).toEqual([]);
+      const success = await verify("234567");
+      expect(await success.json()).toMatchObject({
+        user: { email, name: "Original" },
+      });
+      expect(client.db.account).toMatchObject([
+        {
+          providerId: "twitter",
+          accountId: subject,
+          providerHandle: "@ada",
+          accessToken: null,
+        },
+      ]);
+      expect(client.db.user).toHaveLength(1);
+      client.cookies.clear();
+      for (const [name, value] of jar) client.cookies.set(name, value);
+      expect(await (await verify("234567")).json()).toMatchObject({
+        code: "X_SIGN_UP_EXPIRED",
+      });
+      if (proxy) expect(production.db.user).toEqual([]);
+    },
+  );
+
+  it.each([
+    "expired pending link",
+    "expired code",
+    "subject taken",
+    "changed address",
+    "revoked session",
+    "plain sign-in",
+  ] as const)("leaves X disconnected after %s", async (scenario) => {
+    const client = createAuth(email);
+    const { send, callback, cookies, db } = client;
+    await signInVerified(send, email);
+    if (scenario !== "revoked session") cookies.clear();
+    const ret = await callback();
+    const destination = new URL(ret.headers.get("location")!);
+    const attempt = destination.searchParams.get("xAttempt")!;
+    const hint = destination.searchParams.get("xEmailHint");
+    expect(destination.searchParams.get("error")).toBe("x_link_code_required");
+    await send(
+      "/email-otp/send-verification-otp",
+      { email: hint, type: "sign-in" },
+      attempt,
+    );
+    const context = await client.context;
+    if (scenario === "plain sign-in") {
+      await signInVerified(send, email);
+      expect(db.account).toEqual([]);
+      return;
+    }
+    if (scenario === "expired pending link")
+      vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(
+        new Date(Date.now() + 601_000),
+      );
+    if (scenario === "expired code") {
+      const row = await context.adapter.findOne<{ id: string }>({
+        model: "verification",
+        where: [{ field: "value", value: otp + ":0" }],
+      });
+      expect(row).toBeTruthy();
+      await context.adapter.update({
+        model: "verification",
+        where: [{ field: "id", value: row!.id }],
+        update: { expiresAt: new Date(0) },
+      });
+    }
+    if (scenario === "revoked session") await send("/sign-out", {});
+    const owner = (await context.internalAdapter.findUserByEmail(email))!.user;
+    if (scenario === "changed address") {
+      await context.internalAdapter.updateUser(owner.id, {
+        email: "changed@example.com",
+      });
+      await context.adapter.create({
+        model: "user",
+        data: { email, name: "Replacement", emailVerified: true },
+      });
+    }
+    if (scenario === "subject taken") {
+      const other = await context.adapter.create<
+        { email: string; name: string; emailVerified: boolean },
+        { id: string }
+      >({
+        model: "user",
+        data: {
+          email: "other@example.com",
+          name: "Other",
+          emailVerified: true,
+        },
+      });
+      await context.adapter.create({
+        model: "account",
+        data: {
+          providerId: "twitter",
+          accountId: subject,
+          userId: other.id,
+        },
+      });
+    }
+    const sessions = db.session.length;
+    const response = await send(
+      "/sign-in/email-otp",
+      { email: hint, otp },
+      attempt,
+    );
+    expect(response.ok).toBe(false);
+    expect(db.session).toHaveLength(sessions);
+    expect(db.account).not.toContainEqual(
+      expect.objectContaining({ providerId: "twitter", userId: owner.id }),
+    );
+  });
+
+  it("refuses a confirmed match when another user already owns the subject", async () => {
+    const client = createAuth(email);
+    await signInVerified(client.send, email);
+    await signInVerified(client.send, "owner@example.com");
+    const context = await client.context;
+    const owner = (await context.internalAdapter.findUserByEmail(
+      "owner@example.com",
+    ))!.user;
+    await context.adapter.create({
+      model: "account",
+      data: { providerId: "twitter", accountId: subject, userId: owner.id },
+    });
+    client.cookies.clear();
+    const response = await client.callback();
     expect(
-      (
-        await send("/email-otp/send-verification-otp", {
-          email,
-          type: "sign-in",
-        })
-      ).ok,
-    ).toBe(true);
-    expect(
-      (await send("/sign-in/email-otp", { email, otp, name: "Original" })).ok,
-    ).toBe(true);
-    const response = await callback();
-    expect(
-      new URL(response.headers.get("location") ?? "").searchParams.get("error"),
-    ).toBe("x_account_exists");
-    expect(db.user).toHaveLength(1);
-    expect(db.account).toEqual([]);
+      new URL(response.headers.get("location")!).searchParams.get("error"),
+    ).toBe("account_already_linked_to_different_user");
+    expect(client.db.session).toHaveLength(2);
+    expect(client.db.account).toMatchObject([{ userId: owner.id }]);
+  });
+
+  it("requires the initiating browser before issuing a pending link on the preview", async () => {
+    const clientOrigin = "https://preview.example.com";
+    const preview = createAuth(email, clientOrigin, true);
+    const production = createAuth(email, origin, true);
+    await signInVerified(preview.send, email);
+    preview.cookies.clear();
+    const start = await preview.send("/sign-in/social", {
+      provider: "twitter",
+      callbackURL: clientOrigin,
+      errorCallbackURL: clientOrigin + "/signin",
+    });
+    const { url } = await start.json();
+    const ret = await production.send(
+      "/callback/twitter?code=x-code&state=" +
+        new URL(url).searchParams.get("state"),
+    );
+    const handoff = new URL(ret.headers.get("location")!);
+    preview.cookies.clear();
+    const completed = await preview.send(
+      handoff.pathname.slice("/auth".length) + handoff.search,
+    );
+    const result = new URL(completed.headers.get("location")!);
+    expect(result.searchParams.get("error")).toBe("x_link_session_required");
+    expect(result.searchParams.has("xAttempt")).toBe(false);
+    expect(preview.db.account).toEqual([]);
+  });
+
+  it("isolates codes for two attempts at the same email address", async () => {
+    const client = createAuth(email);
+    await signInVerified(client.send, email);
+    client.cookies.clear();
+    const start = async () => {
+      const result = await client.callback();
+      const attempt = new URL(result.headers.get("location")!).searchParams.get(
+        "xAttempt",
+      )!;
+      const send = await client.send(
+        "/email-otp/send-verification-otp",
+        { email, type: "sign-in" },
+        attempt,
+      );
+      expect(send.ok).toBe(true);
+      return attempt;
+    };
+    await start();
+    client.generateOTP.mockReturnValue("234567");
+    const second = await start();
+    const response = await client.send(
+      "/sign-in/email-otp",
+      { email, otp },
+      second,
+    );
+    expect(await response.json()).toMatchObject({ code: "INVALID_OTP" });
+    expect(client.db.account).toEqual([]);
+  });
+
+  it("only verifies an unverified local account when its link code succeeds", async () => {
+    const { callback, cookies, db, send } = createAuth(email);
+    await send("/sign-up/email", {
+      email,
+      name: "Local",
+      password: "Strong-test-password",
+    });
+    cookies.clear();
+    const location = new URL((await callback()).headers.get("location")!);
+    expect(location.searchParams.get("error")).toBe("x_link_code_required");
+    expect(db.user).toMatchObject([{ emailVerified: false }]);
+    const attempt = location.searchParams.get("xAttempt")!;
+    await send(
+      "/email-otp/send-verification-otp",
+      { email, type: "sign-in" },
+      attempt,
+    );
+    expect((await send("/sign-in/email-otp", { email, otp }, attempt)).ok).toBe(
+      true,
+    );
+    expect(db.user).toMatchObject([{ emailVerified: true, name: "Local" }]);
+    expect(db.account).toMatchObject([
+      { providerId: "twitter", accountId: subject },
+    ]);
   });
 
   it("connects X from a signed-in session and stores the handle on the link", async () => {

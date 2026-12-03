@@ -31,7 +31,8 @@ export async function renderAuthEntry(
   mode: AuthMode,
   searchParams: Promise<AuthEntrySearchParams>,
 ): Promise<ReactNode> {
-  const { invitationId, error, returnUrl, xAttempt } = await searchParams;
+  const { invitationId, error, returnUrl, xAttempt, xEmailHint } =
+    await searchParams;
   const oauthRequest = await readOAuthRequest(searchParams);
   if (oauthRequest?.hasExpired) {
     return <OAuthRequestError client={oauthRequest.client} />;
@@ -52,7 +53,10 @@ export async function renderAuthEntry(
   ]);
   if (
     xSignInEnabled &&
-    error === "x_email_required" &&
+    (error === "x_email_required" ||
+      (error === "x_link_code_required" &&
+        typeof xEmailHint === "string" &&
+        /^.…@.…$/u.test(xEmailHint))) &&
     typeof xAttempt === "string" &&
     /^[a-f0-9]{64}$/.test(xAttempt)
   ) {
@@ -60,6 +64,11 @@ export async function renderAuthEntry(
       <XEmailSignUp
         key={xAttempt}
         attempt={xAttempt}
+        linkEmailHint={
+          error === "x_link_code_required" && typeof xEmailHint === "string"
+            ? xEmailHint
+            : undefined
+        }
         prefilledEmail={prefilledEmail}
       />
     );

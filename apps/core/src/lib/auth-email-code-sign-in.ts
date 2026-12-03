@@ -1,18 +1,24 @@
-import { runWithTransaction } from "@better-auth/core/context";
+import { createHash } from "node:crypto";
+import {
+  getCurrentAdapter,
+  runWithTransaction,
+} from "@better-auth/core/context";
+import { encodeDeterministicId } from "@better-auth/core/db/internal";
 import { EMAIL_CODE_SIGN_IN_METHODS_REMOVED } from "@sokosumi/utils";
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth";
 import {
   APIError,
   createAuthEndpoint,
   createAuthMiddleware,
 } from "better-auth/api";
-
 import type { emailOTP } from "better-auth/plugins/email-otp";
+import { z } from "zod";
 
 import { resolveSignUpNameBody } from "./auth-user-name";
 import {
   consumeXSignUp,
   expireXSignUpCookie,
+  readXLink,
   readXSignUp,
   X_ACCOUNT_EXISTS,
 } from "./auth-x-identity";
@@ -23,6 +29,41 @@ export const EMAIL_CODE_SEND_PATH = "/email-otp/send-verification-otp";
 // Hands the before hook's finding to the after hook. A context key the request
 // body cannot set.
 const REMOVES_SIGN_IN_METHODS = "emailCodeSignInRemovesSignInMethods";
+
+// Better Auth derives its OTP row and primary key from the email. Separate both
+// for a link so ordinary sends, resends and failed attempts cannot cross purposes.
+function linkCodeAdapter(
+  ctx: GenericEndpointContext,
+  link: Awaited<ReturnType<typeof readXLink>>,
+) {
+  const adapter = ctx.context.internalAdapter;
+  const scoped = (key: string) =>
+    key === `revoke-unproven-account-access:${link.userId}`
+      ? key
+      : `${link.identifier}:otp:${key}`;
+  return {
+    ...adapter,
+    findVerificationValue: (key) => adapter.findVerificationValue(scoped(key)),
+    consumeVerificationValue: (key) =>
+      adapter.consumeVerificationValue(scoped(key)),
+    deleteVerificationByIdentifier: (key) =>
+      adapter.deleteVerificationByIdentifier(scoped(key)),
+    updateVerificationByIdentifier: (key, data) =>
+      adapter.updateVerificationByIdentifier(scoped(key), data),
+    createVerificationValue: (data) => {
+      const identifier = scoped(data.identifier);
+      return adapter.createVerificationValue({
+        ...data,
+        identifier,
+        id: encodeDeterministicId(
+          createHash("sha256").update(identifier).digest(),
+          ctx.context.options,
+          { adapter: ctx.context.adapter, model: "verification" },
+        ),
+      });
+    },
+  } satisfies typeof adapter;
+}
 
 /** A password sign-up for an address that already has an account. */
 function userAlreadyExists(): APIError {
@@ -43,10 +84,18 @@ function isEmailCodeSignIn(ctx: { path?: string }): boolean {
  */
 export function resolveEmailCodeSignUpLoginMethod(ctx: {
   path?: string;
-  body?: { password?: unknown; xSignUpAttempt?: unknown };
+  body?: {
+    password?: unknown;
+    xSignUpAttempt?: unknown;
+    xLinkAttempt?: unknown;
+  };
 }): "email" | "twitter" | null {
   if (!isEmailCodeSignIn(ctx)) return null;
-  if (typeof ctx.body?.xSignUpAttempt === "string") return "twitter";
+  if (
+    typeof ctx.body?.xLinkAttempt === "string" ||
+    typeof ctx.body?.xSignUpAttempt === "string"
+  )
+    return "twitter";
   return typeof ctx.body?.password === "string" ? "email" : null;
 }
 
@@ -69,11 +118,40 @@ export function resolveEmailCodeSignUpLoginMethod(ctx: {
  * it protects against pre-hijacked accounts, but the response now says so.
  */
 export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
+  const sendVerificationOTP = emailCode.endpoints.sendVerificationOTP;
   const signInEmailOTP = emailCode.endpoints.signInEmailOTP;
   return {
     ...emailCode,
     endpoints: {
       ...emailCode.endpoints,
+      sendVerificationOTP: createAuthEndpoint(
+        sendVerificationOTP.path,
+        {
+          ...sendVerificationOTP.options,
+          body: sendVerificationOTP.options.body.extend({
+            xLinkAttempt: z.string().optional(),
+          }),
+        },
+        async (ctx) => {
+          const attempt = ctx.body.xLinkAttempt;
+          const link =
+            attempt == null ? undefined : await readXLink(ctx, attempt);
+          const result = await sendVerificationOTP({
+            ...ctx,
+            ...(link && {
+              body: { ...ctx.body, email: link.email },
+              context: {
+                ...ctx.context,
+                internalAdapter: linkCodeAdapter(ctx, link),
+              },
+            }),
+            asResponse: false,
+            returnHeaders: true,
+          });
+          ctx.responseHeaders = result.headers;
+          return ctx.json(result.response);
+        },
+      ),
       signInEmailOTP: createAuthEndpoint(
         signInEmailOTP.path,
         signInEmailOTP.options,
@@ -82,7 +160,13 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             ctx.body.xSignUpAttempt === undefined
               ? undefined
               : await readXSignUp(ctx, ctx.body.xSignUpAttempt);
-          if (!xSignUp && typeof ctx.body.password !== "string") {
+          const attempt = ctx.body.xLinkAttempt;
+          const xLink =
+            attempt == null ? undefined : await readXLink(ctx, attempt);
+          if (xLink && (xSignUp || ctx.body.password !== undefined))
+            throw userAlreadyExists();
+          const xAccount = xLink ?? xSignUp;
+          if (!xAccount && typeof ctx.body.password !== "string") {
             const result = await signInEmailOTP({
               ...ctx,
               asResponse: false,
@@ -94,11 +178,11 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
 
           // Hash before writes. The existing endpoint still owns OTP validation
           // and atomic consumption; successful signup and its credential commit together.
-          const password = xSignUp
+          const password = xAccount
             ? undefined
             : await ctx.context.password.hash(ctx.body.password);
           const existingAccount = () =>
-            xSignUp
+            xAccount
               ? new APIError("CONFLICT", { code: X_ACCOUNT_EXISTS })
               : userAlreadyExists();
           const internalAdapter = ctx.context.internalAdapter;
@@ -107,14 +191,30 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               ctx.context.adapter,
               async () => {
                 ctx.context.internalAdapter = {
-                  ...internalAdapter,
+                  ...(xLink ? linkCodeAdapter(ctx, xLink) : internalAdapter),
                   // The endpoint looks up the address again after consuming the code.
                   // Refuse a signup collision instead of silently signing in without a password.
                   findUserByEmail: async (...args) => {
+                    if (xLink) {
+                      // Hold the email-to-user binding through session and link creation.
+                      const adapter = await getCurrentAdapter(
+                        ctx.context.adapter,
+                      );
+                      const locked = await adapter.updateMany({
+                        model: "user",
+                        where: [
+                          { field: "id", value: xLink.userId },
+                          { field: "email", value: xLink.email },
+                        ],
+                        update: { email: xLink.email },
+                      });
+                      if (locked !== 1) throw existingAccount();
+                    }
                     const found = await internalAdapter.findUserByEmail(
                       ...args,
                     );
-                    if (found) throw existingAccount();
+                    if (xLink ? found?.user.id !== xLink.userId : found)
+                      throw existingAccount();
                     return found;
                   },
                 };
@@ -122,7 +222,9 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                   ...ctx,
                   body: xSignUp
                     ? { ...ctx.body, name: xSignUp.name, image: xSignUp.image }
-                    : ctx.body,
+                    : xLink
+                      ? { ...ctx.body, email: xLink.email }
+                      : ctx.body,
                   asResponse: false,
                   returnHeaders: true,
                 }).catch((error: unknown) => {
@@ -142,23 +244,24 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
                 });
                 if ("error" in response) return response;
                 const userId = response.response.user.id;
-                if (xSignUp) {
-                  await consumeXSignUp(ctx, xSignUp.identifier);
+                if (xAccount) {
+                  // Consume via the original adapter, outside the OTP namespace.
+                  await consumeXSignUp(internalAdapter, xAccount.identifier);
                   if (
                     await internalAdapter.findAccountByKey({
                       providerId: "twitter",
-                      accountId: xSignUp.accountId,
+                      accountId: xAccount.accountId,
                     })
                   ) {
                     throw existingAccount();
                   }
                 }
-                const account = xSignUp
+                const account = xAccount
                   ? await internalAdapter.createAccount({
                       userId,
                       providerId: "twitter",
-                      accountId: xSignUp.accountId,
-                      providerHandle: xSignUp.providerHandle,
+                      accountId: xAccount.accountId,
+                      providerHandle: xAccount.providerHandle,
                     })
                   : await internalAdapter.linkAccount({
                       userId,
@@ -176,7 +279,7 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
             if ("error" in result) throw result.error;
             // Publish cookies only after the credential has committed.
             ctx.responseHeaders = result.headers;
-            if (xSignUp) expireXSignUpCookie(ctx);
+            if (xAccount) expireXSignUpCookie(ctx);
             return ctx.json(result.response);
           } catch (error) {
             ctx.context.newSession = null;
@@ -222,8 +325,11 @@ export function emailCodeSignIn(emailCode: ReturnType<typeof emailOTP>) {
               typeof ctx.body?.email === "string"
                 ? ctx.body.email.toLowerCase()
                 : "";
+            const attempt = ctx.body?.xLinkAttempt;
+            const link =
+              attempt == null ? undefined : await readXLink(ctx, attempt);
             const found = await ctx.context.internalAdapter.findUserByEmail(
-              email,
+              link?.email ?? email,
               { includeAccounts: true },
             );
 

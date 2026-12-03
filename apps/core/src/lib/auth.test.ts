@@ -2,6 +2,7 @@ import { inspect } from "node:util";
 
 import { MemberRole } from "@sokosumi/database";
 import { ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE } from "@sokosumi/database/helpers";
+import { emailOTP } from "better-auth/plugins/email-otp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import { expectCoreLog } from "@/test/core-log";
@@ -428,16 +429,7 @@ describe("core auth config", () => {
     getWebAppBaseUrlMock.mockReturnValue("https://preprod.sokosumi.com");
     jwtPluginMock.mockReturnValue("jwt-plugin");
     lastLoginMethodPluginMock.mockReturnValue("last-login-method-plugin");
-    emailOTPPluginMock.mockReturnValue({
-      id: "email-otp",
-      endpoints: {
-        signInEmailOTP: {
-          path: "/sign-in/email-otp",
-          options: { method: "POST" },
-        },
-      },
-      hooks: { after: [] },
-    });
+    emailOTPPluginMock.mockImplementation(emailOTP);
     oAuthProxyPluginMock.mockReturnValue("oauth-proxy-plugin");
     oauthProviderPluginMock.mockReturnValue("oauth-provider-plugin");
     openAPIPluginMock.mockReturnValue("openapi-plugin");

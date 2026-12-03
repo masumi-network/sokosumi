@@ -5,6 +5,8 @@ import { FILE_UPLOAD_MAX_SIZE_BYTES } from "@sokosumi/utils";
 export const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export const TIME = {
+  EMAIL_CODE_EXPIRES: 10 * 60,
+
   /** Email verification link expiration (2 days) */
   EMAIL_VERIFICATION_EXPIRES: 2 * 24 * 60 * 60,
 
