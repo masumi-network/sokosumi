@@ -138,6 +138,10 @@
     "GET /contacts/{id}/activity": {
       "cli": "contacts activity",
       "mcp": "contacts_activity"
+    },
+    "GET /contacts/{id}/documents": {
+      "cli": "contacts documents",
+      "mcp": "contacts_documents"
     }
   }
 }

@@ -53,6 +53,13 @@ const LENA = {
 } as unknown as ContactDetail;
 /** The contact Core returns; a test may swap in an archived one. */
 const shown = { current: LENA };
+/** Documents that mention the contact; a test may swap in some. */
+const mentionedIn = vi.hoisted(() => ({
+  current: [] as { id: string; name: string; updatedAt: Date }[],
+}));
+afterEach(() => {
+  mentionedIn.current = [];
+});
 
 vi.mock("@/lib/services/contacts.client", () => ({
   contactsService: {
@@ -69,6 +76,7 @@ vi.mock("@/lib/services/contacts.client", () => ({
     },
     interactions: () => Promise.resolve({ items: [], nextCursor: null }),
     activity: () => Promise.resolve({ items: [], nextCursor: null }),
+    documents: () => Promise.resolve(mentionedIn.current),
     duplicates: () => Promise.resolve([]),
     createList: (body: { name: string }) => {
       createList(body);
@@ -492,5 +500,33 @@ describe("ContactPanel people", () => {
     expect(
       screen.getByText("panel.interactionCount · panel.x.mutual"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ContactPanel documents", () => {
+  it("links each Document that mentions the contact", async () => {
+    mentionedIn.current = [
+      {
+        id: "doc-1",
+        name: "Investor notes.md",
+        updatedAt: new Date("2026-12-01T09:00:00.000Z"),
+      },
+    ];
+    await renderPanel();
+    const link = await screen.findByRole("link", {
+      name: /Investor notes\.md/,
+    });
+    expect(link).toHaveAttribute("href", "/documents/doc-1");
+    // The lag note only helps while nothing is listed yet.
+    expect(screen.queryByText("documentsLag")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "documentsTitle" }),
+    ).toBeTruthy();
+  });
+
+  it("says how to tag the contact when no Document mentions them", async () => {
+    await renderPanel();
+    expect(await screen.findByText("documentsEmpty")).toBeTruthy();
+    expect(screen.getByText("documentsLag")).toBeTruthy();
   });
 });

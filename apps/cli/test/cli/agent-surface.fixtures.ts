@@ -2882,6 +2882,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "GET /contacts/{id}/activity": {
     argv: [...API, "contacts", "activity", "contact-1"],
   },
+  "GET /contacts/{id}/documents": {
+    argv: [...API, "contacts", "documents", "contact-1"],
+  },
   "GET /contact-lists": { argv: [...API, "contacts", "list-lists"] },
   "POST /contact-lists": {
     argv: [

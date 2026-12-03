@@ -14,11 +14,20 @@ import {
   Compartment,
   EditorSelection,
   type EditorState,
+  Prec,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import {
+  EditorView,
+  keymap,
+  placeholder,
+  type ViewUpdate,
+} from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import type { Contact } from "@sokosumi/core-client";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import { useDocumentMentionAria } from "@/hooks/effects/use-document-mention-aria";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
 import { AccessoryBar } from "./accessory-bar";
 import {
@@ -28,8 +37,15 @@ import {
   sourceTheme,
   tableBlocks,
 } from "./live-preview";
+import { contactMention } from "./mention";
+import { MentionMenu } from "./mention-menu";
 import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
+import {
+  type MentionCaret,
+  type MentionKey,
+  useDocumentMention,
+} from "./use-document-mention";
 
 /** Above this the file opens as Source, where nothing is decorated. */
 export const LARGE_FILE_CHARS = 400_000;
@@ -69,6 +85,8 @@ export interface DocumentEditorHandle {
 
 interface Props {
   text: string;
+  /** The workspace the @ menu reads Contacts from (null: personal). */
+  organizationId: string | null;
   source: boolean;
   focusMode: boolean;
   onChange(): void;
@@ -154,6 +172,11 @@ export default function DocumentEditor(props: Props) {
   } | null>(null);
   const slashRef = useRef(slash);
   slashRef.current = slash;
+  const mention = useDocumentMention({
+    organizationId: props.organizationId,
+    onPick: (contact, from) => insertMention(viewRef.current, contact, from),
+  });
+  const mentionRef = useLatestRef(mention);
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
   indexRef.current = index;
@@ -242,6 +265,7 @@ export default function DocumentEditor(props: Props) {
           p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
         ),
         documentTheme,
+        mentionKeymap((key) => mentionRef.current.key(key)),
         keymap.of([
           {
             key: "ArrowDown",
@@ -334,6 +358,7 @@ export default function DocumentEditor(props: Props) {
                 setIndex(0);
             }
           } else setSlash(null);
+          mentionRef.current.sync(mentionCaret(u, Boolean(m)));
           if (!sel.empty && sel.to - sel.from < 2000) {
             const c = u.view.coordsAtPos(sel.from);
             setBar(c ? { x: c.left, y: c.top } : null);
@@ -407,6 +432,7 @@ export default function DocumentEditor(props: Props) {
     props.source ? "source" : "document",
   );
   viewRef.current = viewHandle.current;
+  useDocumentMentionAria(viewHandle, mention);
 
   const list = slash ? items(slash.query) : [];
   return (
@@ -436,6 +462,15 @@ export default function DocumentEditor(props: Props) {
         onLink={() => viewRef.current && link(viewRef.current)}
         onIndent={() => viewRef.current && indentMore(viewRef.current)}
       />
+      <MentionMenu
+        position={mention.menuPosition}
+        listId={mention.listId}
+        optionId={mention.optionId}
+        contacts={mention.contacts}
+        index={mention.active}
+        labels={props.labels}
+        onPick={mention.pick}
+      />
       {bar && viewRef.current && !slash && (
         <SelectionToolbar
           x={bar.x}
@@ -451,6 +486,47 @@ export default function DocumentEditor(props: Props) {
       )}
     </div>
   );
+}
+
+/** The @ menu's keys, ahead of the slash menu and the editor's own. */
+function mentionKeymap(key: (pressed: MentionKey) => boolean) {
+  return Prec.high(
+    keymap.of([
+      { key: "ArrowDown", run: () => key("down") },
+      { key: "ArrowUp", run: () => key("up") },
+      { key: "Enter", run: () => key("enter") },
+      { key: "Escape", run: () => key("escape") },
+    ]),
+  );
+}
+
+/** The caret as the @ menu needs it; `slashOpen` keeps the menus apart. */
+function mentionCaret(u: ViewUpdate, slashOpen: boolean): MentionCaret {
+  const sel = u.state.selection.main;
+  const line = u.state.doc.lineAt(sel.head);
+  const win = u.view.dom.ownerDocument.defaultView;
+  return {
+    before: u.state.sliceDoc(line.from, sel.head),
+    lineFrom: line.from,
+    blocked: !sel.empty || slashOpen,
+    coords: u.view.coordsAtPos(sel.head),
+    viewport: { width: win?.innerWidth ?? 0, height: win?.innerHeight ?? 0 },
+  };
+}
+
+/** Replaces the `@query` from `from` to the caret with the contact's mention. */
+function insertMention(
+  view: EditorView | null,
+  contact: Pick<Contact, "id" | "name">,
+  from: number,
+) {
+  if (!view) return;
+  const insert = contactMention(contact);
+  view.dispatch({
+    changes: { from, to: view.state.selection.main.head, insert },
+    selection: { anchor: from + insert.length },
+  });
+  view.focus();
 }
 
 function insertAt(view: EditorView, text: string) {

@@ -519,6 +519,7 @@ export function DocumentPage(props: Props) {
             <div hidden={!editorReady}>
               <DocumentEditor
                 handle={editor}
+                organizationId={props.organizationId}
                 text={startText.trim() === "" ? "" : startText}
                 source={source}
                 focusMode={focus}

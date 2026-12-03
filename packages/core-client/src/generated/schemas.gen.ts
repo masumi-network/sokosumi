@@ -19728,6 +19728,29 @@ export const ContactActivityKindSchema = {
     ]
 } as const;
 
+export const ContactDocumentSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'updatedAt'
+    ]
+} as const;
+
 export const CouponDetailsSchema = {
     type: 'object',
     properties: {
