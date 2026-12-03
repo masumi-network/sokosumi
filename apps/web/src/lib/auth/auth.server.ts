@@ -24,6 +24,10 @@ import type {
 } from "./core-auth-read-error";
 import { CORE_AUTH_REQUEST_TIMEOUT_MS } from "./core-auth-timeout";
 import { CoreAuthUnavailableError } from "./errors";
+import {
+  CoreSocialProvidersFetchError,
+  getCachedCoreSocialProviders,
+} from "./social-providers-cache";
 
 interface GetSessionOptions {
   refresh?: boolean;
@@ -373,12 +377,58 @@ export async function getEmailChangeStatus(): Promise<
 }
 
 export const isXSignInEnabled = cache(async (): Promise<boolean> => {
-  const result = await fetchCoreAuth<{ twitter: boolean }>(
-    CORE_SOCIAL_PROVIDERS_PATH,
-    new Headers(),
-    { sentryIgnoreHttpStatuses: [404] },
-  );
-  return result.isOk() && result.value?.twitter === true;
+  try {
+    const providers = await getCachedCoreSocialProviders(
+      getServerCoreAppBaseUrl(),
+    );
+    return providers.twitter === true;
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "digest" in error &&
+      error.digest === "HANGING_PROMISE_REJECTION"
+    ) {
+      throw error;
+    }
+
+    const failureLogMessage = "Failed to fetch from Core auth";
+    if (
+      error instanceof CoreSocialProvidersFetchError &&
+      error.status !== undefined
+    ) {
+      const authReadError: CoreAuthReadError = {
+        path: CORE_SOCIAL_PROVIDERS_PATH,
+        reason: "http",
+        status: error.status,
+      };
+      const isIgnoredStatus = error.status === 404;
+      const logFailure = isIgnoredStatus ? console.warn : console.error;
+      logFailure(failureLogMessage, {
+        path: CORE_SOCIAL_PROVIDERS_PATH,
+        status: error.status,
+      });
+      if (!isIgnoredStatus) {
+        reportCoreAuthReadOutage(authReadError, failureLogMessage);
+      }
+      return false;
+    }
+
+    const causeError =
+      error instanceof CoreSocialProvidersFetchError ? error.causeError : error;
+    const reason = classifyCoreAuthReadFailure(causeError);
+    const authReadError: CoreAuthReadError = {
+      path: CORE_SOCIAL_PROVIDERS_PATH,
+      reason,
+    };
+    console.error(failureLogMessage, {
+      path: CORE_SOCIAL_PROVIDERS_PATH,
+      reason,
+      error: causeError,
+    });
+    reportCoreAuthReadOutage(authReadError, failureLogMessage);
+    return false;
+  }
 });
 
 const getCachedOAuthClientPublic = cache(

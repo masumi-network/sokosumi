@@ -83,11 +83,21 @@ vi.mock("@marsidev/react-turnstile", async () => {
   return { Turnstile };
 });
 
-function Consumer({ entry = "signin" }: { entry?: AuthCaptchaEntry }) {
-  const { widget, runWithCaptcha } = useAuthCaptcha(entry);
+function Consumer({
+  entry = "signin",
+  deferMount,
+}: {
+  entry?: AuthCaptchaEntry;
+  deferMount?: boolean;
+}) {
+  const { widget, activate, runWithCaptcha } = useAuthCaptcha(
+    entry,
+    deferMount ? { deferMount } : undefined,
+  );
   const [busy, setBusy] = useState(false);
   return (
-    <form>
+    <form onFocus={activate}>
+      <input aria-label="Email" />
       {widget}
       <button
         type="button"
@@ -306,5 +316,38 @@ describe("useAuthCaptcha", () => {
     await userEvent.click(screen.getByText("Submit"));
     expect(result).toHaveBeenCalledWith({});
     expect(submitAction).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it("defers mounting Turnstile until field focus when deferMount is enabled", async () => {
+    const user = userEvent.setup();
+    render(<Consumer deferMount />);
+
+    expect(widgetProps).toBeUndefined();
+    expect(screen.queryByText("Solve challenge")).not.toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Email"));
+
+    expect(screen.getByText("Solve challenge")).toBeInTheDocument();
+    expect(widgetProps?.options?.action).toBe("auth");
+  });
+
+  it("mounts Turnstile on submit even when the user never focused a field", async () => {
+    render(<Consumer deferMount />);
+
+    expect(screen.queryByText("Solve challenge")).not.toBeInTheDocument();
+
+    // Trigger submit directly without focusing any form field first.
+    await act(async () => {
+      screen.getByText("Submit").click();
+    });
+
+    expect(screen.getByText("Solve challenge")).toBeInTheDocument();
+    expect(submitAction).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByText("Solve challenge"));
+
+    await waitFor(() =>
+      expect(submitAction).toHaveBeenCalledExactlyOnceWith(verifiedOptions),
+    );
   });
 });

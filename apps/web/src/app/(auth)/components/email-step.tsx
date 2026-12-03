@@ -143,9 +143,10 @@ export function EmailStep({
   const toastRejectedOAuthRequest = useOAuthRequestRejectedToast();
   const {
     widget: captcha,
+    activate: activateCaptcha,
     runWithCaptcha,
     getErrorMessage,
-  } = useAuthCaptcha(captchaEntry);
+  } = useAuthCaptcha(captchaEntry, { deferMount: true });
   const [isDetoured, setIsDetoured] = useState(false);
   // The address the notice is about. A phone's field cuts a long one short,
   // and the notice asks for a typo check.
@@ -303,7 +304,9 @@ export function EmailStep({
       form={form}
       onSubmit={handleSubmit}
       disabled={disabled || followingState === "navigating"}
+      onFocus={activateCaptcha}
       onChange={() => {
+        activateCaptcha();
         pending.current?.abort();
         isFollowingRef.current = false;
         changeFollowing(null);

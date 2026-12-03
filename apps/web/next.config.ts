@@ -129,6 +129,7 @@ const nextConfig: NextConfig = {
   },
   reactCompiler: true,
   images: {
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [...NEXT_IMAGE_REMOTE_PATTERNS],
   },
   experimental: {

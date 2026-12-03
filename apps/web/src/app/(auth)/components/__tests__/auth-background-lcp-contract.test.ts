@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const authDir = join(here, "../..");
+const webRoot = join(here, "../../../../..");
 
 function readAuth(rel: string): string {
   return readFileSync(join(authDir, rel), "utf8");
@@ -22,15 +23,31 @@ function stripComments(source: string): string {
 }
 
 describe("auth background LCP contract (SOK-782)", () => {
-  it("maps RNG bounds to catalog indices", () => {
+  it("picks deterministically per UTC day and rotates across the catalog", () => {
     expect(AUTH_BACKGROUND_IMAGES.length).toBeGreaterThan(0);
-    expect(pickAuthBackgroundImage(() => 0)).toBe(AUTH_BACKGROUND_IMAGES[0]);
-    expect(pickAuthBackgroundImage(() => 0.99)).toBe(
-      AUTH_BACKGROUND_IMAGES[AUTH_BACKGROUND_IMAGES.length - 1],
+
+    const morning = Date.UTC(2026, 11, 3, 8, 0, 0);
+    const evening = Date.UTC(2026, 11, 3, 23, 59, 59);
+    expect(pickAuthBackgroundImage(morning)).toBe(
+      pickAuthBackgroundImage(evening),
     );
+
+    const seen = new Set(
+      AUTH_BACKGROUND_IMAGES.map((_, offset) =>
+        pickAuthBackgroundImage(Date.UTC(2026, 11, 1 + offset, 12, 0, 0)),
+      ),
+    );
+    expect(seen.size).toBe(AUTH_BACKGROUND_IMAGES.length);
   });
 
-  it("auth-background is a server module with preloaded LCP image", () => {
+  it("ships optimized WebP background assets on disk", () => {
+    for (const imagePath of AUTH_BACKGROUND_IMAGES) {
+      expect(imagePath).toMatch(/\.webp$/);
+      expect(existsSync(join(webRoot, "public", imagePath))).toBe(true);
+    }
+  });
+
+  it("auth-background is a server module with high-priority preloaded LCP image", () => {
     const code = stripComments(readAuth("components/auth-background.tsx"));
 
     // Chosen server-side for first paint — not a post-hydrate surprise.
@@ -38,9 +55,11 @@ describe("auth background LCP contract (SOK-782)", () => {
     expect(code).not.toMatch(/\buseState\b/);
     expect(code).not.toMatch(/\buseMountEffect\b/);
     expect(code).not.toMatch(/\buseEffect\b/);
+    expect(code).not.toMatch(/\bMath\.random\b/);
 
-    // Half-viewport hero must preload (Next deprecates priority → preload).
+    // Half-viewport hero must preload with high fetchPriority (Next deprecates priority → preload).
     expect(code).toMatch(/\bpreload\b/);
+    expect(code).toMatch(/\bfetchPriority="high"/);
     expect(code).not.toMatch(/\bpriority\b/);
     expect(code).toMatch(/from\s+["']next\/image["']/);
     expect(code).toMatch(/\bpickAuthBackgroundImage\s*\(/);
@@ -51,10 +70,21 @@ describe("auth background LCP contract (SOK-782)", () => {
     expect(code).not.toMatch(/export default async function AuthBackground/);
   });
 
-  it("auth layout keeps Instant opt-out and still mounts AuthBackground", () => {
+  it("auth layout keeps Instant opt-out, mounts AuthBackground, and avoids competing preloads", () => {
     const layout = stripComments(readAuth("layout.tsx"));
     expect(layout).toMatch(/export\s+const\s+instant\s*=\s*false/);
     expect(layout).toMatch(/<AuthBackground\s*\/>/);
     expect(layout).toMatch(/min-h-6/);
+    expect(layout).not.toMatch(/<ThemedLogo[^>]*\bpriority\b/);
+    expect(layout).toMatch(/<Link\s+href="\/"[^>]*prefetch=\{false\}/);
+  });
+
+  it("enables AVIF and WebP formats in next.config.ts", () => {
+    const nextConfig = stripComments(
+      readFileSync(join(webRoot, "next.config.ts"), "utf8"),
+    );
+    expect(nextConfig).toMatch(
+      /formats:\s*\[\s*["']image\/avif["']\s*,\s*["']image\/webp["']\s*,?\s*\]/,
+    );
   });
 });

@@ -1,6 +1,12 @@
 "use client";
 
-import { type FormEventHandler, type ReactNode, type Ref, useRef } from "react";
+import {
+  type FocusEventHandler,
+  type FormEventHandler,
+  type ReactNode,
+  type Ref,
+  useRef,
+} from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
 
 import { Form } from "@/components/ui/form";
@@ -10,6 +16,7 @@ interface BaseFormProps<T extends FieldValues> {
   onSubmit: (values: T) => Promise<void>;
   children: ReactNode;
   onChange?: FormEventHandler<HTMLFormElement>;
+  onFocus?: FocusEventHandler<HTMLFormElement>;
   formRef?: Ref<HTMLFormElement>;
   disabled?: boolean;
 }
@@ -19,6 +26,7 @@ export function BaseForm<T extends FieldValues>({
   onSubmit,
   children,
   onChange,
+  onFocus,
   formRef,
   disabled = false,
 }: BaseFormProps<T>) {
@@ -45,6 +53,7 @@ export function BaseForm<T extends FieldValues>({
           }
         }}
         onChange={onChange}
+        onFocus={onFocus}
       >
         <fieldset
           disabled={isSubmitting || disabled}

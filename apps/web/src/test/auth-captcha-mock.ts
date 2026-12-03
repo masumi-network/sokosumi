@@ -5,11 +5,15 @@ import type {
   AuthCaptcha,
   AuthCaptchaEntry,
   CaptchaFetchOptions,
+  UseAuthCaptchaOptions,
 } from "@/components/auth-captcha";
 
 export const requestCaptchaMock =
   vi.fn<() => Promise<CaptchaFetchOptions | null>>();
 export const captchaErrorMessageMock = vi.fn<AuthCaptcha["getErrorMessage"]>();
+export const activateCaptchaMock = vi.fn<AuthCaptcha["activate"]>();
+export const useAuthCaptchaOptionsMock =
+  vi.fn<(options: UseAuthCaptchaOptions | undefined) => void>();
 
 export const captchaFetchOptions: CaptchaFetchOptions = {
   headers: { [AUTH_CAPTCHA_HEADER]: "verified-token" },
@@ -21,9 +25,14 @@ export const captchaPassFetchOptions: CaptchaFetchOptions = {
   headers: { [AUTH_CAPTCHA_HEADER]: CAPTCHA_PASS },
 };
 
-export function useAuthCaptcha(_entry: AuthCaptchaEntry): AuthCaptcha {
+export function useAuthCaptcha(
+  _entry: AuthCaptchaEntry,
+  options?: UseAuthCaptchaOptions,
+): AuthCaptcha {
+  useAuthCaptchaOptionsMock(options);
   return {
     widget: null,
+    activate: activateCaptchaMock,
     async runWithCaptcha(action) {
       const options = await requestCaptchaMock();
       return options ? action(options) : null;
@@ -37,4 +46,6 @@ beforeEach(() => {
   captchaErrorMessageMock
     .mockReset()
     .mockImplementation((_error, fallback) => fallback);
+  activateCaptchaMock.mockReset();
+  useAuthCaptchaOptionsMock.mockReset();
 });

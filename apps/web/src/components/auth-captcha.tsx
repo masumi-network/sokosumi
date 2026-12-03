@@ -33,6 +33,15 @@ export type RunWithCaptcha = <T>(
   action: (options: CaptchaFetchOptions) => Promise<T>,
 ) => Promise<T | null>;
 
+export interface UseAuthCaptchaOptions {
+  /**
+   * Delay mounting Turnstile until `activate()` or `runWithCaptcha()` runs so
+   * the widget stays off the initial page load while keeping every submit path
+   * protected.
+   */
+  deferMount?: boolean;
+}
+
 export interface AuthCaptcha {
   /**
    * The security check. Render it directly above the submit control. It has
@@ -40,6 +49,8 @@ export interface AuthCaptcha {
    * the load-failure message.
    */
   widget: ReactNode;
+  /** Mounts a deferred Turnstile widget ahead of submit (e.g. on field focus). */
+  activate: () => void;
   runWithCaptcha: RunWithCaptcha;
   /** Better Auth's own messages are English, so known answers are translated. */
   getErrorMessage: (error: AuthErrorAnswer, fallback: string) => string;
@@ -66,7 +77,11 @@ async function waitForCaptchaToken(
   }
 }
 
-export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
+export function useAuthCaptcha(
+  entry: AuthCaptchaEntry,
+  options?: UseAuthCaptchaOptions,
+): AuthCaptcha {
+  const deferMount = options?.deferMount ?? false;
   const siteKey = getEnvPublicConfig().NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const t = useTranslations("Components.AuthCaptcha");
   const locale = useLocale();
@@ -91,6 +106,11 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
   // (including its solved state) until the next reset. Track that so the
   // hidden widget takes no room in the caller's layout.
   const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(!deferMount);
+
+  const activate = useCallback(() => {
+    setMounted(true);
+  }, []);
 
   const revealWidget = useCallback(() => {
     shownRef.current = true;
@@ -132,6 +152,7 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
         setAlert("load");
         return null;
       }
+      setMounted(true);
       setAlert(null);
       const token = await waitForCaptchaToken(
         () => widgetRef.current,
@@ -180,7 +201,7 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
   );
 
   const widget =
-    siteKey && isClient && widgetTheme ? (
+    siteKey && isClient && widgetTheme && mounted ? (
       <>
         <div className={cn(!shown && "absolute size-0 overflow-hidden")}>
           <Turnstile
@@ -224,5 +245,5 @@ export function useAuthCaptcha(entry: AuthCaptchaEntry): AuthCaptcha {
       </>
     ) : null;
 
-  return { widget, runWithCaptcha, getErrorMessage };
+  return { widget, activate, runWithCaptcha, getErrorMessage };
 }

@@ -1175,6 +1175,8 @@ src/lib/auth/auth-email-hint.ts#takeSignInHandover|storage|getItem|1
 src/lib/auth/auth-email-hint.ts#takeSignUpHandover|storage|getItem|1
 src/lib/auth/auth.server.client.ts#fetchCoreAuth|fetch|fetch|1
 src/lib/auth/auth.server.ts#fetchCoreAuth|fetch|fetch|1
+src/lib/auth/social-providers-cache.ts#getCachedCoreSocialProviders|fetch|fetch|1
+src/lib/auth/social-providers-cache.ts#getCachedCoreSocialProviders|use cache: remote|use cache: remote|1
 src/lib/bot-avatar/load.ts#<module>|map|Map|1
 src/lib/clients/utils/proxy-core-file-content.ts#proxyCoreFileContent|fetch|fetch|1
 src/lib/composio/oauth-popup-protocol.ts#rememberComposioBotId|storage|removeItem|1

@@ -43,9 +43,10 @@ export default function ForgotPasswordForm({
   const t = useTranslations("Auth.Pages.ForgotPassword.Form");
   const {
     widget: captcha,
+    activate: activateCaptcha,
     runWithCaptcha,
     getErrorMessage,
-  } = useAuthCaptcha("forgot-password");
+  } = useAuthCaptcha("forgot-password", { deferMount: true });
   const searchParams = useSearchParams();
   const [isEmailSent, setIsEmailSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +102,12 @@ export default function ForgotPasswordForm({
           <AlertDescription>{t("linkExpired")}</AlertDescription>
         </Alert>
       ) : null}
-      <BaseForm form={form} onSubmit={handleSubmit}>
+      <BaseForm
+        form={form}
+        onSubmit={handleSubmit}
+        onFocus={activateCaptcha}
+        onChange={activateCaptcha}
+      >
         <FormFields
           form={form}
           formData={formData}
