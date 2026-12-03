@@ -6,9 +6,10 @@ import {
 import type { Context, MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createMiddleware } from "hono/factory";
+import { TIME } from "@/config/constants";
 import { getEnv, getWebAppBaseUrl } from "@/config/env";
 import { resolveAgentApiKeyAuthContext } from "@/helpers/agent-api-key-auth";
-import { forbidden, unauthorized } from "@/helpers/error";
+import { forbidden, tooManyRequests, unauthorized } from "@/helpers/error";
 import {
   hashStoredOAuthToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -24,6 +25,7 @@ import {
   isPreprodOn,
   type Network,
 } from "@/lib/network";
+import { consumeRollingRedisRateLimit } from "@/lib/redis-rate-limit";
 import { networkFromUserApiKeyPrefix } from "@/lib/user-api-key";
 
 import { BEARER_USER_SELECT, isActiveUser } from "./auth-active-user";
@@ -512,9 +514,10 @@ async function verifyApiKey(
     body: { configId: "default", key: token },
   });
 
-  if (apiKeyResult.valid && apiKeyResult.key) {
+  const { key } = apiKeyResult;
+  if (apiKeyResult.valid && key) {
     const dbUser = await prisma.user.findUnique({
-      where: { id: apiKeyResult.key.referenceId },
+      where: { id: key.referenceId },
       select: BEARER_USER_SELECT,
     });
 
@@ -525,7 +528,7 @@ async function verifyApiKey(
     }
 
     if (
-      networkFromUserApiKeyPrefix(apiKeyResult.key.prefix) === "preprod" &&
+      networkFromUserApiKeyPrefix(key.prefix) === "preprod" &&
       !isPreprodOn() &&
       getEnv().NETWORK === "Mainnet"
     ) {
@@ -534,11 +537,29 @@ async function verifyApiKey(
       });
     }
 
+    if (
+      key.rateLimitEnabled !== false &&
+      key.rateLimitMax != null &&
+      key.rateLimitTimeWindow != null
+    ) {
+      const namespace = auth.options.advanced?.cookiePrefix;
+      const waitMs = await consumeRollingRedisRateLimit(
+        `auth:api-key-rate-limit:${namespace}:${key.id}`,
+        TIME.RATE_LIMIT_WINDOW * 1_000,
+        key.rateLimitMax,
+      );
+      if (typeof waitMs === "number" && waitMs > 0) {
+        throw tooManyRequests("API key rate limit exceeded", {
+          retryAfterSeconds: Math.ceil(waitMs / 1_000),
+        });
+      }
+    }
+
     setAuthContext(c, {
       isAuthenticated: true,
       authContext: {
         actor: "user",
-        userId: apiKeyResult.key.referenceId,
+        userId: key.referenceId,
         organizationId: null,
         role: dbUser.role,
         authenticationMethod: "api_key",
@@ -547,9 +568,7 @@ async function verifyApiKey(
         // with 403 `preprod_off`.
         ...(isNetworkRoutingEnabled()
           ? {
-              apiKeyNetwork: networkFromUserApiKeyPrefix(
-                apiKeyResult.key.prefix,
-              ),
+              apiKeyNetwork: networkFromUserApiKeyPrefix(key.prefix),
             }
           : {}),
       },

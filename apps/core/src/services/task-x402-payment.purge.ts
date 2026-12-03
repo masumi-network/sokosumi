@@ -1,7 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 
 import type { NetworkDb } from "@/lib/db/network-scope";
-import { X402_MAX_PLAUSIBLE_VALIDITY_MS } from "@/services/task-x402-payment.finalize";
+import { X402_MAX_PLAUSIBLE_VALIDITY_MS } from "@/services/x402-signed-verify";
 
 export interface PurgeExpiredTaskX402PaymentHeadersOptions {
   /** Overridable for tests; defaults to the call time. */

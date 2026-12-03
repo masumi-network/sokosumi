@@ -11469,7 +11469,8 @@ export const JobTypeSchema = {
     type: 'string',
     enum: [
         'FREE',
-        'PAID'
+        'PAID',
+        'X402'
     ],
     example: 'PAID'
 } as const;
@@ -14053,6 +14054,57 @@ export const AgentRatingRequestSchema = {
     },
     required: [
         'rating'
+    ]
+} as const;
+
+export const X402JobHireSchema = {
+    type: 'object',
+    properties: {
+        job: {
+            $ref: '#/components/schemas/JobSummary'
+        },
+        quotedCredits: {
+            type: 'number',
+            example: 2,
+            description: 'The 402 price in credits. On a repeat: the stored charge.'
+        },
+        chargedCredits: {
+            type: 'number',
+            example: 2,
+            description: 'The credits this hire charged. 0 where no credits apply.'
+        },
+        httpStatus: {
+            type: [
+                'integer',
+                'null'
+            ],
+            example: 200,
+            description: 'The paid call\'s HTTP status. Null on a repeat or when no answer came.'
+        },
+        contentType: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'application/json',
+            description: 'The paid call\'s media type: type/subtype only, lowercase, without parameters. Null on a repeat, when no answer came, or when the header is not a plain media type.'
+        },
+        result: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: '{"summary":"x402 answer"}',
+            description: 'What the Job stores: the answer when COMPLETED, else the failure as JSON with a `kind`. Exact text copies of the signed payment header, its signature and its nonce in the answer become `[redacted]`. An encoded or split copy is not caught and is returned as it is: an accepted residual risk, because a leaked EIP-3009 authorization can only pay payTo the debited amount, once.'
+        }
+    },
+    required: [
+        'job',
+        'quotedCredits',
+        'chargedCredits',
+        'httpStatus',
+        'contentType',
+        'result'
     ]
 } as const;
 

@@ -51,7 +51,8 @@ vi.mock("@/lib/db/prisma", () => ({
     contactCaptureState: { deleteMany: vi.fn(), upsert: vi.fn() },
   },
 }));
-vi.mock("@/clients/composio.client", () => ({
+vi.mock("@/clients/composio.client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/clients/composio.client")>()),
   getComposio: () => ({
     connectedAccounts: {
       link: mocks.link,

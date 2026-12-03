@@ -16,7 +16,8 @@ if (
   !/^\/canary_db_[0-9a-f]{16}$/.test(url.pathname)
 )
   throw new Error("fixture database required");
-const timeoutMs = 25_000;
+// Keep the real child alive through the witness's readiness deadline.
+const timeoutMs = 50_000;
 if (testClock) {
   mock.timers.enable({ apis: ["setTimeout"] });
   process.once("message", () => mock.timers.tick(timeoutMs));

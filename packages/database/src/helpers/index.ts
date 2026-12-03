@@ -52,6 +52,7 @@ export {
   getResultHash,
   isJobStatusSettled,
   mapJobWithStatus,
+  X402_JOB_STALE_MS,
 } from "./job.js";
 export {
   buildJobsNeedingAgentStatusSyncWhere,
