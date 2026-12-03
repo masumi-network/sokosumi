@@ -2,6 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { waitUntil } from "@vercel/functions";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import { emitCoreError, runAsBackgroundWork } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -52,10 +53,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const operator = requireAdminAuthContext(c.var.authContext);
     try {
       const action = c.req.valid("json");
+      const viewer = preprodViewerFromAuth(operator);
       const { detail, reconciliation } =
         await sokoBotControlPlane.performAdminAction({
           sokoBotId: c.req.valid("param").sokoBotId,
           operatorId: operator.userId,
+          ...(viewer === null ? { viewer: null } : {}),
           ...action,
           requestId: c.var.requestId,
           traceId: traceIdFromTraceparent(c.req.header("traceparent")),

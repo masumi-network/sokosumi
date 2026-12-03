@@ -1,6 +1,9 @@
 import type { Hono } from "hono";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import { isPreprodOn } from "@/lib/network";
 import { syncSokoBotDeliveries } from "@/services/soko-bot-delivery.service";
 import { syncSokoBotEffects } from "@/services/soko-bot-effect-outbox.service";
+import { startPreprodForeignDecisionSync } from "@/services/soko-bot-foreign-decision-sync.service";
 
 import { sokoBotTurnsSyncService } from "@/services/soko-bot-turns-sync.service";
 
@@ -26,6 +29,9 @@ export default function mount(app: Hono) {
         context.log.set({
           result: { ...result, deliveriesPublished, effectsPublished },
         });
+        if (isPreprodOn() && !networkUsesSharedSchema()) {
+          startPreprodForeignDecisionSync();
+        }
       },
       { errorDetail: "safe-fields" },
     );

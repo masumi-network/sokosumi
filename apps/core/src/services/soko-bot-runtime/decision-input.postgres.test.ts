@@ -28,7 +28,12 @@ import {
 } from "@/test-fixtures/decision-job";
 import { net } from "@/test-fixtures/delegation-job";
 
-vi.hoisted(() => vi.stubEnv("NETWORK_PREPROD_ENABLED", "false"));
+vi.hoisted(() =>
+  vi.stubEnv(
+    "NETWORK_PREPROD_ENABLED",
+    process.env.DATABASE_SCHEMA_PREPROD === "preprod" ? "true" : "false",
+  ),
+);
 
 vi.mock("@sokosumi/net", async (original) => ({
   ...(await original<typeof import("@sokosumi/net")>()),

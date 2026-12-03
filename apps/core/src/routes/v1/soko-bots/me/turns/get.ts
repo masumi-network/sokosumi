@@ -9,6 +9,7 @@ import {
   parseCursorPagination,
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import { ME_SOKO_BOT, type SokoBotSelector } from "@/helpers/soko-bot-resolver";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
@@ -63,6 +64,7 @@ async function handle(
     workspace.workspaceId,
     { cursor, take },
     selector,
+    preprodViewerFromAuth(auth),
   );
   return ok(
     c,

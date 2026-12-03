@@ -53,6 +53,5 @@ it("requires every runtime signal to agree on production", () => {
 
   expect(productionRows).toStrictEqual([
     ["production", "production", undefined],
-    ["production", undefined, undefined],
   ]);
 });

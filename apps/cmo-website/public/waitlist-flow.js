@@ -224,6 +224,7 @@
     loadingCta: document.getElementById("loadingCta"),
     stage1: document.getElementById("stage1"),
     s1Pos: document.getElementById("s1Pos"),
+    s1RefBadge: document.getElementById("s1RefBadge"),
     capsuleBtn: document.getElementById("capsuleBtn"),
     openCapsuleBtn: document.getElementById("openCapsuleBtn"),
     stage1Err: document.getElementById("stage1Err"),
@@ -441,6 +442,9 @@
 
     if (step === 1) {
       els.s1Pos.textContent = formatPos(state.position);
+      if (els.s1RefBadge) {
+        els.s1RefBadge.hidden = !state.referredBy;
+      }
       showPanel(els.stage1);
       return;
     }
@@ -562,7 +566,7 @@
         ]);
         const body = await res.json().catch(() => null);
         if (!res.ok || !body?.ok) {
-          throw new Error(body?.error || "Could not open your capsule. Please try again.");
+          throw new Error(body?.error || "Could not draw your card. Please try again.");
         }
         next = body;
       }
@@ -570,7 +574,7 @@
       persistState(state);
       renderStage(2, { animateCard: true, bumpRank: true });
     } catch (err) {
-      els.stage1Err.textContent = err?.message || "Could not open your capsule. Please try again.";
+      els.stage1Err.textContent = err?.message || "Could not draw your card. Please try again.";
       els.stage1Err.hidden = false;
     } finally {
       busy = false;
@@ -583,7 +587,7 @@
     if (busy || !state) return;
     const card = hydrateCard(state.cusoCard || DEMO_CARD);
     const link = inviteLinkFor(state.referralCode);
-    const tweetText = `I just pulled ${card.name} (${card.rarity} · PWR ${powerScore(card)}) on the @cmoxyz waitlist! Crack your Cuso capsule and jump the line with my link:`;
+    const tweetText = `I just pulled ${card.name} (${card.rarity} · PWR ${powerScore(card)}) on the @cmoxyz waitlist! Draw your Cuso card and jump +25 spots with my invite:`;
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(link)}`;
     window.open(intentUrl, "_blank", "noopener,noreferrer");
 
@@ -972,7 +976,7 @@
     if (!effectiveCode) {
       showMissing(
         "Join the waitlist first.",
-        "Enter your email on CMO.XYZ to reserve your spot and draw your Cuso capsule.",
+        "Enter your email on CMO.XYZ to reserve your spot and draw your Cuso card.",
       );
       return;
     }

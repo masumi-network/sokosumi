@@ -243,7 +243,7 @@ Only a test whose subject is that error path declares it, with `expectConsole(me
 - Supported locales: `en`, `de`, `es` — keep exact key-path parity (`pnpm --filter web messages:parity`)
 - When a key is added, removed, renamed, or moved in `messages/en.json`, apply the same path change to every supported locale file in the same change
 - If a translated value is not available yet, temporarily copy the English string so the key exists in every locale file
-- **Client message bags**: route layouts nest `ClientMessageBoundary` (`src/i18n/`) so the client provider only receives a picked subset (`GLOBAL` / `AUTH` / `APP` / nested `SOKO_BOT`|`ADMIN` / `SHARE`). Server `getTranslations` still sees the full catalog from `request.ts`. Add new client namespaces to the owning bag in `message-namespaces.ts`.
+- **Client message bags**: route layouts nest `ClientMessageBoundary` (`src/i18n/`) so the client provider only receives a picked subset (`GLOBAL` / `AUTH` / `SHARE` / `APP_SHELL` for the `(app)` frame / `ROUTE_MESSAGE_PATHS[segment]` per `(app)` segment). A nested boundary adds to the bag above it. Server `getTranslations` still sees the full catalog from `request.ts`. Add new client namespaces to the owning bag in `message-namespaces.ts`; `src/i18n/__tests__/client-message-coverage.test.ts` names the bag a missing path belongs in.
 
 ### Database Access
 

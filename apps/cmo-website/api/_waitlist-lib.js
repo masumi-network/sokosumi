@@ -571,6 +571,7 @@ function buildPublicWaitlistState(entry, totalWaitlist) {
   return {
     ok: true,
     referralCode: entry.referralCode,
+    referredBy: Boolean(entry.referredBy),
     status: entry.status,
     position: entry.position ?? null,
     joinOrder: entry.joinOrder ?? null,
@@ -581,6 +582,7 @@ function buildPublicWaitlistState(entry, totalWaitlist) {
     cardBoost: entry.cardBoost || 0,
     xBoost: entry.xBoost || 0,
     referralBoost: entry.referralBoost || 0,
+    bonusSpots: entry.bonusSpots || 0,
     totalBoost: entry.totalBoost || 0,
   };
 }
