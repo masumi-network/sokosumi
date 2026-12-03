@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 
 import {
+  contradicts,
   type RecheckAudit,
+  readsByIssue,
   recheckSeoAuditActions,
 } from "./project-seo-audit-recheck";
 
@@ -265,5 +267,126 @@ describe("recheckSeoAuditActions", () => {
       prior,
     )[0];
     expect(fired?.pairs[0]?.outcome).toBe("still_fired");
+  });
+
+  it("keeps the stored pair of a page a newer audit read", () => {
+    const OTHER = "https://example.test/other";
+    const other = { pageUrl: OTHER, rowId: "h1" } as const;
+    const earlier = audit("e", 1, [row("fired"), row("fired", other)], {
+      pageUrls: [PAGE, OTHER],
+    });
+    const newer = {
+      pageUrl: OTHER,
+      rowId: "h1",
+      device: "mobile",
+      outcome: "still_fired",
+      baselineObservationId: "e",
+      baselineObservedAt: earlier.observedAt.toISOString(),
+      checkedObservationId: "b",
+      ruleKey: KEY,
+      finalUrl: FINAL,
+    } as const;
+    const prior = () => ({
+      status: "open" as const,
+      pairs: [
+        {
+          ...newer,
+          pageUrl: PAGE,
+          rowId: "title",
+          outcome: "not_compared" as const,
+          baselineObservationId: null,
+          baselineObservedAt: null,
+          checkedObservationId: null,
+        },
+        newer,
+      ],
+    });
+    const newerReads = readsByIssue([
+      audit("b", 7, [row("fired", other)], { pageUrls: [OTHER] }).payload,
+    ]);
+    const [result] = recheckSeoAuditActions(
+      audit("n", 5, [row("pass"), row("pass", other)], {
+        pageUrls: [PAGE, OTHER],
+      }),
+      [earlier],
+      prior,
+      (issue, result) => contradicts(newerReads, issue, result),
+    );
+    expect(result?.status).toBe("partial");
+    expect(result?.pairs).toEqual([
+      expect.objectContaining({ pageUrl: PAGE, outcome: "closed" }),
+      newer,
+    ]);
+  });
+
+  it("does not close a page a newer audit read before any recheck stored it", () => {
+    const OTHER = "https://example.test/other";
+    const other = { pageUrl: OTHER, rowId: "h1" } as const;
+    const earlier = audit("e", 1, [row("fired"), row("fired", other)], {
+      pageUrls: [PAGE, OTHER],
+    });
+    const newerReads = readsByIssue([
+      audit("b", 7, [row("fired", other)], { pageUrls: [OTHER] }).payload,
+    ]);
+    const [result] = recheckSeoAuditActions(
+      audit("n", 5, [row("pass"), row("pass", other)], {
+        pageUrls: [PAGE, OTHER],
+      }),
+      [earlier],
+      () => undefined,
+      (issue, result) => contradicts(newerReads, issue, result),
+    );
+    expect(result?.status).toBe("partial");
+    expect(result?.pairs).toEqual([
+      expect.objectContaining({ pageUrl: PAGE, outcome: "closed" }),
+      expect.objectContaining({ pageUrl: OTHER, outcome: "not_compared" }),
+    ]);
+  });
+
+  it("lets a late pass close a page a newer audit read under another rule", () => {
+    const newerReads = readsByIssue([
+      audit("b", 7, [row("fired", { ruleKey: "fedcba9876543210" })]).payload,
+    ]);
+    const [result] = recheckSeoAuditActions(
+      audit("n", 5, [row("pass")]),
+      [audit("e", 1, [row("fired")])],
+      () => undefined,
+      (issue, result) => contradicts(newerReads, issue, result),
+    );
+    expect(result?.pairs).toEqual([
+      expect.objectContaining({ pageUrl: PAGE, outcome: "closed" }),
+    ]);
+  });
+
+  it("keeps an action open a newer audit still fires under the same rule before a rule change", () => {
+    const newerReads = readsByIssue([
+      audit("b", 7, [row("fired")]).payload,
+      audit("c", 9, [row("fired", { ruleKey: "fedcba9876543210" })]).payload,
+    ]);
+    const [result] = recheckSeoAuditActions(
+      audit("n", 5, [row("pass")]),
+      [audit("e", 1, [row("fired")])],
+      () => undefined,
+      (issue, result) => contradicts(newerReads, issue, result),
+    );
+    expect(result?.status).not.toBe("done");
+    expect(result?.pairs).not.toContainEqual(
+      expect.objectContaining({ outcome: "closed" }),
+    );
+  });
+
+  it("lets a late audit close a page a newer audit could not read", () => {
+    const newerReads = readsByIssue([
+      audit("b", 7, [row("blocked")], { actions: [] }).payload,
+    ]);
+    const [result] = recheckSeoAuditActions(
+      audit("n", 5, [row("pass")]),
+      [audit("e", 1, [row("fired")])],
+      () => undefined,
+      (issue, result) => contradicts(newerReads, issue, result),
+    );
+    expect(result?.pairs).toEqual([
+      expect.objectContaining({ pageUrl: PAGE, outcome: "closed" }),
+    ]);
   });
 });

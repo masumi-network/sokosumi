@@ -187,16 +187,6 @@ export const taskListInclude = {
     select: { id: true, number: true, name: true, status: true },
   },
   ...taskOwnerAssigneeCreatorInclude,
-  _count: {
-    select: {
-      events: {
-        where: {
-          comment: { not: null },
-        },
-      },
-      jobs: true,
-    },
-  },
   // The latest status change, for how long the Task has been in its status.
   events: {
     where: { status: { not: null } },
@@ -228,7 +218,7 @@ export function buildTaskIncludeForViewer(
 export type TaskListItemWithIncludes = Prisma.TaskGetPayload<{
   include: typeof taskListInclude;
 }> &
-  WorkspaceTagSuggestions;
+  WorkspaceTagSuggestions & { _count: { events: number; jobs: number } };
 
 export type TaskWithIncludes = Prisma.TaskGetPayload<{
   include: typeof taskInclude;

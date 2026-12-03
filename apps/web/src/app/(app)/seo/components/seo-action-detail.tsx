@@ -65,7 +65,7 @@ export function SeoActionDetail({
   const finding = useSeoActionFinding(action, model);
   const check = useSeoActionCheck(action, model);
   const checkNoteId = useId();
-  // The check button stays, aria-disabled: this note says why and where to move the waiting check on.
+  // This note says where to move the waiting check on.
   const checkAttention =
     check.target.ok && check.canRequest ? check.attention : null;
   const instructions = useSeoActionInstructions(action, finding);
@@ -540,8 +540,8 @@ export function SeoActionDetail({
           </Button>
         )}
         <SeoActionTaskButton action={action} model={model} />
-        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It waits for the
-            check in flight, as Core runs one at a time. */}
+        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It can start
+            while other checks run. */}
         {check.target.ok && check.canRequest ? (
           <Button
             type="button"
@@ -550,26 +550,12 @@ export function SeoActionDetail({
             title={checkAttention ? undefined : t("fixCheck.help")}
             aria-describedby={checkAttention ? checkNoteId : undefined}
             loading={model.pending}
-            // Not the disabled attribute: that drops focus from the button and skips it when tabbing.
-            aria-disabled={check.blocked || undefined}
-            // Loading sets aria-disabled too; it keeps the Button's own progress look.
-            className={
-              model.pending
-                ? undefined
-                : "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
-            }
-            onClick={() => {
-              if (!check.blocked) void check.request();
-            }}
+            onClick={() => void check.request()}
           >
             <SearchCheck />
-            {checkAttention
-              ? t("fixCheck.action")
-              : check.checking
-                ? t("fixCheck.checking")
-                : check.blocked
-                  ? t("fixCheck.running")
-                  : t("fixCheck.action")}
+            {!checkAttention && check.checking
+              ? t("fixCheck.checking")
+              : t("fixCheck.action")}
           </Button>
         ) : null}
         {action.status !== "needs_review" && (
