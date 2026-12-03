@@ -2,6 +2,7 @@ import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mountActivity from "./[id]/activity.js";
 import mountArchive from "./[id]/archive.js";
 import mountChannels from "./[id]/channels.js";
+import mountDocuments from "./[id]/documents.js";
 import mountEnrich from "./[id]/enrich.js";
 import mountGetContact from "./[id]/get.js";
 import mountImportance from "./[id]/importance.js";
@@ -49,5 +50,6 @@ mountImportance(app);
 mountUser(app);
 mountEnrich(app);
 mountActivity(app);
+mountDocuments(app);
 
 export default app;

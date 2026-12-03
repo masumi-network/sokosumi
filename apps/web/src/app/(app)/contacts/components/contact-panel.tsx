@@ -23,6 +23,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  FileText,
   GitMerge,
   type LucideIcon,
   Mail,
@@ -37,6 +38,7 @@ import {
   UsersRound,
   Zap,
 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -171,6 +173,7 @@ export function ContactPanel({
               onOpenContact={onOpenContact}
               onMerge={onMerge}
             />
+            <DocumentsSection contact={detail.data} />
             {/* Outside the body, so an archived contact's history still pages. */}
             <TimelineSection contact={detail.data} />
             <ActivitySection contact={detail.data} />
@@ -1421,6 +1424,55 @@ function ActivitySection({ contact }: { contact: ContactDetail }) {
           {t("panel.showMore")}
         </Button>
       ) : null}
+    </Section>
+  );
+}
+
+/** Documents that tag this contact with an @ mention, newest edit first. */
+function DocumentsSection({ contact }: { contact: ContactDetail }) {
+  const t = useTranslations("App.Contacts.panel");
+  const format = useFormatter();
+  const workspaceId = useContactWorkspaceId();
+  const documents = useQuery({
+    queryKey: ["contact-documents", contact.id, workspaceId],
+    queryFn: () => contactsService.documents(contact.id),
+  });
+  return (
+    <Section title={t("documentsTitle")}>
+      {documents.isPending ? (
+        <Skeleton className="h-10 w-full" />
+      ) : documents.error ? (
+        <p className="text-muted-foreground text-sm">{t("documentsFailed")}</p>
+      ) : documents.data.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {t("documentsEmpty", { name: contact.name })}
+        </p>
+      ) : (
+        <ul className="grid gap-1">
+          {documents.data.map((document) => (
+            <li key={document.id}>
+              <Link
+                href={`/documents/${document.id}`}
+                className="hover:bg-quinary -mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 text-sm"
+              >
+                <FileText
+                  aria-hidden
+                  className="text-muted-foreground size-4 shrink-0"
+                />
+                <span className="min-w-0 flex-1 truncate">{document.name}</span>
+                <time
+                  className="text-muted-foreground shrink-0 text-xs"
+                  dateTime={new Date(document.updatedAt).toISOString()}
+                >
+                  {format.dateTime(new Date(document.updatedAt), {
+                    dateStyle: "medium",
+                  })}
+                </time>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }

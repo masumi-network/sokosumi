@@ -2392,6 +2392,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Who changed what on a contact, newest first.",
   },
   {
+    name: "contacts_documents",
+    operation: "GET /contacts/{id}/documents",
+    description:
+      "Documents in Files that tag a contact with an @ mention, newest edit first. Open one with its id at /documents/{id}.",
+  },
+  {
     name: "contacts_list_lists",
     operation: "GET /contact-lists",
     description:

@@ -17,9 +17,13 @@ import {
 } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import type { Contact } from "@sokosumi/core-client";
+import { useQuery } from "@tanstack/react-query";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
+import { contactsService } from "@/lib/services/contacts.client";
 import { AccessoryBar } from "./accessory-bar";
 import {
   documentTheme,
@@ -28,6 +32,8 @@ import {
   sourceTheme,
   tableBlocks,
 } from "./live-preview";
+import { contactMention, mentionMenuPosition, mentionQuery } from "./mention";
+import { MentionMenu } from "./mention-menu";
 import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
 
@@ -67,8 +73,13 @@ export interface DocumentEditorHandle {
   focus(): void;
 }
 
+/** How many Contacts the @ menu offers at once. */
+const MENTION_LIMIT = 6;
+
 interface Props {
   text: string;
+  /** The workspace the @ menu reads Contacts from (null: personal). */
+  organizationId: string | null;
   source: boolean;
   focusMode: boolean;
   onChange(): void;
@@ -154,6 +165,30 @@ export default function DocumentEditor(props: Props) {
   } | null>(null);
   const slashRef = useRef(slash);
   slashRef.current = slash;
+  const [mention, setMention] = useState<{
+    position: ReturnType<typeof mentionMenuPosition>;
+    from: number;
+    query: string;
+  } | null>(null);
+  const mentionRef = useLatestRef(mention);
+  /** Where an @ menu was closed with Escape, so typing on does not reopen it. */
+  const dismissedMention = useRef<number | null>(null);
+  const contacts = useQuery({
+    queryKey: ["document-mention", props.organizationId, mention?.query ?? ""],
+    queryFn: async () =>
+      (
+        await contactsService.list(
+          mention?.query
+            ? { search: mention.query, limit: MENTION_LIMIT }
+            : { limit: MENTION_LIMIT },
+        )
+      ).contacts,
+    enabled: mention !== null,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  });
+  const mentionList = mention ? (contacts.data ?? []) : [];
+  const mentionListRef = useLatestRef(mentionList);
   const [index, setIndex] = useState(0);
   const indexRef = useRef(0);
   indexRef.current = index;
@@ -224,6 +259,26 @@ export default function DocumentEditor(props: Props) {
     v.focus();
   }
 
+  function pickContact(contact: Contact) {
+    const v = viewRef.current;
+    const m = mentionRef.current;
+    if (!v || !m) return;
+    const insert = contactMention(contact);
+    v.dispatch({
+      changes: { from: m.from, to: v.state.selection.main.head, insert },
+      selection: { anchor: m.from + insert.length },
+    });
+    setMention(null);
+    v.focus();
+  }
+
+  /** Items in whichever menu is open, or 0 when none is. */
+  function menuSize() {
+    if (slashRef.current) return items(slashRef.current.query).length;
+    if (mentionRef.current) return mentionListRef.current.length;
+    return 0;
+  }
+
   const viewHandle = useDocumentEditorView<EditorView>(
     host,
     (parent) => {
@@ -246,19 +301,17 @@ export default function DocumentEditor(props: Props) {
           {
             key: "ArrowDown",
             run: () => {
-              if (!slashRef.current) return false;
-              setIndex(
-                (i) =>
-                  (i + 1) % Math.max(1, items(slashRef.current!.query).length),
-              );
+              const n = menuSize();
+              if (n === 0) return false;
+              setIndex((i) => (i + 1) % n);
               return true;
             },
           },
           {
             key: "ArrowUp",
             run: () => {
-              if (!slashRef.current) return false;
-              const n = Math.max(1, items(slashRef.current.query).length);
+              const n = menuSize();
+              if (n === 0) return false;
               setIndex((i) => (i + n - 1) % n);
               return true;
             },
@@ -268,14 +321,27 @@ export default function DocumentEditor(props: Props) {
             run: () => {
               const s = slashRef.current;
               const hit = s && items(s.query)[indexRef.current];
-              if (!hit) return false;
-              apply(hit);
+              if (hit) {
+                apply(hit);
+                return true;
+              }
+              const list = mentionListRef.current;
+              const contact =
+                mentionRef.current &&
+                list[Math.min(indexRef.current, list.length - 1)];
+              if (!contact) return false;
+              pickContact(contact);
               return true;
             },
           },
           {
             key: "Escape",
             run: () => {
+              if (mentionRef.current) {
+                dismissedMention.current = mentionRef.current.from;
+                setMention(null);
+                return true;
+              }
               if (!slashRef.current) return false;
               setSlash(null);
               return true;
@@ -334,6 +400,29 @@ export default function DocumentEditor(props: Props) {
                 setIndex(0);
             }
           } else setSlash(null);
+          const at =
+            sel.empty && !m
+              ? mentionQuery(u.state.sliceDoc(line.from, sel.head))
+              : null;
+          const atFrom = at ? line.from + at.offset : null;
+          if (atFrom !== null && at && atFrom !== dismissedMention.current) {
+            const c = u.view.coordsAtPos(sel.head);
+            if (c) {
+              const win = u.view.dom.ownerDocument.defaultView;
+              setMention({
+                position: mentionMenuPosition(c, {
+                  width: win?.innerWidth ?? 0,
+                  height: win?.innerHeight ?? 0,
+                }),
+                from: atFrom,
+                query: at.query,
+              });
+              if (mentionRef.current?.query !== at.query) setIndex(0);
+            }
+          } else {
+            setMention(null);
+            if (atFrom === null) dismissedMention.current = null;
+          }
           if (!sel.empty && sel.to - sel.from < 2000) {
             const c = u.view.coordsAtPos(sel.from);
             setBar(c ? { x: c.left, y: c.top } : null);
@@ -436,7 +525,16 @@ export default function DocumentEditor(props: Props) {
         onLink={() => viewRef.current && link(viewRef.current)}
         onIndent={() => viewRef.current && indentMore(viewRef.current)}
       />
-      {bar && viewRef.current && !slash && (
+      {mention && mentionList.length > 0 && (
+        <MentionMenu
+          position={mention.position}
+          contacts={mentionList}
+          index={Math.min(index, mentionList.length - 1)}
+          labels={props.labels}
+          onPick={pickContact}
+        />
+      )}
+      {bar && viewRef.current && !slash && !mention && (
         <SelectionToolbar
           x={bar.x}
           y={bar.y}

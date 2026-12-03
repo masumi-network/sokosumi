@@ -518,3 +518,12 @@ export const contactLinkedInImportResultSchema = z
     listId: z.uuid(),
   })
   .openapi("ContactLinkedInImportResult");
+
+/** A Document in Files that tags a contact with an @ mention. */
+export const contactDocumentSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    updatedAt: dateTimeSchema,
+  })
+  .openapi("ContactDocument");

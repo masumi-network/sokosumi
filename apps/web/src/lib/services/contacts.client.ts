@@ -11,6 +11,7 @@ import {
   getContactsBreakdown,
   getContactsById,
   getContactsByIdActivity,
+  getContactsByIdDocuments,
   getContactsByIdInteractions,
   getContactsCompanies,
   getContactsCompaniesByCompanyId,
@@ -243,6 +244,11 @@ export const contactsService = {
       query: { cursor, limit: 20 },
     });
     return { items: data.data, nextCursor: data.meta.pagination.nextCursor };
+  },
+  /** Documents in Files that tag this contact, as far as the reader may open them. */
+  async documents(id: string) {
+    return (await getContactsByIdDocuments({ ...options(), path: { id } })).data
+      .data;
   },
   async duplicates(query: { contactId?: string; limit?: number } = {}) {
     return (await getContactsDuplicates({ ...options(), query })).data.data;

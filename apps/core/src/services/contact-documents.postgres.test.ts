@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  FileResourceLifecycle,
+  FileSourceKind,
+  FileSourceScope,
+} from "@sokosumi/database";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import prisma from "@/lib/db/prisma";
+import type { FileActor } from "@/lib/files/actor";
+import { ensureEvidenceScope } from "@/lib/files/evidence-scope";
+import { chunkExtractedText } from "@/lib/files/extraction";
+import {
+  contactMentionHref,
+  listContactDocuments,
+} from "@/services/contact-documents.service";
+import { writeVersionChunks } from "@/services/file-index.service";
+
+/**
+ * The mention lookup is raw SQL over the authorized Files relation, so only a
+ * real PostgreSQL can say it matches the right files for the right reader.
+ */
+
+const databaseUrl = process.env.DATABASE_URL;
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  databaseUrl?.startsWith("postgres");
+
+const suffix = randomUUID().slice(0, 8);
+let ownerId = "";
+let outsiderId = "";
+let workspaceId = "";
+let scopeId = "";
+let contactId = "";
+let otherContactId = "";
+
+function actorFor(userId: string): FileActor {
+  return { userId, organizationId: null, kind: "interactive" };
+}
+
+async function seedFile(input: {
+  displayName: string;
+  text: string;
+  ownerUserId?: string;
+  /** Leaves the matching text on an older version than the current one. */
+  stale?: boolean;
+}) {
+  const owner = input.ownerUserId ?? ownerId;
+  const resource = await prisma.fileResource.create({
+    data: {
+      workspaceId,
+      sourceKind: FileSourceKind.DRIVE_UPLOAD,
+      sourceScope: FileSourceScope.USER,
+      sourceId: `drive/users/${owner}/${input.displayName}`,
+      ownerUserId: owner,
+      displayName: input.displayName,
+      normalizedName: input.displayName.toLowerCase(),
+      mimeType: "text/markdown",
+      sizeBytes: input.text.length,
+      lifecycle: FileResourceLifecycle.ACTIVE,
+      contentRevision: input.stale ? 2 : 1,
+      versions: {
+        create: {
+          revision: 1,
+          objectKey: `drive/users/${owner}/${input.displayName}`,
+          mimeType: "text/markdown",
+          extractionState: "INDEXED",
+          extractionCoverage: 1,
+        },
+      },
+    },
+    select: { id: true, versions: { select: { id: true } } },
+  });
+  await writeVersionChunks({
+    versionId: resource.versions[0]!.id,
+    evidenceScopeId: scopeId,
+    scopeVersion: 1,
+    chunks: chunkExtractedText(input.text),
+  });
+  return resource.id;
+}
+
+describe.skipIf(!enabled)("Documents that mention a contact", () => {
+  beforeAll(async () => {
+    const [owner, outsider] = await Promise.all(
+      ["owner", "outsider"].map((who) =>
+        prisma.user.create({
+          data: {
+            name: `Mentions ${who}`,
+            email: `mentions-${who}-${suffix}@example.test`,
+            emailVerified: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }),
+      ),
+    );
+    ownerId = owner!.id;
+    outsiderId = outsider!.id;
+    workspaceId = (await prisma.workspace.create({ data: { userId: ownerId } }))
+      .id;
+    scopeId = (
+      await ensureEvidenceScope({
+        workspaceId,
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceScope: FileSourceScope.USER,
+        sourceId: ownerId,
+      })
+    ).id;
+    contactId = (
+      await prisma.contact.create({ data: { workspaceId, name: "Ada" } })
+    ).id;
+    otherContactId = (
+      await prisma.contact.create({ data: { workspaceId, name: "Grace" } })
+    ).id;
+  });
+
+  afterAll(async () => {
+    if (!enabled) return;
+    await prisma.fileResource.deleteMany({ where: { workspaceId } });
+    await prisma.fileEvidenceScope.deleteMany({ where: { workspaceId } });
+    await prisma.contact.deleteMany({ where: { workspaceId } });
+    await prisma.workspace.deleteMany({ where: { id: workspaceId } });
+    await prisma.user.deleteMany({
+      where: { id: { in: [ownerId, outsiderId] } },
+    });
+  });
+
+  it("lists the reader's Documents whose current text links the contact", async () => {
+    const mention = `[@Ada](${contactMentionHref(contactId)})`;
+    const notes = await seedFile({
+      displayName: "Investor notes.md",
+      // Far past one chunk, so the link sits wherever the chunker cut.
+      text: `${"Intro paragraph. ".repeat(400)}\n\nMet ${mention} today.`,
+    });
+    await seedFile({
+      displayName: "Other person.md",
+      text: `Met [@Grace](${contactMentionHref(otherContactId)}).`,
+    });
+    await seedFile({ displayName: "Spreadsheet.csv", text: mention });
+    await seedFile({
+      displayName: "Old version.md",
+      text: mention,
+      stale: true,
+    });
+    await seedFile({
+      displayName: "Someone else's.md",
+      text: mention,
+      ownerUserId: outsiderId,
+    });
+
+    const documents = await listContactDocuments({
+      workspaceId,
+      actor: actorFor(ownerId),
+      contactId,
+    });
+    expect(documents.map((document) => document.id)).toEqual([notes]);
+    expect(documents[0]?.name).toBe("Investor notes.md");
+  });
+
+  it("answers 404 for a contact outside the workspace", async () => {
+    await expect(
+      listContactDocuments({
+        workspaceId,
+        actor: actorFor(ownerId),
+        contactId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+});

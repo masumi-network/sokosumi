@@ -1126,6 +1126,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   contacts_set_user: { id: CONTACT, body: { userId: null } },
   contacts_enrich: { id: CONTACT },
   contacts_activity: { id: CONTACT },
+  contacts_documents: { id: CONTACT },
   contacts_list_lists: {},
   contacts_create_list: { body: { name: "Investors" } },
   contacts_update_list: { id: LIST, body: { color: "blue" } },

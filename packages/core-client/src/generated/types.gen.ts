@@ -5328,6 +5328,12 @@ export const ContactActivityKind = {
 
 export type ContactActivityKind = typeof ContactActivityKind[keyof typeof ContactActivityKind];
 
+export type ContactDocument = {
+    id: string;
+    name: string;
+    updatedAt: Date;
+};
+
 export type CouponDetails = {
     id: string;
     percentOff: number;
@@ -46863,6 +46869,125 @@ export type GetContactsByIdActivityResponses = {
 };
 
 export type GetContactsByIdActivityResponse = GetContactsByIdActivityResponses[keyof GetContactsByIdActivityResponses];
+
+export type GetContactsByIdDocumentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/contacts/{id}/documents';
+};
+
+export type GetContactsByIdDocumentsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Contact not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid id
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetContactsByIdDocumentsError = GetContactsByIdDocumentsErrors[keyof GetContactsByIdDocumentsErrors];
+
+export type GetContactsByIdDocumentsResponses = {
+    /**
+     * Documents
+     */
+    200: {
+        data: Array<ContactDocument>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetContactsByIdDocumentsResponse = GetContactsByIdDocumentsResponses[keyof GetContactsByIdDocumentsResponses];
 
 export type GetCouponDetailsData = {
     body?: never;

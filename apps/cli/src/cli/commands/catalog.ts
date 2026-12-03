@@ -1967,6 +1967,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "GET /contacts/{id}/activity",
   },
   {
+    command: "contacts documents",
+    usage: "CONTACT_ID",
+    operation: "GET /contacts/{id}/documents",
+  },
+  {
     command: "contacts list-lists",
     usage: "",
     operation: "GET /contact-lists",
