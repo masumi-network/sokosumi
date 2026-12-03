@@ -218,12 +218,12 @@ describe("accessibility", () => {
 /** One rule per line pattern, each proven by a bad and a good sample. */
 const SHADOW_DECLARATION = /\bbox-?[sS]hadow\s*:\s*["'`]?([^;"'`,}]*)/;
 const SHADOW_OK =
-  /^(?:none|var\(--shadow(?:-big|-iris|-on-strip)?\)|inset 0 0 0 1px var\(--[\w-]+\))$/;
+  /^(?:none|var\(--shadow(?:-big|-button)?\)|inset 0 0 0 1px var\(--[\w-]+\))$/;
 const BLUR = /\bblur\(|backdrop-filter|\bbackdropFilter/;
 const RADIUS_DECLARATION =
   /\b(?:border(?:-[a-z]+)*-radius|border(?:[A-Z][a-z]+)*Radius)\s*:\s*["'`]?([^;"'`}]*)/;
 const RADIUS_OK =
-  /^(?:var\(--radius-(?:mark|control|card|pill)\)|50%|0|inherit)$/;
+  /^(?:var\(--radius-(?:button|mark|control|card|pill)\)|50%|0|inherit)$/;
 const IRIS_TEXT =
   /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--primary(?:-hover)?\)/;
 const SIGNAL_TEXT = /(?<![\w-])(?:color|stroke)\s*:[^;]*var\(--(?:ok|warn)\)/;
@@ -238,6 +238,7 @@ const SCALE_SIZES = new Set([
   "1.5rem",
   "1rem",
   "0.875rem",
+  "0.8125rem",
   "0.75rem",
   "0.6875rem",
 ]);
@@ -291,7 +292,10 @@ const TOKENS: Record<string, string> = {
   "--offset-big": "6px",
   "--shadow": "var(--offset) var(--offset) 0 var(--line)",
   "--shadow-big": "var(--offset-big) var(--offset-big) 0 var(--line)",
-  "--shadow-iris": "var(--offset) var(--offset) 0 var(--primary)",
+  "--iris": "#ff51ff",
+  "--offset-button": "3px",
+  "--shadow-button": "var(--offset-button) var(--offset-button) 0 var(--iris)",
+  "--radius-button": "6px",
   "--radius-mark": "8px",
   "--radius-control": "12px",
   "--radius-card": "20px",
@@ -344,14 +348,13 @@ describe("strokes", () => {
 const CASTS_SHADOW = [
   /(?:^|[\s>])(?:button|a|input|textarea|select)(?![\w-])/,
   /\.button(?:-small|-secondary)?(?![\w-])/,
-  /\[aria-(?:pressed|selected)/,
   // Classes that are only ever set on a <button>.
-  /^\.(?:chip|who-button|brand-button|ob-who-button|ob-side-close|cal-filter|ob-plan-option)(?![\w-])/,
+  /^\.(?:ob-who-button|ob-side-close)(?![\w-])/,
   // The chat's composer: the frame around its textarea.
   /^\.composer$/,
   /^\.ob-who-menu$/,
   // The shadow samples on /design-system.
-  /^\.ds-shadow(?:-big)?$/,
+  /^\.ds-shadow(?:-big|-button)?$/,
 ];
 
 /** A rule's selectors, split at the commas outside `:not(...)` and the like. */
@@ -425,13 +428,19 @@ describe("shadows mean action", () => {
 });
 
 /**
- * A set to pick from (tabs, filters, paces, plans): every one is a button, so
- * every one casts the shadow at rest and only the fill says which is picked. A
- * flat outline beside a shadowed Iris pill reads as a label.
+ * The brand guide's buttons and states (design-system.md, Buttons and
+ * Selection). A button that does something stands on the Iris shadow and
+ * sinks into it when pressed. A picker (a nav row, tab, filter, chip, pace or
+ * plan) picks rather than does, so it casts no shadow, and the picked one is
+ * the strong line and the hover tint, never an Iris fill.
  */
-const PICKED = /\[aria-(?:pressed|selected)="true"\](?=(?::not\([^)]*\))?$)/;
-/** Shared button classes, which cast their shadow in their own rule. */
-const SHARED_BUTTON = /^\.(?:button(?:-small|-secondary)?|chip)(?![\w-])/;
+const PICKED =
+  /(?:\[aria-(?:pressed|selected)="true"\]|\[aria-current="page"\]|\.active|\[data-active\]|\[data-shown\])/;
+/** A rule for the picked one itself, not for something inside it. */
+const PICKED_ITSELF = new RegExp(`${PICKED.source}(?=(?::not\\([^)]*\\))?$)`);
+/** The shared action buttons, which keep their shadow when picked. */
+const ACTION_BUTTON = /^\.button(?:-small|-secondary)?(?![\w-])/;
+const CASTS = /box-shadow:\s*var\(--shadow/;
 
 function rulesOf(css: string): { selector: string; body: string }[] {
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -441,38 +450,84 @@ function rulesOf(css: string): { selector: string; body: string }[] {
   );
 }
 
-/** The sets whose picked one is styled while the rest lie flat. */
-function flatChoices(css: string): string[] {
+/** Pickers that cast a shadow, at rest, on hover or picked. */
+function shadowedPickers(css: string): string[] {
   const rules = rulesOf(css);
-  const casts = new Set(
+  const pickers = new Set(
     rules
-      .filter(({ body }) => /box-shadow:\s*var\(--shadow\)/.test(body))
-      .map(({ selector }) => selector),
+      .filter(({ selector }) => PICKED_ITSELF.test(selector))
+      .map(({ selector }) => selector.replace(PICKED_ITSELF, ""))
+      .filter((base) => !ACTION_BUTTON.test(base)),
   );
-  const bases = rules
-    .filter(({ selector }) => PICKED.test(selector))
-    .map(({ selector }) => selector.replace(PICKED, ""));
-  return [...new Set(bases)].filter(
-    (base) => !casts.has(base) && !SHARED_BUTTON.test(base),
-  );
+  return rules
+    .filter(({ body }) => CASTS.test(body))
+    .map(({ selector }) => selector)
+    .filter(
+      (selector) =>
+        pickers.has(selector.replace(/(?::[\w-]+(?:\([^)]*\))?)+$/, "")) ||
+        (PICKED_ITSELF.test(selector) && !ACTION_BUTTON.test(selector)),
+    );
 }
 
-describe("every choice reads as a button", () => {
+/** Picked ones drawn some other way than the strong line and the tint. */
+function offLookPicks(css: string): string[] {
+  return rulesOf(css)
+    .filter(({ selector }) => PICKED.test(selector))
+    .filter(
+      ({ selector, body }) =>
+        /background[\w-]*:\s*var\(--primary/.test(body) ||
+        (PICKED_ITSELF.test(selector) &&
+          /(?:background|border-color):/.test(body) &&
+          !(
+            /border-color:\s*var\(--control-line-strong\)/.test(body) &&
+            /background:\s*var\(--surface\)/.test(body)
+          )),
+    )
+    .map(({ selector }) => selector);
+}
+
+describe("buttons act, pickers pick", () => {
   const css = STYLED.filter((file) => file.rel.endsWith(".css"))
     .map((file) => file.text)
     .join("\n");
+  const rule = (selector: string) =>
+    rulesOf(css)
+      .filter((found) => found.selector === selector)
+      .map(({ body }) => body)
+      .join("\n");
 
-  it("casts the shadow from every one of a set, picked or not", () => {
-    expect(flatChoices(css)).toEqual([]);
+  it("stands every action button on the Iris shadow", () => {
+    for (const selector of [".button", ".button-small"]) {
+      expect(rule(selector), selector).toMatch(
+        /box-shadow:\s*var\(--shadow-button\)/,
+      );
+    }
+    expect(rule(".button")).toMatch(
+      /border:\s*1px solid var\(--control-line\)/,
+    );
+    expect(rule(".button")).toMatch(/border-radius:\s*var\(--radius-button\)/);
+    expect(rule(".button")).toMatch(/background:\s*var\(--card\)/);
   });
 
-  it("casts it from the shared buttons", () => {
-    const casts = rulesOf(css)
-      .filter(({ body }) => /box-shadow:\s*var\(--shadow\)/.test(body))
-      .map(({ selector }) => selector);
-    expect(casts).toEqual(
-      expect.arrayContaining([".button", ".button-small", ".chip"]),
+  it("sinks a pressed button into its shadow and drops it when disabled", () => {
+    expect(rule(".button:active:not(:disabled)")).toMatch(
+      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
     );
+    expect(rule(".button:active:not(:disabled)")).toMatch(/box-shadow:\s*none/);
+    expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
+      /opacity:\s*0\.35/,
+    );
+    expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
+      /box-shadow:\s*none/,
+    );
+  });
+
+  it("casts no shadow from a picker, picked or not", () => {
+    expect(shadowedPickers(css)).toEqual([]);
+  });
+
+  it("marks the picked one with the strong line and the tint, never Iris", () => {
+    expect(offLookPicks(css)).toEqual([]);
   });
 
   it("keeps the step bar calm: no step casts a shadow or draws a line of its own but the current one", () => {
@@ -492,24 +547,43 @@ describe("every choice reads as a button", () => {
     ).toEqual([".ob-step.now > span", ".ob-step.now > button"]);
   });
 
-  it("flags a set that shadows only its picked one and passes one that shadows all", () => {
+  it("flags a shadowed picker and passes a flat one beside a shadowed button", () => {
     const picked =
-      '.tabs button[aria-selected="true"] { background: var(--primary); box-shadow: var(--shadow); }';
-    expect(flatChoices(`.tabs button { cursor: pointer; } ${picked}`)).toEqual([
-      ".tabs button",
-    ]);
+      '.tabs button[aria-selected="true"] { border-color: var(--control-line-strong); background: var(--surface); }';
     expect(
-      flatChoices(`.tabs button { box-shadow: var(--shadow); } ${picked}`),
+      shadowedPickers(`.tabs button { box-shadow: var(--shadow); } ${picked}`),
+    ).toEqual([".tabs button"]);
+    expect(
+      shadowedPickers(
+        `.tabs button:hover { box-shadow: var(--shadow-button); } ${picked}`,
+      ),
+    ).toEqual([".tabs button:hover"]);
+    expect(
+      shadowedPickers(`.tabs button { box-shadow: none; } ${picked}`),
     ).toEqual([]);
     expect(
-      flatChoices(
-        '.button-small[aria-pressed="true"]:not(.button-ghost) { background: var(--primary); }',
+      shadowedPickers(
+        '.button { box-shadow: var(--shadow-button); } .button[aria-pressed="true"] { background: var(--surface); }',
+      ),
+    ).toEqual([]);
+  });
+
+  it("flags an Iris pick and passes the line and the tint", () => {
+    expect(
+      offLookPicks(
+        '.chip[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }',
+      ),
+    ).toEqual(['.chip[aria-pressed="true"]']);
+    expect(
+      offLookPicks(".tab.active .tab-icon { background: var(--primary); }"),
+    ).toEqual([".tab.active .tab-icon"]);
+    expect(
+      offLookPicks(
+        ".nav a.active { border-color: var(--control-line-strong); background: var(--surface); font-weight: 600; }",
       ),
     ).toEqual([]);
     expect(
-      flatChoices(
-        '[aria-pressed="true"] > .count { background: var(--card); }',
-      ),
+      offLookPicks('.brand-menu a[aria-current="page"] { font-weight: 600; }'),
     ).toEqual([]);
   });
 });
@@ -558,7 +632,8 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: var(--shadow-hero);")).toBe(true);
       expect(badShadow("  box-shadow: 10px 10px 0 var(--line);")).toBe(true);
       expect(badShadow("  box-shadow: var(--shadow-big);")).toBe(false);
-      expect(badShadow("  box-shadow: var(--shadow-iris);")).toBe(false);
+      expect(badShadow("  box-shadow: var(--shadow-button);")).toBe(false);
+      expect(badShadow("  box-shadow: var(--shadow-iris);")).toBe(true);
       expect(badShadow("  box-shadow: inset 0 0 0 1px var(--line);")).toBe(
         false,
       );
@@ -572,7 +647,7 @@ describe("visual system", () => {
     });
 
     it("flags a size off the type scale and passes the scale's own", () => {
-      expect(badFontSize("  font-size: 0.8125rem;")).toBe(true);
+      expect(badFontSize("  font-size: 0.9375rem;")).toBe(true);
       expect(badFontSize("  font-size: 17px;")).toBe(true);
       expect(badFontSize("  font-size: clamp(2rem, 5vw, 2.75rem);")).toBe(true);
       expect(badFontSize("  font-size: 0.875rem;")).toBe(false);

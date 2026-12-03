@@ -123,6 +123,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   min-width: 0;
 }
 
+/* The account menu's button: a small action button on the Iris shadow. */
 .ob-who-button {
   display: flex;
   align-items: center;
@@ -130,10 +131,10 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   min-width: 0;
   height: 32px;
   padding: 0 12px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
   background: var(--card);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-button);
   color: var(--foreground);
   font: inherit;
   font-size: 0.75rem;
@@ -143,7 +144,14 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-who-button:hover,
 .ob-who-button[aria-expanded="true"] {
+  border-color: var(--control-line-strong);
   background: var(--surface);
+}
+
+.ob-who-button:active {
+  transform: translate(var(--offset-button), var(--offset-button));
+  box-shadow: none;
+  background: var(--border);
 }
 
 .ob-who-button:focus-visible,
@@ -224,16 +232,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 
 .ob-main > .ob-checkout-confirming {
   --ob-col: 640px;
-}
-
-/* The hire screen's one button is the hero's call to action: the big shadow. */
-.ob-hire-row .button {
-  box-shadow: var(--shadow-big);
-}
-
-.ob-hire-row .button:active:not(:disabled) {
-  transform: translate(var(--offset-big), var(--offset-big));
-  box-shadow: none;
 }
 
 .ob-main > .ob-launch-done {
@@ -503,30 +501,9 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   background: var(--strip);
 }
 
-/* The bar is a strip: its words and its buttons' lines take the strip's ink. */
+/* The bar is a strip: its words take the strip's ink; its buttons keep their card fill and Iris shadow. */
 .ob-main .ob-bar,
 .ob-main .ob-bar :is(.note, .button-ghost) {
-  color: var(--strip-foreground);
-}
-
-.ob-main .ob-bar > .button:not(.button-ghost, :disabled) {
-  border-color: var(--strip-foreground);
-  box-shadow: var(--shadow-on-strip);
-}
-
-/* A second choice on the strip stands on Iris, so its edge shows. */
-.ob-main .ob-bar > .button-secondary:not(.button-ghost, :disabled) {
-  box-shadow: var(--shadow-iris);
-}
-
-.ob-main .ob-bar > .button:active:not(:disabled) {
-  box-shadow: none;
-}
-
-/* A button that waits is quiet on the strip: no fill, only its line and words. */
-.ob-main .ob-bar > .button:disabled:not(.button-ghost) {
-  border-color: var(--muted);
-  background: transparent;
   color: var(--strip-foreground);
 }
 
@@ -542,7 +519,8 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-fold > summary::after {
+  .ob-fold > summary::after,
+  .ob-plan-option {
     transition: none;
   }
 }
@@ -1029,22 +1007,30 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   font-weight: 600;
 }
 
+/* An icon button: 40 by 40 on the Iris shadow. */
 .ob-side-close {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
   background: var(--card);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-button);
   color: var(--foreground);
   cursor: pointer;
 }
 
 .ob-side-close:hover {
+  border-color: var(--control-line-strong);
   background: var(--surface);
+}
+
+.ob-side-close:active {
+  transform: translate(var(--offset-button), var(--offset-button));
+  box-shadow: none;
+  background: var(--border);
 }
 
 .ob-side-close:focus-visible {
@@ -1686,44 +1672,6 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   gap: 8px;
 }
 
-.ob-tabs button {
-  height: 32px;
-  padding: 0 14px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--card);
-  color: var(--foreground);
-  font: inherit;
-  box-shadow: var(--shadow);
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 150ms,
-    transform 150ms;
-}
-
-.ob-tabs button:hover {
-  background: var(--surface);
-}
-
-.ob-tabs button:active {
-  transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
-}
-
-/* Every tab is a button and casts the shadow; the picked one is filled. */
-.ob-tabs button[aria-selected="true"],
-.ob-tabs button[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.ob-tabs button:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: 2px;
-}
-
 .ob-tabpanel {
   padding: 24px;
   border: var(--line-width) solid var(--line);
@@ -2247,11 +2195,26 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   align-content: start;
   gap: 16px;
   padding: 24px;
+  border: 1px solid var(--border);
   color: var(--foreground);
   font: inherit;
   text-align: left;
-  box-shadow: var(--shadow);
   cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    transform 80ms;
+}
+
+/* A plan is a picker: no shadow; hover and the picked one draw the strong line and the tint. */
+.ob-plan-option:hover {
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+}
+
+.ob-plan-option:active {
+  transform: translate(1px, 1px);
+  background: var(--border);
 }
 
 .ob-plan-head {
@@ -2287,29 +2250,14 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   font-weight: 500;
 }
 
-/* Every plan is a button and casts the shadow; the picked one is filled. */
 .ob-plan-option[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.ob-plan-option[aria-pressed="true"] .muted {
-  color: var(--primary-foreground);
-}
-
-.ob-plan-option[aria-pressed="true"] .ob-plan-includes {
-  border-top-color: currentColor;
-}
-
-/* On the picked plan the mark would vanish into the fill. */
-.ob-plan-option[aria-pressed="true"] .ob-plan-fit {
-  background: var(--card);
-  color: var(--foreground);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
 }
 
 .ob-plan-option:focus-visible {
   outline: 2px solid var(--foreground);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
 .ob-plan-name {
@@ -2318,11 +2266,7 @@ body:has(.cookie-panel) .ob-hire .ob-stage {
   font-weight: 600;
 }
 
-/* The top plan stands out picked or not: the 6px shadow, and wider in a row. */
-.ob-plan-option.ob-plan-top {
-  box-shadow: var(--shadow-big);
-}
-
+/* The top plan stands out picked or not: wider in a row. */
 @media (min-width: 769px) {
   .ob-checkout > .ob-plan-options:has(> :nth-child(3):last-child) {
     grid-template-columns: 1fr 1fr 1.2fr;
