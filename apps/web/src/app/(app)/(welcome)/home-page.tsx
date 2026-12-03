@@ -10,6 +10,7 @@ import type { NeedsYouLead } from "@/app/projects/components/needs-you-panel-lis
 import { NeedsYouPanel } from "@/app/projects/components/workspace-column";
 import { PROJECTS_PAGE_LIMIT } from "@/app/projects/constants";
 import { dayInTimeZone } from "@/app/tasks/utils/task-due";
+import DefaultErrorBoundary from "@/components/default-error-boundary";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
 import { projectService } from "@/lib/services/project.service";
 import { isWorkspaceReady, WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
@@ -177,9 +178,15 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
         {landingNotice(
           <Suspense fallback={null}>
             {/* A copy kept from before the welcome was read would still list it. */}
-            {day.then(({ welcomeLead }) => (
-              <RefreshPrefetchedPage everyVisit={welcomeLead !== undefined} />
-            ))}
+            {day.then(
+              ({ welcomeLead }) => (
+                <RefreshPrefetchedPage everyVisit={welcomeLead !== undefined} />
+              ),
+              // A day that cannot be read still refreshes a kept copy.
+              () => (
+                <RefreshPrefetchedPage />
+              ),
+            )}
           </Suspense>,
         )}
         <SokoBotHome
@@ -201,38 +208,43 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           needsYouCount={needsYou?.total ?? null}
           myDay={myDay}
           // Below the fold: it streams in after the greeting and composer.
+          // Its own boundary: a failed day leaves the greeting and composer.
           feed={
-            <Suspense fallback={null}>
-              {day.then(({ botRoom, important, recentTasks, welcomeLead }) => (
-                <SokoBotHomeFeed
-                  bot={{ name: sokoBot.name }}
-                  summary={summary ?? null}
-                  now={now}
-                  teamTasks={toTeamDay(recentTasks, now)}
-                  // Unread important messages, plus the reader's latest chat
-                  // with the bot even once read, so a first chat does not
-                  // leave Home saying nothing moved.
-                  chats={withSokoBotChat(
-                    toImportantChats(important, untitled),
-                    botRoom,
-                    {
-                      userId,
-                      from: tHome("youTo", { name: botName }),
-                      botId: sokoBot.id,
-                      replied: tHome("replied", { name: botName }),
-                      untitled,
-                    },
-                    now,
-                  )}
-                  schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
-                  needsYou={needsYouPanel(
-                    [welcomeLead, failedLead].filter(
-                      (lead) => lead !== undefined,
-                    ),
-                  )}
-                />
-              ))}
-            </Suspense>
+            <DefaultErrorBoundary boundaryName="soko-bot-home-feed">
+              <Suspense fallback={null}>
+                {day.then(
+                  ({ botRoom, important, recentTasks, welcomeLead }) => (
+                    <SokoBotHomeFeed
+                      bot={{ name: sokoBot.name }}
+                      summary={summary ?? null}
+                      now={now}
+                      teamTasks={toTeamDay(recentTasks, now)}
+                      // Unread important messages, plus the reader's latest chat
+                      // with the bot even once read, so a first chat does not
+                      // leave Home saying nothing moved.
+                      chats={withSokoBotChat(
+                        toImportantChats(important, untitled),
+                        botRoom,
+                        {
+                          userId,
+                          from: tHome("youTo", { name: botName }),
+                          botId: sokoBot.id,
+                          replied: tHome("replied", { name: botName }),
+                          untitled,
+                        },
+                        now,
+                      )}
+                      schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
+                      needsYou={needsYouPanel(
+                        [welcomeLead, failedLead].filter(
+                          (lead) => lead !== undefined,
+                        ),
+                      )}
+                    />
+                  ),
+                )}
+              </Suspense>
+            </DefaultErrorBoundary>
           }
         />
       </>

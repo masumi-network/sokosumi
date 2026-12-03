@@ -1,6 +1,7 @@
 import { DEFAULT_LOCALE } from "@sokosumi/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
@@ -73,6 +74,8 @@ export default function NotFound() {
 // Exported for tests: async Server Components can't render in happy-dom,
 // so tests await it directly like the repo's async layout tests.
 export async function NotFoundImpersonationBanner() {
+  // Request time only: a prefetch must not keep a Core outage as no banner.
+  await connection();
   const sessionRead = await readRenderRouteSession();
   if (sessionRead.status !== "authenticated") {
     return null;

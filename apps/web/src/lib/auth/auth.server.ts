@@ -6,7 +6,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { err, ok, type Result } from "neverthrow";
 import { cacheLife } from "next/cache";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import * as z from "zod";
 import { getEnvSecrets } from "@/config/env.secrets";
@@ -316,33 +316,38 @@ export async function getSession(
   return (await getSessionResult(options)).unwrapOr(null);
 }
 
-type RenderSessionRead =
-  | { session: Session | null }
-  | { error: CoreAuthReadError };
-
-async function readRenderSession(): Promise<RenderSessionRead> {
+async function readRenderSession(): Promise<Session | null> {
   "use cache: private";
   // Shares one read per request; `Infinity` keeps the route's client stale
   // time where the page's own caches set it.
   cacheLife({ stale: Infinity });
-  return (await fetchSessionResult(await getRequestHeaders())).match(
-    (session) => ({ session }),
-    (error) => ({ error }),
-  );
+  const result = await fetchSessionResult(await getRequestHeaders());
+  // Thrown rather than returned, so a Core outage is never kept.
+  if (result.isErr()) {
+    throw new CoreAuthUnavailableError(result.error.reason);
+  }
+  return result.value;
 }
 
 /**
  * `getSessionResult` for the app frame and the private caches its pages read
  * through. React's per-request cache does not reach into a `"use cache"`
  * scope, so the two read the session from Core once each; this read is one
- * per request for every caller of it, inside a cache or out. Not for Server
- * Actions: a render after the action would see the session from before it.
+ * per request for every caller of it, inside a cache or out. An outage is
+ * read again uncached for its reason, never kept. Call it only once the
+ * request is live (`connection()`), not from a runtime prefetch. Not for
+ * Server Actions: a render after the action would see the session from
+ * before it.
  */
 export async function getRenderSessionResult(): Promise<
   Result<Session | null, CoreAuthReadError>
 > {
-  const read = await readRenderSession();
-  return "error" in read ? err(read.error) : ok(read.session);
+  try {
+    return ok(await readRenderSession());
+  } catch (error) {
+    unstable_rethrow(error);
+    return fetchSessionResult(await getRequestHeaders());
+  }
 }
 
 async function readPrivateCachedSession(): Promise<Session | null> {

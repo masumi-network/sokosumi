@@ -33,6 +33,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
+  unstable_rethrow: () => undefined,
 }));
 
 vi.mock("@/config/env.secrets", () => ({
@@ -372,6 +373,27 @@ describe("auth.server", () => {
       });
     }
     await expect(getSession({ refresh: true })).resolves.toBeNull();
+  });
+
+  it("reads the render session from Core", async () => {
+    const { getRenderSessionResult } = await import("./auth.server");
+
+    const result = await getRenderSessionResult();
+
+    expect(result.isOk() && result.value?.user.id).toBe("user_123");
+  });
+
+  it("returns a render-session outage as err with its reason", async () => {
+    expectConsole("error", "Failed to fetch session from Core", 2);
+    fetchMock.mockRejectedValue(new Error("Core unreachable"));
+
+    const { getRenderSessionResult } = await import("./auth.server");
+
+    const result = await getRenderSessionResult();
+    expect(result.isErr() && result.error).toMatchObject({
+      path: "/auth/get-session",
+      reason: "network",
+    });
   });
 
   it("returns err, not ok(null), when the fetch rejects", async () => {

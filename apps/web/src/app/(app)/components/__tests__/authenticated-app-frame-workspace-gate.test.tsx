@@ -22,7 +22,8 @@ const redirectMock = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
 });
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+const connectionMock = vi.fn(async () => undefined);
+vi.mock("next/server", () => ({ connection: () => connectionMock() }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => redirectMock(path),
 }));
@@ -204,6 +205,19 @@ describe("AuthenticatedAppFrame workspace gate", () => {
       pendingInvitationCount: 0,
     });
     getRequestPathMock.mockResolvedValue("/");
+  });
+
+  it("reads no session or Workspaces before the request is live, so a prefetch keeps no outage", async () => {
+    connectionMock.mockReturnValueOnce(new Promise(() => {}));
+    const { default: AuthenticatedAppFrame } = await import(
+      "../authenticated-app-frame"
+    );
+
+    void AuthenticatedAppFrame({ children: <div>app</div> });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
+    expect(getMyWorkspacesMock).not.toHaveBeenCalled();
   });
 
   it("redirects not-ready users to the workspace gate before chrome", async () => {

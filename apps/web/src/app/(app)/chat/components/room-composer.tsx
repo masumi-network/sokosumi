@@ -256,6 +256,7 @@ function PendingQuotePreview({
               boundaryName="room-quote-markdown"
               chunks={[quoteMarkdown]}
               loading={quote.snippet}
+              fallback={quote.snippet}
             >
               <RoomMessageMarkdown
                 content={quote.snippet}

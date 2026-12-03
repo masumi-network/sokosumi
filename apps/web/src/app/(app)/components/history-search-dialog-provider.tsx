@@ -11,7 +11,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { DefaultErrorBoundaryError } from "@/components/default-error-boundary";
 import { ChunkBoundary } from "@/components/lazy-chunk";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
@@ -131,6 +138,21 @@ export function HistorySearchDialogProvider({
           boundaryName="history-search-dialog"
           chunks={[dialog]}
           loading={null}
+          // In a dialog bound to `open`, not inline in the app shell: the
+          // reader closes it and Search opens again.
+          fallback={(retry) => (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogContent onCloseAutoFocus={restoreOpenerFocus}>
+                <DialogTitle className="sr-only">
+                  {tSearch("title")}
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  {tSearch("description")}
+                </DialogDescription>
+                <DefaultErrorBoundaryError onRetry={retry} />
+              </DialogContent>
+            </Dialog>
+          )}
         >
           <HistorySearchDialog
             key={JSON.stringify([network, activeOrganizationId])}

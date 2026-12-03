@@ -1,10 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { err, ok } from "neverthrow";
+import { describe, expect, it, vi } from "vitest";
+
+const getRenderSessionResultMock = vi.fn();
+vi.mock("./auth.server", () => ({
+  getRenderSessionResult: () => getRenderSessionResultMock(),
+  getSessionResult: vi.fn(),
+}));
 
 import {
   coreSessionUnavailableJson,
   coreSessionUnavailableText,
   type RouteSessionUnavailable,
+  readRenderRouteSession,
 } from "./route-session";
+
+describe("readRenderRouteSession", () => {
+  it("reads a session as authenticated", async () => {
+    const session = { user: { id: "user-1" }, session: {} };
+    getRenderSessionResultMock.mockResolvedValueOnce(ok(session));
+
+    await expect(readRenderRouteSession()).resolves.toEqual({
+      status: "authenticated",
+      session,
+    });
+  });
+
+  it("reads no session as signed out", async () => {
+    getRenderSessionResultMock.mockResolvedValueOnce(ok(null));
+
+    await expect(readRenderRouteSession()).resolves.toEqual({
+      status: "signedOut",
+    });
+  });
+
+  it("reads a Core outage as unavailable, not signed out", async () => {
+    getRenderSessionResultMock.mockResolvedValueOnce(
+      err({ path: "/auth/get-session", reason: "timeout" }),
+    );
+
+    await expect(readRenderRouteSession()).resolves.toMatchObject({
+      status: "unavailable",
+      reason: "timeout",
+    });
+  });
+});
 
 function unavailable(
   overrides?: Partial<RouteSessionUnavailable>,

@@ -45,6 +45,9 @@ const getSessionResult = vi.fn(async (): Promise<unknown> => ok(SESSION));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next/server", () => ({ connection: () => connection() }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) => (key: string) =>
     `${namespace}.${key}`,
@@ -152,6 +155,17 @@ vi.mock("./components/soko-bot-home", () => ({
   },
 }));
 
+vi.mock("@sokosumi/soko-bot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@sokosumi/soko-bot")>();
+  return {
+    ...actual,
+    composeSokoBotIntroduction: vi.fn(actual.composeSokoBotIntroduction),
+  };
+});
+vi.mock("@/components/refresh-prefetched-page.client", () => ({
+  RefreshPrefetchedPage: () => <div>refresh</div>,
+}));
+
 import { composeSokoBotIntroduction } from "@sokosumi/soko-bot";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import WelcomePage, { generateMetadata } from "./home-page";
@@ -245,10 +259,10 @@ describe("WelcomePage", () => {
   // the bot, not on Home's other reads.
   it("paints the setup screen while Home's other reads are unanswered", async () => {
     getMine.mockResolvedValue(null);
-    listRooms.mockReturnValue(new Promise(() => {}));
-    readNeedsYou.mockReturnValue(new Promise(() => {}));
-    getActivitySummary.mockReturnValue(new Promise(() => {}));
-    listImportantMessages.mockReturnValue(new Promise(() => {}));
+    listRooms.mockReturnValueOnce(new Promise(() => {}));
+    readNeedsYou.mockReturnValueOnce(new Promise(() => {}));
+    getActivitySummary.mockReturnValueOnce(new Promise(() => {}));
+    listImportantMessages.mockReturnValueOnce(new Promise(() => {}));
 
     await renderPage();
     expect(screen.getByText("soko bot setup")).toBeTruthy();
@@ -263,8 +277,8 @@ describe("WelcomePage", () => {
       avatarSeed: null,
       avatarImageUrl: null,
     });
-    listImportantMessages.mockReturnValue(new Promise(() => {}));
-    listMessages.mockReturnValue(new Promise(() => {}));
+    listImportantMessages.mockReturnValueOnce(new Promise(() => {}));
+    listMessages.mockReturnValueOnce(new Promise(() => {}));
 
     await renderPage();
     expect(screen.getByText("bot home")).toBeTruthy();
@@ -272,6 +286,45 @@ describe("WelcomePage", () => {
       expect.objectContaining({ roomId: "room-1", ownerId: "user-1" }),
     );
     expect(sokoBotHomeFeed).not.toHaveBeenCalled();
+  });
+
+  it("keeps the greeting when the day below it fails to render", async () => {
+    expectConsole("error", /^Error: feed down/);
+    expectConsole("error", /^\[soko-bot-home-feed-error-boundary\]/);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    sokoBotHomeFeed.mockImplementation(() => {
+      throw new Error("feed down");
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(screen.queryByText(/^day/)).toBeNull();
+    expect(screen.getByText("refresh")).toBeTruthy();
+  });
+
+  it("keeps the greeting and its refresh when the day cannot be read", async () => {
+    expectConsole("error", /^Error: intro down/);
+    expectConsole("error", /^\[soko-bot-home-feed-error-boundary\]/);
+    getMine.mockResolvedValue({
+      id: "bot-1",
+      name: "Joseph",
+      avatarSeed: null,
+      avatarImageUrl: null,
+    });
+    vi.mocked(composeSokoBotIntroduction).mockImplementationOnce(() => {
+      throw new Error("intro down");
+    });
+
+    await renderPage();
+
+    expect(screen.getByText("bot home")).toBeTruthy();
+    expect(screen.getByText("refresh")).toBeTruthy();
   });
 
   it("reads no day for a reader without a bot", async () => {

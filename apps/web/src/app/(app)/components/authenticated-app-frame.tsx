@@ -80,6 +80,9 @@ interface AuthenticatedAppFrameProps {
 export default async function AuthenticatedAppFrame({
   children,
 }: AuthenticatedAppFrameProps) {
+  // Request time only: a runtime prefetch must not keep a Core outage (or
+  // the session it read) in the browser, and the rest reads Core uncached.
+  await connection();
   // Both reads authenticate from the cookie, so the Workspaces read runs
   // beside the session read. Each is the request's one read: the page's
   // private caches share it.
@@ -94,9 +97,6 @@ export default async function AuthenticatedAppFrame({
   if (sessionRead.status === "signedOut") {
     redirect(await signInRedirectPath());
   }
-  // The reads above are private caches, so a runtime prerender gets this
-  // far. The rest reads Core uncached: request time only.
-  await connection();
   const session = sessionRead.session;
   const activeOrganizationId = session.session.activeOrganizationId ?? null;
   // Neither read needs the workspace gate's answer, so both start beside it.

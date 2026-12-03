@@ -2,7 +2,6 @@ import type { Session } from "@sokosumi/utils";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { act, render, waitFor } from "@testing-library/react";
 import type Ably from "ably";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthSessionGuard } from "@/app/components/auth-session-guard";
 import { AuthSessionHydrator } from "@/app/components/auth-session-hydrator.client";
@@ -99,16 +98,6 @@ async function retireRealtimeClient() {
   return client;
 }
 
-/**
- * The guard's first probe waits for the reader to come back to the window:
- * the server render that mounted it has just checked the session.
- */
-function renderThenFocus(ui: ReactNode) {
-  const view = render(ui);
-  window.dispatchEvent(new Event("focus"));
-  return view;
-}
-
 describe("AuthSessionGuard", () => {
   beforeEach(() => {
     replaceMock = vi
@@ -124,6 +113,12 @@ describe("AuthSessionGuard", () => {
     );
 
     window.history.replaceState({}, "", "/agents?view=grid");
+    // The first probe waits for idle; these cases read it as on mount.
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      callback();
+      return 0;
+    });
+    vi.stubGlobal("cancelIdleCallback", () => {});
   });
 
   afterEach(() => {
@@ -132,22 +127,31 @@ describe("AuthSessionGuard", () => {
     Reflect.deleteProperty(document, "visibilityState");
   });
 
-  it("does not probe on mount: the server render just checked the session", async () => {
-    vi.mocked(authClient.getSession).mockResolvedValue(missingSession);
-
-    render(<AuthSessionGuard />);
-    await act(async () => {
-      await Promise.resolve();
+  it("waits for the browser to be idle before its first probe", async () => {
+    const idle: (() => void)[] = [];
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      idle.push(callback);
+      return idle.length;
     });
-
-    expect(authClient.getSession).not.toHaveBeenCalled();
-    expect(replaceMock).not.toHaveBeenCalled();
-  });
-
-  it("revalidates the session without cookie cache on focus", async () => {
     vi.mocked(authClient.getSession).mockResolvedValue(presentSession);
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
+    expect(authClient.getSession).not.toHaveBeenCalled();
+
+    act(() => {
+      for (const callback of idle) callback();
+    });
+    await waitFor(() => {
+      expect(authClient.getSession).toHaveBeenCalledWith({
+        query: { disableCookieCache: true },
+      });
+    });
+  });
+
+  it("revalidates the session without cookie cache on mount", async () => {
+    vi.mocked(authClient.getSession).mockResolvedValue(presentSession);
+
+    render(<AuthSessionGuard />);
 
     await waitFor(() => {
       expect(authClient.getSession).toHaveBeenCalledWith({
@@ -161,7 +165,7 @@ describe("AuthSessionGuard", () => {
   it("redirects to sign-in when the session is missing", async () => {
     vi.mocked(authClient.getSession).mockResolvedValue(missingSession);
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith(
@@ -173,7 +177,7 @@ describe("AuthSessionGuard", () => {
   it("retries the sign-in redirect on tab return, not immediate refocus, when beforeunload cancels navigation", async () => {
     vi.mocked(authClient.getSession).mockResolvedValue(missingSession);
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledTimes(1);
@@ -209,7 +213,7 @@ describe("AuthSessionGuard", () => {
       },
     });
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     await act(async () => {
       await Promise.resolve();
@@ -226,7 +230,7 @@ describe("AuthSessionGuard", () => {
     vi.mocked(authClient.getSession).mockResolvedValue(differentUserSession);
     const oldClient = getAblyRealtimeClient();
 
-    renderThenFocus(
+    render(
       <AuthSessionGuard>
         <AuthSessionHydrator session={renderedSession} />
       </AuthSessionGuard>,
@@ -245,7 +249,7 @@ describe("AuthSessionGuard", () => {
       .mockImplementation(() => {});
     vi.mocked(authClient.getSession).mockResolvedValue(differentUserSession);
     const oldClient = getAblyRealtimeClient();
-    const view = renderThenFocus(<AuthSessionGuard />);
+    const view = render(<AuthSessionGuard />);
     await vi.dynamicImportSettled();
     expect(reload).not.toHaveBeenCalled();
 
@@ -268,7 +272,7 @@ describe("AuthSessionGuard", () => {
     vi.mocked(authClient.getSession)
       .mockResolvedValueOnce(presentSession)
       .mockResolvedValue(differentUserSession);
-    const view = renderThenFocus(
+    const view = render(
       <AuthSessionGuard>
         <AuthSessionHydrator session={renderedSession} />
       </AuthSessionGuard>,
@@ -303,7 +307,7 @@ describe("AuthSessionGuard", () => {
       .mockResolvedValueOnce(presentSession)
       .mockResolvedValueOnce(differentUserSession)
       .mockResolvedValue(missingSession);
-    renderThenFocus(
+    render(
       <AuthSessionGuard>
         <AuthSessionHydrator session={renderedSession} />
       </AuthSessionGuard>,
@@ -334,7 +338,7 @@ describe("AuthSessionGuard", () => {
       .mockResolvedValueOnce(presentSession)
       .mockResolvedValue(differentUserSession);
     const oldClient = getAblyRealtimeClient();
-    renderThenFocus(
+    render(
       <AuthSessionGuard>
         <AuthSessionHydrator session={renderedSession} />
       </AuthSessionGuard>,
@@ -365,14 +369,14 @@ describe("AuthSessionGuard", () => {
     const reload = vi
       .spyOn(window.location, "reload")
       .mockImplementation(() => {});
-    // First focus: alice. Focus: bob, reload asked and declined. Focus: alice is
+    // Mount: alice. Focus: bob, reload asked and declined. Focus: alice is
     // back, which closes that ask. Focus: bob again, a new switch.
     vi.mocked(authClient.getSession)
       .mockResolvedValueOnce(presentSession)
       .mockResolvedValueOnce(differentUserSession)
       .mockResolvedValueOnce(presentSession)
       .mockResolvedValue(differentUserSession);
-    renderThenFocus(
+    render(
       <AuthSessionGuard>
         <AuthSessionHydrator session={renderedSession} />
       </AuthSessionGuard>,
@@ -401,7 +405,7 @@ describe("AuthSessionGuard", () => {
     vi.mocked(authClient.getSession).mockResolvedValue(differentUserSession);
 
     try {
-      renderThenFocus(
+      render(
         <AuthSessionGuard>
           <AuthSessionHydrator session={renderedSession} />
         </AuthSessionGuard>,
@@ -418,14 +422,14 @@ describe("AuthSessionGuard", () => {
       .spyOn(window.location, "reload")
       .mockImplementation(() => {});
     const olderProbe = deferred<typeof presentSession>();
-    // First focus: bob. Focus: the older probe, left pending. The render below
+    // Mount: bob. Focus: the older probe, left pending. The render below
     // disagrees with bob and asks a third time, which answers alice.
     vi.mocked(authClient.getSession)
       .mockResolvedValueOnce(differentUserSession)
       .mockImplementationOnce(() => olderProbe.promise)
       .mockResolvedValue(presentSession);
     const oldClient = getAblyRealtimeClient();
-    const view = renderThenFocus(<AuthSessionGuard />);
+    const view = render(<AuthSessionGuard />);
     await vi.dynamicImportSettled();
 
     window.dispatchEvent(new Event("focus"));
@@ -453,7 +457,7 @@ describe("AuthSessionGuard", () => {
   it("revalidates again on focus without redirecting when the session is present", async () => {
     vi.mocked(authClient.getSession).mockResolvedValue(presentSession);
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     window.dispatchEvent(new Event("focus"));
 
@@ -465,19 +469,19 @@ describe("AuthSessionGuard", () => {
   });
 
   it("ignores a slower null probe after a newer probe confirms the session", async () => {
-    const firstProbe = deferred<typeof presentSession>();
+    const mountProbe = deferred<typeof presentSession>();
     const staleProbe = deferred<typeof missingSession>();
     const freshProbe = deferred<typeof presentSession>();
 
     vi.mocked(authClient.getSession)
-      .mockImplementationOnce(() => firstProbe.promise)
+      .mockImplementationOnce(() => mountProbe.promise)
       .mockImplementationOnce(() => staleProbe.promise)
       .mockImplementationOnce(() => freshProbe.promise);
 
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     await act(async () => {
-      firstProbe.resolve(presentSession);
+      mountProbe.resolve(presentSession);
       await Promise.resolve();
     });
 
@@ -507,17 +511,17 @@ describe("AuthSessionGuard", () => {
   });
 
   it("does not redirect from an in-flight null probe after unmount", async () => {
-    const firstProbe = deferred<typeof presentSession>();
+    const mountProbe = deferred<typeof presentSession>();
     const resumeProbe = deferred<typeof missingSession>();
 
     vi.mocked(authClient.getSession)
-      .mockImplementationOnce(() => firstProbe.promise)
+      .mockImplementationOnce(() => mountProbe.promise)
       .mockImplementationOnce(() => resumeProbe.promise);
 
-    const view = renderThenFocus(<AuthSessionGuard />);
+    const view = render(<AuthSessionGuard />);
 
     await act(async () => {
-      firstProbe.resolve(presentSession);
+      mountProbe.resolve(presentSession);
       await Promise.resolve();
     });
 
@@ -541,7 +545,7 @@ describe("AuthSessionGuard", () => {
   it("replaces a retired realtime client after focus confirms a restored session", async () => {
     expectConsole("error", "Ably auth request failed", 3);
     vi.mocked(authClient.getSession).mockResolvedValue(presentSession);
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
     await vi.dynamicImportSettled();
 
     const retired = await retireRealtimeClient();
@@ -570,7 +574,7 @@ describe("AuthSessionGuard", () => {
     vi.mocked(authClient.getSession)
       .mockImplementationOnce(() => staleProbe.promise)
       .mockResolvedValueOnce(missingSession);
-    renderThenFocus(<AuthSessionGuard />);
+    render(<AuthSessionGuard />);
 
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(replaceMock).toHaveBeenCalledOnce());
@@ -588,7 +592,7 @@ describe("AuthSessionGuard", () => {
     const retired = await retireRealtimeClient();
     const probe = deferred<typeof presentSession>();
     vi.mocked(authClient.getSession).mockImplementation(() => probe.promise);
-    const view = renderThenFocus(<AuthSessionGuard />);
+    const view = render(<AuthSessionGuard />);
     view.unmount();
 
     await act(async () => {

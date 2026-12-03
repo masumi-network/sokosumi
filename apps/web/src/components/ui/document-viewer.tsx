@@ -1,6 +1,6 @@
 "use client";
 
-import { lazyChunk } from "@sokosumi/lazy-chunk";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { getExtensionFromUrl } from "@sokosumi/utils";
 import { Download, ExternalLink, FileText, XIcon } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -71,6 +71,8 @@ function DocumentTextBody({
   fileName: string;
 }) {
   const t = useTranslations("Components.DocumentViewer");
+  // Loads the renderer beside the document's fetch, not after it.
+  usePreloadWhenIdle(textPreview.preload);
   const [state, setState] = useState<{
     status: "loading" | "loaded" | "error";
     content?: string;
