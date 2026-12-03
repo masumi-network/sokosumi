@@ -21,8 +21,9 @@ import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
 const base = process.env.NETWORK_DEPLOY_TEST_DATABASE_URL;
 const fixtures = join(import.meta.dirname, "__fixtures__");
 const shared = join(fixtures, "shared");
-// Slowest local PG test below 8 s; headroom includes cold CI Node and Docker startup.
-const deadline = 60_000;
+// Slowest local PG test below 8 s in the initial measurements; headroom includes cold CI Node and Docker startup.
+// 45 s readiness + 5 s group poll + 10 s verification + 5 s backend poll leaves 10 s for setup and cleanup.
+const deadline = 75_000;
 
 async function freePort() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -104,34 +105,64 @@ function launch(
         "fixture-ca.pem",
         ...(ca ? [ca] : []),
       ])
-        expect(text).not.toContain(token);
+        expect(
+          text.includes(token),
+          "launcher output leaked fixture data",
+        ).toBe(false);
     }
-    expect(stderr).toBe("");
+    if (stderr) {
+      const reason = stderr.match(
+        /^Error: (deployment (?:config|destination) refused|deployment child could not start|cancelled group (?:still present|could not be verified)|no release artifact)$/m,
+      )?.[1];
+      throw new Error(reason ?? "unexpected deployment launcher stderr");
+    }
     return { code, signal, output: stdout.trim(), stderr, retryable };
   });
   return { child, result };
 }
 
-async function waitingEngine(db: pg.Client) {
+async function waitingEngine(
+  db: pg.Client,
+  result: ReturnType<typeof launch>["result"],
+) {
+  // Null ends the poll on launcher exit. An empty database result keeps polling.
+  const closed = result.then(
+    () => null,
+    () => null,
+  );
   let engine:
     | { pid: number; application_name: string; ssl: boolean }
+    | null
     | undefined;
   await expect
     .poll(
       async () => {
-        const { rows } = await db.query(`
+        const observed = await Promise.race([
+          closed,
+          db
+            .query(`
       SELECT a.pid, a.application_name, s.ssl
       FROM pg_stat_activity a JOIN pg_stat_ssl s USING(pid) JOIN pg_locks l USING(pid)
       WHERE a.datname=current_database() AND a.datid=l.database AND l.locktype='advisory'
         AND (l.classid,l.objid,l.objsubid,l.granted)=(0,72707369,1,true)
-        AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))`);
-        engine = rows[0];
+        AND pg_backend_pid()=ANY(pg_blocking_pids(a.pid))`)
+            .then(({ rows }) => rows[0])
+            .catch((error: Error) => error),
+        ]);
+        if (observed instanceof Error) throw observed;
+        engine = observed;
         return engine;
       },
-      { timeout: 15_000, interval: 75 },
+      // Readiness peaked at 2,813 ms in four completed rounds after a prior 15 s timeout.
+      // The slowest successful observation across all rounds took 12.7 s.
+      { timeout: 45_000, interval: 75 },
     )
     .toBeDefined();
-  if (!engine) throw new Error("engine not observed");
+  if (!engine) {
+    const { code, signal, output } = await result;
+    const status = output.match(/\bP\d{4}$/)?.[0] ?? signal ?? code;
+    throw new Error(`launcher exited before engine readiness (${status})`);
+  }
   return engine;
 }
 
@@ -194,7 +225,7 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
         await db.query("SELECT pg_advisory_lock(18001)");
         const { result } = launch(target, ca);
         try {
-          const engine = await waitingEngine(db);
+          const engine = await waitingEngine(db, result);
           expect(engine).toMatchObject({
             application_name: "sokosumi-deploy:witness",
             ssl: true,
@@ -324,7 +355,7 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
           reason === "timeout",
         );
         try {
-          const { pid } = await waitingEngine(db);
+          const { pid } = await waitingEngine(db, result);
           const snapshot = processes();
           const cli = snapshot.find(
             (p) => p.parent === child.pid && p.pid === p.group,

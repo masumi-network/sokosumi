@@ -146,7 +146,8 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
     try {
       process.kill(-pgid, "SIGKILL");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ESRCH" && code !== "EPERM") throw error;
     }
   };
   const signals = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const;
@@ -180,8 +181,11 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
         try {
           process.kill(-pgid, 0);
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ESRCH") break;
-          throw new Error("cancelled group could not be verified");
+          const { code } = error as NodeJS.ErrnoException;
+          if (code === "ESRCH") break;
+          // Darwin can return EPERM until the group's last zombie is reaped.
+          if (code !== "EPERM")
+            throw new Error("cancelled group could not be verified");
         }
         if (Date.now() >= deadline)
           throw new Error("cancelled group still present");
