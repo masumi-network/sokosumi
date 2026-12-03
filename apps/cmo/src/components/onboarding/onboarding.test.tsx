@@ -96,9 +96,8 @@ describe("pre-hire Site", () => {
         onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
       />,
     );
-    expect(html).toContain(
-      "Give me your website. I&#x27;ll show you a plan and the first posts.",
-    );
+    expect(html).toContain("Give me your website. I&#x27;ll show you");
+    expect(html).toContain("a plan and the first posts.");
     expect(html).toContain("Start reading");
     expect(html).toContain('value="acme.io"');
     expect(html).not.toContain("3 min");

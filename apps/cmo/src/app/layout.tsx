@@ -1,6 +1,7 @@
 import "./globals.css";
 
 import type { Metadata } from "next";
+import { Dela_Gothic_One, Inter } from "next/font/google";
 import localFont from "next/font/local";
 import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
@@ -42,6 +43,18 @@ const mori = localFont({
   variable: "--font-mori",
 });
 
+// Landing-page fonts used strictly inside onboarding (.ob).
+const dela = Dela_Gothic_One({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-dela",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
+
 interface RootLayoutProps {
   children: ReactNode;
 }
@@ -61,7 +74,11 @@ export default async function RootLayout({ children }: RootLayoutProps) {
     .then(() => getAuth().api.getSession({ headers: requestHeaders }))
     .catch(() => null);
   return (
-    <html lang="en" className={mori.variable} data-theme={theme ?? undefined}>
+    <html
+      lang="en"
+      className={`${mori.variable} ${dela.variable} ${inter.variable}`}
+      data-theme={theme ?? undefined}
+    >
       <body>
         <header className="site-header">
           <Logo />

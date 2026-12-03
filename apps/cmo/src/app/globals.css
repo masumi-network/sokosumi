@@ -78,6 +78,23 @@
   --space-6: 24px;
   --cuso-picker-width: 640px;
   --font-sans: var(--font-mori), system-ui, sans-serif;
+  /* Onboarding-only (.ob) thin-line landing-page tokens (cmo.xyz). */
+  --font-ob-display: var(--font-dela), system-ui, sans-serif;
+  --font-ob-ui: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --ob-bg: light-dark(#ffffff, #08080a);
+  --ob-tray: light-dark(#f5f5f5, #111114);
+  --ob-card: light-dark(#ffffff, #0a0a0d);
+  --ob-border: light-dark(#000000, rgb(255 255 255 / 0.52));
+  --ob-hairline: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.18));
+  --ob-hover: light-dark(#f2f2f2, #1a1a1f);
+  --ob-press: light-dark(#e6e6e6, #24242a);
+  --ob-iris-tint: light-dark(rgb(255 81 255 / 0.1), rgb(255 81 255 / 0.14));
+  --ob-offset: 3px;
+  --ob-shadow-iris: var(--ob-offset) var(--ob-offset) 0 var(--primary);
+  --ob-shadow-card: var(--ob-offset) var(--ob-offset) 0 var(--ob-border);
+  --ob-radius-sm: 6px;
+  --ob-radius-md: 8px;
+  --ob-radius-tray: 12px;
   --scrim: rgb(0 0 0 / 0.3);
   /* Channels' own marks keep their networks' colours. */
   /* Fully see-through, for fades and masks. */

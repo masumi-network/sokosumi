@@ -1,6 +1,7 @@
 "use client";
 
 import "./onboarding.css";
+import "./onboarding-landing.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
