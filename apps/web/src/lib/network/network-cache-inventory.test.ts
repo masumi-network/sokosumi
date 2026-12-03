@@ -413,6 +413,8 @@ src/app/(app)/calendar/components/calendar-month.tsx#CalendarMonth|map|Map|1
 src/app/(app)/calendar/components/calendar-week.tsx#CalendarWeek|map|Map|1
 src/app/(app)/calendar/components/use-run-changes.ts#useRunChanges|map|Map|1
 src/app/(app)/calendar/components/workspace-calendar.tsx#WorkspaceCalendarView|map|Map|1
+src/app/(app)/calendar/components/workspace-calendar.tsx#WorkspaceCalendarView/ownCalendar|storage|getItem|1
+src/app/(app)/calendar/components/workspace-calendar.tsx#WorkspaceCalendarView/submitForm|storage|setItem|1
 src/app/(app)/chat/catch-up/components/catch-up-briefing.tsx#useMarkRead/onError|query-client|setQueryData|1
 src/app/(app)/chat/catch-up/components/catch-up-briefing.tsx#useMarkRead/onMutate|query-client|cancelQueries|1
 src/app/(app)/chat/catch-up/components/catch-up-briefing.tsx#useMarkRead/onMutate|query-client|getQueryData|1

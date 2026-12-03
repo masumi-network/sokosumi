@@ -15,7 +15,6 @@ import {
 } from "@sokosumi/core-client";
 import { isValidTimezone } from "@sokosumi/utils";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type DateTimeFormatOptions,
@@ -31,6 +30,7 @@ import {
   addDays,
   dayKeyOf,
   dayKeys,
+  defaultCalendar,
   entryDetail,
   entryEnd,
   entryTitle,
@@ -40,6 +40,8 @@ import {
   loopIds,
   majorityMonth,
   monthGridDays,
+  providerLabel,
+  SOKOSUMI_CALENDAR,
   weekStartOf,
 } from "@/app/calendar/calendar-model";
 import {
@@ -511,7 +513,14 @@ function WorkspaceCalendarView({
   function setView(next: CalendarView) {
     if (next !== view) go({ view: next });
   }
-  const ownCalendar = connections[0] ?? null;
+  /** The last calendar an event went to, else a connected one, else Sokosumi's own. */
+  const ownCalendar = () => {
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem("sokosumi.calendar.last");
+    } catch {}
+    return defaultCalendar(connections, last);
+  };
   const projectId = lockedProjectId ?? state.projectId ?? null;
 
   /** The form for a new event at a time, or for an existing one. */
@@ -551,6 +560,7 @@ function WorkspaceCalendarView({
           start: start.slice(11, 16),
           end: end ? end.slice(11, 16) : clock(Number(start.slice(11, 13)) + 1),
           connectionId: editing.connectionId,
+          visibility: editing.visibility ?? "BUSY",
           guests: editing.guests.map(addressOf),
           location: editing.location ?? "",
           description: editing.description ?? "",
@@ -574,7 +584,8 @@ function WorkspaceCalendarView({
         start: clock(start),
         // The day ends at 23:59, so a late slot never ends before it starts.
         end: clock(Math.min(23.99, at?.end ?? start + 1)),
-        connectionId: ownCalendar?.id ?? null,
+        connectionId: ownCalendar()?.id ?? null,
+        visibility: "BUSY",
         guests: [],
         location: "",
         description: "",
@@ -690,7 +701,7 @@ function WorkspaceCalendarView({
       timeZone,
     );
     if (!startsAt || !endsAt) return;
-    const provider = item.provider === "outlook" ? "Outlook" : "Google";
+    const provider = providerLabel(item.provider);
     if (duplicate) {
       // ⌥-drag: a copy at the drop, the original stays.
       try {
@@ -769,7 +780,7 @@ function WorkspaceCalendarView({
       toast.error(
         errorKind(error) === "calendar_write_scope"
           ? t("form.reconnect", {
-              provider: item.provider === "outlook" ? "Outlook" : "Google",
+              provider: providerLabel(item.provider),
             })
           : (errorMessage(error) ?? t("quickAdd.failed")),
       );
@@ -823,9 +834,9 @@ function WorkspaceCalendarView({
       );
       setDeletedIds((current) => [...current, item.id]);
       toast.success(
-        t("form.deleted", {
-          provider: item.provider === "outlook" ? "Outlook" : "Google",
-        }),
+        item.provider === SOKOSUMI_CALENDAR
+          ? t("form.deletedOwn")
+          : t("form.deleted", { provider: providerLabel(item.provider) }),
       );
       setDeleting(null);
       setPanel(null);
@@ -984,13 +995,14 @@ function WorkspaceCalendarView({
       );
       const connection =
         connections.find((row) => row.id === values.connectionId) ??
-        ownCalendar;
+        ownCalendar();
       if (!startsAt || !endsAt || !connection) return;
-      const providerName =
-        connection.provider === "outlook" ? "Outlook" : "Google";
+      const providerName = providerLabel(connection.provider);
+      const isOwn = connection.provider === SOKOSUMI_CALENDAR;
       const title = parse?.title ?? values.title.trim();
       const body = {
         connectionId: connection.id,
+        ...(isOwn ? { visibility: values.visibility } : {}),
         title,
         startsAt,
         endsAt,
@@ -1014,6 +1026,9 @@ function WorkspaceCalendarView({
             throwOnError: true,
             body: { ...body, conference: true },
           });
+          try {
+            localStorage.setItem("sokosumi.calendar.last", connection.id);
+          } catch {}
           // Core's cache can lag a few seconds; show the event now.
           const eventId = created.data?.data?.eventId;
           if (eventId) {
@@ -1033,7 +1048,9 @@ function WorkspaceCalendarView({
                 workingLocation: null,
                 title,
                 own: true,
-                visibility: connection.calendarVisibility,
+                visibility: isOwn
+                  ? values.visibility
+                  : connection.calendarVisibility,
                 location: body.location,
                 guests: body.guests,
                 description: body.description,
@@ -1050,7 +1067,9 @@ function WorkspaceCalendarView({
           }
           toast.success(
             t(
-              values.guests.length > 0 ? "form.createdInvited" : "form.created",
+              values.guests.length > 0 && !isOwn
+                ? "form.createdInvited"
+                : "form.created",
               {
                 provider: providerName,
               },
@@ -1534,16 +1553,6 @@ function WorkspaceCalendarView({
               role="status"
             >
               {emptyState}
-              {!embed && connections.length === 0 ? (
-                <Button
-                  asChild
-                  className="pointer-events-auto"
-                  size="sm"
-                  variant="secondary"
-                >
-                  <Link href="/calendar/connections">{t("empty.connect")}</Link>
-                </Button>
-              ) : null}
             </div>
           ) : null}
           <div
@@ -1648,9 +1657,13 @@ function WorkspaceCalendarView({
       ) : null}
 
       <ConfirmRemove
-        body={t("form.deleteBody", {
-          provider: deleting?.provider === "outlook" ? "Outlook" : "Google",
-        })}
+        body={
+          deleting?.provider === SOKOSUMI_CALENDAR
+            ? t("form.deleteBodyOwn")
+            : t("form.deleteBody", {
+                provider: providerLabel(deleting?.provider ?? "googlecalendar"),
+              })
+        }
         busy={deleteBusy}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {

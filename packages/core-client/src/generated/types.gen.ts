@@ -11392,7 +11392,7 @@ export type MeetingCalendarItem = {
      * The connected calendar the event comes from
      */
     connectionId: string;
-    provider: 'googlecalendar' | 'outlook';
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
     eventId: string;
     /**
      * A busy block: the owner shares the time, not the title
@@ -20728,7 +20728,7 @@ export type CalendarTeamPerson = CalendarPerson & {
 
 export type CalendarConnection = {
     id: string;
-    provider: 'googlecalendar' | 'outlook';
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
     name: string;
     /**
      * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
@@ -20767,7 +20767,7 @@ export type CalendarEventWriteResult = {
 
 export type CreateCalendarEventRequest = {
     /**
-     * One of the caller's own connected calendars
+     * One of the caller's own connected calendars, or `00000000-0000-4000-8000-000000000000` for their Sokosumi calendar
      */
     connectionId: string;
     title: string;
@@ -20787,6 +20787,11 @@ export type CreateCalendarEventRequest = {
     location?: string | null;
     description?: string | null;
     conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
 };
 
 export type UpdateCalendarEventRequest = {
@@ -20808,6 +20813,11 @@ export type UpdateCalendarEventRequest = {
     location?: string | null;
     description?: string | null;
     conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
 };
 
 export type WorkspaceSocialPost = {

@@ -1,5 +1,5 @@
 import type { z } from "@hono/zod-openapi";
-import { badRequest, forbidden } from "@/helpers/error";
+import { badRequest, forbidden, notFound } from "@/helpers/error";
 import { toLocalDateKey } from "@/helpers/task-schedule";
 import { field as pick, text as str } from "@/lib/contacts/capture-provider";
 import prisma from "@/lib/db/prisma";
@@ -223,4 +223,60 @@ export async function deleteCalendarEvent(
   } catch (error) {
     rethrow(error);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Own events: the person's Sokosumi calendar (ADR 0089, "Own events"). Stored
+// here, written only by their owner, never sent to a provider.
+// ---------------------------------------------------------------------------
+
+const nativeData = (input: CreateInput | UpdateInput) => ({
+  title: input.title,
+  startsAt: new Date(input.startsAt),
+  endsAt: new Date(input.endsAt),
+  ...(input.allDay === undefined ? {} : { allDay: input.allDay }),
+  location: input.location,
+  description: input.description,
+  guests: input.guests,
+  ...(input.visibility ? { visibility: input.visibility } : {}),
+});
+
+export async function createNativeCalendarEvent(
+  workspaceId: string,
+  userId: string,
+  input: CreateInput,
+) {
+  assertRange(input);
+  const row = await prisma.calendarEvent.create({
+    data: { ...nativeData(input), workspaceId, userId },
+    select: { id: true },
+  });
+  return { eventId: row.id, link: null };
+}
+
+/** 404 when the event is not the caller's own in this workspace. */
+export async function updateNativeCalendarEvent(
+  workspaceId: string,
+  userId: string,
+  eventId: string,
+  input: UpdateInput,
+) {
+  assertRange(input);
+  const { count } = await prisma.calendarEvent.updateMany({
+    where: { id: eventId, workspaceId, userId },
+    data: nativeData(input),
+  });
+  if (!count) throw notFound("Calendar event not found");
+  return { eventId, link: null };
+}
+
+export async function deleteNativeCalendarEvent(
+  workspaceId: string,
+  userId: string,
+  eventId: string,
+) {
+  const { count } = await prisma.calendarEvent.deleteMany({
+    where: { id: eventId, workspaceId, userId },
+  });
+  if (!count) throw notFound("Calendar event not found");
 }

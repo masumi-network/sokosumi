@@ -44997,7 +44997,8 @@ export const MeetingCalendarItemSchema = {
             type: 'string',
             enum: [
                 'googlecalendar',
-                'outlook'
+                'outlook',
+                'sokosumi'
             ]
         },
         eventId: {
@@ -85115,7 +85116,8 @@ export const CalendarConnectionSchema = {
             type: 'string',
             enum: [
                 'googlecalendar',
-                'outlook'
+                'outlook',
+                'sokosumi'
             ]
         },
         name: {
@@ -85228,7 +85230,7 @@ export const CreateCalendarEventRequestSchema = {
         connectionId: {
             type: 'string',
             format: 'uuid',
-            description: 'One of the caller\'s own connected calendars'
+            description: 'One of the caller\'s own connected calendars, or `00000000-0000-4000-8000-000000000000` for their Sokosumi calendar'
         },
         title: {
             type: 'string',
@@ -85279,6 +85281,20 @@ export const CreateCalendarEventRequestSchema = {
         conference: {
             type: 'boolean',
             default: true
+        },
+        visibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        allDay: {
+            type: 'boolean',
+            default: false
         }
     },
     required: [
@@ -85347,6 +85363,20 @@ export const UpdateCalendarEventRequestSchema = {
         conference: {
             type: 'boolean',
             default: true
+        },
+        visibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        allDay: {
+            type: 'boolean',
+            default: false
         }
     },
     required: [
