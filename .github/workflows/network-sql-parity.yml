@@ -53,3 +53,24 @@ jobs:
           RUN_DATABASE_INTEGRATION_TESTS: "true"
           POSTGRES_TEST_DATABASE_PER_WORKER: "true"
         run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
+
+  # Pull requests only print the Web cache sites missing from the Network
+  # switch's classification list; this job fails on them.
+  cache-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: ./.github/actions/setup
+      # Test Web's turbo task builds these first; vitest runs directly so a
+      # cached pass without the variable is never replayed.
+      - name: Build Web dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
+      - name: Check the cache-site classification
+        env:
+          NETWORK_CACHE_INVENTORY: "1"
+        # Web's vitest config passes on no match; fail closed if the file moves.
+        run: |
+          test -f apps/web/src/lib/network/network-cache-inventory.test.ts
+          pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false

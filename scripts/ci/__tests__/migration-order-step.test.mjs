@@ -80,14 +80,22 @@ describe("the Test Packages migration step", () => {
   });
 });
 
-it("runs Network switch SQL parity only nightly and on manual dispatch", async () => {
+it("runs Network switch SQL parity and the cache inventory only nightly and on manual dispatch", async () => {
   const workflow = await readFile(
     path.join(repoRoot, ".github/workflows/network-sql-parity.yml"),
     "utf8",
   );
+  assert.deepEqual(
+    workflow.split(/^jobs:\n/m)[1]?.match(/^ {2}[\w-]+(?=:$)/gm),
+    ["  parity", "  cache-inventory"],
+  );
   assert.match(
     workflow,
     /^        run: pnpm --filter @sokosumi\/core exec tsx scripts\/check-parity-run\.mts$/m,
+  );
+  assert.match(
+    workflow,
+    /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}# .*\n {8}run: \|\n {10}test -f apps\/web\/src\/lib\/network\/network-cache-inventory\.test\.ts\n {10}pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts --passWithNoTests=false$/m,
   );
   assert.equal(
     workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
