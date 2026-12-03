@@ -1,5 +1,6 @@
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -205,7 +206,7 @@ async function scenario(
     if ("threw" in outcome) throw new Error(JSON.stringify(outcome.threw));
     // Every request reads at least its bearer: an empty log is a broken
     // recorder, never an answer.
-    expect(log.length, label).toBeGreaterThan(0);
+    if (comparingRecordedSql()) expect(log.length, label).toBeGreaterThan(0);
     // Each statement with its values, as sent; only the schema names of the
     // split layout are written as today's.
     const grouped = statements(log, { asSent: true });

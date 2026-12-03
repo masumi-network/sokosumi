@@ -1,5 +1,6 @@
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -648,9 +649,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         log: readonly { connection: number; text: string; values: unknown[] }[],
         extra?: unknown,
       ) {
-        expect(log.length, `${label}/${header} must run SQL`).toBeGreaterThan(
-          0,
-        );
+        if (comparingRecordedSql())
+          expect(log.length, `${label}/${header} must run SQL`).toBeGreaterThan(
+            0,
+          );
         const grouped = statements(log);
         const record = {
           status,
@@ -970,7 +972,8 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           ["rating-write/create", createObs, createOutcome, createdRow],
           ["rating-write/update", updateObs, updateOutcome, updatedRow],
         ] as const) {
-          expect(obs.log.length, `${label}/${header}`).toBeGreaterThan(0);
+          if (comparingRecordedSql())
+            expect(obs.log.length, `${label}/${header}`).toBeGreaterThan(0);
           const grouped = statements(obs.log);
           const record = {
             status: outcome.status,

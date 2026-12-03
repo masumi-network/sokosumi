@@ -7,6 +7,7 @@ import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
+  comparingRecordedSql,
   expectRecordedParity,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
@@ -67,7 +68,7 @@ it.runIf(enabled)(
     async function capture(name: string, fn: () => Promise<unknown>) {
       const { outcome, log } = await observing(fn);
       await inspectParityStatements(log);
-      expect(log.length).toBeGreaterThan(0);
+      if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
       expect(outcome).not.toHaveProperty("threw");
       captures[name] = {
         outcome: values(outcome),

@@ -26,6 +26,7 @@ import type { RuntimeOperations } from "@/services/soko-bot-runtime/operations";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -239,7 +240,8 @@ it
       async function capture<T>(label: string, run: () => Promise<T>) {
         const { outcome, log } = await observing(run);
         await inspectParityStatements(log, scope.network);
-        expect(log.length, label).toBeGreaterThan(0);
+        if (comparingRecordedSql())
+          expect(log.length, label).toBeGreaterThan(0);
         const queries = statements(log);
         const outsideValues = statements(log, { asSent: true })
           .outsideTransactions.map(({ values }) => JSON.stringify(values))

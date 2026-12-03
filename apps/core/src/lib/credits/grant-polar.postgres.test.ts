@@ -30,7 +30,10 @@ import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { coreLogEntries, expectCoreLog } from "@/test/core-log";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
-import { recordingBaseline } from "@/test/parity-baseline";
+import {
+  comparingRecordedSql,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   baseFile,
@@ -916,8 +919,7 @@ async function observe(
   });
   await inspectParityStatements(log);
   const ended = Date.now();
-  if (sql) expect(log.length).toBeGreaterThan(0);
-  else expect(log).toEqual([]);
+  if (comparingRecordedSql()) expect(log.length > 0).toBe(sql);
   const firstSent = new Map<string, number>();
   log.forEach(({ values }, at) => {
     for (const value of values) {

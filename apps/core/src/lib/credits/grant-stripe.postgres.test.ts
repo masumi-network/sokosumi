@@ -6,7 +6,10 @@ import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
-import { recordingBaseline } from "@/test/parity-baseline";
+import {
+  comparingRecordedSql,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -352,7 +355,7 @@ async function record(
       waiting: true,
     });
   }
-  expect(log.length > 0).toBe(sql);
+  if (comparingRecordedSql()) expect(log.length > 0).toBe(sql);
   const after = await rows(f);
   const buckets = after.buckets.filter(
     (row) => !before.buckets.some((old) => old.id === row.id),

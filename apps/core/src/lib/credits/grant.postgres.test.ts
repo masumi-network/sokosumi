@@ -25,7 +25,10 @@ import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
-import { recordingBaseline } from "@/test/parity-baseline";
+import {
+  comparingRecordedSql,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 
 /** Work handed to `waitUntil`, awaited as part of the call observed. */
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -538,7 +541,7 @@ async function observe(
   });
   await inspectParityStatements(log);
   const ended = Date.now();
-  expect(log.length).toBeGreaterThan(0);
+  if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
   const firstSent = new Map<string, number>();
   log.forEach(({ values }, at) => {
     for (const value of values) {

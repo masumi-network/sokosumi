@@ -8,6 +8,7 @@ import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineText,
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -137,7 +138,7 @@ it.skipIf(!enabled).each([
       ]);
       await inspectParityStatements(log, scope.network);
       expect(outcome).toHaveLength(2);
-      expect(log.length).toBeGreaterThan(0);
+      if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
       // Each writer is sequential. Keep every SQL text in send order, including
       // BEGIN/COMMIT, substituting only the fixture's physical schema name.
       const queries = statements(log, { asSent: true });

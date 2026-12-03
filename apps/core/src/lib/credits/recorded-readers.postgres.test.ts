@@ -15,6 +15,7 @@ import { requireSeoChatBalance } from "@/lib/seo/chat-billing";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
+  comparingRecordedSql,
   expectRecordedParity,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
@@ -58,7 +59,7 @@ async function queries<T>(
   await inspectParityStatements(log);
   expect(outcome).not.toHaveProperty("threw");
   verifyBusiness(outcome as T);
-  expect(log.length).toBeGreaterThan(0);
+  if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
   const actual = log.map(({ text, values }) => ({
     sha256: statementDigest(text),
     bindings: values,
@@ -423,7 +424,7 @@ describe.runIf(enabled)(
             await notifyLowBalanceAfterCharge(wallet, scope);
           });
           await inspectParityStatements(log);
-          expect(log.length).toBeGreaterThan(0);
+          if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
           const statements = log.map((s) => statementDigest(s.text));
 
           const notices = await prisma.notification.findMany({

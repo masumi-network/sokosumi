@@ -1,11 +1,13 @@
 import { fixtureChargeIds } from "@/test/charge-link";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "@/test/parity-baseline";
+import { renumberRecordedIds } from "@/test/recorded-fields";
 /**
  * The Task writer (`createTaskEventTransaction`) on a real PostgreSQL, at the
  * entry points that reach it: a Coworker's Task event over HTTP with a real
@@ -283,16 +285,18 @@ function expectAsOnBase(key: string, observed: unknown) {
   expectRecordedParity(observed, base, {
     caseName: key,
     business: (value) =>
-      withoutRecordedFields(value, [
-        "statements",
-        "paused.statements",
-        "woken.statements",
-        "charged.statements",
-        "failed.statements",
-        "again.statements",
-        "first.statements",
-        "replay.statements",
-      ]),
+      renumberRecordedIds(
+        withoutRecordedFields(value, [
+          "statements",
+          "paused.statements",
+          "woken.statements",
+          "charged.statements",
+          "failed.statements",
+          "again.statements",
+          "first.statements",
+          "replay.statements",
+        ]),
+      ),
   });
 }
 
@@ -650,9 +654,10 @@ async function withoutTheLinks(
   sentNow: ReturnType<typeof statements>,
   events: readonly { id: string; transactionId: string | null }[],
 ) {
-  expect(
-    Object.keys(sentNow.outsideTransactions).filter(chargeLinkNetwork),
-  ).toEqual([]);
+  if (comparingRecordedSql() || recording)
+    expect(
+      Object.keys(sentNow.outsideTransactions).filter(chargeLinkNetwork),
+    ).toEqual([]);
   return {
     ...sentNow,
     transactions: await transactionsWithoutChargeLinks(

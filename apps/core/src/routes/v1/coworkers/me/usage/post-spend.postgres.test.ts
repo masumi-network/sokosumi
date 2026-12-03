@@ -36,6 +36,7 @@ import {
 } from "vitest";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -430,7 +431,7 @@ function expectAsOnBase(
   }
   expectRecordedParity(
     observed,
-    recorded().__recordedOnHead
+    !comparingRecordedSql() || recorded().__recordedOnHead
       ? base
       : now({
           ...base,

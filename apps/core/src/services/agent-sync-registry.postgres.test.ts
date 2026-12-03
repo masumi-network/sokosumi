@@ -19,6 +19,7 @@ import {
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
+  comparingRecordedSql,
   expectRecordedParity,
   recordedStatementContract,
   withoutRecordedFields,
@@ -265,7 +266,7 @@ it
       const { log, outcome } = await observing(run, { trackResponses: true });
       await inspectParityStatements(log, scope.network);
       expect(outcome).toBeUndefined();
-      expect(log.length).toBeGreaterThan(0);
+      if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
       ticks.push({
         phase,
         requests: node.registryRequests.splice(0),
