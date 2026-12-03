@@ -11,6 +11,17 @@ import {
 } from "react-social-login-buttons";
 import { toast } from "sonner";
 
+import {
+  contentAlignsStart,
+  LAST_USED_VARIANTS,
+  LastUsedOverlay,
+  type LastUsedVariant,
+  markedButtonClass,
+  markerWrapperClass,
+  useLastUsedPrototype,
+  useMarkedContent,
+} from "@/auth/components/last-used-marker.prototype";
+import { PrototypeVariantSwitcher } from "@/components/prototype-variant-switcher";
 import { XIcon } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
@@ -95,14 +106,21 @@ function isPasskeyPromptDismissed(code: string | undefined): boolean {
 
 export default function SocialButtons({
   returnUrl,
-  lastUsedMethod,
+  lastUsedMethod: cookieLastUsedMethod,
   showPasskey,
-  xSignInEnabled,
+  xSignInEnabled: realXSignInEnabled,
   eventType,
   disabled,
   onPendingChange,
 }: SocialButtonsProps) {
   const t = useTranslations("Auth.SocialButtons");
+  // PROTOTYPE: variant + last-used override from the URL; X always shown so
+  // the stack matches production with X on.
+  const { variant, lastUsedMethod } =
+    useLastUsedPrototype(cookieLastUsedMethod);
+  const xSignInEnabled =
+    realXSignInEnabled || process.env.NODE_ENV !== "production";
+  const isPrototype = variant !== "current";
   // The sign-in that is starting. Every button waits while one runs.
   const [pendingMethod, setPendingMethod] = useState<ProviderAuthMethod | null>(
     null,
@@ -183,16 +201,22 @@ export default function SocialButtons({
 
   return (
     <div className="flex flex-col gap-3">
+      <PrototypeVariantSwitcher
+        variants={LAST_USED_VARIANTS}
+        current={variant}
+      />
       {socialButtons
         .filter(({ key }) => key !== "twitter" || xSignInEnabled)
         .map((socialButton) => {
           const isLastUsed = lastUsedMethod === socialButton.key;
           const isPending = pendingMethod === socialButton.key;
+          const text = t("continueWith", { provider: socialButton.name });
 
           return (
             <div
               className={cn(
                 "group/provider relative flex flex-col",
+                isPrototype && markerWrapperClass(variant, isLastUsed),
                 // The provider button is third-party, so it cannot take
                 // `loading`: draw the same bar over it and keep its logo.
                 isPending && "text-foreground overflow-hidden rounded-md",
@@ -200,8 +224,18 @@ export default function SocialButtons({
               aria-busy={isPending || undefined}
               key={socialButton.key}
             >
-              {isLastUsed && <LastUsedBadge label={t("lastUsed")} />}
-              <socialButton.Button
+              {isLastUsed && !isPrototype && (
+                <LastUsedBadge label={t("lastUsed")} />
+              )}
+              {isLastUsed && isPrototype && (
+                <LastUsedOverlay variant={variant} label={t("lastUsed")} />
+              )}
+              <ProviderButton
+                Button={socialButton.Button}
+                variant={variant}
+                isLastUsed={isLastUsed}
+                text={text}
+                lastUsedLabel={t("lastUsed")}
                 onClick={() => handleClick(socialButton.key)}
                 // The pending one stays enabled, so it keeps focus and full
                 // contrast; handleClick already ignores clicks while waiting.
@@ -209,16 +243,26 @@ export default function SocialButtons({
                 className={cn(
                   "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
                   isPending && "cursor-progress!",
+                  contentAlignsStart(variant) && "[&>div]:justify-start!",
+                  // PROTOTYPE: D/E's one-line content shrinks, never widens the page.
+                  "[&>div>div:last-child]:min-w-0! [&>div>div:last-child]:overflow-hidden! [contain:inline-size]",
                   isLastUsed
-                    ? "border-border! bg-muted! hover:bg-quinary!"
+                    ? cn(
+                        isPrototype
+                          ? markedButtonClass(variant, true)
+                          : "border-border! bg-muted!",
+                        "hover:bg-quinary!",
+                      )
                     : "bg-senary! hover:bg-quinary! border-transparent!",
+                  isLastUsed &&
+                    variant === "C" &&
+                    "bg-senary! border-transparent!",
                 )}
-                align="center"
+                align={contentAlignsStart(variant) ? "left" : "center"}
                 {...(socialButton.icon ? { icon: socialButton.icon } : {})}
                 iconColor={
                   socialButton.key === "twitter" ? "currentColor" : undefined
                 }
-                text={t("continueWith", { provider: socialButton.name })}
               />
               {isPending && (
                 <ButtonLoadingBar
@@ -229,17 +273,34 @@ export default function SocialButtons({
           );
         })}
       {showPasskey && (
-        <div className="group/provider relative flex flex-col">
-          {lastUsedMethod === "passkey" && (
+        <div
+          className={cn(
+            "group/provider relative flex flex-col",
+            isPrototype &&
+              markerWrapperClass(variant, lastUsedMethod === "passkey"),
+          )}
+        >
+          {lastUsedMethod === "passkey" && !isPrototype && (
             <LastUsedBadge label={t("lastUsed")} />
+          )}
+          {lastUsedMethod === "passkey" && isPrototype && (
+            <LastUsedOverlay variant={variant} label={t("lastUsed")} />
           )}
           <Button
             type="button"
             variant="secondary"
             className={cn(
               "text-foreground h-10 w-full justify-center gap-2 rounded-md border px-4 py-2 text-sm font-normal shadow-none",
+              contentAlignsStart(variant) && "justify-start",
+              "[contain:inline-size]",
               lastUsedMethod === "passkey"
-                ? "border-border bg-muted hover:bg-quinary"
+                ? cn(
+                    isPrototype
+                      ? markedButtonClass(variant, false)
+                      : "border-border bg-muted",
+                    "hover:bg-quinary",
+                    variant === "C" && "bg-senary border-transparent",
+                  )
                 : "bg-senary hover:bg-quinary border-transparent",
             )}
             disabled={isWaiting}
@@ -249,10 +310,53 @@ export default function SocialButtons({
             }}
           >
             <KeyRound className="size-4" />
-            {t("continueWith", { provider: t("passkeyProvider") })}
+            <PasskeyLabel
+              variant={variant}
+              isLastUsed={lastUsedMethod === "passkey"}
+              text={t("continueWith", { provider: t("passkeyProvider") })}
+              lastUsedLabel={t("lastUsed")}
+            />
           </Button>
         </div>
       )}
     </div>
   );
+}
+
+// PROTOTYPE helpers: put D's check / E's suffix inside the button's one line.
+function ProviderButton({
+  Button: SocialButton,
+  variant,
+  isLastUsed,
+  text,
+  lastUsedLabel,
+  ...props
+}: ComponentProps<typeof GoogleLoginButton> & {
+  Button: React.FC<ComponentProps<typeof GoogleLoginButton>>;
+  variant: LastUsedVariant;
+  isLastUsed: boolean;
+  text: string;
+  lastUsedLabel: string;
+}) {
+  const content = useMarkedContent(variant, isLastUsed, text, lastUsedLabel);
+  return content ? (
+    <SocialButton {...props}>{content}</SocialButton>
+  ) : (
+    <SocialButton {...props} text={text} />
+  );
+}
+
+function PasskeyLabel({
+  variant,
+  isLastUsed,
+  text,
+  lastUsedLabel,
+}: {
+  variant: LastUsedVariant;
+  isLastUsed: boolean;
+  text: string;
+  lastUsedLabel: string;
+}) {
+  const content = useMarkedContent(variant, isLastUsed, text, lastUsedLabel);
+  return <>{content ?? text}</>;
 }

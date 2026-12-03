@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-
 import { AuthHeader } from "@/auth/components/auth-header";
 import { AuthPage } from "@/auth/components/auth-page";
 import { EmailChip } from "@/auth/components/email-chip";
 import { EmailStep } from "@/auth/components/email-step";
+import { useLastUsedPrototype } from "@/auth/components/last-used-marker.prototype";
 import { SignInMethodsRemovedDialog } from "@/auth/components/sign-in-methods-removed-dialog";
 import SocialButtons from "@/auth/components/social-buttons";
 import { useEmailCode } from "@/auth/components/use-email-code";
@@ -78,12 +78,14 @@ export default function AuthFlow({
   client,
   prefilledEmail,
   invitationId,
-  lastUsedMethod,
+  lastUsedMethod: cookieLastUsedMethod,
   xSignInEnabled,
   notice,
   children,
 }: AuthFlowProps) {
   const isSignIn = mode === "signIn";
+  // PROTOTYPE: `?lastUsed=` overrides the last-login cookie.
+  const { lastUsedMethod } = useLastUsedPrototype(cookieLastUsedMethod);
   const signInT = useTranslations("Auth.Pages.SignIn.Form");
   const socialT = useTranslations("Auth.SocialButtons");
   const searchParams = useSearchParams();

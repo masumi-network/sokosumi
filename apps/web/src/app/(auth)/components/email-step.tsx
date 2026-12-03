@@ -10,6 +10,12 @@ import { toast } from "sonner";
 import { BaseForm } from "@/auth/components/form/base-form";
 import { FormFields } from "@/auth/components/form/form-fields";
 import { SubmitButton } from "@/auth/components/form/submit-button";
+import {
+  contentAlignsStart,
+  LastUsedOverlay,
+  useLastUsedPrototype,
+  useMarkedContent,
+} from "@/auth/components/last-used-marker.prototype";
 import { useOAuthRequestRejectedToast } from "@/auth/components/use-oauth-request-rejected-toast";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Button } from "@/components/ui/button";
@@ -153,6 +159,15 @@ export function EmailStep({
     "preparing" | "navigating" | null
   >(null);
   const isFollowing = followingState !== null;
+  // PROTOTYPE: how the email button carries the last-used marker.
+  const { variant } = useLastUsedPrototype(null);
+  const isEmailMarked = Boolean(lastUsedLabel) && !isDetoured;
+  const emailMarkedContent = useMarkedContent(
+    variant,
+    isEmailMarked,
+    t("continueWithEmail"),
+    lastUsedLabel ?? "",
+  );
   // Set at once, so a second click before the loading state renders is ignored.
   const isFollowingRef = useRef(false);
   const detouredSince = useRef(0);
@@ -360,10 +375,25 @@ export function EmailStep({
               // A hand-over has no link to load; Continue does until it leaves.
               isSubmitting={isSubmitting || (isFollowing && !notice)}
               label={t("continueWithEmail")}
-              className="col-start-1 row-start-1 w-full"
+              labelContent={emailMarkedContent}
+              className={cn(
+                "col-start-1 row-start-1 w-full [contain:inline-size]",
+                variant === "C" &&
+                  isEmailMarked &&
+                  "ring-primary ring-offset-background ring-2 ring-offset-2",
+                contentAlignsStart(variant) && "justify-start",
+              )}
               inert={isDetoured}
             />
-            {lastUsedLabel && !isDetoured ? (
+            {isEmailMarked && variant !== "current" ? (
+              <div className="pointer-events-none relative z-10 col-start-1 row-start-1">
+                <LastUsedOverlay
+                  variant={variant}
+                  label={lastUsedLabel ?? ""}
+                />
+              </div>
+            ) : null}
+            {lastUsedLabel && !isDetoured && variant === "current" ? (
               <span
                 aria-hidden="true"
                 className="bg-background text-foreground border-border pointer-events-none relative z-10 col-start-1 row-start-1 mr-2 self-center justify-self-end rounded-full border px-2 py-0.5 text-2xs font-medium"
