@@ -71,6 +71,14 @@ interface Props {
   readOnly?: boolean;
 }
 
+/** A long file paints its opening only; the editor, which draws what is on screen, takes over. */
+const READ_VIEW_CHARS = 20_000;
+function readViewText(text: string): string {
+  if (text.length <= READ_VIEW_CHARS) return text;
+  const cut = text.lastIndexOf("\n\n", READ_VIEW_CHARS);
+  return text.slice(0, cut > 0 ? cut : READ_VIEW_CHARS);
+}
+
 function download(name: string, type: string, body: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([body], { type }));
@@ -490,7 +498,7 @@ export function DocumentPage(props: Props) {
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
             <div data-testid="document-read-view">
-              <Markdown>{props.initialText}</Markdown>
+              <Markdown>{readViewText(props.initialText)}</Markdown>
             </div>
           )}
           {save !== "readonly" ? (
