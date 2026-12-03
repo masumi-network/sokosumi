@@ -9,6 +9,10 @@
  * page it did not finish. Writing goes through `captureContactInteraction`,
  * idempotent by `sourceRef`, so reading a page twice adds nothing.
  */
+import {
+  ComposioConnectedAccountNotFoundError,
+  handleToolExecutionError,
+} from "@composio/core";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
@@ -78,10 +82,7 @@ import {
   emitCoreError,
   emitCoreWarning,
 } from "@/lib/evlog";
-import {
-  messageSafeErrorFields,
-  safeHttpStatus,
-} from "@/lib/safe-error-fields";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { keepXDms } from "@/lib/soko-bot/x-inbox";
 import {
   runIntegrationTool,
@@ -129,6 +130,8 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 const CAPTURE_RETRY_START_MS = 30 * 60 * 1_000;
 const CAPTURE_RETRY_MAX_ATTEMPT = 5;
 const CAPTURE_RETRY_ERROR = "Contact capture provider read failed";
+const CAPTURE_RECONNECT_ERROR =
+  "Reconnect this account to resume contact capture.";
 
 export const CAPTURE_SOURCES = [
   "mail.sent",
@@ -542,8 +545,13 @@ async function checkCaptureConnection(row: CaptureRow) {
         return "connected_account_inactive";
     }
   } catch (error) {
-    const status = safeHttpStatus(error);
-    if (status === 404 || status === 410) return "connected_account_not_found";
+    // A generic lookup failure can affect every account during an outage.
+    if (
+      error instanceof Error &&
+      handleToolExecutionError("connected account lookup", error) instanceof
+        ComposioConnectedAccountNotFoundError
+    )
+      return "connected_account_not_found";
   }
 }
 
@@ -940,11 +948,13 @@ export class ContactCaptureService {
               },
               data: {
                 status: "FAILED",
-                lastError: "Reconnect this account to resume contact capture.",
+                lastError: CAPTURE_RECONNECT_ERROR,
                 lastErrorAt: now,
               },
             });
             if (changed.count > 0) {
+              delete current.retry;
+              lastError = CAPTURE_RECONNECT_ERROR;
               stats.failed += 1;
               emitCoreWarning(
                 {
@@ -965,7 +975,7 @@ export class ContactCaptureService {
                 },
               );
             }
-            return;
+            break;
           }
           if (source !== "x" && error.details.operation) {
             const attempts = Math.min(

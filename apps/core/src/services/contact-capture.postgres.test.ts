@@ -8,6 +8,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter @sokosumi/core test src/services/contact-capture.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { ComposioConnectedAccountNotFoundError } from "@composio/core";
 import {
   afterAll,
   beforeAll,
@@ -567,14 +568,16 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
         mocks.runIntegrationTool.mockImplementation(runIntegrationTool);
       }
       mocks.getComposioAccount.mockRejectedValue(
-        Object.assign(new Error("Missing connection"), { status: 404 }),
+        new ComposioConnectedAccountNotFoundError(),
       );
       using fetch = vi
         .spyOn(globalThis, "fetch")
         .mockImplementation(async () => Response.json(body, { status }));
 
       try {
-        await service().captureWorkspace(workspaceId, () => true);
+        const now = new Date(NOW.getTime() + 1_000);
+        const capture = service({}, () => now);
+        await capture.captureWorkspace(workspaceId, () => true);
         const failed = await prisma.sokoBotIntegration.findUniqueOrThrow({
           where: { id: integration.id },
         });
@@ -582,6 +585,15 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
         expect(failed.lastError).toBe(
           "Reconnect this account to resume contact capture.",
         );
+        const captureState = await prisma.contactCaptureState.findUniqueOrThrow(
+          {
+            where: { integrationId: integration.id },
+          },
+        );
+        expect(captureState).toMatchObject({
+          lastRunAt: now,
+          lastError: "Reconnect this account to resume contact capture.",
+        });
         expect(warnings[0]?.event).toMatchObject({
           failure: { status, connectionReason: reason },
         });
@@ -591,7 +603,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
 
         mocks.fetchCalendarPage.mockClear();
         fetch.mockClear();
-        await service().captureWorkspace(workspaceId, () => true);
+        await capture.captureWorkspace(workspaceId, () => true);
         expect(fetch).not.toHaveBeenCalled();
         expect(mocks.fetchCalendarPage).toHaveBeenCalled();
       } finally {
@@ -628,6 +640,35 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
       }),
     ).toMatchObject({ status: "ACTIVE", connectedAt: reconnectedAt });
     expect(mocks.fetchCalendarPage).toHaveBeenCalled();
+  });
+
+  it("backs off after an unclassified account lookup 404 and keeps the integration active", async () => {
+    expectCoreLog("warn", "Contact capture source will retry", 2);
+    const integration = await prisma.sokoBotIntegration.findUniqueOrThrow({
+      where: { sokoBotId_provider: { sokoBotId: botId, provider: "gmail" } },
+    });
+    mocks.getComposioAccount.mockRejectedValue(
+      Object.assign(new Error("Route not found"), { status: 404 }),
+    );
+    mocks.fetchInboxPage.mockRejectedValue(
+      new SokoBotIntegrationError("Gone", "UPSTREAM", {
+        operation: "GMAIL_FETCH_EMAILS",
+        status: 410,
+      }),
+    );
+    const capture = service();
+    await capture.captureWorkspace(workspaceId, () => true);
+
+    expect(
+      await prisma.sokoBotIntegration.findUniqueOrThrow({
+        where: { id: integration.id },
+      }),
+    ).toMatchObject({ status: "ACTIVE", lastError: null });
+    expect(mocks.fetchCalendarPage).toHaveBeenCalled();
+
+    mocks.fetchInboxPage.mockClear();
+    await capture.captureWorkspace(workspaceId, () => true);
+    expect(mocks.fetchInboxPage).not.toHaveBeenCalled();
   });
 
   it("backs off a failed mail source, then resumes its interrupted backfill once", async () => {
