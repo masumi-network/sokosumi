@@ -1,4 +1,4 @@
-import { membershipAgeOrderBy } from "@sokosumi/database";
+import { membershipAgeOrderBy, type Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { forbidden, notFound } from "@/helpers/error";
@@ -47,7 +47,7 @@ export async function resolveActiveOrganizationIdForSession(
         select: { organizationId: true },
       },
     },
-  });
+  } satisfies Prisma.UserFindUniqueArgs);
   if (!user) return null;
   return pickActiveOrganizationId({
     preferredOrganizationId: user.preferredOrganizationId,

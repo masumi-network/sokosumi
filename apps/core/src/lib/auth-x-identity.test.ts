@@ -202,11 +202,18 @@ describe("X sign-in", () => {
       `${origin}/connections`,
     );
     expect(await (await send("/get-session")).json()).toMatchObject({
-      user: { id: user.id, email },
+      user: { id: user.id, email, name: "Original" },
     });
     expect(db.user).toHaveLength(1);
     expect(db.account).toMatchObject([
-      { providerId: "twitter", accountId: subject, userId: user.id },
+      {
+        providerId: "twitter",
+        accountId: subject,
+        userId: user.id,
+        providerHandle: "@ada",
+        accessToken: null,
+        refreshToken: null,
+      },
     ]);
   });
 
@@ -219,6 +226,7 @@ describe("X sign-in", () => {
       await signInVerified(send, email);
       cookies.clear();
 
+      if (claimedEmail) expectAccountNotLinkedLogs();
       const location = new URL(
         (await callback()).headers.get("location") ?? "",
       );
@@ -265,11 +273,7 @@ describe("X sign-in", () => {
     ).toBe(true);
     cookies.clear();
 
-    expectConsole(
-      "warn",
-      /^\S+ WARN \[Better Auth\]: User already exist but account isn't linked to twitter/,
-    );
-    expectConsole("error", /^\S+ ERROR \[Better Auth\]: account_not_linked/);
+    expectAccountNotLinkedLogs();
     const location = new URL((await callback()).headers.get("location") ?? "");
     expect(location.searchParams.get("error")).toBe("x_account_exists");
     expect(await (await send("/get-session")).json()).toBeNull();
@@ -471,6 +475,14 @@ describe("X sign-in", () => {
     expect(preview.db.user).toEqual([]);
   });
 });
+
+function expectAccountNotLinkedLogs() {
+  expectConsole(
+    "warn",
+    /^\S+ WARN \[Better Auth\]: User already exist but account isn't linked to twitter/,
+  );
+  expectConsole("error", /^\S+ ERROR \[Better Auth\]: account_not_linked/);
+}
 
 async function signInVerified(
   send: ReturnType<typeof createAuth>["send"],

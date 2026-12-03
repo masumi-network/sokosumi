@@ -995,6 +995,9 @@ describe("core auth config", () => {
     const [[config]] = betterAuthMock.mock.calls as Array<
       [
         {
+          account: {
+            accountLinking: { enabled: boolean; trustedProviders: string[] };
+          };
           basePath: string;
           plugins: unknown[];
         },
@@ -1002,6 +1005,10 @@ describe("core auth config", () => {
     >;
 
     expect(config.basePath).toBe("/auth");
+    expect(config.account.accountLinking).toEqual({
+      enabled: true,
+      trustedProviders: ["google", "microsoft"],
+    });
     // The default export of `@/lib/db/prisma` is the `shared` client.
     expect(prismaAdapterMock).toHaveBeenCalledWith(
       expect.objectContaining({ user: prismaMock.user }),
@@ -2342,6 +2349,16 @@ describe("core auth config", () => {
     expect(resolveActiveOrganizationIdForSessionMock).toHaveBeenCalledWith(
       "user_123",
       prismaMock,
+    );
+
+    const tx = { user: { findUnique: vi.fn() } };
+    prismaTransactionMock.mockImplementationOnce(async (run) => run(tx));
+    const [[client]] = prismaAdapterMock.mock.calls as [[typeof prismaMock]];
+    await client.$transaction(() =>
+      config.databaseHooks.session.create.before({ userId: "user_123" }),
+    );
+    expect(resolveActiveOrganizationIdForSessionMock.mock.lastCall?.[1]).toBe(
+      tx,
     );
   });
 
