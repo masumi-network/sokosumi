@@ -14402,7 +14402,7 @@
       "save": "Guardar",
       "search": "Buscar",
       "more": "Cargar más",
-      "allPagesCount": "{count, plural, one {Todas las páginas} other {Las # páginas}}",
+      "allPagesCount": "{count, plural, =0 {Todas las páginas} one {Todas las páginas} other {Las # páginas}}",
       "page": "Página",
       "scope": "Páginas",
       "dateFrom": "Actividad desde",
