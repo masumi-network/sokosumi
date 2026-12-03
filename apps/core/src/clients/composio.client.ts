@@ -1,4 +1,4 @@
-import { Composio } from "@composio/core";
+import type { Composio } from "@composio/core";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
@@ -29,20 +29,23 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 let instance: Composio | null | undefined;
 
 /** Shared Composio SDK client; `null` when no API key is configured. */
-export function getComposio(): Composio | null {
+export async function getComposio(): Promise<Composio | null> {
   if (instance !== undefined) return instance;
   const env = getEnv();
-  instance = env.COMPOSIO_API_KEY
-    ? new Composio({
-        apiKey: env.COMPOSIO_API_KEY,
-        baseURL: env.COMPOSIO_API_BASE_URL ?? null,
-        allowTracking: false,
-        // The SDK otherwise asks npm for its latest version on every client:
-        // an outbound call no request needs (and eval lanes must not make).
-        disableVersionCheck: true,
-        logger: composioLogger,
-      })
-    : null;
+  if (!env.COMPOSIO_API_KEY) {
+    instance = null;
+    return instance;
+  }
+  const { Composio } = await import("@composio/core");
+  instance ??= new Composio({
+    apiKey: env.COMPOSIO_API_KEY,
+    baseURL: env.COMPOSIO_API_BASE_URL ?? null,
+    allowTracking: false,
+    // The SDK otherwise asks npm for its latest version on every client:
+    // an outbound call no request needs (and eval lanes must not make).
+    disableVersionCheck: true,
+    logger: composioLogger,
+  });
   return instance;
 }
 

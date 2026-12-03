@@ -1,4 +1,3 @@
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { CORE_API_ERROR_KINDS, OAUTH_SCOPE_MCP } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -8,7 +7,6 @@ import { TIME } from "@/config/constants.js";
 import { badRequest, forbidden, unauthorized } from "@/helpers/error.js";
 import { auth } from "@/lib/auth.js";
 import { verifyMcpAccessToken } from "@/lib/sokosumi-mcp/auth.js";
-import { createSokosumiMcpServer } from "@/lib/sokosumi-mcp/server.js";
 import { selectToolsets } from "@/lib/sokosumi-mcp/tools.js";
 
 /**
@@ -71,12 +69,17 @@ app.post("/", async (c) => {
   };
   // The default response mode answers JSON while a handler sends no
   // notification before its result, which ours never do.
-  return (
-    (await refuseListen(c.req.raw)) ??
-    createMcpHandler(() =>
-      createSokosumiMcpServer(caller, selection.toolsets),
-    ).fetch(c.req.raw)
+  const refused = await refuseListen(c.req.raw);
+  if (refused) return refused;
+  const [{ createMcpHandler }, { createSokosumiMcpServer }] = await Promise.all(
+    [
+      import("@modelcontextprotocol/server"),
+      import("@/lib/sokosumi-mcp/server.js"),
+    ],
   );
+  return createMcpHandler(() =>
+    createSokosumiMcpServer(caller, selection.toolsets),
+  ).fetch(c.req.raw);
 });
 
 /**

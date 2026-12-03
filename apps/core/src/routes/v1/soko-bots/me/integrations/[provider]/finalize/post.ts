@@ -40,7 +40,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
       return ok(c, finalizeSokoBotIntegrationResponseSchema.parse({ status }));
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

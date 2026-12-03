@@ -461,6 +461,8 @@ Core’s [`vercel.json`](./vercel.json) sets:
 
 **Order is intentional:** migrate runs only after a successful app build so a compile failure never touches the database. Schema still applies before Vercel activates the new deployment once migrate succeeds (unlike some Neon samples that migrate first).
 
+Vercel routes `/sync/*` to the standalone `api/sync.mjs` function. Its build emits `dist-sync` and checks the runner and PDF files the function needs. The API function builds into `dist` and owns the migration step. Both functions have a 300-second timeout. The local Core server serves both sets of routes on one port.
+
 GitHub Actions provisions each requested PR preview and sets Git-branch-scoped pooled and unpooled Preview URLs on Core. The Neon integration continues supplying Production URLs. See the root [preview cutover](../../README.md#preview-workflow-cutover) before enabling this flow. Preview builds **require** `DATABASE_URL_UNPOOLED` for DB-mutating Prisma CLI commands (`migrate …`, `db …`) so a misconfigured Preview cannot fall back to a shared/production `DATABASE_URL`. `prisma generate` (Core `vercel-build` and turbo `prisma:generate`) does not need it.
 
 ### Neon / migrate checklist

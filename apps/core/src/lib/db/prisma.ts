@@ -3,10 +3,48 @@ import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { attachDatabasePool } from "@vercel/functions";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 import { getEnv } from "@/config/env";
+import { emitCoreWarning } from "@/lib/evlog";
 import { type Network, requireNetworkOn } from "@/lib/network";
+
+type PoolCallback = Parameters<Pool["connect"]>[0];
+
+class CorePool extends Pool {
+  override connect(): Promise<PoolClient>;
+  override connect(callback: PoolCallback): void;
+  override connect(callback?: PoolCallback) {
+    const started = Date.now();
+    let waitingCount = this.waitingCount;
+    const logSlowCheckout = () => {
+      const waitMs = Date.now() - started;
+      if (waitMs < 500) return;
+      emitCoreWarning(
+        {
+          operation: "database_pool_checkout",
+          waitMs,
+          totalCount: this.totalCount,
+          waitingCount,
+        },
+        { message: "A PostgreSQL pool checkout took at least 500 ms" },
+      );
+    };
+
+    if (callback) {
+      super.connect((error, client, release) => {
+        logSlowCheckout();
+        callback(error, client, release);
+      });
+      waitingCount = this.waitingCount;
+      return;
+    }
+
+    const checkout = super.connect();
+    waitingCount = this.waitingCount;
+    return checkout.finally(logSlowCheckout);
+  }
+}
 
 type CorePrismaClient = ReturnType<typeof createPrismaClient>;
 
@@ -54,7 +92,7 @@ const globalForPrisma = globalThis as typeof globalThis & {
  */
 function createCoreDatabase(): CoreDatabase {
   const env = getEnv();
-  const pool = new Pool({
+  const pool = new CorePool({
     connectionString: env.DATABASE_URL,
     // Shared by all three clients: while Preprod is off, Mainnet has all of
     // them; one long transaction on any client holds one. Kept at 10 with
@@ -63,6 +101,7 @@ function createCoreDatabase(): CoreDatabase {
     // testing traffic. shortcut: no measurement; raise it, or give Preprod a
     // smaller pool of its own, if P2024 pool timeouts show up with Preprod on.
     max: 10,
+    connectionTimeoutMillis: 5_000,
     // Bounds @vercel/functions' attachDatabasePool waitUntil tail (~5.1 s vs
     // pg's 10 s default) while keeping connections warm across typical
     // inter-request gaps without triggering cold-connect churn on fast routes.

@@ -66,7 +66,7 @@ export function mountSokoBotIntegrationAuthRoutes(
         }),
       );
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

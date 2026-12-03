@@ -35,7 +35,7 @@ import { resolveProvider } from "@/services/soko-bot-integrations.service";
 async function lookupToolkit(
   slug: string,
 ): Promise<{ name: string; logoUrl: string | null }> {
-  const composio = requireComposio();
+  const composio = await requireComposio();
   try {
     const toolkit = await withComposio("toolkit", () =>
       composio.toolkits.get(slug),
@@ -72,7 +72,7 @@ export async function requireBot(
  * the auth config Project socials use.
  */
 async function ensureAuthConfigId(toolkit: string): Promise<string> {
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const existing = await composio.authConfigs.list({ toolkit });
   const managed = existing.items.find(
     (item) =>
@@ -110,7 +110,7 @@ export async function connectSokoBotIntegration(input: {
   const bot = await requireBot(input.userId, input.workspaceId, input.selector);
   // Resolving proved the caller reaches a shared bot; it has no owner.
   const sharedBot = isSharedSokoBot(bot);
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const toolkit = await lookupToolkit(provider.id);
   const authConfigId = await withComposio("auth config", () =>
     ensureAuthConfigId(provider.id),
@@ -233,7 +233,7 @@ export async function finalizeSokoBotIntegration(input: {
     },
   });
   if (!row) throw new SokoBotIntegrationError("Not connected", "NOT_FOUND");
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const verified = input.expectedComposioAccountId;
   if (
     verified &&
@@ -395,7 +395,7 @@ export async function disconnectSokoBotIntegration(input: {
       throw error;
     });
   if (!row) return;
-  const composio = getComposio();
+  const composio = await getComposio();
   if (composio) {
     for (const accountId of new Set([
       row.composioAccountId,

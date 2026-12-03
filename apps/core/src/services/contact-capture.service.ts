@@ -9,10 +9,6 @@
  * page it did not finish. Writing goes through `captureContactInteraction`,
  * idempotent by `sourceRef`, so reading a page twice adds nothing.
  */
-import {
-  ComposioConnectedAccountNotFoundError,
-  handleToolExecutionError,
-} from "@composio/core";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
@@ -521,7 +517,7 @@ async function loadCaptureRows(workspaceId?: string): Promise<CaptureRow[]> {
 
 /** Execute can fail for a tool or request even while its account is healthy. */
 async function checkCaptureConnection(row: CaptureRow) {
-  const composio = getComposio();
+  const composio = await getComposio();
   if (!composio) return;
   try {
     const account = await composio.connectedAccounts.get(
@@ -545,6 +541,8 @@ async function checkCaptureConnection(row: CaptureRow) {
         return "connected_account_inactive";
     }
   } catch (error) {
+    const { ComposioConnectedAccountNotFoundError, handleToolExecutionError } =
+      await import("@composio/core");
     // A generic lookup failure can affect every account during an outage.
     if (
       error instanceof Error &&
