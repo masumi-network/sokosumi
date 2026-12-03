@@ -15,6 +15,8 @@ import {
 } from "@/lib/actions/design-md/action";
 import { resolveProjectSiteIcon } from "@/lib/actions/project/action";
 
+const resolveProjectSiteIconMock = vi.hoisted(() => vi.fn());
+
 // The real generation hook and storage between the wizard and the project
 // page; only the server actions are mocked.
 
@@ -27,10 +29,7 @@ vi.mock("@/lib/actions/design-md/action", () => ({
 
 vi.mock("@/lib/actions/project/action", () => ({
   removeProjectDesignMd: vi.fn(),
-  resolveProjectSiteIcon: vi.fn().mockResolvedValue({
-    ok: true,
-    value: { url: null },
-  }),
+  resolveProjectSiteIcon: resolveProjectSiteIconMock,
   updateProject: vi.fn(),
 }));
 
@@ -96,6 +95,13 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+beforeEach(() => {
+  resolveProjectSiteIconMock.mockResolvedValue({
+    ok: true,
+    value: { url: null },
+  });
+});
 
 describe("project brand generation across surfaces", () => {
   beforeEach(() => {

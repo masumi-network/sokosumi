@@ -72,7 +72,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -102,6 +102,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 
 import app from "../../index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function put(path: string, body: unknown) {
   const parent = new Hono<{
@@ -165,6 +167,10 @@ function botState(name: string, userId: string | null) {
     updatedAt: NOW,
   };
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("PUT /me/name and /{sokoBotId}/name", () => {
   beforeEach(() => {

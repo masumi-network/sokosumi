@@ -54,12 +54,12 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => {
   const client = {
     projectImageJob: {
-      aggregate: vi.fn().mockResolvedValue({ _sum: { chargedCents: null } }),
+      aggregate: projectImageJobAggregateMock,
       count: jobCountMock,
       create: jobCreateMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: projectImageJobFindManyMock,
       update: jobUpdateMock,
       updateMany: jobUpdateManyMock,
     },
@@ -96,6 +96,12 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 
 import { createVideoJob } from "@/services/image-studio-jobs.service";
 
+const { projectImageJobAggregateMock, projectImageJobFindManyMock } =
+  vi.hoisted(() => ({
+    projectImageJobAggregateMock: vi.fn(),
+    projectImageJobFindManyMock: vi.fn(),
+  }));
+
 const BASE_INPUT = {
   projectId: "project-1",
   workspaceId: "workspace-1",
@@ -121,6 +127,10 @@ function storedRow(data: Record<string, unknown>) {
 let stored: Record<string, unknown> = {};
 
 beforeEach(() => {
+  projectImageJobAggregateMock.mockResolvedValue({
+    _sum: { chargedCents: null },
+  });
+  projectImageJobFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   getEnvMock.mockReturnValue({
     FAL_KEY: "k",

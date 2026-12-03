@@ -11,6 +11,12 @@ import { expectBackgroundRejection } from "@/test/wait-until";
 
 import mountDeleteChatRoomMessage from "./delete";
 
+const { chatRoomMessageGroupByMock, publishChatRoomPinnedMessageRealtimeMock } =
+  vi.hoisted(() => ({
+    chatRoomMessageGroupByMock: vi.fn(),
+    publishChatRoomPinnedMessageRealtimeMock: vi.fn(),
+  }));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -43,7 +49,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     $transaction: prismaTransactionMock,
   },
 }));
@@ -52,8 +58,8 @@ const {
   publishChatRoomMessageRealtimeMock,
   publishChatRoomMessageRealtimeByIdMock,
 } = vi.hoisted(() => ({
-  publishChatRoomMessageRealtimeMock: vi.fn().mockResolvedValue(undefined),
-  publishChatRoomMessageRealtimeByIdMock: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeMock: vi.fn(),
+  publishChatRoomMessageRealtimeByIdMock: vi.fn(),
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
@@ -62,11 +68,12 @@ vi.mock("@/helpers/chat-room-message-realtime", () => ({
 }));
 
 vi.mock("@/helpers/chat-room-pinned-message-realtime", () => ({
-  publishChatRoomPinnedMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomPinnedMessageRealtime:
+    publishChatRoomPinnedMessageRealtimeMock,
 }));
 
 const { rewriteChatNotificationPreviewsMock } = vi.hoisted(() => ({
-  rewriteChatNotificationPreviewsMock: vi.fn().mockResolvedValue(undefined),
+  rewriteChatNotificationPreviewsMock: vi.fn(),
 }));
 
 vi.mock("@/helpers/chat-notification-fanout", () => ({
@@ -78,8 +85,8 @@ const {
   deleteSnapshotsMock,
   waitUntilPromises,
 } = vi.hoisted(() => ({
-  deleteChatRoomFilesIfOwnedMock: vi.fn().mockResolvedValue(undefined),
-  deleteSnapshotsMock: vi.fn().mockResolvedValue(undefined),
+  deleteChatRoomFilesIfOwnedMock: vi.fn(),
+  deleteSnapshotsMock: vi.fn(),
   waitUntilPromises: [] as Promise<unknown>[],
 }));
 
@@ -113,7 +120,7 @@ const tx = {
     findUnique: memberFindUniqueMock,
   },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
     updateMany: messageUpdateManyMock,
   },
@@ -175,6 +182,17 @@ function baseMessage(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+  publishChatRoomPinnedMessageRealtimeMock.mockResolvedValue(undefined);
+  rewriteChatNotificationPreviewsMock.mockResolvedValue(undefined);
+  deleteChatRoomFilesIfOwnedMock.mockResolvedValue(undefined);
+  deleteSnapshotsMock.mockResolvedValue(undefined);
+});
 
 describe("DELETE /chat-rooms/:id/messages/:messageId", () => {
   beforeEach(() => {

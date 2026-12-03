@@ -74,7 +74,7 @@ vi.mock("@/lib/ably/client", async () =>
 );
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
-  experimental_evaluate: vi.fn().mockResolvedValue({ answers: {} }),
+  experimental_evaluate: experimental_evaluateMock,
 }));
 
 import {
@@ -96,6 +96,8 @@ import {
   TURN_ROW_SELECT,
 } from "./soko-bot-turn-progress.service";
 import { sokoBotTurnsSyncService } from "./soko-bot-turns-sync.service";
+
+const experimental_evaluateMock = vi.hoisted(() => vi.fn());
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -157,6 +159,10 @@ async function tickWithBusyPool(tick: () => void) {
     await renewal;
   }
 }
+
+beforeEach(() => {
+  experimental_evaluateMock.mockResolvedValue({ answers: {} });
+});
 
 describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
   let userId: string;

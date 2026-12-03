@@ -72,7 +72,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: roomFindFirstMock,
     },
     chatRoomMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomMessageGroupByMock,
       findUnique: messageFindUniqueMock,
     },
     chatRoomUserMember: {
@@ -117,8 +117,8 @@ vi.mock("@/helpers/chat-mention-notifications", () => ({
 
 const { persistChatHumanMentionsMock, emitChatHumanMentionNotificationsMock } =
   vi.hoisted(() => ({
-    persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatHumanMentionNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    persistChatHumanMentionsMock: vi.fn(),
+    emitChatHumanMentionNotificationsMock: vi.fn(),
   }));
 
 // The human route keeps the real room-shape rule; only the assistant seams
@@ -170,11 +170,17 @@ vi.mock("@/lib/ably/publish", () => ({
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { publishChatRoomMessageRealtime } from "@/helpers/chat-room-message-realtime";
+
+const { chatRoomMessageGroupByMock, publishChatRoomMessageRealtimeMock } =
+  vi.hoisted(() => ({
+    chatRoomMessageGroupByMock: vi.fn(),
+    publishChatRoomMessageRealtimeMock: vi.fn(),
+  }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
 const PARENT_MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440001";
@@ -224,7 +230,7 @@ const tx = {
     update: roomUpdateMock,
   },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
     findUnique: messageFindUniqueMock,
     findMany: messageFindManyMock,
@@ -463,6 +469,11 @@ function quotedSourceMessage(
 }
 
 beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  persistChatHumanMentionsMock.mockResolvedValue([]);
+  emitChatHumanMentionNotificationsMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   membershipFindManyMock.mockResolvedValue([]);
   userFindManyMock.mockImplementation(

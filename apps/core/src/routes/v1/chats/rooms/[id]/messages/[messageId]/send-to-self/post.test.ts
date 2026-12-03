@@ -7,6 +7,16 @@ import type { AuthVariables } from "@/middleware/auth";
 
 import mountSendChatRoomMessageToSelf from "./post";
 
+const {
+  chatRoomMessageGroupByMock,
+  publishChatRoomMessageRealtimeMock,
+  publishChatRoomsChangedMock,
+} = vi.hoisted(() => ({
+  chatRoomMessageGroupByMock: vi.fn(),
+  publishChatRoomMessageRealtimeMock: vi.fn(),
+  publishChatRoomsChangedMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -45,7 +55,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: { findUnique: memberFindUniqueMock },
     chatRoomMessage: {
       findFirst: messageFindFirstMock,
-      groupBy: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomMessageGroupByMock,
     },
   },
 }));
@@ -58,11 +68,11 @@ vi.mock("../../../../helpers", async (importOriginal) => {
 });
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -75,7 +85,7 @@ const ORG_ID = "org_1";
 const tx = {
   chatRoomMessage: {
     create: messageCreateMock,
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
   },
   chatRoom: { update: roomUpdateMock },
   chatRoomReadState: { upsert: readStateUpsertMock },
@@ -174,6 +184,10 @@ function sendToSelf() {
 }
 
 beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue(sourceRoom());

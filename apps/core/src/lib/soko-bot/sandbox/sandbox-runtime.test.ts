@@ -27,7 +27,7 @@ vi.mock("@vercel/sandbox", () => ({
   Drive: { getOrCreate: driveGetOrCreateMock },
 }));
 vi.mock("node:fs/promises", () => ({
-  readFile: vi.fn().mockResolvedValue(Buffer.from("runner")),
+  readFile: readFileMock,
 }));
 vi.mock("@/config/env", () => ({
   getEnv: () => ({
@@ -39,14 +39,12 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => {
   const client = {
     sokoBotTurn: {
-      findFirst: vi.fn().mockResolvedValue({ id: "turn_2" }),
-      findUniqueOrThrow: vi
-        .fn()
-        .mockResolvedValue({ deadlineAt: new Date(Date.now() + 900_000) }),
+      findFirst: sokoBotTurnFindFirstMock,
+      findUniqueOrThrow: sokoBotTurnFindUniqueOrThrowMock,
     },
     sokoBotRuntimeEvent: {
       create: createEventMock,
-      findFirst: vi.fn().mockResolvedValue(null),
+      findFirst: sokoBotRuntimeEventFindFirstMock,
     },
   };
   return {
@@ -66,6 +64,18 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
 import { expectCoreLogWhys } from "@/test/core-log";
 import { SandboxSokoBotRuntime } from "./sandbox-runtime";
 
+const sokoBotTurnFindUniqueOrThrowMock = vi.hoisted(() => vi.fn());
+
+const {
+  readFileMock,
+  sokoBotTurnFindFirstMock,
+  sokoBotRuntimeEventFindFirstMock,
+} = vi.hoisted(() => ({
+  readFileMock: vi.fn(),
+  sokoBotTurnFindFirstMock: vi.fn(),
+  sokoBotRuntimeEventFindFirstMock: vi.fn(),
+}));
+
 const turn = {
   sessionId: null,
   turnId: "turn_2",
@@ -74,6 +84,15 @@ const turn = {
   sokoBotId: "bot_1",
   workspaceId: "workspace_1",
 };
+
+beforeEach(() => {
+  sokoBotTurnFindUniqueOrThrowMock.mockResolvedValue({
+    deadlineAt: new Date(Date.now() + 900_000),
+  });
+  readFileMock.mockResolvedValue(Buffer.from("runner"));
+  sokoBotTurnFindFirstMock.mockResolvedValue({ id: "turn_2" });
+  sokoBotRuntimeEventFindFirstMock.mockResolvedValue(null);
+});
 
 describe("SandboxSokoBotRuntime", () => {
   beforeEach(() => {

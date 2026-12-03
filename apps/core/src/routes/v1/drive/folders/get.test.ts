@@ -19,12 +19,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/helpers/file-workspace", () => ({
-  resolveFileRequestContext: vi.fn().mockResolvedValue({
-    workspaceId: "ws_1",
-    scope: "organization",
-    ownerId: "org_1",
-    actor: { userId: "u1", organizationId: "org_1", kind: "interactive" },
-  }),
+  resolveFileRequestContext: resolveFileRequestContextMock,
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -37,6 +32,8 @@ vi.mock("@/config/env", async (importOriginal) => {
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { expectCoreLogWhys } from "@/test/core-log";
 import mountGet from "./get.js";
+
+const resolveFileRequestContextMock = vi.hoisted(() => vi.fn());
 
 function app() {
   const instance = new OpenAPIHonoWithAuth();
@@ -53,6 +50,15 @@ function app() {
   mountGet(instance);
   return instance;
 }
+
+beforeEach(() => {
+  resolveFileRequestContextMock.mockResolvedValue({
+    workspaceId: "ws_1",
+    scope: "organization",
+    ownerId: "org_1",
+    actor: { userId: "u1", organizationId: "org_1", kind: "interactive" },
+  });
+});
 
 describe("GET /v1/drive/folders", () => {
   beforeEach(() => vi.clearAllMocks());

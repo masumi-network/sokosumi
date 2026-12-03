@@ -30,6 +30,8 @@ import { focusedReport, SEO_TEST_PAGE } from "@/test-fixtures/project-seo";
 import mountEvents from "./[id]/events/post";
 import mountFiles from "./[id]/files/post";
 
+const notifyLowBalanceAfterChargeMock = vi.hoisted(() => vi.fn());
+
 const { headMock, delMock, grantMock, fixtureEnv } = vi.hoisted(() => ({
   headMock: vi.fn(),
   delMock: vi.fn(),
@@ -95,7 +97,7 @@ vi.mock("@/helpers/calendar-invalidation", () => ({
   deliverCalendarInvalidationsNow: vi.fn(),
 }));
 vi.mock("@/helpers/billing-notifications", () => ({
-  notifyLowBalanceAfterCharge: vi.fn().mockResolvedValue(undefined),
+  notifyLowBalanceAfterCharge: notifyLowBalanceAfterChargeMock,
 }));
 vi.mock("@/helpers/task-notifications", () => ({
   notifyTaskParticipantsAdded: vi.fn(),
@@ -119,6 +121,10 @@ const ownerId = randomUUID(),
   vendorId = randomUUID(),
   coworkerId = randomUUID(),
   siblingId = randomUUID();
+
+beforeEach(() => {
+  notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
+});
 
 describe.skipIf(!enabled)("Guarded worker Task writes", () => {
   let taskId: string;

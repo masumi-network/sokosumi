@@ -8,6 +8,8 @@ import type { AuthVariables } from "@/middleware/auth";
 
 import mountPatchChatRoom from "./patch";
 
+const chatRoomPinnedMessageGroupByMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -100,7 +102,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: readStateFindManyMock,
     },
     chatRoomPinnedMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomPinnedMessageGroupByMock,
     },
   },
 }));
@@ -267,6 +269,7 @@ function hostUserMember(userId: string, name: string, email: string) {
 }
 
 beforeEach(() => {
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (callback) => callback(tx));
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
