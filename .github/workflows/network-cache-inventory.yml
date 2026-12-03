@@ -1,0 +1,29 @@
+name: Network switch cache inventory
+
+# Pull requests only print the Web cache sites missing from the Network
+# switch's classification list; this run fails on them. Same triggers as
+# network-sql-parity.yml, into which it is meant to fold.
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cache-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: ./.github/actions/setup
+      # Test Web's turbo task builds these first; vitest runs directly so a
+      # cached pass without the variable is never replayed.
+      - name: Build Web dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
+      - name: Check the cache-site classification
+        env:
+          NETWORK_CACHE_INVENTORY: "1"
+        run: pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts

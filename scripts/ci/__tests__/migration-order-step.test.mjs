@@ -79,3 +79,18 @@ describe("the Test Packages migration step", () => {
     assert.doesNotMatch(test, /\b(skip|only|todo|fails)\s*:/);
   });
 });
+
+it("checks the Network switch cache inventory only nightly and on manual dispatch", async () => {
+  const workflow = await readFile(
+    path.join(repoRoot, ".github/workflows/network-cache-inventory.yml"),
+    "utf8",
+  );
+  assert.match(
+    workflow,
+    /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}run: pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts$/m,
+  );
+  assert.equal(
+    workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
+    '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',
+  );
+});
