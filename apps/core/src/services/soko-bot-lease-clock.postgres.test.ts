@@ -58,6 +58,7 @@ import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { cmoActivity } from "./cmo-hiring.service";
 
 const { pending } = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
+const experimental_evaluateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -74,7 +75,7 @@ vi.mock("@/lib/ably/client", async () =>
 );
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
-  experimental_evaluate: vi.fn().mockResolvedValue({ answers: {} }),
+  experimental_evaluate: experimental_evaluateMock,
 }));
 
 import {
@@ -157,6 +158,10 @@ async function tickWithBusyPool(tick: () => void) {
     await renewal;
   }
 }
+
+beforeEach(() => {
+  experimental_evaluateMock.mockResolvedValue({ answers: {} });
+});
 
 describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
   let userId: string;

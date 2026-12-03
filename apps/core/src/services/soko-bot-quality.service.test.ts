@@ -5,7 +5,7 @@ const { turnFindManyMock, receiptFindManyMock, labTreeMock } = vi.hoisted(
   () => ({
     turnFindManyMock: vi.fn(),
     receiptFindManyMock: vi.fn(),
-    labTreeMock: vi.fn().mockResolvedValue([]),
+    labTreeMock: vi.fn(),
   }),
 );
 
@@ -20,14 +20,14 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotTurn: { findMany: turnFindManyMock },
     sokoBotToolCall: { findMany: receiptFindManyMock },
     evalLane: {
-      findMany: vi
-        .fn()
-        .mockResolvedValue([{ workspaceId: "ws_eval", cusoProjectId: null }]),
+      findMany: evalLaneFindManyMock,
     },
   },
 }));
 
 import { getSokoBotQualityOverview } from "@/services/soko-bot-quality.service";
+
+const evalLaneFindManyMock = vi.hoisted(() => vi.fn());
 
 interface QualityTurn {
   id: string;
@@ -79,6 +79,13 @@ function turn(overrides: Partial<QualityTurn>): QualityTurn {
     ...overrides,
   };
 }
+
+beforeEach(() => {
+  evalLaneFindManyMock.mockResolvedValue([
+    { workspaceId: "ws_eval", cusoProjectId: null },
+  ]);
+  labTreeMock.mockResolvedValue([]);
+});
 
 describe("getSokoBotQualityOverview", () => {
   it.each(["intent-one", "other-intent"])(

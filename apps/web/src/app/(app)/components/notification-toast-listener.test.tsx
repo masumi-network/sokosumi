@@ -92,7 +92,7 @@ vi.mock("@/app/components/user-avatar/workspace-switcher", () => ({
   useWorkspaceSwitcher: () => ({ handleSelectWorkspace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/auth.client", () => ({
-  authClient: { getSession: vi.fn().mockResolvedValue({ data: null }) },
+  authClient: { getSession: authClientGetSessionMock },
 }));
 vi.mock("@/lib/utils/notification-message", () => ({
   useNotificationMessage:
@@ -108,6 +108,8 @@ vi.mock("@/lib/utils/notification-navigation", () => ({
 }));
 
 import { NotificationToastListener } from "./notification-toast-listener";
+
+const authClientGetSessionMock = vi.hoisted(() => vi.fn());
 
 const NOTIFICATION: NotificationEventData = {
   ...TARGET,
@@ -132,6 +134,10 @@ function emitOnUnfocusedTab() {
   render(<NotificationToastListener userId="user-1" markRead={markRead} />);
   onNotificationRef.current?.(NOTIFICATION);
 }
+
+beforeEach(() => {
+  authClientGetSessionMock.mockResolvedValue({ data: null });
+});
 
 describe("NotificationToastListener OS banner", () => {
   beforeEach(() => {

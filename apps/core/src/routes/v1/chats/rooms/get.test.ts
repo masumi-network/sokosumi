@@ -6,6 +6,8 @@ import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 import mountGetChatRooms from "./get";
 import { membershipVisibleActiveRoomWhere } from "./helpers";
 
+const userFindManyMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -74,7 +76,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: readStateFindManyMock,
     },
     user: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: userFindManyMock,
     },
     $queryRawUnsafe: queryRawUnsafeMock,
     $transaction: prismaTransactionMock,
@@ -208,6 +210,7 @@ function mockUnreadCounts(
 }
 
 beforeEach(() => {
+  userFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
   organizationFindManyMock.mockResolvedValue([]);

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { BaseForm } from "@/auth/components/form/base-form";
 import { FormFields } from "@/auth/components/form/form-fields";
 import { SubmitButton } from "@/auth/components/form/submit-button";
+import { LastUsedBadge } from "@/auth/components/last-used-badge";
 import { useOAuthRequestRejectedToast } from "@/auth/components/use-oauth-request-rejected-toast";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Button } from "@/components/ui/button";
@@ -355,21 +356,17 @@ export function EmailStep({
               and the link fades in over it, so the fill never dips. The
               submit button is positioned while it loads (for its bar), so the
               link must be too, or it would paint below. */}
-          <div className="grid">
+          <div className="relative grid">
             <SubmitButton
               // A hand-over has no link to load; Continue does until it leaves.
               isSubmitting={isSubmitting || (isFollowing && !notice)}
               label={t("continueWithEmail")}
+              hint={lastUsedLabel && !isDetoured ? lastUsedLabel : undefined}
               className="col-start-1 row-start-1 w-full"
               inert={isDetoured}
             />
             {lastUsedLabel && !isDetoured ? (
-              <span
-                aria-hidden="true"
-                className="bg-background text-foreground border-border pointer-events-none relative z-10 col-start-1 row-start-1 mr-2 self-center justify-self-end rounded-full border px-2 py-0.5 text-2xs font-medium"
-              >
-                {lastUsedLabel}
-              </span>
+              <LastUsedBadge label={lastUsedLabel} />
             ) : null}
             {notice ? (
               <Button

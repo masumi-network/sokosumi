@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { TaskStatus } from "@sokosumi/database";
+import { type Prisma, TaskStatus } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
@@ -20,9 +20,20 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireCoworkerAuthContext } from "@/middleware/auth";
-import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
+import {
+  cursorPaginationMetaSchema,
+  cursorPaginationQuerySchema,
+} from "@/schemas/pagination.schema";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskEventApiInclude } from "@/types/task";
+
+const paginationMetaSchema = cursorPaginationMetaSchema
+  .omit({ total: true })
+  .extend({
+    total: cursorPaginationMetaSchema.shape.total.nullable().openapi({
+      description: "Total number of items, or null when includeTotal is false",
+    }),
+  });
 
 const route = createRoute({
   method: "get",
@@ -30,7 +41,12 @@ const route = createRoute({
   description: "List task events for the current coworker (paginated)",
   tags: ["Coworkers"],
   request: {
-    query: cursorPaginationQuerySchema,
+    query: cursorPaginationQuerySchema.extend({
+      includeTotal: z.enum(["true", "false"]).optional().openapi({
+        description:
+          "Include the exact event count (default true). Set to false for polling with nextCursor.",
+      }),
+    }),
   },
   responses: {
     200: jsonPaginatedSuccessResponse(
@@ -63,6 +79,7 @@ const route = createRoute({
           },
         },
       },
+      paginationMetaSchema,
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
@@ -90,10 +107,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
       include: taskEventReadInclude(taskEventApiInclude),
     };
-    const countEvents = prisma.taskEvent.count({ where });
+    async function readPageWithTotal<T>(
+      pageQuery: Prisma.PrismaPromise<T>,
+    ): Promise<[T, number | null]> {
+      if (queryParams.includeTotal === "false") return [await pageQuery, null];
+      return prisma.$transaction([
+        pageQuery,
+        prisma.taskEvent.count({ where }),
+      ]);
+    }
+
     async function readCursorPage(anchorId: string) {
       const eventTable = sharedTable("taskEvent");
-      const [page, total] = await prisma.$transaction([
+      const [page, total] = await readPageWithTotal(
         prisma.$queryRaw<{ id: string }[]>`
           SELECT e.id
           FROM ${eventTable} e
@@ -108,8 +134,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ORDER BY e."createdAt" ASC, e.id ASC
           LIMIT ${takePlusOne} OFFSET 1
         `,
-        countEvents,
-      ]);
+      );
       // Prisma skips the first eligible row at or after the anchor, even when
       // the anchor's Task has moved out of the Coworker's assigned work.
       const hydrated = page.length
@@ -123,10 +148,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
 
     const [events, count, cursorHasMore] = cursor
       ? await readCursorPage(cursor)
-      : await prisma.$transaction([
+      : await readPageWithTotal(
           prisma.taskEvent.findMany({ ...eventArgs, where, take: takePlusOne }),
-          countEvents,
-        ]);
+        );
 
     const hasMore = cursorHasMore ?? events.length === takePlusOne;
     const pagedEvents = events.slice(0, take);

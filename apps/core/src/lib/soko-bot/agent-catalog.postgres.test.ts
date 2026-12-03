@@ -6,7 +6,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { Hono } from "hono";
 import type { Pool } from "pg";
-import { afterAll, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import {
   forBotTool,
@@ -62,10 +62,7 @@ const state = vi.hoisted(() => ({
   rail: "Mainnet" as "Mainnet" | "Preprod",
   preprodEnabled: false,
   pools: [] as Pool[],
-  fetchAgentInputSchema: vi.fn().mockResolvedValue({
-    isErr: () => false,
-    value: { input_data: [] },
-  }),
+  fetchAgentInputSchema: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (load) => {
@@ -441,6 +438,13 @@ it
   },
   30_000,
 );
+
+beforeEach(() => {
+  state.fetchAgentInputSchema.mockResolvedValue({
+    isErr: () => false,
+    value: { input_data: [] },
+  });
+});
 
 it.skipIf(!enabled)(
   "refuses a flag-off Preprod catalog read before sending SQL",

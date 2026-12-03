@@ -523,6 +523,7 @@ describe("TaskForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     markdownEditorPropsSpy.mockClear();
+    vi.mocked(fetchWorkspaceLabels).mockResolvedValue([]);
     try {
       window.localStorage.clear();
     } catch {

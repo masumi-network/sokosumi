@@ -8,6 +8,11 @@ import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
 import mountGetChatRoom from "./get";
 
+const { chatRoomMessageFindManyMock, userFindManyMock } = vi.hoisted(() => ({
+  chatRoomMessageFindManyMock: vi.fn(),
+  userFindManyMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -57,7 +62,7 @@ vi.mock("@/lib/db/prisma", () => ({
       // The count now reads individual rows; their messages are not replies.
       findMany: notificationFindManyMock,
     },
-    chatRoomMessage: { findMany: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { findMany: chatRoomMessageFindManyMock },
     chatRoomPinnedMessage: {
       groupBy: pinGroupByMock,
     },
@@ -68,7 +73,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: readStateFindManyMock,
     },
     user: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: userFindManyMock,
     },
     $queryRawUnsafe: queryRawUnsafeMock,
     $transaction: prismaTransactionMock,
@@ -172,6 +177,8 @@ function mockUnreadCounts(
 }
 
 beforeEach(() => {
+  chatRoomMessageFindManyMock.mockResolvedValue([]);
+  userFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   roomFindFirstMock.mockResolvedValue(room());
   // Membership gate + organizationName on GET both load the org.

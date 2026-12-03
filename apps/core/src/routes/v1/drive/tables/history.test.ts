@@ -1,11 +1,18 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mount from "./history";
 
+const { userFindManyMock, sokoBotFindManyMock, coworkerFindManyMock } =
+  vi.hoisted(() => ({
+    userFindManyMock: vi.fn(),
+    sokoBotFindManyMock: vi.fn(),
+    coworkerFindManyMock: vi.fn(),
+  }));
+
 const { count, findMany } = vi.hoisted(() => ({
-  count: vi.fn().mockResolvedValue(0),
-  findMany: vi.fn().mockResolvedValue([]),
+  count: vi.fn(),
+  findMany: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
@@ -22,14 +29,22 @@ vi.mock("./context", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     tableChange: { count, findMany },
-    user: { findMany: vi.fn().mockResolvedValue([]) },
-    sokoBot: { findMany: vi.fn().mockResolvedValue([]) },
-    coworker: { findMany: vi.fn().mockResolvedValue([]) },
+    user: { findMany: userFindManyMock },
+    sokoBot: { findMany: sokoBotFindManyMock },
+    coworker: { findMany: coworkerFindManyMock },
   },
 }));
 
 const tableId = "11111111-1111-4111-8111-111111111111";
 const rowId = "22222222-2222-4222-8222-222222222222";
+
+beforeEach(() => {
+  count.mockResolvedValue(0);
+  findMany.mockResolvedValue([]);
+  userFindManyMock.mockResolvedValue([]);
+  sokoBotFindManyMock.mockResolvedValue([]);
+  coworkerFindManyMock.mockResolvedValue([]);
+});
 
 it.each([
   ["", {}],

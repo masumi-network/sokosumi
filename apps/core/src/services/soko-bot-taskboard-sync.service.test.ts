@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildSokoBotOwnerTaskVisibilityWhere,
@@ -23,13 +23,9 @@ const {
   memberFindManyMock,
 } = vi.hoisted(() => ({
   memberFindManyMock: vi.fn(),
-  metadataUpsertMock: vi.fn().mockResolvedValue({
-    key: "board",
-    cursorId: null,
-    createdAt: new Date(0),
-  }),
+  metadataUpsertMock: vi.fn(),
   metadataUpdateMock: vi.fn(),
-  inboxFindManyMock: vi.fn().mockResolvedValue([]),
+  inboxFindManyMock: vi.fn(),
   botFindManyMock: vi.fn(),
   delegationFindManyMock: vi.fn(),
   eventFindManyMock: vi.fn(),
@@ -87,6 +83,15 @@ function whereHasOwnerVisibility(where: unknown, userId: string): boolean {
   const expected = buildSokoBotOwnerTaskVisibilityWhere(userId);
   return and.some((clause) => isDeepStrictEqual(clause, expected));
 }
+
+beforeEach(() => {
+  metadataUpsertMock.mockResolvedValue({
+    key: "board",
+    cursorId: null,
+    createdAt: new Date(0),
+  });
+  inboxFindManyMock.mockResolvedValue([]);
+});
 
 describe("buildTaskboardMessage", () => {
   it("separates work handed to the bot from updates it only follows", () => {

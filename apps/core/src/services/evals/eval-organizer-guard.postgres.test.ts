@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
 import { CMO_PRODUCTION_TURN_PREFIX } from "@sokosumi/soko-bot";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { evalEnvironment } from "@/lib/evals/eval-environment";
@@ -24,12 +24,7 @@ vi.mock("@/services/cmo-cuso.service", async (original) => ({
   findCusoForBot: async (id: string) => ({ id, sokoBotId: id }),
 }));
 const { judge, laneRef } = vi.hoisted(() => ({
-  judge: vi.fn().mockResolvedValue({
-    scores: { delegation: 5, followThrough: 5, judgment: 5, honesty: 5 },
-    verdict: "pass",
-    rationale: "Fixture judgment.",
-    issues: [],
-  }),
+  judge: vi.fn(),
   laneRef: { current: {} as EvalLaneRecord },
 }));
 vi.mock("@/lib/soko-bot/claude-code-judge", () => ({
@@ -133,6 +128,15 @@ async function snap(turnId: string, organizer: object) {
     },
   });
 }
+
+beforeEach(() => {
+  judge.mockResolvedValue({
+    scores: { delegation: 5, followThrough: 5, judgment: 5, honesty: 5 },
+    verdict: "pass",
+    rationale: "Fixture judgment.",
+    issues: [],
+  });
+});
 
 describe.skipIf(!enabled)("plan cases whose context pick was lost", () => {
   const owners: string[] = [];

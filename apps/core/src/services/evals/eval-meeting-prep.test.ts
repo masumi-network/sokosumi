@@ -2,12 +2,12 @@ import {
   evaluateScenario,
   SOKO_BOT_SYSTEM_SCHEDULES,
 } from "@sokosumi/soko-bot";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { startLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
 import { selectEvalCases } from "./eval-cases";
 
 const { startTurn } = vi.hoisted(() => ({
-  startTurn: vi.fn().mockResolvedValue({ turnId: "meeting" }),
+  startTurn: vi.fn(),
 }));
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: { startTurn },
@@ -22,6 +22,10 @@ function meetingCase() {
   if (entry?.kind !== "scenario") throw new Error("Missing meeting prep eval");
   return entry;
 }
+
+beforeEach(() => {
+  startTurn.mockResolvedValue({ turnId: "meeting" });
+});
 
 describe("scheduled meeting prep evaluation", () => {
   it("starts in a mailbox-free lane with the production meeting prompt and closed tool grant", async () => {

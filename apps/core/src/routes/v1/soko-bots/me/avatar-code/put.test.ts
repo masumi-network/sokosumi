@@ -65,7 +65,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -87,6 +87,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 
 import app from "../../index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function put(path: string, body: unknown) {
   const parent = new Hono<{
@@ -122,6 +124,10 @@ const CODE = "v1.owl.golden.peach.crimson.l.M.original.original.none.none";
 const RESULT = { avatarCode: CODE, avatarImageUrl: "https://blob.test/c.webp" };
 const mine = { id: BOT_ID, userId: USER_ID, workspaceId: WORKSPACE_ID };
 const shared = { id: BOT_ID, userId: null, workspaceId: WORKSPACE_ID };
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("PUT /me/avatar-code and /{sokoBotId}/avatar-code", () => {
   beforeEach(() => {

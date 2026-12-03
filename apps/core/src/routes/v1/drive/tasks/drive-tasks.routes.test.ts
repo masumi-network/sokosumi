@@ -9,6 +9,18 @@ import mountRenameFolder from "../folders/rename";
 import mountCopy from "./copy";
 import mountGet from "./get";
 
+const {
+  hasGrantedWorkspaceAccessMock,
+  buildCoworkerTaskListAccessFilterMock,
+  getWorkspaceGrantMock,
+  isGrantDeniedOrRevokedMock,
+} = vi.hoisted(() => ({
+  hasGrantedWorkspaceAccessMock: vi.fn(),
+  buildCoworkerTaskListAccessFilterMock: vi.fn(),
+  getWorkspaceGrantMock: vi.fn(),
+  isGrantDeniedOrRevokedMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -130,14 +142,10 @@ vi.mock("@/helpers/drive-file-access", async (importOriginal) => {
 });
 
 vi.mock("@/helpers/vendor-grants", () => ({
-  hasGrantedWorkspaceAccess: vi.fn().mockResolvedValue(false),
-  buildCoworkerTaskListAccessFilter: vi.fn().mockReturnValue({}),
-  getWorkspaceGrant: vi.fn().mockResolvedValue({
-    id: "grant_123",
-    status: "GRANTED",
-    permission: "WORKSPACE",
-  }),
-  isGrantDeniedOrRevoked: vi.fn().mockReturnValue(false),
+  hasGrantedWorkspaceAccess: hasGrantedWorkspaceAccessMock,
+  buildCoworkerTaskListAccessFilter: buildCoworkerTaskListAccessFilterMock,
+  getWorkspaceGrant: getWorkspaceGrantMock,
+  isGrantDeniedOrRevoked: isGrantDeniedOrRevokedMock,
 }));
 
 vi.mock("@sokosumi/net", async (importOriginal) => ({
@@ -287,6 +295,17 @@ function createMoveFileApp(
 
   return app;
 }
+
+beforeEach(() => {
+  hasGrantedWorkspaceAccessMock.mockResolvedValue(false);
+  buildCoworkerTaskListAccessFilterMock.mockReturnValue({});
+  getWorkspaceGrantMock.mockResolvedValue({
+    id: "grant_123",
+    status: "GRANTED",
+    permission: "WORKSPACE",
+  });
+  isGrantDeniedOrRevokedMock.mockReturnValue(false);
+});
 
 describe("Drive Tasks Routes", () => {
   beforeEach(() => {

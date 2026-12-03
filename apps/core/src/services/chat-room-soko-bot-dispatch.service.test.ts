@@ -145,7 +145,6 @@ function withReply() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   loadRoomContextMessages.mockResolvedValue([]);
   findMember.mockResolvedValue({ id: "member-a" });
   claim.mockResolvedValue({ stamp: CLAIM, reclaimed: false });
@@ -586,7 +585,6 @@ describe("a reclaimed mention whose turn already ended", () => {
   });
   it("fails, without starting, a reply its claim did not open", async () => {
     expectCoreLog("error", "Could not open the Soko Bot's thinking reply");
-    expectCoreLog("error", "Could not fail a Soko Bot reply");
     // The open threw before committing: the linked reply is an old one.
     placeholder.mockRejectedValue(new Error("Unable to start a transaction"));
     openedBy.mockResolvedValue(null);
@@ -627,7 +625,6 @@ describe("a reclaimed mention whose turn already ended", () => {
     expect(publishById).not.toHaveBeenCalled();
   });
   it("starts a fresh attempt under its own key and fails it under its own claim", async () => {
-    expectCoreLog("error", "Could not fail a Soko Bot reply");
     findMentionTurn.mockResolvedValue([
       {
         id: "turn-old",

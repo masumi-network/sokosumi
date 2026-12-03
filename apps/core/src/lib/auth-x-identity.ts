@@ -69,7 +69,8 @@ export const validateXUser: NonNullable<
   if (source.action !== "link-account") return;
 
   const state = await getOAuthState();
-  if (!state?.link) return { error: X_ACCOUNT_EXISTS };
+  if (!state?.link)
+    return confirmedEmail ? undefined : { error: X_ACCOUNT_EXISTS };
 
   // Better Auth checks that the initiating session still exists. The browser
   // completing the direct or proxied callback must also be signed in as its owner.

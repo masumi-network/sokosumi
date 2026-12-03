@@ -46,8 +46,8 @@ vi.mock("@/lib/ably/publish", () => ({
   publishCalendarInvalidationToUsers: publishMock,
 }));
 
-vi.mock("@/lib/db/prisma", () => {
-  const client = {
+function outboxDatabase() {
+  return {
     $executeRaw: executeRawMock,
     $queryRaw: queryRawMock,
     calendarInvalidationOutbox: {
@@ -62,18 +62,10 @@ vi.mock("@/lib/db/prisma", () => {
       updateMany: workspaceUpdateManyMock,
     },
   };
-  transactionMock.mockImplementation(
-    async (operation: (tx: typeof client) => unknown) => {
-      inTransaction.value = true;
-      try {
-        return await operation(client);
-      } finally {
-        inTransaction.value = false;
-      }
-    },
-  );
-  return { default: { ...client, $transaction: transactionMock } };
-});
+}
+vi.mock("@/lib/db/prisma", () => ({
+  default: { ...outboxDatabase(), $transaction: transactionMock },
+}));
 
 const OUTBOX_ROW = {
   id: "11111111-1111-7111-8111-111111111111",
@@ -82,6 +74,7 @@ const OUTBOX_ROW = {
   calendarRevision: 7,
   attempts: 1,
   publishedAt: null,
+  failedAt: null,
   payload: {
     kind: "task_changed",
     projectIds: ["33333333-3333-7333-8333-333333333333"],
@@ -99,6 +92,17 @@ describe("calendarInvalidationOutboxService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     inTransaction.value = false;
+    const client = outboxDatabase();
+    transactionMock.mockImplementation(
+      async (operation: (tx: typeof client) => unknown) => {
+        inTransaction.value = true;
+        try {
+          return await operation(client);
+        } finally {
+          inTransaction.value = false;
+        }
+      },
+    );
     cancelNotificationEmailsMock.mockResolvedValue(undefined);
     findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 0 }]);
     findUniqueMock.mockResolvedValue(OUTBOX_ROW);
@@ -128,7 +132,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 0, published: 0, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
 
     expect(causeMessage(errors[0]?.cause)).toBe("connection reset");
     expect(errors[0]).toMatchObject({
@@ -266,7 +275,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 1, published: 1, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 1,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
 
     expect(updateManyMock.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -274,6 +288,7 @@ describe("calendarInvalidationOutboxService", () => {
           id: OUTBOX_ROW.id,
           attempts: 0,
           publishedAt: null,
+          failedAt: null,
           nextAttemptAt: { lte: expect.any(Date) },
         }),
       }),
@@ -309,6 +324,7 @@ describe("calendarInvalidationOutboxService", () => {
           id: OUTBOX_ROW.id,
           attempts: 1,
           publishedAt: null,
+          failedAt: null,
         },
         data: expect.objectContaining({ publishedAt: expect.any(Date) }),
       }),
@@ -385,7 +401,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 25, published: 25, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 25,
+      published: 25,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
 
     expect(findManyMock).toHaveBeenCalledTimes(2);
   });
@@ -408,7 +429,12 @@ describe("calendarInvalidationOutboxService", () => {
         maxBatches: 1,
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 25, published: 25, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 25,
+      published: 25,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
 
     expect(findManyMock).toHaveBeenCalledOnce();
   });
@@ -423,7 +449,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 1, published: 0, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
 
     expect(deleteManyMock).toHaveBeenCalledWith({
       where: { id: OUTBOX_ROW.id, attempts: 1 },
@@ -502,7 +533,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => true,
       }),
-    ).resolves.toEqual({ claimed: 1, published: 0, failed: 1 });
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      permanentlyFailed: 0,
+    });
 
     expect(updateManyMock.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
@@ -510,6 +546,7 @@ describe("calendarInvalidationOutboxService", () => {
           id: OUTBOX_ROW.id,
           attempts: 1,
           publishedAt: null,
+          failedAt: null,
         },
         data: expect.objectContaining({
           nextAttemptAt: expect.any(Date),
@@ -517,6 +554,300 @@ describe("calendarInvalidationOutboxService", () => {
         }),
       }),
     );
+  });
+
+  it("retries a permanent authorization rejection before reaching the attempt bound", async () => {
+    const authError = Object.assign(
+      new Error("Unauthorized to publish to channel"),
+      { code: 40160, statusCode: 401 },
+    );
+    findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 1 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 2 });
+    publishMock.mockRejectedValue(authError);
+    const { calendarInvalidationOutboxService } = await import(
+      "./calendar-invalidation-outbox.service"
+    );
+
+    await expect(
+      calendarInvalidationOutboxService.syncInvalidations({
+        shouldContinue: () => true,
+      }),
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      permanentlyFailed: 0,
+    });
+
+    expect(updateManyMock.mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({
+        where: {
+          id: OUTBOX_ROW.id,
+          attempts: 2,
+          publishedAt: null,
+          failedAt: null,
+        },
+        data: {
+          nextAttemptAt: expect.any(Date),
+          lastError: "Unauthorized to publish to channel",
+        },
+      }),
+    );
+  });
+
+  it("marks a permanent authorization rejection failed at the attempt bound and keeps it visible for replay", async () => {
+    const errors = expectCoreLog(
+      "error",
+      "Calendar invalidation publish permanently rejected by Ably",
+    );
+    const authError = Object.assign(
+      new Error("Unauthorized to publish to channel"),
+      { code: 40160, statusCode: 401 },
+    );
+    findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 2 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 3 });
+    publishMock.mockRejectedValue(authError);
+    const { calendarInvalidationOutboxService } = await import(
+      "./calendar-invalidation-outbox.service"
+    );
+
+    await expect(
+      calendarInvalidationOutboxService.syncInvalidations({
+        shouldContinue: () => true,
+      }),
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      permanentlyFailed: 1,
+    });
+
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          publishedAt: null,
+          failedAt: null,
+        }),
+      }),
+    );
+    expect(updateManyMock.mock.calls[1]?.[0]).toEqual({
+      where: {
+        id: OUTBOX_ROW.id,
+        attempts: 3,
+        publishedAt: null,
+        failedAt: null,
+      },
+      data: {
+        failedAt: expect.any(Date),
+        lastError: "Unauthorized to publish to channel",
+      },
+    });
+    expect(causeMessage(errors[0]?.cause)).toBe(
+      "Unauthorized to publish to channel",
+    );
+    expect(errors[0]?.event).toMatchObject({
+      operation: "calendar_invalidation_publish",
+      calendarInvalidation: { permanentlyFailed: 1 },
+    });
+  });
+
+  it("does not count a permanent rejection after another worker reclaims the row", async () => {
+    const firstPublishStarted = Promise.withResolvers<void>();
+    const firstPublish = Promise.withResolvers<void>();
+    findManyMock.mockResolvedValueOnce([{ id: OUTBOX_ROW.id, attempts: 2 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 3 });
+    updateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    publishMock.mockImplementationOnce(() => {
+      firstPublishStarted.resolve();
+      return firstPublish.promise;
+    });
+    const { calendarInvalidationOutboxService } = await import(
+      "./calendar-invalidation-outbox.service"
+    );
+    const options = { shouldContinue: () => true };
+
+    const firstSync =
+      calendarInvalidationOutboxService.syncInvalidations(options);
+    await firstPublishStarted.promise;
+    findManyMock.mockResolvedValueOnce([{ id: OUTBOX_ROW.id, attempts: 3 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 4 });
+    const replacement =
+      await calendarInvalidationOutboxService.syncInvalidations(options);
+
+    firstPublish.reject(
+      Object.assign(new Error("Unauthorized to publish to channel"), {
+        code: 40160,
+      }),
+    );
+    await expect(firstSync).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
+    expect(replacement).toEqual({
+      claimed: 1,
+      published: 1,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
+    expect(updateManyMock).toHaveBeenCalledTimes(4);
+    expect(updateManyMock).toHaveBeenNthCalledWith(4, {
+      where: {
+        id: OUTBOX_ROW.id,
+        attempts: 3,
+        publishedAt: null,
+        failedAt: null,
+      },
+      data: {
+        failedAt: expect.any(Date),
+        lastError: "Unauthorized to publish to channel",
+      },
+    });
+  });
+
+  it.each([
+    { code: 40101, statusCode: 401, message: "Invalid credentials" },
+    { code: 40131, statusCode: 401, message: "Key revoked" },
+    { code: 40300, statusCode: 403, message: "Forbidden" },
+  ])(
+    "marks backlog rows failed immediately on permanent auth rejection ($message)",
+    async (errorFields) => {
+      expectCoreLog(
+        "error",
+        "Calendar invalidation publish permanently rejected by Ably",
+      );
+      const authError = Object.assign(
+        new Error(errorFields.message),
+        errorFields,
+      );
+      findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 2634 }]);
+      findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 2635 });
+      publishMock.mockRejectedValue(authError);
+      const { calendarInvalidationOutboxService } = await import(
+        "./calendar-invalidation-outbox.service"
+      );
+
+      await expect(
+        calendarInvalidationOutboxService.syncInvalidations({
+          shouldContinue: () => true,
+        }),
+      ).resolves.toEqual({
+        claimed: 1,
+        published: 0,
+        failed: 1,
+        permanentlyFailed: 1,
+      });
+
+      expect(updateManyMock.mock.calls[1]?.[0]).toEqual({
+        where: {
+          id: OUTBOX_ROW.id,
+          attempts: 2635,
+          publishedAt: null,
+          failedAt: null,
+        },
+        data: {
+          failedAt: expect.any(Date),
+          lastError: errorFields.message,
+        },
+      });
+    },
+  );
+
+  it.each([
+    { code: 50000, statusCode: 500, message: "Internal error" },
+    { code: 42910, statusCode: 429, message: "Rate limit exceeded" },
+    { code: 40142, statusCode: 401, message: "Token expired" },
+    { code: 40112, statusCode: 401, message: "Account message limit exceeded" },
+    {
+      code: 40331,
+      statusCode: 403,
+      message: "Account not permitted in cluster",
+    },
+    { statusCode: 401, message: "Unauthorized" },
+    { statusCode: 403, message: "Forbidden" },
+  ])(
+    "keeps retrying transient errors even past the permanent-auth attempt bound ($message)",
+    async (errorFields) => {
+      const transientError = Object.assign(
+        new Error(errorFields.message),
+        errorFields,
+      );
+      findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 10 }]);
+      findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 11 });
+      publishMock.mockRejectedValue(transientError);
+      const { calendarInvalidationOutboxService } = await import(
+        "./calendar-invalidation-outbox.service"
+      );
+
+      await expect(
+        calendarInvalidationOutboxService.syncInvalidations({
+          shouldContinue: () => true,
+        }),
+      ).resolves.toEqual({
+        claimed: 1,
+        published: 0,
+        failed: 1,
+        permanentlyFailed: 0,
+      });
+
+      expect(updateManyMock.mock.calls[1]?.[0]).toEqual({
+        where: {
+          id: OUTBOX_ROW.id,
+          attempts: 11,
+          publishedAt: null,
+          failedAt: null,
+        },
+        data: {
+          nextAttemptAt: expect.any(Date),
+          lastError: errorFields.message,
+        },
+      });
+    },
+  );
+
+  it("keeps retrying when email cancellation fails alongside a permanent auth rejection", async () => {
+    const authError = Object.assign(
+      new Error("Unauthorized to publish to channel"),
+      { code: 40160, statusCode: 401 },
+    );
+    findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 5 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 6 });
+    publishMock.mockRejectedValue(authError);
+    cancelNotificationEmailsMock.mockRejectedValue(
+      new Error("provider unavailable"),
+    );
+    const { calendarInvalidationOutboxService } = await import(
+      "./calendar-invalidation-outbox.service"
+    );
+
+    await expect(
+      calendarInvalidationOutboxService.syncInvalidations({
+        shouldContinue: () => true,
+      }),
+    ).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 1,
+      permanentlyFailed: 0,
+    });
+
+    expect(updateManyMock.mock.calls[1]?.[0]).toEqual({
+      where: {
+        id: OUTBOX_ROW.id,
+        attempts: 6,
+        publishedAt: null,
+        failedAt: null,
+      },
+      data: {
+        nextAttemptAt: expect.any(Date),
+        lastError: "provider unavailable",
+      },
+    });
   });
 
   it("stops before claiming when the execution budget is exhausted", async () => {
@@ -528,7 +859,12 @@ describe("calendarInvalidationOutboxService", () => {
       calendarInvalidationOutboxService.syncInvalidations({
         shouldContinue: () => false,
       }),
-    ).resolves.toEqual({ claimed: 0, published: 0, failed: 0 });
+    ).resolves.toEqual({
+      claimed: 0,
+      published: 0,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
     expect(updateManyMock).not.toHaveBeenCalled();
     expect(publishMock).not.toHaveBeenCalled();
   });

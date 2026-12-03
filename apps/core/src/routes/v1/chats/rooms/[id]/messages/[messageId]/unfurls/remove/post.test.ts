@@ -9,6 +9,8 @@ import {
 
 import mountRemoveChatRoomMessageUnfurl from "./post";
 
+const chatRoomMessageGroupByMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -39,7 +41,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     $transaction: prismaTransactionMock,
   },
 }));
@@ -52,7 +54,7 @@ vi.mock("@/helpers/chat-room-message-metadata-patch", () => ({
 }));
 
 const { deleteSnapshotsMock } = vi.hoisted(() => ({
-  deleteSnapshotsMock: vi.fn().mockResolvedValue(undefined),
+  deleteSnapshotsMock: vi.fn(),
 }));
 
 vi.mock("@/lib/chat-unfurl-snapshot", () => ({
@@ -66,7 +68,7 @@ vi.mock("@vercel/functions", () => ({
 }));
 
 const { publishChatRoomMessageRealtimeMock } = vi.hoisted(() => ({
-  publishChatRoomMessageRealtimeMock: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeMock: vi.fn(),
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
@@ -92,7 +94,7 @@ const tx = {
     findUnique: memberFindUniqueMock,
   },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
   },
 };
@@ -181,6 +183,13 @@ async function removeUnfurl(url: string, auth = userAuthContext) {
     body: JSON.stringify({ url }),
   });
 }
+
+beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  deleteSnapshotsMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+});
 
 describe("POST /chats/rooms/:id/messages/:messageId/unfurls/remove", () => {
   beforeEach(() => {
