@@ -3,9 +3,12 @@ import {
   CreditBucketReferenceType,
   EnterpriseContractStatus,
 } from "@sokosumi/database";
-import { resolveOrganizationBillingPlan } from "@sokosumi/database/helpers";
 import {
-  creditBucketRepository,
+  buildOrganizationCreditBucketScopeContext,
+  resolveOrganizationBillingPlan,
+} from "@sokosumi/database/helpers";
+import {
+  memberRepository,
   subscriptionRepository,
 } from "@sokosumi/database/repositories";
 import { convertCentsToCredits } from "@sokosumi/utils";
@@ -33,6 +36,46 @@ const enabled =
 const CREDIT = 10n ** 10n;
 const TIMEOUT = 60_000;
 
+type ReferenceBucketRow = {
+  id: string;
+  totalCents: bigint;
+  remainingCents: bigint;
+  expiresAt: Date | null;
+  createdAt: Date;
+  projectId: string | null;
+  projectName: string | null;
+  referenceType: CreditBucketReferenceType | null;
+  userId: string | null;
+};
+
+function compareSpendOrder(
+  a: ReferenceBucketRow,
+  b: ReferenceBucketRow,
+  projectId: string | null | undefined,
+): number {
+  if (projectId) {
+    const aNull = a.projectId === null ? 1 : 0;
+    const bNull = b.projectId === null ? 1 : 0;
+    if (aNull !== bNull) return aNull - bNull;
+  }
+  const aExp = a.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  const bExp = b.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  if (aExp !== bExp) return aExp - bExp;
+  if (a.totalCents !== b.totalCents) {
+    return a.totalCents < b.totalCents ? -1 : 1;
+  }
+  const createdDiff = a.createdAt.getTime() - b.createdAt.getTime();
+  if (createdDiff !== 0) return createdDiff;
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Independent ground-truth oracle for `buildCreditsPayload`: uses live
+ * `getCredits` (spend-authorization SQL) for spendable balance,
+ * `getCurrentSubscriptionCredits` for current-period usage, and plain Prisma
+ * reads for bucket lists so it shares no SQL with
+ * `readWalletBucketsForCreditsView`.
+ */
 async function referenceCreditsPayload(params: {
   userId: string | null;
   organizationId: string | null;
@@ -40,6 +83,7 @@ async function referenceCreditsPayload(params: {
   projectId?: string | null;
 }): Promise<CreditsApiPayload> {
   const scope = createNetworkScope("mainnet");
+  const now = new Date();
   const projectScope = { projectId: params.projectId };
   const totalCredits = await getCredits(
     scope,
@@ -62,37 +106,125 @@ async function referenceCreditsPayload(params: {
     userId: params.userId,
     organizationId: params.organizationId,
     scope,
+    now,
   });
   const subscription = mapSubscription(
     latestSubscription
       ? { ...latestSubscription, credits: subscriptionCredits }
       : null,
   );
-  const bucketRows =
-    await creditBucketRepository.listAvailableBucketsWithBalances(
-      scope.network,
-      params.userId,
+
+  const rawBuckets = await scope.networkDb.creditBucket.findMany({
+    where: params.organizationId
+      ? { organizationId: params.organizationId }
+      : { userId: params.userId, organizationId: null },
+    include: { consumptions: { select: { amount: true } } },
+  });
+  const projectIds = [
+    ...new Set(
+      rawBuckets
+        .map((b) => b.projectId)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const projects =
+    projectIds.length > 0
+      ? await scope.sharedDb.project.findMany({
+          where: { id: { in: projectIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+
+  const activePositiveBuckets: ReferenceBucketRow[] = rawBuckets
+    .filter(
+      (b) =>
+        (b.expiresAt === null || b.expiresAt > now) &&
+        (b.activatesAt === null || b.activatesAt <= now),
+    )
+    .map((b) => {
+      const used = b.consumptions.reduce((sum, c) => sum + c.amount, 0n);
+      return {
+        id: b.id,
+        totalCents: b.amount,
+        remainingCents: b.amount - used,
+        expiresAt: b.expiresAt,
+        createdAt: b.createdAt,
+        projectId: b.projectId,
+        projectName: b.projectId
+          ? (projectNameById.get(b.projectId) ?? null)
+          : null,
+        referenceType: b.referenceType,
+        userId: b.userId,
+      };
+    })
+    .filter((b) => b.remainingCents > 0n);
+
+  const isNonSubNonEnterprise = (
+    refType: CreditBucketReferenceType | null,
+  ): boolean =>
+    refType !== CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD &&
+    refType !== CreditBucketReferenceType.ENTERPRISE_PERIOD &&
+    refType !== CreditBucketReferenceType.ENTERPRISE_TOP_UP;
+
+  const isEnterprise = (refType: CreditBucketReferenceType | null): boolean =>
+    refType === CreditBucketReferenceType.ENTERPRISE_PERIOD ||
+    refType === CreditBucketReferenceType.ENTERPRISE_TOP_UP;
+
+  let poolAccess: "personal" | "none" | "shared" | "enterprise" = "personal";
+  let billingPlan: Awaited<
+    ReturnType<typeof resolveOrganizationBillingPlan>
+  > | null = null;
+  if (params.organizationId) {
+    billingPlan = await resolveOrganizationBillingPlan(
       params.organizationId,
       scope.sharedDb,
-      projectScope,
+      now,
     );
+    const member =
+      params.userId === null
+        ? null
+        : await memberRepository.getMemberByUserIdAndOrganizationId(
+            params.userId,
+            params.organizationId,
+            scope.sharedDb,
+          );
+    const scopeCtx = buildOrganizationCreditBucketScopeContext({
+      userId: params.userId,
+      organizationId: params.organizationId,
+      billingPlan,
+      member,
+    });
+    poolAccess = scopeCtx.poolAccess;
+  }
+
+  const bucketRows = activePositiveBuckets
+    .filter((b) => {
+      if (!isNonSubNonEnterprise(b.referenceType)) return false;
+      if (poolAccess === "personal") return true;
+      if (poolAccess === "none") return false;
+      return params.projectId
+        ? b.projectId === null || b.projectId === params.projectId
+        : b.projectId === null;
+    })
+    .sort((a, b) => compareSpendOrder(a, b, params.projectId));
+
   const projectBucketRows =
-    params.organizationId && !params.projectId
-      ? await creditBucketRepository.listProjectBucketsWithBalances(
-          scope.network,
-          params.userId,
-          params.organizationId,
-          scope.sharedDb,
-        )
+    params.organizationId && !params.projectId && poolAccess !== "none"
+      ? activePositiveBuckets
+          .filter(
+            (b) =>
+              b.projectId !== null && isNonSubNonEnterprise(b.referenceType),
+          )
+          .sort((a, b) => compareSpendOrder(a, b, undefined))
       : [];
-  const enterpriseBucketRows = params.organizationId
-    ? await creditBucketRepository.listEnterprisePoolBucketsWithBalances(
-        scope.network,
-        params.userId,
-        params.organizationId,
-        scope.sharedDb,
-      )
-    : [];
+
+  const enterpriseBucketRows =
+    params.organizationId && poolAccess === "enterprise"
+      ? activePositiveBuckets
+          .filter((b) => isEnterprise(b.referenceType))
+          .sort((a, b) => compareSpendOrder(a, b, undefined))
+      : [];
 
   const nonSubAggregates = bucketRows.reduce(
     (acc, row) => ({
@@ -147,30 +279,25 @@ async function referenceCreditsPayload(params: {
   );
 
   let enterpriseWallet: CreditsApiPayload["enterprise"] = null;
-  if (params.organizationId) {
-    const billingPlan = await resolveOrganizationBillingPlan(
+  if (params.organizationId && billingPlan?.mode === "enterprise_contract") {
+    const summary = await getEnterpriseContractBillingSummary(
+      scope,
+      billingPlan,
       params.organizationId,
       scope.sharedDb,
+      now,
     );
-    if (billingPlan.mode === "enterprise_contract") {
-      const summary = await getEnterpriseContractBillingSummary(
-        scope,
-        billingPlan,
-        params.organizationId,
-        scope.sharedDb,
-      );
-      enterpriseWallet = {
-        activatedAt: summary.activatedAt,
-        buckets: enterprise?.buckets ?? [],
-        credits: enterprise?.credits ?? { remaining: 0, total: 0, used: 0 },
-        currentPeriodEnd: summary.currentPeriodEnd,
-        endsAt: summary.endsAt,
-        isConsumable: summary.isConsumable,
-        monthlyCredits: summary.monthlyCredits,
-        nextActivationAt: summary.nextActivationAt,
-        purchasedSeats: summary.purchasedSeats,
-      };
-    }
+    enterpriseWallet = {
+      activatedAt: summary.activatedAt,
+      buckets: enterprise?.buckets ?? [],
+      credits: enterprise?.credits ?? { remaining: 0, total: 0, used: 0 },
+      currentPeriodEnd: summary.currentPeriodEnd,
+      endsAt: summary.endsAt,
+      isConsumable: summary.isConsumable,
+      monthlyCredits: summary.monthlyCredits,
+      nextActivationAt: summary.nextActivationAt,
+      purchasedSeats: summary.purchasedSeats,
+    };
   }
 
   return {
@@ -218,7 +345,7 @@ describe.runIf(enabled)(
   "Credits view and ledger total parity (PostgreSQL)",
   () => {
     it(
-      "matches legacy multi-query credit readers across personal, self-serve org, project, and enterprise wallets",
+      "matches independent credit readers across personal, self-serve org, seat-level sub, next-period sub, project, active enterprise, and post-term enterprise wallets",
       async () => {
         const scope = createNetworkScope("mainnet");
         const db = scope.networkDb;
@@ -227,6 +354,7 @@ describe.runIf(enabled)(
         const periodEnd = new Date(now.getTime() + 20 * 86_400_000);
         const nextPeriodStart = new Date(now.getTime() + 20 * 86_400_000);
         const nextPeriodEnd = new Date(now.getTime() + 50 * 86_400_000);
+        const postTermActivatedAt = new Date(now.getTime() - 400 * 86_400_000);
         const bucketCreated = new Date(now.getTime() - 5 * 86_400_000);
         const expirySoon = new Date(now.getTime() + 15 * 86_400_000);
 
@@ -238,10 +366,13 @@ describe.runIf(enabled)(
         const projectId = randomUUID();
         const enterpriseOrgId = randomUUID();
         const enterpriseWorkspaceId = randomUUID();
+        const postTermEnterpriseOrgId = randomUUID();
+        const postTermEnterpriseWorkspaceId = randomUUID();
         const contractId = randomUUID();
+        const postTermContractId = randomUUID();
         const subIds = [randomUUID(), randomUUID(), randomUUID()];
-        const txIds = Array.from({ length: 10 }, () => randomUUID());
-        const bucketIds = Array.from({ length: 8 }, () => randomUUID());
+        const txIds = Array.from({ length: 16 }, () => randomUUID());
+        const bucketIds = Array.from({ length: 14 }, () => randomUUID());
 
         try {
           await prisma.user.createMany({
@@ -275,12 +406,21 @@ describe.runIf(enabled)(
                 name: "Parity Enterprise",
                 slug: enterpriseOrgId,
               },
+              {
+                id: postTermEnterpriseOrgId,
+                name: "Parity PostTerm Enterprise",
+                slug: postTermEnterpriseOrgId,
+              },
             ],
           });
           await prisma.workspace.createMany({
             data: [
               { id: orgWorkspaceId, organizationId: orgId },
               { id: enterpriseWorkspaceId, organizationId: enterpriseOrgId },
+              {
+                id: postTermEnterpriseWorkspaceId,
+                organizationId: postTermEnterpriseOrgId,
+              },
             ],
           });
           await prisma.project.create({
@@ -311,6 +451,14 @@ describe.runIf(enabled)(
               {
                 id: randomUUID(),
                 organizationId: enterpriseOrgId,
+                userId,
+                role: "owner",
+                seatAssignedAt: periodStart,
+                createdAt: periodStart,
+              },
+              {
+                id: randomUUID(),
+                organizationId: postTermEnterpriseOrgId,
                 userId,
                 role: "owner",
                 seatAssignedAt: periodStart,
@@ -379,6 +527,17 @@ describe.runIf(enabled)(
               },
             },
           });
+          await prisma.enterpriseContract.create({
+            data: {
+              id: postTermContractId,
+              organizationId: postTermEnterpriseOrgId,
+              status: EnterpriseContractStatus.active,
+              activatedAt: postTermActivatedAt,
+              centsPerMonth: 300n * CREDIT,
+              periodCount: 12,
+              seats: 3,
+            },
+          });
 
           await db.transaction.createMany({
             data: [
@@ -440,6 +599,46 @@ describe.runIf(enabled)(
                 id: txIds[9],
                 organizationId: enterpriseOrgId,
                 amount: -35n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              // Next-period personal subscription grants (active + future-activated).
+              {
+                id: txIds[10],
+                userId,
+                amount: 13n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              {
+                id: txIds[11],
+                userId,
+                amount: 17n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              // Enterprise top-up bucket on self-serve org (shared access must exclude it).
+              {
+                id: txIds[12],
+                organizationId: orgId,
+                amount: 22n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              // Org next-period subscription bucket (spendable, not current-period subscription credits).
+              {
+                id: txIds[13],
+                organizationId: orgId,
+                amount: 11n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              // Post-term enterprise org: unexpired enterprise bucket + extra top-up under shared access.
+              {
+                id: txIds[14],
+                organizationId: postTermEnterpriseOrgId,
+                amount: 50n * CREDIT,
+                createdAt: bucketCreated,
+              },
+              {
+                id: txIds[15],
+                organizationId: postTermEnterpriseOrgId,
+                amount: 18n * CREDIT,
                 createdAt: bucketCreated,
               },
             ],
@@ -522,6 +721,72 @@ describe.runIf(enabled)(
                 createdAt: bucketCreated,
                 expiresAt: null,
               },
+              // Next-period personal subscription bucket already active: counts in spendable/buffer, not current subscription.credits.
+              {
+                id: bucketIds[8],
+                userId,
+                sourceTransactionId: txIds[10],
+                amount: 13n * CREDIT,
+                referenceType:
+                  CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+                createdAt: bucketCreated,
+                activatesAt: null,
+                expiresAt: nextPeriodEnd,
+              },
+              // Next-period personal subscription bucket not yet activated: excluded from spendable and subscription.credits.
+              {
+                id: bucketIds[9],
+                userId,
+                sourceTransactionId: txIds[11],
+                amount: 17n * CREDIT,
+                referenceType:
+                  CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+                createdAt: bucketCreated,
+                activatesAt: nextPeriodStart,
+                expiresAt: nextPeriodEnd,
+              },
+              // Enterprise bucket on self-serve org (shared access): excluded from spendable and extra.enterprise.
+              // (Note: credit_bucket_owner_xor_check forbids rows with both organizationId and userId in Postgres;
+              // defensive seat-level userId !== null filtering on org rows is pinned in subscription.test.ts.)
+              {
+                id: bucketIds[10],
+                organizationId: orgId,
+                sourceTransactionId: txIds[12],
+                amount: 22n * CREDIT,
+                referenceType: CreditBucketReferenceType.ENTERPRISE_TOP_UP,
+                createdAt: bucketCreated,
+                expiresAt: expirySoon,
+              },
+              // Org next-period subscription bucket: spendable in org pool, excluded from current subscription.credits.
+              {
+                id: bucketIds[11],
+                organizationId: orgId,
+                sourceTransactionId: txIds[13],
+                amount: 11n * CREDIT,
+                referenceType:
+                  CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+                createdAt: bucketCreated,
+                expiresAt: nextPeriodEnd,
+              },
+              // Post-term enterprise org buckets: enterprise bucket excluded under shared access, top-up remains spendable.
+              {
+                id: bucketIds[12],
+                organizationId: postTermEnterpriseOrgId,
+                sourceTransactionId: txIds[14],
+                amount: 50n * CREDIT,
+                referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+                createdAt: bucketCreated,
+                expiresAt: periodEnd,
+              },
+              {
+                id: bucketIds[13],
+                organizationId: postTermEnterpriseOrgId,
+                sourceTransactionId: txIds[15],
+                amount: 18n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                createdAt: bucketCreated,
+                expiresAt: null,
+              },
             ],
           });
 
@@ -572,15 +837,49 @@ describe.runIf(enabled)(
               organizationId: enterpriseOrgId,
               referenceId: enterpriseOrgId,
             },
+            {
+              userId,
+              organizationId: postTermEnterpriseOrgId,
+              referenceId: postTermEnterpriseOrgId,
+            },
           ];
 
+          const actualByIndex: CreditsApiPayload[] = [];
           for (const scenario of scenarios) {
             const [expected, actual] = await Promise.all([
               referenceCreditsPayload(scenario),
               buildCreditsPayload({ ...scenario, scope }),
             ]);
             expect(actual).toEqual(expected);
+            actualByIndex.push(actual);
           }
+
+          // Pin key money invariants explicitly:
+          // Personal: current sub remaining 6 + top-up 25 + active next-period sub 13 = 44 (future-activated 17 excluded; sub.credits stays 10/4/6).
+          expect(actualByIndex[0]?.spendable).toBe(44);
+          expect(actualByIndex[0]?.subscription?.credits).toEqual({
+            total: 10,
+            used: 4,
+            remaining: 6,
+          });
+          // Self-serve org (seated): current sub 40 + top-up 15 + next-period sub 11 = 66 (seat-level sub 12 and enterprise 22 excluded).
+          expect(actualByIndex[1]?.spendable).toBe(66);
+          expect(actualByIndex[1]?.subscription?.credits).toEqual({
+            total: 40,
+            used: 0,
+            remaining: 40,
+          });
+          expect(actualByIndex[1]?.extra.enterprise).toBeNull();
+          // Post-term enterprise org (shared access): only top-up 18 is spendable; enterprise 50 excluded.
+          expect(actualByIndex[6]?.spendable).toBe(18);
+          expect(actualByIndex[6]?.extra.enterprise).toBeNull();
+          expect(actualByIndex[6]?.enterprise?.isConsumable).toBe(false);
+          expect(actualByIndex[6]?.enterprise?.buckets).toEqual([]);
+          expect(actualByIndex[6]?.enterprise?.credits).toEqual({
+            total: 0,
+            used: 0,
+            remaining: 0,
+          });
         } finally {
           await db.creditConsumption.deleteMany({
             where: { bucketId: { in: bucketIds } },
@@ -590,14 +889,16 @@ describe.runIf(enabled)(
           });
           await db.transaction.deleteMany({ where: { id: { in: txIds } } });
           await prisma.enterpriseContract.deleteMany({
-            where: { id: contractId },
+            where: { id: { in: [contractId, postTermContractId] } },
           });
           await prisma.subscription.deleteMany({
             where: { id: { in: subIds } },
           });
           await prisma.project.deleteMany({ where: { id: projectId } });
           await prisma.organization.deleteMany({
-            where: { id: { in: [orgId, enterpriseOrgId] } },
+            where: {
+              id: { in: [orgId, enterpriseOrgId, postTermEnterpriseOrgId] },
+            },
           });
           await prisma.user.deleteMany({
             where: { id: { in: [userId, unseatedUserId] } },
@@ -608,7 +909,7 @@ describe.runIf(enabled)(
     );
 
     it(
-      "matches ledger page sums across unfiltered, taskId (with split refunds), projectId, kinds, and search filters",
+      "matches ledger page sums across unfiltered, taskId (job/claim/x402 refunds + split refunds), projectId (project-bucket spends + SEO chat UUID), kinds, and search filters",
       async () => {
         const scope = createNetworkScope("mainnet");
         const db = scope.networkDb;
@@ -623,15 +924,32 @@ describe.runIf(enabled)(
         const otherProjectId = randomUUID();
         const taskId = randomUUID();
         const taskEventId = randomUUID();
+        const claimTaskEventId = randomUUID();
+        const x402TaskEventId = randomUUID();
+        const claimId = randomUUID();
+        const x402Id = randomUUID();
+        const seoAuditId = randomUUID();
+        const seoTurnId = randomUUID();
         const agentId = randomUUID();
         const pricingId = randomUUID();
         const jobId = randomUUID();
+        const projectBucketId = randomUUID();
+        const projectBucketConsumptionId = randomUUID();
         const refundBaseRef = `refund-${randomUUID()}`;
+        const claimRefundBaseRef = `claim-refund-${randomUUID()}`;
         const txTopUp = randomUUID();
         const txTaskCharge = randomUUID();
         const txJobCharge = randomUUID();
         const txJobRefund = randomUUID();
         const txJobRefundSplit = randomUUID();
+        const txClaimCharge = randomUUID();
+        const txClaimRefund = randomUUID();
+        const txClaimRefundSplit = randomUUID();
+        const txX402Charge = randomUUID();
+        const txX402Refund = randomUUID();
+        const txProjectBucketTopUp = randomUUID();
+        const txProjectBucketSpend = randomUUID();
+        const txSeoChatSpend = randomUUID();
         const txUnattributed = randomUUID();
         const allTxIds = [
           txTopUp,
@@ -639,6 +957,14 @@ describe.runIf(enabled)(
           txJobCharge,
           txJobRefund,
           txJobRefundSplit,
+          txClaimCharge,
+          txClaimRefund,
+          txClaimRefundSplit,
+          txX402Charge,
+          txX402Refund,
+          txProjectBucketTopUp,
+          txProjectBucketSpend,
+          txSeoChatSpend,
           txUnattributed,
         ];
 
@@ -677,13 +1003,38 @@ describe.runIf(enabled)(
               name: "Parity needle task",
             },
           });
-          await prisma.taskEvent.create({
+          await prisma.taskEvent.createMany({
+            data: [
+              {
+                id: taskEventId,
+                taskId,
+                comment: "Parity charge comment",
+                network: "mainnet",
+                createdAt: t1,
+              },
+              {
+                id: claimTaskEventId,
+                taskId,
+                comment: "Parity claim charge",
+                network: "mainnet",
+                createdAt: t1,
+              },
+              {
+                id: x402TaskEventId,
+                taskId,
+                comment: "Parity x402 charge",
+                network: "mainnet",
+                createdAt: t1,
+              },
+            ],
+          });
+          await prisma.seoAudit.create({
             data: {
-              id: taskEventId,
-              taskId,
-              comment: "Parity charge comment",
-              network: "mainnet",
-              createdAt: t1,
+              id: seoAuditId,
+              workspaceId,
+              projectId: null,
+              name: "Parity SEO Audit",
+              createdById: userId,
             },
           });
           await db.agent.create({
@@ -740,6 +1091,71 @@ describe.runIf(enabled)(
                 updatedAt: t2,
               },
               {
+                id: txClaimCharge,
+                organizationId: orgId,
+                userId,
+                amount: -8n * CREDIT,
+                createdAt: t1,
+                updatedAt: t1,
+              },
+              {
+                id: txClaimRefund,
+                organizationId: orgId,
+                userId,
+                amount: 5n * CREDIT,
+                createdAt: t2,
+                updatedAt: t2,
+              },
+              {
+                id: txClaimRefundSplit,
+                organizationId: orgId,
+                userId,
+                amount: 1n * CREDIT,
+                createdAt: t2,
+                updatedAt: t2,
+              },
+              {
+                id: txX402Charge,
+                organizationId: orgId,
+                userId,
+                amount: -7n * CREDIT,
+                createdAt: t1,
+                updatedAt: t1,
+              },
+              {
+                id: txX402Refund,
+                organizationId: orgId,
+                userId,
+                amount: 3n * CREDIT,
+                createdAt: t2,
+                updatedAt: t2,
+              },
+              {
+                id: txProjectBucketTopUp,
+                organizationId: orgId,
+                amount: 20n * CREDIT,
+                createdAt: t0,
+                updatedAt: t0,
+              },
+              // Unattributed spend that draws from a Project-scoped bucket (attributed to projectId only via credit_consumption).
+              {
+                id: txProjectBucketSpend,
+                organizationId: orgId,
+                userId,
+                amount: -5n * CREDIT,
+                createdAt: t1,
+                updatedAt: t1,
+              },
+              // SEO chat spend whose usage.billing.projectId uses uppercase UUID.
+              {
+                id: txSeoChatSpend,
+                organizationId: orgId,
+                userId,
+                amount: -2n * CREDIT,
+                createdAt: t1,
+                updatedAt: t1,
+              },
+              {
                 id: txUnattributed,
                 organizationId: orgId,
                 userId,
@@ -749,12 +1165,24 @@ describe.runIf(enabled)(
               },
             ],
           });
-          await db.taskEventCharge.create({
-            data: {
-              taskEventId,
-              network: "mainnet",
-              transactionId: txTaskCharge,
-            },
+          await db.taskEventCharge.createMany({
+            data: [
+              {
+                taskEventId,
+                network: "mainnet",
+                transactionId: txTaskCharge,
+              },
+              {
+                taskEventId: claimTaskEventId,
+                network: "mainnet",
+                transactionId: txClaimCharge,
+              },
+              {
+                taskEventId: x402TaskEventId,
+                network: "mainnet",
+                transactionId: txX402Charge,
+              },
+            ],
           });
           await db.job.create({
             data: {
@@ -779,6 +1207,52 @@ describe.runIf(enabled)(
               refundedTransactionId: txJobRefund,
             },
           });
+          await db.taskPaymentClaim.create({
+            data: {
+              id: claimId,
+              network: "Mainnet",
+              blockchainIdentifier: claimId,
+              purchasePayload: { fixture: true },
+              taskEventId: claimTaskEventId,
+              transactionId: txClaimCharge,
+              refundTransactionId: txClaimRefund,
+              status: "REFUNDED",
+              nextAttemptAt: t1,
+            },
+          });
+          await db.taskX402Payment.create({
+            data: {
+              id: x402Id,
+              idempotencyKey: x402Id,
+              caip2Network: "eip155:8453",
+              asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              amount: "3000000",
+              payTo: "0x1111111111111111111111111111111111111111",
+              taskId,
+              agentId,
+              taskEventId: x402TaskEventId,
+              transactionId: txX402Charge,
+              refundTransactionId: txX402Refund,
+              status: "REFUNDED",
+              refundKind: "OPERATOR_GOODWILL",
+              signAttemptCount: 1,
+            },
+          });
+          await prisma.seoAuditChatTurn.create({
+            data: {
+              id: seoTurnId,
+              auditId: seoAuditId,
+              userId,
+              idempotencyKey: seoTurnId,
+              requestHash: "parity-seo-chat",
+              question: "Parity SEO question",
+              scopeSnapshot: {},
+              model: "test",
+              leaseExpiresAt: t2,
+              usage: { billing: { projectId: projectId.toUpperCase() } },
+              transactionId: txSeoChatSpend,
+            },
+          });
           await db.creditBucket.createMany({
             data: [
               {
@@ -797,7 +1271,40 @@ describe.runIf(enabled)(
                 referenceType: CreditBucketReferenceType.REFUND,
                 referenceId: `${refundBaseRef}#pool`,
               },
+              {
+                id: randomUUID(),
+                organizationId: orgId,
+                sourceTransactionId: txClaimRefund,
+                amount: 5n * CREDIT,
+                referenceType: CreditBucketReferenceType.REFUND,
+                referenceId: claimRefundBaseRef,
+              },
+              {
+                id: randomUUID(),
+                organizationId: orgId,
+                sourceTransactionId: txClaimRefundSplit,
+                amount: 1n * CREDIT,
+                referenceType: CreditBucketReferenceType.REFUND,
+                referenceId: `${claimRefundBaseRef}#pool`,
+              },
+              {
+                id: projectBucketId,
+                organizationId: orgId,
+                projectId,
+                sourceTransactionId: txProjectBucketTopUp,
+                amount: 20n * CREDIT,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              },
             ],
+          });
+          await db.creditConsumption.create({
+            data: {
+              id: projectBucketConsumptionId,
+              bucketId: projectBucketId,
+              transactionId: txProjectBucketSpend,
+              amount: 5n * CREDIT,
+              createdAt: t1,
+            },
           });
 
           const base: BuildTransactionHistoryParams = {
@@ -825,6 +1332,8 @@ describe.runIf(enabled)(
             { ...base, projectId: otherProjectId },
             { ...base, projectId: null },
             { ...base, projectId, kinds: ["topUp"] },
+            { ...base, projectId, kinds: ["unattributed"] },
+            { ...base, projectId, kinds: ["seoChat"] },
             { ...base, kinds: ["topUp"] },
             { ...base, kinds: ["task", "job"] },
             { ...base, kinds: ["unattributed"] },
@@ -840,17 +1349,37 @@ describe.runIf(enabled)(
             expect(actual).toEqual(expected);
           }
 
-          // Verify split refund is included in taskId total: -4 -6 +2 +1 = -7 => 7 credits, 4 rows.
+          // Task total: -4 (task) -6 (job) +2 (job refund) +1 (job split) -8 (claim) +5 (claim refund) +1 (claim split) -7 (x402) +3 (x402 refund) = -13 => 13 credits, 9 rows.
           expect(await sumTransactionHistory({ ...base, taskId })).toEqual({
-            credits: 7,
-            count: 4,
+            credits: 13,
+            count: 9,
+          });
+          // Project total: 13 (task rows) - 20 (project bucket top-up) + 5 (project bucket spend) + 2 (seo chat) = 0 credits, 12 rows.
+          expect(await sumTransactionHistory({ ...base, projectId })).toEqual({
+            credits: 0,
+            count: 12,
           });
         } finally {
+          await db.creditConsumption.deleteMany({
+            where: { id: projectBucketConsumptionId },
+          });
           await db.creditBucket.deleteMany({
             where: { sourceTransactionId: { in: allTxIds } },
           });
+          await prisma.seoAuditChatTurn.deleteMany({
+            where: { id: seoTurnId },
+          });
+          await prisma.seoAudit.deleteMany({ where: { id: seoAuditId } });
+          await db.taskPaymentClaim.deleteMany({ where: { id: claimId } });
+          await db.taskX402Payment.deleteMany({ where: { id: x402Id } });
           await db.job.deleteMany({ where: { id: jobId } });
-          await db.taskEventCharge.deleteMany({ where: { taskEventId } });
+          await db.taskEventCharge.deleteMany({
+            where: {
+              taskEventId: {
+                in: [taskEventId, claimTaskEventId, x402TaskEventId],
+              },
+            },
+          });
           await db.transaction.deleteMany({ where: { id: { in: allTxIds } } });
           await db.agent.deleteMany({ where: { id: agentId } });
           await db.agentPricing.deleteMany({ where: { id: pricingId } });

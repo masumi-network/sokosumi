@@ -243,22 +243,3 @@ export function creditBucketSpendOrderSql(
     ? Prisma.sql`ORDER BY ("projectId" IS NULL) ASC, ${order}`
     : Prisma.sql`ORDER BY ${order}`;
 }
-
-export function buildEnterprisePoolScopeSql(
-  context: CreditBucketScopeContext,
-): Prisma.Sql | null {
-  if (
-    context.workspace !== "organization" ||
-    context.poolAccess !== "enterprise"
-  ) {
-    return null;
-  }
-
-  return Prisma.sql`
-    cb."organizationId" = ${context.organizationId}
-    AND cb."referenceType" IN (
-      ${CreditBucketReferenceType.ENTERPRISE_PERIOD},
-      ${CreditBucketReferenceType.ENTERPRISE_TOP_UP}
-    )
-  `;
-}

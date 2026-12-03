@@ -6,7 +6,6 @@ import {
 import { creditBucketActivatesAtOrBeforeSql } from "../helpers/credit.js";
 import {
   buildCreditBucketScopeSql,
-  buildEnterprisePoolScopeSql,
   buildOrganizationPoolScopeSql,
   type CreditBucketProjectOption,
   type CreditBucketScopeContext,
@@ -37,16 +36,6 @@ export class InsufficientBalanceError extends Error {
   }
 }
 
-/** Per-bucket amounts in cents from listAvailableBucketsWithBalances */
-interface CreditBucketBalanceRow {
-  totalCents: bigint;
-  remainingCents: bigint;
-  expiresAt: Date | null;
-  /** Set on Project credits (ADR 0067); null for the pool. */
-  projectId: string | null;
-  projectName: string | null;
-}
-
 /**
  * Every active unexpired bucket row a credits view needs (spendable pool,
  * extra/project/enterprise lists, and current subscription period usage), read
@@ -64,47 +53,6 @@ export interface CreditsViewBucketRow {
   projectName: string | null;
   referenceType: CreditBucketReferenceType | null;
   userId: string | null;
-}
-
-/** Unexpired, active non-subscription buckets with remaining > 0. */
-async function queryBucketBalances(
-  network: TableNetwork,
-  where: Prisma.Sql,
-  orderBy: Prisma.Sql,
-  now: Date,
-  tx: SharedDb,
-): Promise<CreditBucketBalanceRow[]> {
-  return await tx.$queryRaw<CreditBucketBalanceRow[]>`
-    WITH bucket_avail AS (
-      SELECT
-        cb.id,
-        cb.amount,
-        (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available,
-        cb."expiresAt",
-        cb."createdAt",
-        cb."projectId",
-        p.name AS "projectName"
-      FROM ${netTable(network, "credit_bucket")} cb
-      LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
-      LEFT JOIN ${sharedTable("project")} p ON p.id = cb."projectId"
-      WHERE ${where}
-        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-        AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_PERIOD}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_TOP_UP}
-      GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt", cb."projectId", p.name
-      HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
-    )
-    SELECT
-      amount AS "totalCents",
-      available AS "remainingCents",
-      "expiresAt",
-      "projectId",
-      "projectName"
-    FROM bucket_avail
-    ${orderBy}
-  `;
 }
 
 export const creditBucketRepository = {
@@ -154,68 +102,6 @@ export const creditBucketRepository = {
       now,
       tx,
       network,
-    );
-  },
-
-  /**
-   * Unexpired buckets with remaining > 0. Omits subscription-period buckets
-   * (`referenceType` subscription); those credits live on the subscription
-   * payload. Order: expiresAt ASC NULLS LAST, smallest original `amount`,
-   * then createdAt ASC, then id ASC; a Project's credits come first when
-   * given one. Amounts in cents.
-   */
-  async listAvailableBucketsWithBalances(
-    network: TableNetwork,
-    userId: string | null,
-    organizationId: string | null,
-    tx: SharedDb,
-    options: CreditBucketProjectOption = {},
-  ): Promise<CreditBucketBalanceRow[]> {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    return await queryBucketBalances(
-      network,
-      buildCreditBucketScopeSql(scopeContext, options),
-      creditBucketSpendOrderSql(options.projectId),
-      now,
-      tx,
-    );
-  },
-
-  /**
-   * Every Project's credits in the organization the member can see, as their
-   * own rows named by Project (ADR 0067). Organization balances leave them out.
-   */
-  async listProjectBucketsWithBalances(
-    network: TableNetwork,
-    userId: string | null,
-    organizationId: string,
-    tx: SharedDb,
-  ): Promise<CreditBucketBalanceRow[]> {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    if (
-      scopeContext.workspace !== "organization" ||
-      scopeContext.poolAccess === "none"
-    ) {
-      return [];
-    }
-    return await queryBucketBalances(
-      network,
-      Prisma.sql`cb."organizationId" = ${organizationId} AND cb."projectId" IS NOT NULL`,
-      creditBucketSpendOrderSql(undefined),
-      now,
-      tx,
     );
   },
 
@@ -376,60 +262,6 @@ export const creditBucketRepository = {
       FROM bucket_avail b
       LEFT JOIN ${sharedTable("project")} p ON p.id = b."projectId"
       ORDER BY b."expiresAt" ASC NULLS LAST, b.amount ASC, b."createdAt" ASC, b.id ASC
-    `;
-  },
-
-  async listEnterprisePoolBucketsWithBalances(
-    network: TableNetwork,
-    userId: string | null,
-    organizationId: string,
-    tx: SharedDb,
-  ): Promise<
-    Pick<
-      CreditBucketBalanceRow,
-      "totalCents" | "remainingCents" | "expiresAt"
-    >[]
-  > {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    const where = buildEnterprisePoolScopeSql(scopeContext);
-    if (!where) {
-      return [];
-    }
-
-    return await tx.$queryRaw<
-      Array<{
-        totalCents: bigint;
-        remainingCents: bigint;
-        expiresAt: Date | null;
-      }>
-    >`
-      WITH bucket_avail AS (
-        SELECT
-          cb.id,
-          cb.amount,
-          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available,
-          cb."expiresAt",
-          cb."createdAt"
-        FROM ${netTable(network, "credit_bucket")} cb
-        LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
-        WHERE ${where}
-          AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-          AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt"
-        HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
-      )
-      SELECT
-        amount AS "totalCents",
-        available AS "remainingCents",
-        "expiresAt"
-      FROM bucket_avail
-      ORDER BY "expiresAt" ASC NULLS LAST, amount ASC, "createdAt" ASC, id ASC
     `;
   },
 

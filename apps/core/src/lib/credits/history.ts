@@ -569,7 +569,7 @@ function buildProjectCandidateCtesSql(
               UNION
               SELECT sch."transactionId" AS "id"
               FROM ${sharedTable("seo_audit_chat_turn")} AS sch
-              WHERE LOWER(sch."usage" #>> '{billing,projectId}') = LOWER(${projectId})
+              WHERE (sch."usage" #>> '{billing,projectId}')::uuid = ${projectId}::uuid
                 AND sch."transactionId" IS NOT NULL
             `
           : PrismaRaw.empty

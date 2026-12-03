@@ -1104,4 +1104,74 @@ describe("buildCreditsPayload", () => {
       vi.useRealTimers();
     }
   });
+
+  it("excludes seat-level subscription buckets (non-null userId) from organization spendable and subscription credits", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-07-15T12:00:00.000Z"));
+
+      const periodStart = new Date("2026-07-01T00:00:00.000Z");
+      const periodEnd = new Date("2026-08-01T00:00:00.000Z");
+      const activeSub = createSubscriptionRecord({
+        plan: "pro",
+        periodStart,
+        periodEnd,
+      });
+      resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+        active: activeSub,
+        latest: activeSub,
+      });
+
+      const { tx } = createTransactionClient();
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "org_sub_bucket",
+          totalCents: convertCreditsToCents(40),
+          remainingCents: convertCreditsToCents(30),
+          lifetimeUsedCents: convertCreditsToCents(10),
+          periodUsedCents: convertCreditsToCents(10),
+          expiresAt: periodEnd,
+          createdAt: periodStart,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: null,
+        }),
+        createWalletBucketRow({
+          id: "seat_level_sub_bucket",
+          totalCents: convertCreditsToCents(12),
+          remainingCents: convertCreditsToCents(12),
+          lifetimeUsedCents: 0n,
+          periodUsedCents: 0n,
+          expiresAt: periodEnd,
+          createdAt: periodStart,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: "user_1",
+        }),
+        createWalletBucketRow({
+          id: "org_topup_bucket",
+          totalCents: convertCreditsToCents(15),
+          remainingCents: convertCreditsToCents(15),
+          expiresAt: null,
+          referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+          userId: null,
+        }),
+      ]);
+
+      const payload = await buildCreditsPayload({
+        userId: "user_1",
+        organizationId: "org_1",
+        referenceId: "org_1",
+        scope: billingScope(tx),
+      });
+
+      expect(payload.spendable).toBe(45);
+      expect(payload.subscription?.credits).toEqual({
+        total: 40,
+        used: 10,
+        remaining: 30,
+      });
+      expect(payload.credits.buffer).toBe(15);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
