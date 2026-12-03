@@ -4,15 +4,20 @@ import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
-import { createMailbox } from "./mailbox.ts";
 
-// A new user tags a contact in a Document: add a contact, start a New
-// document in Files, type @ and pick the contact from the menu, then open the
-// contact: "Mentioned in" lists the Document once Files has read the save,
-// and its link opens it. Each size signs up its own disposable mail.tm inbox.
-const BASE_URL = resolveBaseUrl(process.env);
+/**
+ * Tagging a contact in a Document, for a signed-in disposable user: add a
+ * contact, start a New document in Files, type @ and pick the contact, then
+ * open the contact: "Mentioned in" lists the Document once Files has read
+ * the save, and its link opens it. Signs up nobody: needs a Playwright
+ * storage state for an existing test user in E2E_STORAGE_STATE (create it
+ * per run, never commit it); without one the spec is skipped. Each run adds
+ * one contact and one Document per size, named by the run.
+ */
+const STORAGE_STATE = process.env.E2E_STORAGE_STATE?.trim();
+const BASE_URL = STORAGE_STATE ? resolveBaseUrl(process.env) : "";
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
-const NAME = "Mira Testperson";
+const RUN = Date.now().toString(36);
 
 const PROJECTS = [
   { name: "phone", width: 375, height: 812, isMobile: true },
@@ -28,52 +33,38 @@ async function shot(page: Page, size: string, step: string) {
 
 let browser: Browser;
 beforeAll(async () => {
+  if (!STORAGE_STATE) return;
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-afterAll(() => browser.close());
+afterAll(() => browser?.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
-  describe(size, () => {
-    test("a new user tags a contact in a Document", async () => {
+  describe(size, { skip: !STORAGE_STATE }, () => {
+    test("tags a contact in a Document and finds it on the contact", async () => {
+      const contact = `Mira E2e${RUN}${size}`;
       const context = await browser.newContext({
         viewport,
         isMobile,
         hasTouch: isMobile,
+        storageState: STORAGE_STATE,
       });
       const page = await context.newPage();
       page.setDefaultTimeout(30_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
 
-      const mailbox = await createMailbox();
-      await page.goto(`${BASE_URL}/signup`);
-      await page.getByLabel("Email").fill(mailbox.address);
-      await page.getByRole("button", { name: "Continue with email" }).click();
-      await page.getByLabel("First name").fill("E2E");
-      await page.getByLabel("Last name").fill("Tester");
-      await page
-        .getByLabel("Code from the email")
-        .fill(await mailbox.nextCode());
-      await page.getByRole("button", { name: "Register" }).click();
-      await page.getByRole("button", { name: "Continue" }).click();
-      await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
-
       await page.goto(`${BASE_URL}/contacts`);
-      await page.getByRole("button", { name: "Add someone" }).waitFor();
       await page
         .getByRole("button", { name: "Add contact" })
         .filter({ visible: true })
         .click();
       const add = page.getByRole("dialog", { name: "Add contact" });
-      await add.getByLabel("Name").fill(NAME);
+      await add.getByLabel("Name").fill(contact);
       await add.getByRole("button", { name: "Add contact" }).click();
-      const panel = page.getByRole("dialog", { name: NAME });
-      await panel
-        .getByText(/No Documents mention Mira Testperson yet/)
-        .waitFor();
+      const panel = page.getByRole("dialog", { name: contact });
+      await panel.getByText(`No Documents mention ${contact} yet`).waitFor();
       await page.keyboard.press("Escape");
 
       await page.goto(`${BASE_URL}/drive?view=workspace`);
@@ -89,17 +80,22 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         await page.getByRole("menuitem", { name: "New document" }).click();
       }
       await page.waitForURL(/\/documents\//);
-      const documentUrl = page.url();
+      const documentPath = new URL(page.url()).pathname;
 
       const editor = page.getByRole("textbox", {
         name: "Document",
         exact: true,
       });
       await editor.click();
-      await page.keyboard.type("Met @Mira");
-      const option = page.getByRole("option", { name: /Mira Testperson/ });
+      await page.keyboard.type(`Met @${contact}`);
+      const option = page.getByRole("option", { name: new RegExp(contact) });
       await option.waitFor();
       assert.match((await option.textContent()) ?? "", /Contact/);
+      // The text box points at the active option for screen readers.
+      assert.equal(
+        await editor.getAttribute("aria-activedescendant"),
+        await option.getAttribute("id"),
+      );
       await shot(page, size, "1-menu");
       await page.keyboard.press("Enter");
       await page.keyboard.type("today.");
@@ -108,27 +104,24 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
 
       // Files reads the save in the background: within a minute in production,
       // where a cron sweeps the index; a preview has no cron, so allow longer.
+      const link = page.locator(`a[href="${documentPath}"]`);
       await page.goto(`${BASE_URL}/contacts`);
-      let link = page.getByRole("link", { name: /Untitled\.md/ });
       for (let attempt = 0; attempt < 30; attempt++) {
-        await page.getByRole("button", { name: NAME }).first().click();
+        await page.getByRole("button", { name: contact }).first().click();
         await page
-          .getByRole("dialog", { name: NAME })
+          .getByRole("dialog", { name: contact })
           .getByRole("heading", { name: "Mentioned in" })
           .waitFor();
         await page.waitForTimeout(1_000);
         if ((await link.count()) > 0) break;
         await page.waitForTimeout(10_000);
-        await page.reload();
+        await page.goto(`${BASE_URL}/contacts`);
       }
-      link = page.getByRole("link", { name: /Untitled\.md/ });
       await link.waitFor();
       await shot(page, size, "3-mentioned-in");
       await link.click();
-      await page.waitForURL(documentUrl);
-      await page
-        .getByRole("textbox", { name: "Document", exact: true })
-        .waitFor();
+      await page.waitForURL(`${BASE_URL}${documentPath}`);
+      await editor.waitFor();
 
       const overflow = await page.evaluate(
         () =>

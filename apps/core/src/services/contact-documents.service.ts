@@ -1,13 +1,18 @@
 import { FileSourceKind } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { buildAuthorizedResourceSql } from "@/lib/files/evidence-scope";
+import { joinExtractedChunks } from "@/lib/files/extraction";
 
 /** At most this many Documents are listed, newest edit first. */
 export const CONTACT_DOCUMENTS_LIMIT = 50;
+
+/** Files whose text holds the contact's href, read to find real mentions. */
+const CANDIDATE_LIMIT = 200;
 
 /** File names the Document editor opens (`apps/web/src/lib/documents/is-document.ts`). */
 const DOCUMENT_NAME_PATTERN = "\\.(md|markdown|txt)$";
@@ -18,13 +23,29 @@ export function contactMentionHref(contactId: string): string {
 }
 
 /**
- * A whole @ mention of one contact, `[@Name](/contacts?contact=<id>)`, as a
- * PostgreSQL regular expression. The name may hold escaped brackets
- * (`contactMention` in the web editor escapes them). A bare URL in prose or
- * a different link text is not a mention.
+ * Whether Markdown holds an @ mention of the contact: a link to its href
+ * whose text starts with `@`. Parsed, not pattern-matched, so a mention
+ * inside a code span or a fenced block, a bare URL, or a link without `@`
+ * does not count.
  */
-export function contactMentionPattern(contactId: string): string {
-  return `\\[@(?:[^\\]\\\\\n]|\\\\.)*\\]\\(/contacts\\?contact=${contactId}\\)`;
+export function mentionsContact(markdown: string, contactId: string): boolean {
+  const href = contactMentionHref(contactId);
+  const walk = (node: MarkdownNode): boolean => {
+    if (node.type === "link" && node.url === href) {
+      const first = node.children?.[0];
+      if (first?.type === "text" && first.value?.startsWith("@")) return true;
+    }
+    return node.children?.some(walk) ?? false;
+  };
+  return walk(fromMarkdown(markdown));
+}
+
+/** The parts of an mdast node `mentionsContact` reads. */
+interface MarkdownNode {
+  type: string;
+  url?: string;
+  value?: string;
+  children?: MarkdownNode[];
 }
 
 export interface ContactDocument {
@@ -34,13 +55,14 @@ export interface ContactDocument {
 }
 
 /**
- * Markdown and text files in Files that link to one contact.
+ * Markdown and text files in Files that @ mention one contact.
  *
- * Matches whole mention links (`contactMentionPattern`) in the indexed text
- * of each file's current version, so it follows saves once the indexer has
- * read them. `strpos` narrows the chunks first; chunks overlap by 240
- * characters, more than a mention's length, so one is never split.
- * Only files the actor may open are read (`buildAuthorizedResourceSql`).
+ * The indexed text of each file's current version narrows the files: the
+ * href is shorter than the 240-character chunk overlap, so it always sits
+ * whole in one chunk. Those files' chunks are then joined back into their
+ * text and parsed (`mentionsContact`), so a long name that spans two chunks
+ * still counts and code does not. It follows saves once the indexer has read
+ * them. Only files the actor may open are read (`buildAuthorizedResourceSql`).
  */
 export async function listContactDocuments(input: {
   workspaceId: string;
@@ -57,23 +79,40 @@ export async function listContactDocuments(input: {
     workspaceId: input.workspaceId,
     actor: input.actor,
   });
-  const needle = contactMentionHref(contact.id);
-  return prisma.$queryRaw<ContactDocument[]>(PrismaRaw.sql`
-    SELECT fr.id, fr."displayName" AS name, fr."updatedAt" AS "updatedAt"
+  const candidates = await prisma.$queryRaw<
+    (ContactDocument & { versionId: string })[]
+  >(PrismaRaw.sql`
+    SELECT fr.id, fr."displayName" AS name, fr."updatedAt" AS "updatedAt",
+      fv.id AS "versionId"
     FROM ${sharedTable("file_resource")} fr
+    JOIN ${sharedTable("file_version")} fv
+      ON fv."resourceId" = fr.id AND fv.revision = fr."contentRevision"
     WHERE ${authorized}
       AND fr."sourceKind" = ${FileSourceKind.DRIVE_UPLOAD}::${sharedType("FileSourceKind")}
       AND fr."displayName" ~* ${DOCUMENT_NAME_PATTERN}
       AND EXISTS (
-        SELECT 1
-        FROM ${sharedTable("file_version")} fv
-        JOIN ${sharedTable("file_chunk")} fc ON fc."versionId" = fv.id
-        WHERE fv."resourceId" = fr.id
-          AND fv.revision = fr."contentRevision"
-          AND strpos(fc.text, ${needle}) > 0
-          AND fc.text ~ ${contactMentionPattern(contact.id)}
+        SELECT 1 FROM ${sharedTable("file_chunk")} fc
+        WHERE fc."versionId" = fv.id
+          AND strpos(fc.text, ${contactMentionHref(contact.id)}) > 0
       )
     ORDER BY fr."updatedAt" DESC, fr.id DESC
-    LIMIT ${CONTACT_DOCUMENTS_LIMIT}
+    LIMIT ${CANDIDATE_LIMIT}
   `);
+  if (candidates.length === 0) return [];
+
+  const chunks = await prisma.fileChunk.findMany({
+    where: { versionId: { in: candidates.map((row) => row.versionId) } },
+    orderBy: [{ versionId: "asc" }, { ordinal: "asc" }],
+    select: { versionId: true, text: true },
+  });
+  const byVersion = Map.groupBy(chunks, (chunk) => chunk.versionId);
+  return candidates
+    .filter((row) =>
+      mentionsContact(
+        joinExtractedChunks(byVersion.get(row.versionId) ?? []),
+        contact.id,
+      ),
+    )
+    .slice(0, CONTACT_DOCUMENTS_LIMIT)
+    .map(({ id, name, updatedAt }) => ({ id, name, updatedAt }));
 }

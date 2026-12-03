@@ -1,4 +1,5 @@
 import type { Contact } from "@sokosumi/core-client";
+import { escapeMarkdownLinkLabel } from "@sokosumi/utils";
 
 /** Text before the caret that opens the menu: `@` at a word start, then up to two words. */
 const MENTION_TRIGGER = /(?:^|\s)@([\p{L}\p{N}.'-]*(?: [\p{L}\p{N}.'-]*)?)$/u;
@@ -15,8 +16,7 @@ export function mentionQuery(
 
 /** The Markdown an @ mention inserts: a link Contacts opens and its panel finds. */
 export function contactMention(contact: Pick<Contact, "id" | "name">): string {
-  const name = contact.name.replace(/[[\]\\]/g, "\\$&");
-  return `[@${name}](/contacts?contact=${contact.id}) `;
+  return `[@${escapeMarkdownLinkLabel(contact.name)}](/contacts?contact=${contact.id}) `;
 }
 
 /** The menu's fixed position under the caret, or above it near the window's bottom. */

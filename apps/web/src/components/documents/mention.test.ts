@@ -23,9 +23,12 @@ describe("contactMention", () => {
     );
   });
 
-  it("escapes brackets so the name cannot end the link early", () => {
+  it("escapes the name so it cannot end the link early or turn bold", () => {
     expect(contactMention({ id: "c-2", name: "Ada [CEO]" })).toBe(
       "[@Ada \\[CEO\\]](/contacts?contact=c-2) ",
+    );
+    expect(contactMention({ id: "c-3", name: "*Ada*" })).toBe(
+      "[@\\*Ada\\*](/contacts?contact=c-3) ",
     );
   });
 });

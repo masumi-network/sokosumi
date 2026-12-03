@@ -81,6 +81,17 @@ async function seedFile(input: {
   return resource.id;
 }
 
+/** Text where no single chunk holds the whole mention, so only the joined text does. */
+function splitAcrossChunks(mention: string): string {
+  for (let words = 250; words < 500; words++) {
+    const text = `${"word ".repeat(words)}${mention} end.`;
+    const chunks = chunkExtractedText(text).map((chunk) => chunk.text);
+    if (chunks.length > 1 && !chunks.some((chunk) => chunk.includes(mention)))
+      return text;
+  }
+  throw new Error("no padding splits the mention");
+}
+
 describe.skipIf(!enabled)("Documents that mention a contact", () => {
   beforeAll(async () => {
     const [owner, outsider] = await Promise.all(
@@ -148,6 +159,11 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
       displayName: "Pasted link.md",
       text: `See ${contactMentionHref(contactId)} and [Ada](${contactMentionHref(contactId)}).`,
     });
+    // Code is not a mention, however it is written.
+    await seedFile({
+      displayName: "Code.md",
+      text: `Write \`${mention}\` to tag.\n\n\`\`\`\n${mention}\n\`\`\``,
+    });
     await seedFile({ displayName: "Spreadsheet.csv", text: mention });
     await seedFile({
       displayName: "Old version.md",
@@ -159,14 +175,25 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
       text: mention,
       ownerUserId: outsiderId,
     });
+    // A 300-character name: the mention runs across a chunk boundary.
+    const long = await seedFile({
+      displayName: "Long name.md",
+      text: splitAcrossChunks(
+        `[@${"Ada ".repeat(75).trim()}](${contactMentionHref(contactId)})`,
+      ),
+    });
 
     const documents = await listContactDocuments({
       workspaceId,
       actor: actorFor(ownerId),
       contactId,
     });
-    expect(documents.map((document) => document.id)).toEqual([board, notes]);
-    expect(documents[1]?.name).toBe("Investor notes.md");
+    expect(documents.map((document) => document.id)).toEqual([
+      long,
+      board,
+      notes,
+    ]);
+    expect(documents[2]?.name).toBe("Investor notes.md");
   });
 
   it("answers 404 for a contact outside the workspace", async () => {
