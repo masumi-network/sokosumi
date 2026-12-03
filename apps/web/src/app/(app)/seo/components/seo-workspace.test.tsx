@@ -1000,6 +1000,57 @@ describe("SEO workspace integration", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps a viewer's rows in the verdict card, under the headline that counts them", async () => {
+    const workspace = seoTestCheckedAudit();
+    workspace.availableActions = {
+      ...workspace.availableActions,
+      canEdit: false,
+      canRequestAnalysis: false,
+    };
+    const observationId = workspace.observations[0].id;
+    const pageUrl = workspace.pages[0].url;
+    workspace.findings.push({
+      id: "one",
+      observationId,
+      pageUrl,
+      device: "mobile",
+      rowId: "R-one",
+      title: "Check one",
+      severity: "major",
+      evidence: ["found"],
+      sourceRef: "html:head",
+      observedAt: new Date("2026-01-03T12:00:00Z"),
+    });
+    workspace.actions.push({
+      id: "fix-one",
+      observationId,
+      pageUrl,
+      findingIds: ["one"],
+      title: "Fix one",
+      why: "Why",
+      effort: "low",
+      expectedEffect: "Effect",
+      edit: null,
+      taskId: null,
+      status: "recommended",
+      kind: "fix",
+      evidence: [],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace);
+    const verdict = await screen.findByTestId("seo-agent-verdict");
+    expect(verdict).toHaveTextContent("1 thing to fix");
+    // A viewer has no lead step; the row stayed under the chart, far from the headline that counted it.
+    const card = verdict.parentElement;
+    if (!card) throw new Error("Missing verdict card");
+    expect(
+      within(card).getByRole("button", { name: /^Fix one/ }),
+    ).toBeVisible();
+  });
+
   it.each([
     ["recommended", "1 thing to fix: 1 high impact. 2 suggestions to review"],
     // The fix has a Task, so no row fixes the issue: the headline says what the check found.
