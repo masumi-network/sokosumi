@@ -1531,11 +1531,6 @@
       "backTo": "Zurück zu {client}"
     },
     "XEmailSignUp": {
-      "sendingCode": "Dein Code wird gesendet…",
-      "linkTitle": "Anmelden und X verbinden",
-      "linkDescription": "Gib den Code aus deiner E-Mail ein, um dich bei deinem bestehenden Konto anzumelden und X zu verbinden.",
-      "linkReason": "Für diese E-Mail-Adresse gibt es schon ein Sokosumi-Konto. Mit dem Code, den wir dir geschickt haben, bestätigst du, dass es dir gehört.",
-      "linkExpired": "Diese Anfrage ist abgelaufen. Starte die Anmeldung mit X erneut, um einen neuen Code zu erhalten.",
       "title": "Bestätige deine E-Mail-Adresse, um mit X fortzufahren",
       "description": "Gib eine E-Mail-Adresse für dein Sokosumi-Konto ein. Wir senden dir einen Bestätigungscode.",
       "verify": "E-Mail-Adresse bestätigen",

@@ -83,25 +83,6 @@ describe("email renderers", () => {
   });
 
   it.each([
-    ["en", "to sign in and connect your X account"],
-    ["de", "um dich anzumelden und dein X-Konto zu verbinden"],
-    ["es", "para iniciar sesión y conectar tu cuenta de X"],
-  ] as const)(
-    "explains what an X link code authorizes in %s",
-    async (locale, message) => {
-      const rendered = await renderEmailCodeEmail({
-        locale,
-        connectsX: true,
-        code: "042917",
-        expiresInMinutes: 10,
-      });
-      expect(rendered.html).toContain(message);
-      expect(rendered.subject).toContain("X");
-      expect(rendered.subject).toContain("042917");
-    },
-  );
-
-  it.each([
     ["en", "Your CMO.XYZ code: 042917", "Enter this code in CMO.XYZ"],
     ["de", "Dein CMO.XYZ-Code: 042917", "Gib diesen Code in CMO.XYZ ein"],
     ["es", "Tu código de CMO.XYZ: 042917", "Introduce este código en CMO.XYZ"],

@@ -131,7 +131,7 @@ describe("social provider options", () => {
   it("links accounts of the trusted providers, leaving requireLocalEmailVerified at its default", () => {
     expect(accountOptions.accountLinking).toEqual({
       enabled: true,
-      trustedProviders: ["google", "microsoft"],
+      trustedProviders: ["google", "microsoft", "twitter"],
     });
   });
 

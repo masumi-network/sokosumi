@@ -2,7 +2,6 @@ import { inspect } from "node:util";
 
 import { MemberRole } from "@sokosumi/database";
 import { ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE } from "@sokosumi/database/helpers";
-import { emailOTP } from "better-auth/plugins/email-otp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CMO_MCP_API_KEY_CONFIG_ID } from "@/lib/cmo-mcp/token-prefix";
 import { expectCoreLog } from "@/test/core-log";
@@ -429,7 +428,16 @@ describe("core auth config", () => {
     getWebAppBaseUrlMock.mockReturnValue("https://preprod.sokosumi.com");
     jwtPluginMock.mockReturnValue("jwt-plugin");
     lastLoginMethodPluginMock.mockReturnValue("last-login-method-plugin");
-    emailOTPPluginMock.mockImplementation(emailOTP);
+    emailOTPPluginMock.mockReturnValue({
+      id: "email-otp",
+      endpoints: {
+        signInEmailOTP: {
+          path: "/sign-in/email-otp",
+          options: { method: "POST" },
+        },
+      },
+      hooks: { after: [] },
+    });
     oAuthProxyPluginMock.mockReturnValue("oauth-proxy-plugin");
     oauthProviderPluginMock.mockReturnValue("oauth-provider-plugin");
     openAPIPluginMock.mockReturnValue("openapi-plugin");
@@ -553,37 +561,40 @@ describe("core auth config", () => {
     });
   });
 
-  it("does not mark email verified when a credential account is created", async () => {
-    await import("./auth");
+  it.each(["credential", "twitter"])(
+    "does not mark email verified merely from creating a %s account",
+    async (providerId) => {
+      await import("./auth");
 
-    const [[config]] = betterAuthMock.mock.calls as Array<
-      [
-        {
-          databaseHooks: {
-            account: {
-              create: {
-                after: (account: {
-                  userId: string;
-                  providerId: string;
-                }) => Promise<void>;
+      const [[config]] = betterAuthMock.mock.calls as Array<
+        [
+          {
+            databaseHooks: {
+              account: {
+                create: {
+                  after: (account: {
+                    userId: string;
+                    providerId: string;
+                  }) => Promise<void>;
+                };
               };
             };
-          };
-        },
-      ]
-    >;
+          },
+        ]
+      >;
 
-    await config.databaseHooks.account.create.after({
-      userId: "user_789",
-      providerId: "credential",
-    });
+      await config.databaseHooks.account.create.after({
+        userId: "user_789",
+        providerId,
+      });
 
-    expect(prismaUserUpdateManyMock).not.toHaveBeenCalled();
-    expect(webhookCallAccountCreatedMock).toHaveBeenCalledWith(
-      "user_789",
-      "credential",
-    );
-  });
+      expect(prismaUserUpdateManyMock).not.toHaveBeenCalled();
+      expect(webhookCallAccountCreatedMock).toHaveBeenCalledWith(
+        "user_789",
+        providerId,
+      );
+    },
+  );
 
   it("configures lastLoginMethod with the computed cookie name", async () => {
     getEnvMock.mockReturnValue({
@@ -1728,7 +1739,6 @@ describe("core auth config", () => {
 
     expect(renderEmailCodeEmailMock).toHaveBeenCalledWith({
       locale: "de",
-      connectsX: false,
       code: "042917",
       expiresInMinutes: 10,
     });

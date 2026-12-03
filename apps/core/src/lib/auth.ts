@@ -90,7 +90,6 @@ import { webhookService } from "@/services/webhook.service";
 import { createAuthCaptchaPlugin } from "./auth-captcha.js";
 import {
   emailCodeSignIn,
-  isXLinkCodeDelivery,
   resolveEmailCodeSignUpLoginMethod,
 } from "./auth-email-code-sign-in";
 import { afterAuthRequest } from "./auth-new-session";
@@ -118,11 +117,7 @@ import {
   recordSignUpConversion,
 } from "./auth-sign-up-conversion";
 import { signUpEmailStatus } from "./auth-sign-up-email-status";
-import {
-  accountOptions,
-  isTrustedSocialProviderId,
-  socialProviderOptions,
-} from "./auth-social-providers";
+import { accountOptions, socialProviderOptions } from "./auth-social-providers";
 import {
   validateUpdatedUserName,
   validateUserNameLength,
@@ -143,6 +138,7 @@ const ORGANIZATION_ENTERPRISE_CONTRACT_EXCLUSIVE =
   "ORGANIZATION_ENTERPRISE_CONTRACT_EXCLUSIVE";
 const ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED =
   "ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED";
+const EMAIL_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 const env = getEnv();
 const apiKeyNetwork = z.enum(NETWORKS).optional();
@@ -260,7 +256,10 @@ export const auth = betterAuth({
     account: {
       create: {
         after: async (account, _ctx) => {
-          if (isTrustedSocialProviderId(account.providerId)) {
+          if (
+            account.providerId === "google" ||
+            account.providerId === "microsoft"
+          ) {
             await prisma.user.updateMany({
               where: { id: account.userId, emailVerified: false },
               data: { emailVerified: true },
@@ -689,7 +688,7 @@ export const auth = betterAuth({
     emailCodeSignIn(
       emailOTP({
         otpLength: 6,
-        expiresIn: TIME.EMAIL_CODE_EXPIRES,
+        expiresIn: EMAIL_CODE_EXPIRES_IN_SECONDS,
         allowedAttempts: 5,
         // Per IP, for sending and for signing in with a code. The default (3 a
         // minute) turns away an office or event behind one address. Guessing
@@ -714,9 +713,8 @@ export const auth = betterAuth({
           const renderedEmail = await renderEmailCodeEmail({
             locale: getEmailLocale(ctx?.request, ctx?.headers),
             brand: (await signsInToCmo()) ? "cmo" : undefined,
-            connectsX: isXLinkCodeDelivery(ctx),
             code: otp,
-            expiresInMinutes: TIME.EMAIL_CODE_EXPIRES / 60,
+            expiresInMinutes: EMAIL_CODE_EXPIRES_IN_SECONDS / 60,
           });
 
           // Provider errors can echo the address or code. Report only

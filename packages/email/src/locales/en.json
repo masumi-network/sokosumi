@@ -28,8 +28,6 @@
       "footer": "If you didn't request this invitation, you can safely ignore this email."
     },
     "emailCode": {
-      "linkXSubject": "Sign in to {product} and connect X: {code}",
-      "linkXMessage": "Enter this code in {product} to sign in and connect your X account. It expires in {minutes} minutes.",
       "subject": "Your {product} code: {code}",
       "title": "Your {product} code",
       "greeting": "Hello",

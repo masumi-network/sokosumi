@@ -9,23 +9,14 @@ import { recordCoreError } from "@/lib/evlog";
 
 const env = getEnv();
 
-const TRUSTED_SOCIAL_PROVIDER_IDS = ["google", "microsoft"] as const;
-
 /** The providers a person can sign in or sign up with, besides email. */
-export const SOCIAL_PROVIDER_IDS = [
-  ...TRUSTED_SOCIAL_PROVIDER_IDS,
-  "twitter",
-] as const;
+export const SOCIAL_PROVIDER_IDS = ["google", "microsoft", "twitter"] as const;
 export type SocialProviderId = (typeof SOCIAL_PROVIDER_IDS)[number];
 
 export function isSocialProviderId(
   value: string | undefined,
 ): value is SocialProviderId {
   return SOCIAL_PROVIDER_IDS.some((provider) => provider === value);
-}
-
-export function isTrustedSocialProviderId(value: string): boolean {
-  return TRUSTED_SOCIAL_PROVIDER_IDS.some((provider) => provider === value);
 }
 
 export function getTwitterProviderOptions({
@@ -73,7 +64,11 @@ export const socialProviderOptions = {
 export const accountOptions = {
   accountLinking: {
     enabled: true,
-    trustedProviders: [...TRUSTED_SOCIAL_PROVIDER_IDS],
+    trustedProviders: [
+      "google",
+      "microsoft",
+      "twitter",
+    ] satisfies SocialProviderId[],
     // requireLocalEmailVerified omitted so the 1.7 default (true) applies.
   },
   // The key derives from BETTER_AUTH_SECRET, or from the first entry of

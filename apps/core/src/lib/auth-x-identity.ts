@@ -5,20 +5,14 @@ import type {
   BetterAuthPlugin,
   GenericEndpointContext,
 } from "better-auth";
-import {
-  APIError,
-  addOAuthServerContext,
-  createAuthMiddleware,
-  getOAuthState,
-} from "better-auth/api";
+import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { expireCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { z } from "zod";
-import { TIME } from "@/config/constants";
 
 export const X_SIGN_UP_IDENTIFIER_PREFIX = "x-sign-up:";
+const X_SIGN_UP_TTL_SECONDS = 10 * 60;
 const EMAIL_REQUIRED = "x_email_required";
-const LINK_CODE_REQUIRED = "x_link_code_required";
 const ACCOUNT_CONNECTED = "x_account_connected";
 export const X_ACCOUNT_EXISTS = "x_account_exists";
 const X_LINK_SESSION_REQUIRED = "x_link_session_required";
@@ -38,35 +32,9 @@ const pendingSignUpSchema = z.object({
 });
 type PendingSignUp = z.infer<typeof pendingSignUpSchema>;
 
-const pendingLinkSchema = pendingSignUpSchema
-  .pick({ accountId: true, providerHandle: true })
-  .extend({
-    userId: z.string(),
-    email: z.email(),
-    sessionId: z.string().nullable(),
-  });
-type PendingLink = z.infer<typeof pendingLinkSchema>;
-
-function emailHint(email: string) {
-  const [name, domain] = email.split("@");
-  return `${name?.[0]}…@${domain}`;
-}
-
-async function liveSession(ctx: GenericEndpointContext) {
-  const token = await ctx.getSignedCookie(
-    ctx.context.authCookies.sessionToken.name,
-    ctx.context.secret,
-  );
-  const active = token
-    ? await ctx.context.internalAdapter.findSession(token)
-    : null;
-  return active && active.session.expiresAt > new Date() ? active : null;
-}
-
 const request = defineRequestState<{
   providerHandle?: string;
   pendingSignUp?: PendingSignUp;
-  pendingLink?: PendingLink;
   linked?: boolean;
 }>(() => ({}));
 
@@ -101,40 +69,24 @@ export const validateXUser: NonNullable<
   if (source.action !== "link-account") return;
 
   const state = await getOAuthState();
-  if (!state?.link) {
-    if (!confirmedEmail || !user.email || !user.id)
-      return { error: X_ACCOUNT_EXISTS };
-    const proof = ctx.getCookie(proofCookie(ctx).name);
-    const active = await liveSession(ctx);
-    if (
-      !proof ||
-      hashProof(proof) !== state?.serverContext?.xBrowser ||
-      (active?.session.id ?? null) !== state.serverContext.xSession ||
-      (active && active.user.id !== user.id)
-    )
-      return { error: X_LINK_SESSION_REQUIRED };
-    await request.set({
-      pendingLink: {
-        accountId,
-        providerHandle,
-        email: user.email.toLowerCase(),
-        userId: user.id,
-        sessionId: active?.session.id ?? null,
-      },
-    });
-    return { error: LINK_CODE_REQUIRED };
-  }
+  if (!state?.link)
+    return confirmedEmail ? undefined : { error: X_ACCOUNT_EXISTS };
 
   // Better Auth checks that the initiating session still exists. The browser
   // completing the direct or proxied callback must also be signed in as its owner.
   const { userId, email } = state.link;
   const adapter = ctx.context.internalAdapter;
-  const active = await liveSession(ctx);
+  const token = await ctx.getSignedCookie(
+    ctx.context.authCookies.sessionToken.name,
+    ctx.context.secret,
+  );
+  const active = token ? await adapter.findSession(token) : null;
   if (
     !("encryptedSessionToken" in state.link) ||
     !state.link.encryptedSessionToken ||
     !active ||
     active.session.userId !== userId ||
+    active.session.expiresAt <= new Date() ||
     !active.user.emailVerified ||
     active.user.email !== email
   ) {
@@ -161,7 +113,7 @@ export const validateXUser: NonNullable<
 
 function proofCookie(ctx: GenericEndpointContext) {
   const cookie = ctx.context.createAuthCookie("x_sign_up", {
-    maxAge: TIME.EMAIL_CODE_EXPIRES,
+    maxAge: X_SIGN_UP_TTL_SECONDS,
     domain: undefined,
   });
   // Only the Core callback host may set the pending sign-up cookie.
@@ -175,15 +127,13 @@ function hashProof(proof: string): string {
   return createHash("sha256").update(proof).digest("hex");
 }
 
-export function expiredXAttempt(): APIError {
+function expiredSignUp(): APIError {
   return new APIError("BAD_REQUEST", { code: "X_SIGN_UP_EXPIRED" });
 }
 
-async function readPending<T>(
+export async function readXSignUp(
   ctx: GenericEndpointContext,
   attempt: unknown,
-  namespace: string,
-  schema: z.ZodType<T>,
 ) {
   const proof = ctx.getCookie(proofCookie(ctx).name);
   if (
@@ -191,42 +141,23 @@ async function readPending<T>(
     hashProof(proof) !== attempt ||
     !ctx.context.socialProviders.some(({ id }) => id === "twitter")
   ) {
-    throw expiredXAttempt();
+    throw expiredSignUp();
   }
-  const identifier = `${X_SIGN_UP_IDENTIFIER_PREFIX}${namespace}${attempt}`;
+  const identifier = `${X_SIGN_UP_IDENTIFIER_PREFIX}${attempt}`;
   const row =
     await ctx.context.internalAdapter.findVerificationValue(identifier);
-  if (!row || row.expiresAt <= new Date()) throw expiredXAttempt();
-  return { ...schema.parse(JSON.parse(row.value)), identifier };
-}
-
-export function readXSignUp(ctx: GenericEndpointContext, attempt: unknown) {
-  return readPending(ctx, attempt, "", pendingSignUpSchema);
-}
-
-export async function readXLink(ctx: GenericEndpointContext, attempt: unknown) {
-  const link = await readPending(ctx, attempt, "link:", pendingLinkSchema);
-  const email = ctx.body?.email;
-  if (
-    typeof email !== "string" ||
-    (email !== emailHint(link.email) && email.toLowerCase() !== link.email)
-  )
-    throw expiredXAttempt();
-  const active = await liveSession(ctx);
-  if (
-    (active?.session.id ?? null) !== link.sessionId ||
-    (active && active.user.id !== link.userId)
-  )
-    throw expiredXAttempt();
-  return link;
+  if (!row || row.expiresAt <= new Date()) throw expiredSignUp();
+  return { ...pendingSignUpSchema.parse(JSON.parse(row.value)), identifier };
 }
 
 export async function consumeXSignUp(
-  adapter: GenericEndpointContext["context"]["internalAdapter"],
+  ctx: GenericEndpointContext,
   identifier: string,
 ) {
-  if (!(await adapter.consumeVerificationValue(identifier))) {
-    throw expiredXAttempt();
+  if (
+    !(await ctx.context.internalAdapter.consumeVerificationValue(identifier))
+  ) {
+    throw expiredSignUp();
   }
 }
 
@@ -265,40 +196,9 @@ export function xIdentity() {
           matcher: (ctx) =>
             (ctx.path === "/sign-in/social" || ctx.path === "/link-social") &&
             ctx.body?.provider === "twitter",
-          handler: createAuthMiddleware(async (ctx) => {
-            if (ctx.path === "/sign-in/social") {
-              const proof = generateRandomString(32);
-              const cookie = proofCookie(ctx);
-              ctx.setCookie(cookie.name, proof, cookie.attributes);
-              await addOAuthServerContext({
-                xBrowser: hashProof(proof),
-                xSession: (await liveSession(ctx))?.session.id ?? null,
-              });
-            }
-            return { context: { body: { scopes: [] } } };
-          }),
-        },
-        {
-          matcher: (ctx) =>
-            (ctx.path === "/callback/:id" || ctx.path === proxyCallbackPath) &&
-            ctx.params?.id === "twitter",
-          handler: createAuthMiddleware(async (ctx) => {
-            // Let the X validation gate offer proof to an unverified local address too.
-            // Only this callback's options change. The gate refuses every implicit link.
-            if (ctx.context.options.user?.validateUserInfo !== validateXUser)
-              throw expiredXAttempt();
-            return {
-              context: {
-                context: {
-                  options: {
-                    account: {
-                      accountLinking: { requireLocalEmailVerified: false },
-                    },
-                  },
-                },
-              },
-            };
-          }),
+          handler: createAuthMiddleware(async () => ({
+            context: { body: { scopes: [] } },
+          })),
         },
       ],
       after: [
@@ -307,8 +207,8 @@ export function xIdentity() {
             (ctx.path === "/callback/:id" || ctx.path === proxyCallbackPath) &&
             ctx.params?.id === "twitter",
           handler: createAuthMiddleware(async (ctx) => {
-            const { pendingSignUp, pendingLink, linked } = await request.get();
-            if (!pendingSignUp && !pendingLink && !linked) {
+            const { pendingSignUp, linked } = await request.get();
+            if (!pendingSignUp && !linked) {
               // Better Auth rejects a matching unverified local address before
               // the validation hook runs. Give it the same explicit-link path.
               const location = ctx.context.responseHeaders?.get("location");
@@ -333,27 +233,18 @@ export function xIdentity() {
                   : callback.href;
               throw ctx.redirect(destination);
             }
-            const pending = pendingLink ?? pendingSignUp;
-            if (!pending || !state.errorURL) return;
+            if (!pendingSignUp || !state.errorURL) return;
             const destination = new URL(state.errorURL, ctx.context.baseURL);
             const proof = generateRandomString(32);
             const attempt = hashProof(proof);
             await ctx.context.internalAdapter.createVerificationValue({
-              identifier: `${X_SIGN_UP_IDENTIFIER_PREFIX}${pendingLink ? "link:" : ""}${attempt}`,
-              value: JSON.stringify(pending),
-              expiresAt: new Date(Date.now() + TIME.EMAIL_CODE_EXPIRES * 1000),
+              identifier: `${X_SIGN_UP_IDENTIFIER_PREFIX}${attempt}`,
+              value: JSON.stringify(pendingSignUp),
+              expiresAt: new Date(Date.now() + X_SIGN_UP_TTL_SECONDS * 1000),
             });
             const cookie = proofCookie(ctx);
             ctx.setCookie(cookie.name, proof, cookie.attributes);
-            destination.searchParams.set(
-              "error",
-              pendingLink ? LINK_CODE_REQUIRED : EMAIL_REQUIRED,
-            );
-            if (pendingLink)
-              destination.searchParams.set(
-                "xEmailHint",
-                emailHint(pendingLink.email),
-              );
+            destination.searchParams.set("error", EMAIL_REQUIRED);
             destination.searchParams.set("xAttempt", attempt);
             throw ctx.redirect(destination.href);
           }),

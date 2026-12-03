@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
-import { z } from "zod";
 
 import AuthFlow, { type AuthMode } from "@/auth/components/auth-flow";
 import ChatInviteNotice from "@/auth/components/chat-invite-notice";
@@ -32,8 +31,7 @@ export async function renderAuthEntry(
   mode: AuthMode,
   searchParams: Promise<AuthEntrySearchParams>,
 ): Promise<ReactNode> {
-  const { invitationId, error, returnUrl, xAttempt, xEmailHint } =
-    await searchParams;
+  const { invitationId, error, returnUrl, xAttempt } = await searchParams;
   const oauthRequest = await readOAuthRequest(searchParams);
   if (oauthRequest?.hasExpired) {
     return <OAuthRequestError client={oauthRequest.client} />;
@@ -54,11 +52,7 @@ export async function renderAuthEntry(
   ]);
   if (
     xSignInEnabled &&
-    (error === "x_email_required" ||
-      (error === "x_link_code_required" &&
-        typeof xEmailHint === "string" &&
-        xEmailHint.slice(1, 3) === "…@" &&
-        z.regexes.email.test(xEmailHint.replace("…", "")))) &&
+    error === "x_email_required" &&
     typeof xAttempt === "string" &&
     /^[a-f0-9]{64}$/.test(xAttempt)
   ) {
@@ -66,11 +60,6 @@ export async function renderAuthEntry(
       <XEmailSignUp
         key={xAttempt}
         attempt={xAttempt}
-        linkEmailHint={
-          error === "x_link_code_required" && typeof xEmailHint === "string"
-            ? xEmailHint
-            : undefined
-        }
         prefilledEmail={prefilledEmail}
       />
     );

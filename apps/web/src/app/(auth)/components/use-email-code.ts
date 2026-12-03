@@ -35,7 +35,6 @@ interface UseEmailCodeOptions {
   eventType: "signIn" | "signUp";
   returnUrl: string | undefined;
   xSignUpAttempt?: string;
-  xLinkAttempt?: string;
   /** Work that must be on its way before the page leaves. */
   beforeLeaving?: () => Promise<unknown>;
 }
@@ -72,7 +71,6 @@ export function useEmailCode({
   eventType,
   returnUrl,
   xSignUpAttempt,
-  xLinkAttempt,
   beforeLeaving,
 }: UseEmailCodeOptions) {
   const t = useTranslations("Auth.SocialButtons");
@@ -122,7 +120,6 @@ export function useEmailCode({
           fetchOptions,
           email,
           type: "sign-in",
-          ...(xLinkAttempt ? { xLinkAttempt } : {}),
         });
 
         if (!isLatest() || options.signal?.aborted) return;
@@ -171,7 +168,6 @@ export function useEmailCode({
         email,
         otp,
         ...fields,
-        ...(xLinkAttempt ? { xLinkAttempt } : {}),
         ...(xSignUpAttempt ? { xSignUpAttempt } : {}),
       });
     } catch {
@@ -188,12 +184,11 @@ export function useEmailCode({
       finishAuthInPlace({
         eventType,
         // A password sign-up counts as one, whichever request carried it.
-        provider:
-          xSignUpAttempt || xLinkAttempt
-            ? "twitter"
-            : fields?.password === undefined
-              ? "email-otp"
-              : "credential",
+        provider: xSignUpAttempt
+          ? "twitter"
+          : fields?.password === undefined
+            ? "email-otp"
+            : "credential",
         returnUrl: destination,
         result: result.data,
         beforeLeaving,
