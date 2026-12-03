@@ -1456,7 +1456,9 @@ function DocumentsSection({ contact }: { contact: ContactDetail }) {
       ) : (
         <ul className="grid gap-1">
           {documents.data.map((document) => (
-            <li key={document.id}>
+            // min-w-0: a grid item is as wide as its content otherwise, so
+            // a long name would push the date and chevron out of the panel.
+            <li key={document.id} className="min-w-0">
               <Link
                 href={`/documents/${document.id}`}
                 className="hover:bg-quinary focus-visible:ring-ring group -mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2"
