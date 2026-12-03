@@ -14750,6 +14750,7 @@
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Google-Updates bekannt bis {day}",
         "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} verified {Korrektur bestätigt} other {Ereignis}}",
+        "markerCount": "Anzahl nah beieinanderliegender Ereignistage",
         "markerEvent": "{kind}: {label}",
         "day": "Tag",
         "markerEvents": "Ereignisse",

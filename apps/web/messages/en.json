@@ -14750,6 +14750,7 @@
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Google updates known until {day}",
         "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
+        "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
         "day": "Day",
         "markerEvents": "Events",

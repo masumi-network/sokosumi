@@ -22,7 +22,7 @@ import {
   type SeoMarkerKind,
   type SeoTrendPoint,
   seoChartEvents,
-  seoMarkerRuns,
+  seoMarkerLayout,
   seoTrendModel,
 } from "./seo-trend-model";
 
@@ -63,13 +63,11 @@ const MARKER_STEP_REM = 1;
 /** The root font size the rem sizes resolve to before the marker row is measured. */
 const DEFAULT_REM_PX = 16;
 
-/**
- * The left edge of a marker centred on `x` percent of the plot, held inside the plot at either edge. Near days share
- * one marker (seoMarkerRuns), so markers never cover each other; a run's marker sits at the middle of its days.
- */
-function markerLeft(x: number) {
-  return `clamp(0px, calc(${x}% - ${MARKER_ICON_REM / 2}rem), calc(100% - ${MARKER_ICON_REM}rem))`;
-}
+/** Width of one digit of a count marker, `text-xs` tabular figures with room to spare, in rem. */
+const MARKER_DIGIT_REM = 0.5;
+
+/** Inner left and right padding of a count marker together, `px-0.5`, in rem. */
+const MARKER_COUNT_PADDING_REM = 0.25;
 
 const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
   audit: ScanSearch,
@@ -215,15 +213,27 @@ export function SeoTrendChart({
     (change): change is typeof change & { x: number } => change.x !== null,
   );
   const markerXs = plottedChanges.map((change) => change.x);
-  const markerRuns = seoMarkerRuns(
+  const markerIcon = MARKER_ICON_REM * markerRoom.rem;
+  const markerSlots = seoMarkerLayout(
     markerXs,
     markerRoom.width,
-    MARKER_ICON_REM * markerRoom.rem,
+    markerIcon,
     MARKER_STEP_REM * markerRoom.rem,
+    (days) =>
+      Math.max(
+        markerIcon,
+        (String(days).length * MARKER_DIGIT_REM + MARKER_COUNT_PADDING_REM) *
+          markerRoom.rem,
+      ),
   );
-  // The key names only the icons drawn; a weaker event of a marked day is in the readout.
+  const markerCount = markerSlots.find((slot) => slot.to > slot.from);
+  // The key names only the icons drawn; a weaker event of a marked day is in the readout, and so are the days of a
+  // count.
   const markedKinds = SEO_MARKER_KINDS.filter((kind) =>
-    plottedChanges.some((change) => change.kind === kind),
+    markerSlots.some(
+      (slot) =>
+        slot.to === slot.from && plottedChanges[slot.from].kind === kind,
+    ),
   );
   return (
     <figure lang={report ? "en" : undefined} className="min-w-0 space-y-3">
@@ -458,17 +468,16 @@ export function SeoTrendChart({
               {/* One icon per marked day, under its dashed line: the strongest event of that day. */}
               {/* Days too near to draw apart share one marker that counts them; the readout names each event. */}
               <div ref={setMarkerRow} aria-hidden className="relative h-4">
-                {markerRuns.map(({ from, to }) => {
+                {markerSlots.map(({ from, to, left, width }) => {
                   const change = plottedChanges[from];
-                  // Centred on its day, held inside the plot at either edge.
-                  const left = markerLeft((markerXs[from] + markerXs[to]) / 2);
+                  // Centred on its day, held inside the plot at either edge. A near day's icon steps aside.
                   if (to > from)
                     return (
                       <span
                         key={change.date}
                         data-testid="seo-trend-marker"
-                        className="bg-muted text-foreground absolute size-3.5 rounded-sm text-center text-xs leading-3.5 font-medium tabular-nums"
-                        style={{ left }}
+                        className="bg-muted text-foreground absolute h-3.5 rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium whitespace-nowrap tabular-nums"
+                        style={{ left, minWidth: width }}
                       >
                         {to - from + 1}
                       </span>
@@ -519,7 +528,7 @@ export function SeoTrendChart({
         </div>
       </div>
       {/* One short key for the marks; the readout names each day's events. */}
-      {markedKinds.length || model.updatesAsOf ? (
+      {markedKinds.length || markerCount || model.updatesAsOf ? (
         <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {markedKinds.map((kind) => {
             const Icon = MARKER_ICONS[kind];
@@ -530,6 +539,17 @@ export function SeoTrendChart({
               </li>
             );
           })}
+          {markerCount ? (
+            <li className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="bg-muted text-foreground h-3.5 min-w-3.5 shrink-0 rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium tabular-nums"
+              >
+                {markerCount.to - markerCount.from + 1}
+              </span>
+              {t("markerCount")}
+            </li>
+          ) : null}
           {model.updates.map((update) => (
             <li key={update.name} className="flex items-center gap-1.5">
               <span

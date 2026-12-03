@@ -27,6 +27,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import * as publicEnv from "@/config/env.public";
@@ -4013,6 +4014,11 @@ describe("SEO workspace integration", () => {
   });
 
   it("marks a page change and a confirmed fix on the traffic chart and keys them", () => {
+    // happy-dom lays nothing out; a marker row with no width draws no markers.
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(600);
+    onTestFinished(() => width.mockRestore());
     const workspace = seoTestWorkspace();
     const days = Array.from({ length: 14 }, (_, day) =>
       new Date(Date.UTC(2026, 9, day + 1)).toISOString().slice(0, 10),

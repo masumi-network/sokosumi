@@ -56,28 +56,68 @@ export function seoChartEvents(
 }
 
 /** The smallest 1, 2 or 5 step (times a power of ten) that is at least `value`. */
+/** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
+export interface SeoMarkerSlot {
+  from: number;
+  to: number;
+  left: number;
+  width: number;
+}
+
 /**
- * Splits the marked days, at `xs` percent of a row `width` px wide, into runs that one marker can show. An icon is
- * `icon` px wide, centred on its day and held inside the row. A day whose icon would start less than `step` px after
- * the icon of the day before joins that day's run; the chart draws a run of more than one day as a count. Before the
- * row has a width, each day is its own run. Returns the first and last index of each run.
+ * Places the markers of the marked days, at `xs` percent of a row `width` px wide. An icon is `icon` px wide and
+ * centred on its day, held inside the row. Near days whose icons would come less than `step` apart are a group: the
+ * group keeps one icon per day, one step apart round the group's middle, while each icon stays within one step of
+ * its day; otherwise it draws one count `count(days)` px wide. A group that comes too near the group before joins
+ * it. Below one icon of room (a row not measured yet, or too narrow) there are no markers; the readout and the
+ * table still name each day.
  */
-export function seoMarkerRuns(
+export function seoMarkerLayout(
   xs: readonly number[],
   width: number,
   icon: number,
   step: number,
-) {
-  const place = (x: number) =>
-    Math.min(Math.max(0, (x / 100) * width - icon / 2), width - icon);
-  const runs: { from: number; to: number }[] = [];
-  xs.forEach((x, index) => {
-    const last = runs.at(-1);
-    if (width > 0 && last && place(x) - place(xs[last.to]) < step)
-      last.to = index;
-    else runs.push({ from: index, to: index });
-  });
-  return runs;
+  count: (days: number) => number,
+): SeoMarkerSlot[] {
+  const centre = (index: number) => (xs[index] / 100) * width;
+  const clamp = (left: number, size: number) =>
+    Math.min(Math.max(0, left), width - size);
+  const place = (from: number, to: number): SeoMarkerSlot[] | null => {
+    const middle = (centre(from) + centre(to)) / 2;
+    const span = (to - from) * step + icon;
+    const start = clamp(middle - span / 2, span);
+    const icons = Array.from({ length: to - from + 1 }, (_, offset) => ({
+      from: from + offset,
+      to: from + offset,
+      left: start + offset * step,
+      width: icon,
+    }));
+    if (
+      span <= width &&
+      icons.every(
+        (slot) => Math.abs(slot.left + icon / 2 - centre(slot.from)) <= step,
+      )
+    )
+      return icons;
+    const size = count(to - from + 1);
+    if (size > width) return null;
+    return [{ from, to, left: clamp(middle - size / 2, size), width: size }];
+  };
+  const groups: { from: number; to: number; slots: SeoMarkerSlot[] }[] = [];
+  for (const index of xs.keys()) {
+    let group = { from: index, to: index, slots: place(index, index) ?? [] };
+    for (let before = groups.at(-1); before; before = groups.at(-1)) {
+      const last = before.slots.at(-1);
+      if (last && group.slots[0].left - (last.left + last.width) >= step - icon)
+        break;
+      groups.pop();
+      const slots = place(before.from, group.to);
+      if (!slots) return [];
+      group = { from: before.from, to: group.to, slots };
+    }
+    groups.push(group);
+  }
+  return groups.flatMap((group) => group.slots);
 }
 
 function niceStep(value: number) {
