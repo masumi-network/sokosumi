@@ -27,7 +27,8 @@ export const SEO_SCROLL_DIALOG_FOOTER_CLASS =
 /**
  * Brings the focused field into the body's view. Radix moves focus from the dialog's last control to its first
  * without scrolling, so the first field stayed above the scrolled body. Native Tab already scrolls; this is a no-op
- * then.
+ * then. Set it on the dialog, not the form: Shift+Tab from the first field wraps to Close, which sits outside the
+ * form, and on a short screen Close had scrolled out of view.
  */
 export function revealFocused(event: FocusEvent<HTMLElement>) {
   event.target.scrollIntoView({ block: "nearest" });

@@ -224,6 +224,7 @@ export function SeoAnalysisDialog({
         // A margin round the dialog, and the buttons pinned at its foot: with the options open, the run button
         // stayed under the screen's edge.
         className={SEO_SCROLL_DIALOG_CLASS}
+        onFocus={revealFocused}
         // The dialog itself, not "Change options": a ring on the fold outshone the submit. Tab goes on from here.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -241,7 +242,6 @@ export function SeoAnalysisDialog({
           ref={formElement}
           id={formId}
           className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-6")}
-          onFocus={revealFocused}
           // A closed field the browser refuses cannot take focus: open the fields so its message shows.
           onInvalidCapture={() => form.setOptionsOpen(true)}
           onSubmit={(event) => {

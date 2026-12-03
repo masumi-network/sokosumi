@@ -60,7 +60,10 @@ export function SeoBriefDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className={SEO_SCROLL_DIALOG_CLASS}>
+      <DialogContent
+        className={SEO_SCROLL_DIALOG_CLASS}
+        onFocus={revealFocused}
+      >
         <DialogHeader>
           <DialogTitle>{t("brief.title")}</DialogTitle>
           <DialogDescription>{t("brief.private")}</DialogDescription>
@@ -165,7 +168,6 @@ function BriefEditor({
       <form
         id={formId}
         className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-5")}
-        onFocus={revealFocused}
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
