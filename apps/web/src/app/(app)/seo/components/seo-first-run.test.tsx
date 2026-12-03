@@ -698,9 +698,13 @@ describe("SEO audit first run", () => {
     await renderWorkspace(workspace);
     expect(screen.getByRole("group", { name: "Checks" })).toBeVisible();
     const setup = screen.getByTestId("seo-setup");
+    // A check in flight does not hold back another: each run names the check a press starts, not the one that runs.
     const runButtons = screen.getAllByRole("button", {
-      name: copy.setup.checkRunningBadge,
+      name: copy.runFullAudit,
     });
+    expect(
+      screen.queryByRole("button", { name: copy.setup.checkRunningBadge }),
+    ).toBeNull();
     const headerRun = runButtons.find((button) => !setup.contains(button));
     expect(headerRun).toBeDefined();
     for (const button of runButtons)
@@ -930,7 +934,17 @@ describe("SEO audit first run", () => {
     view.rerender(page(setupCard(running)));
     expect(document.activeElement).toBe(button);
     expect(button).not.toHaveAttribute("aria-disabled");
-    expect(screen.getByRole("button", { name: "Check running" })).toBeVisible();
+    // The button keeps the name of the check it starts; the badge beside it says one runs.
+    expect(button).toHaveAccessibleName("Run full audit");
+    expect(screen.getByText("Check running")).toBeVisible();
+    // A pause while it runs disables the same button in place: focus stays, and the button points to the reason.
+    const paused = structuredClone(running);
+    paused.availableActions.canRequestAnalysis = false;
+    view.rerender(page(setupCard(paused)));
+    expect(document.activeElement).toBe(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(copy.setup.pausedReason);
+    view.rerender(page(setupCard(running)));
     // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
     // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
     // estimate.
@@ -1273,8 +1287,10 @@ describe("SEO audit first run", () => {
     // Neither the step, a badge, nor the status region says that it runs.
     expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
     expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();
+    // A queued check does not hold back another: the run names the check it starts.
+    expect(screen.queryByRole("button", { name: copy.runs.queued })).toBeNull();
     for (const button of screen.getAllByRole("button", {
-      name: copy.runs.queued,
+      name: copy.runFullAudit,
     }))
       expect(button).not.toHaveAttribute("aria-disabled");
   });
@@ -1296,10 +1312,22 @@ describe("SEO audit first run", () => {
     ];
     network(workspace);
     await renderWorkspace(workspace);
-    const run = within(screen.getByTestId("seo-setup")).getByRole("button", {
-      name: copy.setup.checkRunningBadge,
-    });
+    // The run is disabled in place and keeps its reason while the other check runs: no second start button.
+    const setup = within(screen.getByTestId("seo-setup"));
+    expect(
+      setup.queryByRole("button", { name: copy.setup.pausedStart }),
+    ).toBeNull();
+    const run = setup.getByRole("button", { name: copy.runFullAudit });
     expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(run).toHaveAccessibleDescription(copy.setup.pausedReason);
+    expect(setup.getByText(copy.setup.checkRunningBadge)).toBeVisible();
+    // The header run names the check and points to the same reason: the workspace notice gives way to setup.
+    const [header, ...others] = screen
+      .getAllByRole("button", { name: copy.runFullAudit })
+      .filter((button) => !screen.getByTestId("seo-setup").contains(button));
+    expect(others).toEqual([]);
+    expect(header).toHaveAttribute("aria-disabled", "true");
+    expect(header).toHaveAccessibleDescription(copy.setup.pausedReason);
     await user.click(run);
     expect(screen.queryByRole("dialog")).toBeNull();
   });

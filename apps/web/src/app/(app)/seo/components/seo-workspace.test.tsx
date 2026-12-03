@@ -6230,17 +6230,18 @@ describe("SEO workspace integration", () => {
     await readConnectedGoogle();
     // The badge is the picture; the status line is what a screen reader hears.
     expect(
-      within(screen.getByTestId("seo-setup")).getByRole("button", {
-        name: "Check running",
-      }),
+      within(screen.getByTestId("seo-setup")).getByText("Check running"),
     ).toBeVisible();
     expect(
       screen
         .getAllByRole("status")
         .some((status) => status.textContent === "Check running"),
     ).toBe(true);
-    // The button stays for keyboard focus, and a check in flight does not hold back another.
-    const again = screen.getAllByRole("button", { name: "Check running" });
+    // The button stays for keyboard focus, and a check in flight does not hold back another: it names the check
+    // a press starts, not the one that runs.
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
+    const again = screen.getAllByRole("button", { name: "Run full audit" });
+    expect(again).toHaveLength(2);
     for (const button of again)
       expect(button).not.toHaveAttribute("aria-disabled");
     fireEvent.click(again[0]);
@@ -6276,8 +6277,12 @@ describe("SEO workspace integration", () => {
       steps[2].textContent?.split(messages.App.Seo.setup.checkAttention),
     ).toHaveLength(2);
     expect(steps[2]).not.toHaveTextContent(messages.App.Seo.setup.checkRunning);
-    // The setup step and the checks card each keep their run button, and both name the wait.
-    const buttons = screen.getAllByRole("button", { name: "Needs attention" });
+    // The setup step and the checks card each keep their run button. Both name the check a press starts; the wait
+    // shows in the status beside them.
+    expect(
+      screen.queryByRole("button", { name: "Needs attention" }),
+    ).toBeNull();
+    const buttons = screen.getAllByRole("button", { name: "Run full audit" });
     expect(buttons).toHaveLength(2);
     for (const button of buttons)
       expect(button).not.toHaveAttribute("aria-disabled");
@@ -7150,7 +7155,7 @@ describe("SEO workspace integration", () => {
     );
     expect(screen.getByRole("dialog", { name: "Page check" })).toBeVisible();
     cleanup();
-    // While a check runs the button says so, keeps its place and still opens the form.
+    // While a check runs the button keeps its place and the name of the check it starts, and still opens the form.
     workspace.analyses = [
       {
         id: "8a0f4a39-7a55-4f0c-9a43-6c1a4f1f2b11",
@@ -7166,17 +7171,18 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=health");
     await readConnectedGoogle();
     expect(
-      await screen.findByRole("button", { name: "Check running" }),
+      await screen.findByRole("button", { name: "Run page check" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Run a check" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
     cleanup();
     renderWorkspace(workspace, "?tab=rankings");
     await readConnectedGoogle();
     const waiting = await screen.findByRole("button", {
-      name: "Check running",
+      name: "Run page check",
     });
     expect(waiting).not.toHaveAttribute("aria-disabled");
-    expect(screen.queryByRole("button", { name: "Run page check" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
     await user.click(waiting);
     expect(await screen.findByRole("dialog")).toBeVisible();
     cleanup();

@@ -248,17 +248,12 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
   );
   return {
     kind,
-    label: needsAttention
-      ? "setup.checkAttentionBadge"
-      : queued
-        ? "runs.queued"
-        : running
-          ? "setup.checkRunningBadge"
-          : full
-            ? "runFullAudit"
-            : kind === SEO_LIGHT_AUDIT_KIND
-              ? "runLightAudit"
-              : "runPageCheck",
+    /** The check a press starts, also while another runs: a check in flight shows in its own status. */
+    label: full
+      ? "runFullAudit"
+      : kind === SEO_LIGHT_AUDIT_KIND
+        ? "runLightAudit"
+        : "runPageCheck",
     running,
     queued,
     needsAttention,
