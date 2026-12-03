@@ -277,8 +277,12 @@ test("inserts email-only, canonical URLs, IDN/punycode domains, deduplicates ema
   );
   assert.equal(second.statusCode, 200);
   assert.equal(second.body.totalWaitlist, 2);
+  assert.equal(second.body.referredBy, true);
+  assert.equal(second.body.bonusSpots, 25);
+  assert.equal(second.body.totalBoost, 25);
   assert.equal(storedRows[1].values.col_url, "https://xn--mnchen-3ya.de/");
   assert.equal(storedRows[1].values.col_refby, aliceCode);
+  assert.equal(storedRows[1].values.col_bonus, 25);
 
   // GET status for Alice reflects her 1 referral (+25 boost)
   const statusRes = mockRes();

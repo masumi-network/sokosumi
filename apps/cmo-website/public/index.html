@@ -62,13 +62,32 @@
 
       <p class="hero-lead">Drop your website. Cuso builds your plan, creates daily posts and videos, runs Search Ads, and audits SEO every week.</p>
 
+      <aside class="ref-invite" id="refInviteCard" hidden aria-label="Friend invitation">
+        <div class="ref-invite__art">
+          <img class="ref-invite__thumb" id="refInviteImg" src="/assets/cuso/cards/friendly.jpg" alt="Series 01 Cuso card" width="96" height="96" />
+          <span class="ref-invite__rarity" id="refInviteRarity" hidden>SERIES 01</span>
+        </div>
+        <div class="ref-invite__body">
+          <div class="ref-invite__eyebrow">
+            <span class="ref-invite__pill">Special invite</span>
+            <span class="ref-invite__code" id="refInviteCodeLabel">Mutual spot boost active</span>
+          </div>
+          <h2 class="ref-invite__title" id="refInviteTitle">A founder friend invited you to skip ahead.</h2>
+          <p class="ref-invite__copy" id="refInviteCopy">Join with this invite link and both of you move up the waitlist automatically, plus you pull your own Series 01 Cuso card.</p>
+          <div class="ref-invite__perks">
+            <span class="ref-perk"><strong>You jump +25 spots</strong> on signup</span>
+            <span class="ref-perk"><strong>Your friend jumps +25 spots</strong> too</span>
+          </div>
+        </div>
+      </aside>
+
       <div class="waitlist-wrap">
         <form id="waitlist" class="hero-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
           <label class="sr-only" for="hero-email">Work email</label>
           <input class="cmo-input" id="hero-email" name="email" type="email" autocomplete="email" placeholder="Work email" data-error="hero-waitlist-msg" required />
           <label class="sr-only" for="hero-url">Website URL (optional)</label>
           <input class="cmo-input" id="hero-url" name="website" type="text" inputmode="url" autocomplete="url" placeholder="Website URL (optional)" data-error="hero-waitlist-msg" />
-          <button class="cmo-btn" type="submit">Join the waitlist</button>
+          <button class="cmo-btn" id="heroSubmitBtn" type="submit">Join the waitlist</button>
         </form>
         <p id="hero-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
       </div>
@@ -80,47 +99,50 @@
         <span><strong>30,000+</strong> posts already created</span>
       </div>
 
-      <div class="logos-5x2" aria-label="Platforms Cuso automates">
-        <span class="logo-pill">
+      <div class="logos-5x2" id="platformGrid" aria-label="Platforms Cuso automates">
+        <button class="logo-pill" type="button" data-platform="LinkedIn" data-desc="Founder and company Page posts, multi-slide carousels, visuals, and comment replies.">
           <svg viewBox="0 32 448 448" width="19" height="19" aria-hidden="true"><path fill="#0a66c2" d="M416 32H31.9C14.3 32 0 46.5 0 64.3v383.4C0 465.5 14.3 480 31.9 480H416c17.6 0 32-14.5 32-32.3V64.3c0-17.8-14.4-32.3-32-32.3z"/><path fill="#ffffff" d="M135.4 416H69V202.2h66.5V416zm-33.2-243c-21.3 0-38.5-17.3-38.5-38.5S80.9 96 102.2 96c21.2 0 38.5 17.3 38.5 38.5 0 21.3-17.2 38.5-38.5 38.5zm282.1 243h-66.4V312c0-24.8-.5-56.7-34.5-56.7-34.6 0-39.9 27-39.9 54.9V416h-66.4V202.2h63.7v29.2h.9c8.9-16.8 30.6-34.5 62.9-34.5 67.2 0 79.7 44.3 79.7 101.9V416z"/></svg>
           <span>LinkedIn</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="X" data-desc="Daily sharp posts, threads, branded visuals, trend reactions, and comment replies.">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg>
           <span>X</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="Instagram" data-desc="Feed posts, multi-slide carousels, and short-form Reels with captions and music.">
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><defs><radialGradient id="ig-h" cx="7.2" cy="25.7" r="30.7" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd600"/><stop offset="0.25" stop-color="#ff7a00"/><stop offset="0.5" stop-color="#ff0069"/><stop offset="0.75" stop-color="#d300c5"/><stop offset="1" stop-color="#7638fa"/></radialGradient></defs><rect width="24" height="24" rx="6" fill="url(#ig-h)"/><rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.1" fill="none" stroke="#ffffff" stroke-width="1.8"/><circle cx="16.4" cy="7.6" r="1" fill="#ffffff"/></svg>
           <span>Instagram</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="Facebook" data-desc="Page posts, branded visuals, and short-form Reels scheduled directly to your Page.">
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12.044" r="12" fill="#0866ff"/><path fill="#ffffff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245A12 12 0 0 1 9.101 23.691Z"/></svg>
           <span>Facebook</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="TikTok" data-desc="Presenter videos, product tours, and photo slideshows with hooks, captions, and music.">
           <svg viewBox="-1 -1 26 26" width="19" height="19" aria-hidden="true"><path fill="#25f4ee" transform="translate(-0.9 -0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="#fe2c55" transform="translate(0.9 0.9)" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/><path fill="currentColor" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
           <span>TikTok</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="YouTube" data-desc="YouTube Shorts with hooks, captions, music, product B-roll, and branded end cards.">
           <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="#ff0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#ffffff" d="M9.545 15.568V8.432L15.818 12z"/></svg>
           <span>YouTube</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="Google Ads" data-desc="High-intent Search campaigns with keywords, headlines, landing copy, and budget caps.">
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="#fbbc04" d="M2.9 16.6 9 6a3.1 3.1 0 1 1 5.4 3.1L8.3 19.7a3.1 3.1 0 1 1-5.4-3.1Z"/><path fill="#4285f4" d="m14.9 6 6.1 10.6a3.1 3.1 0 1 1-5.4 3.1L9.5 9.1A3.1 3.1 0 1 1 14.9 6Z"/><circle cx="5.6" cy="18.2" r="3.1" fill="#34a853"/></svg>
           <span>Google Ads</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="Meta Ads" data-desc="Tracks competitor Meta ads and surfaces breakout creative angles to adapt for your brand.">
           <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg>
           <span>Meta Ads</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="SEO" data-desc="Weekly site audits, Search Console ranking gaps, before/after page fixes, and full articles.">
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#fbbc05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#ea4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
           <span>SEO</span>
-        </span>
-        <span class="logo-pill">
+        </button>
+        <button class="logo-pill" type="button" data-platform="Analytics" data-desc="Connects Google Analytics and Search Console for weekly traffic and experiment reviews.">
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="16.5" y="2.5" width="4.5" height="19" rx="2.25" fill="#f9ab00"/><rect x="9.75" y="9" width="4.5" height="12.5" rx="2.25" fill="#e37400"/><circle cx="5.25" cy="19.25" r="2.25" fill="#e37400"/></svg>
           <span>Analytics</span>
-        </span>
+        </button>
+      </div>
+      <div class="platform-detail" id="platformDetail" aria-live="polite">
+        <span class="platform-detail__hint">Hover or tap any channel to see what Cuso generates for it.</span>
       </div>
     </section>
 
@@ -301,7 +323,7 @@
     <section class="section container">
       <div class="sec-head">
         <h2 class="display">Connect your AI CMO to your own agent.</h2>
-        <p>Already use Claude Code, Hermes, Grok Bot, or OpenClaw every day? Connect Cuso via MCP and let your agent run your marketing with him.</p>
+        <p>Already use Claude Code, Meta Muse, Hermes, or OpenClaw every day? Connect Cuso via MCP and let your agent run your marketing with him.</p>
       </div>
       <div class="u-tray">
         <div class="agent-stage" data-agent-stage>
@@ -330,15 +352,15 @@
           </div>
 
           <div class="agent-hub">
-            <img class="agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" />
+            <img class="agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" width="112" height="112" />
             <div class="agent-hub__chat">
               <div class="agent-msg agent-msg--from">
                 <div class="agent-msg__who" id="agentFromWho">Claude Code</div>
-                <div id="agentFromText">"Draft next week's LinkedIn launch posts for v2.4."</div>
+                <div class="agent-msg__text" id="agentFromText">"Draft next week's LinkedIn launch posts for v2.4."</div>
               </div>
               <div class="agent-msg agent-msg--cuso">
                 <div class="agent-msg__who">Cuso · AI CMO</div>
-                <div id="agentCusoReply">"Done. 4 on-brand drafts are queued in your calendar for your OK."</div>
+                <div class="agent-msg__text" id="agentCusoReply">"Done. 4 on-brand drafts are queued in your calendar for your OK."</div>
               </div>
             </div>
           </div>
@@ -351,10 +373,10 @@
               </span>
               <span class="agent-tile__ping" aria-hidden="true"></span>
             </button>
-            <button class="agent-tile" type="button" data-agent="cursor">
+            <button class="agent-tile" type="button" data-agent="metamuse">
               <span class="agent-tile__left">
-                <span class="agent-icon agent-icon--invert"><img src="/assets/agents/cursor.svg" alt="" /></span>
-                <span>Cursor</span>
+                <span class="agent-icon agent-icon--meta" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="#0866ff" stroke-width="2.5" stroke-linecap="round" d="M3 15.5c0-4 2.2-7.5 4.6-7.5 3.4 0 5.6 8 8.8 8 1.7 0 2.6-1.4 2.6-3.3 0-2.6-1.5-4.7-3.4-4.7-3 0-5.3 8-8.9 8C4.5 16 3 15.6 3 15.5Z"/></svg></span>
+                <span>Meta Muse</span>
               </span>
               <span class="agent-tile__ping" aria-hidden="true"></span>
             </button>
@@ -372,7 +394,7 @@
             <img class="mcp-inline-icon" src="/assets/agents/mcp.svg" alt="" width="15" height="15" />
             <span>Works with any MCP-compatible agent. Click any agent to see Cuso in action.</span>
           </span>
-          <a href="/connect">Connect via MCP →</a>
+          <a href="#waitlist">Join the waitlist →</a>
         </div>
       </div>
     </section>
@@ -406,7 +428,6 @@
           <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
         </a>
         <nav class="footer__links" aria-label="Legal">
-          <a href="/connect">Connect to your agent</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/imprint">Imprint</a>
@@ -424,7 +445,7 @@
           <span>&copy; 2026 Sumico, Inc.</span>
           <span class="foot-ai">
             <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
-            <span>Some content on this site is AI generated. <a href="/ai-act" style="text-decoration:underline;text-underline-offset:3px;">EU AI Act Notice</a></span>
+            <span>Some content on this site is AI generated.</span>
           </span>
         </div>
         <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>

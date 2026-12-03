@@ -62,7 +62,11 @@ import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { jsonInput } from "@/helpers/prisma-json";
 import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
 import {
+  authorizedPreprodWorkspaces,
   delegationJobReadInclude,
+  filterBotPendingDecisions,
+  type PreprodTurnViewer,
+  turnNeedsPreprodCheck,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
@@ -2244,6 +2248,7 @@ export class SokoBotControlPlane {
     workspaceId: string,
     options: { cursor?: string; take?: number } = {},
     selector: SokoBotSelector = ME_SOKO_BOT,
+    viewer: PreprodTurnViewer | null = { userId },
   ) {
     const take = Math.min(Math.max(options.take ?? 50, 1), 100);
     const bot = await memberSokoBot(userId, workspaceId, selector);
@@ -2294,7 +2299,7 @@ export class SokoBotControlPlane {
       where: { sokoBotId: bot.id },
     });
     return {
-      turns: (await withDelegationJobIds(turns)).map(
+      turns: (await withDelegationJobIds(turns, { viewer })).map(
         ({ toolCalls, ...turn }) => ({
           ...turn,
           ...(turn.status === "COMPLETED" && toolCalls?.length
@@ -2314,7 +2319,12 @@ export class SokoBotControlPlane {
   }
 
   /** A shared bot's turns are readable by every member: pass its id. */
-  async getTurn(userId: string, turnId: string, sokoBotId?: string) {
+  async getTurn(
+    userId: string,
+    turnId: string,
+    sokoBotId?: string,
+    viewer: PreprodTurnViewer | null = { userId },
+  ) {
     // Without a bot, the caller's own bot: a shared bot's turn also records
     // its asker as Requester, and leaving the organization must end that read.
     const where = sokoBotId
@@ -2352,14 +2362,16 @@ export class SokoBotControlPlane {
               : null,
           );
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");
-    const [{ contextSnapshot, ...rest }] = await withDelegationJobIds([turn]);
+    const [{ contextSnapshot, ...rest }] = await withDelegationJobIds([turn], {
+      viewer,
+    });
     return {
       ...rest,
       resultPreviews:
         turn.status === "COMPLETED"
           ? chatResultDescriptors(
               readPreparedResultSnapshots(
-                turn.toolCalls
+                (rest.toolCalls ?? [])
                   .filter(
                     (call) =>
                       call.capability === "preview_result" &&
@@ -2369,7 +2381,7 @@ export class SokoBotControlPlane {
               ),
             )
           : [],
-      toolCalls: (turn.toolCalls ?? []).map((call) =>
+      toolCalls: (rest.toolCalls ?? []).map((call) =>
         call.capability === "preview_result" ? { ...call, result: null } : call,
       ),
       evaluation: await evaluationEvidence(
@@ -5789,7 +5801,7 @@ export class SokoBotControlPlane {
     };
   }
 
-  async getForAdmin(sokoBotId: string) {
+  async getForAdmin(sokoBotId: string, viewer?: PreprodTurnViewer | null) {
     // The bot detail's relations, its schedules apart.
     const include = {
       user: { select: { id: true, name: true, email: true } },
@@ -5869,9 +5881,46 @@ export class SokoBotControlPlane {
       }
     }
     const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
+    const botTurns = bot.turns ?? [];
+    let allowedPreprodWorkspaces: ReadonlySet<string> = new Set();
+    let pendingDecisions = bot.pendingDecisions;
+    if (isPreprodOn()) {
+      const turnById = new Map(botTurns.map((t) => [t.id, t]));
+      const jobDecisions = (bot.pendingDecisions ?? []).filter(
+        (pd) =>
+          pd.toolName === "hire_agent" || pd.toolName === "provide_job_input",
+      );
+      const needsTopLevelCheck = jobDecisions.some((pd) => {
+        const t = turnById.get(pd.turnId);
+        if (!t || t.network === "preprod") return true;
+        return t.delegations?.some((d) => d.network === "preprod") ?? false;
+      });
+      const workspaceIdsToCheck = [
+        ...botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId),
+        ...(needsTopLevelCheck ? [bot.workspaceId] : []),
+      ];
+      if (workspaceIdsToCheck.length > 0) {
+        allowedPreprodWorkspaces = await authorizedPreprodWorkspaces(
+          viewer,
+          workspaceIdsToCheck,
+        );
+      }
+      if (pendingDecisions) {
+        pendingDecisions = await filterBotPendingDecisions(
+          pendingDecisions,
+          bot.workspaceId,
+          { viewer, allowedPreprodWorkspaces, knownTurns: botTurns },
+        );
+      }
+    }
+    const projectedTurns = await withDelegationJobIds(botTurns, {
+      viewer,
+      allowedPreprodWorkspaces,
+    });
     return redactAdminPresentation({
       ...bot,
-      turns: await withDelegationJobIds(bot.turns),
+      pendingDecisions,
+      turns: projectedTurns,
       memoryHash: memoryRevisions[0]?.hash ?? bot.memoryHash,
       memoryRevisions,
       adminActions,
@@ -6780,11 +6829,15 @@ export class SokoBotControlPlane {
 
   /** One bot, with its refreshed diagnostics for the operator screen. */
   async performAdminAction(
-    input: Parameters<SokoBotControlPlane["applyAdminAction"]>[0],
+    input: Parameters<SokoBotControlPlane["applyAdminAction"]>[0] & {
+      viewer?: PreprodTurnViewer | null;
+    },
   ) {
     const started = await this.applyAdminAction(input);
+    const viewer =
+      input.viewer === undefined ? { userId: input.operatorId } : input.viewer;
     return {
-      detail: await this.getForAdmin(input.sokoBotId),
+      detail: await this.getForAdmin(input.sokoBotId, viewer),
       reconciliation: started?.reconciliationLeaseToken
         ? {
             turnId: started.turnId,

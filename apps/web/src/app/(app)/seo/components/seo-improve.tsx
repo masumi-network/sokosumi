@@ -47,9 +47,7 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
   // A run fix takes the header's words, so one run has one name.
   const run = seoRunAction(model.data);
   const fixLabel = (fix: SeoAuditGapFix) =>
-    fix === "run_check" && run && !run.running
-      ? tSeo(run.label)
-      : t(`fix.${fix}`);
+    fix === "run_check" && run ? tSeo(run.label) : t(`fix.${fix}`);
   function takeFix(fix: SeoAuditGapFix) {
     if (fix === "connect_search_console")
       model.openStatistics("search_console");

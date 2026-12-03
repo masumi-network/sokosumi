@@ -132,135 +132,196 @@
   color: var(--ink);
 }
 
-/* Interactive oversized capsule ball */
-.hero-capsule {
-  width: 210px;
-  height: 210px;
-  border-radius: 50%;
-  border: 2px solid var(--ink);
-  margin: 0 auto 28px;
-  position: relative;
-  cursor: pointer;
-  background: linear-gradient(180deg, var(--iris) 50%, #ffffff 50%);
-  box-shadow: 6px 6px 0 var(--ink);
-  display: flex;
+.s1-ref-badge {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  transition: transform 0.15s ease;
+  padding: 6px 13px;
+  margin: -10px auto 22px;
+  border-radius: 6px;
+  border: 1.5px solid #000000;
+  background: var(--iris);
+  color: #000000;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.s1-ref-badge[hidden] {
+  display: none;
 }
 
-.hero-capsule:hover:not(:disabled) {
-  transform: translateY(-4px) rotate(-2deg);
+/* Interactive face-down Mystery Collectible Cuso Card (Step 1) */
+.mystery-stage {
+  display: flex;
+  justify-content: center;
+  perspective: 1100px;
+  margin: 0 auto 28px;
 }
 
-.hero-capsule:disabled {
+.mystery-card {
+  position: relative;
+  width: 232px;
+  height: 326px;
+  padding: 10px;
+  border-radius: 18px;
+  border: 2.5px solid #000000;
+  background: linear-gradient(135deg, #ff51ff 0%, #ffd300 50%, #ff51ff 100%);
+  box-shadow: 7px 7px 0 var(--ink), 0 20px 42px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+.mystery-card:hover:not(:disabled) {
+  transform: translateY(-6px) rotate(-1.5deg);
+  box-shadow: 10px 11px 0 var(--ink), 0 26px 50px rgba(255, 81, 255, 0.22);
+}
+
+.mystery-card:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.mystery-card:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.mystery-card:disabled {
   cursor: wait;
 }
 
-.hero-capsule::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 2px;
-  background: #000000;
+.mystery-card__inner {
+  position: relative;
+  flex: 1;
+  border-radius: 11px;
+  border: 2px solid #000000;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 81, 255, 0.22) 0%, rgba(16, 14, 22, 0) 64%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.035) 0 10px,
+      transparent 10px 20px
+    ),
+    #110f17;
+  color: #ffffff;
+  padding: 14px 14px 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
 }
 
-.hero-capsule-btn {
-  width: 46px;
-  height: 46px;
+.mystery-card__sheen {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 36%,
+    rgba(255, 255, 255, 0.16) 49%,
+    rgba(255, 81, 255, 0.22) 54%,
+    transparent 64%
+  );
+  transform: translateX(-55%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+
+.mystery-card:hover:not(:disabled) .mystery-card__sheen {
+  transform: translateX(55%);
+}
+
+.mystery-card__top {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.mystery-card__emblem {
+  position: relative;
+  z-index: 1;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 81, 255, 0.72);
+  background: radial-gradient(circle at 35% 30%, #241b35 0%, #110f17 75%);
+  box-shadow: 0 0 0 6px rgba(255, 81, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mystery-card__seal {
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   border: 2px solid #000000;
   background: var(--yellow);
   color: #000000;
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 32px;
+  line-height: 1;
+  box-shadow: 3px 3px 0 #ff51ff;
 }
 
-@keyframes capsuleShake {
+.mystery-card__bottom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.mystery-card__label {
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+
+.mystery-card__sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.64);
+}
+
+@keyframes mysteryShake {
   0%,
   100% {
-    transform: rotate(0deg);
+    transform: rotateY(0deg) rotate(0deg);
   }
   20% {
-    transform: rotate(-7deg) translateY(-4px);
+    transform: rotateY(-18deg) rotate(-4deg) translateY(-4px);
   }
   45% {
-    transform: rotate(7deg) translateY(2px);
+    transform: rotateY(18deg) rotate(4deg) translateY(-2px);
   }
   70% {
-    transform: rotate(-5deg) translateY(-2px);
+    transform: rotateY(-14deg) rotate(-3deg) translateY(-4px);
   }
   88% {
-    transform: rotate(4deg);
+    transform: rotateY(10deg) rotate(2deg);
   }
 }
 
 .is-shaking {
-  animation: capsuleShake 0.56s ease-in-out;
-}
-
-.s3-subnote {
-  font-size: 12.5px;
-  color: var(--ink-soft);
-  margin-top: 12px;
-}
-
-/* Rarity drop-rate strip on Step 1 */
-.odds-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  max-width: 680px;
-  margin: 22px auto 0;
-}
-
-.odds-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1.5px solid var(--ink);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  background: var(--card);
-  color: var(--ink);
-}
-
-.odds-pill--common {
-  background: #f3f1ea;
-  color: #111111;
-}
-
-.odds-pill--uncommon {
-  background: #ffc8f0;
-  color: #111111;
-}
-
-.odds-pill--rare {
-  background: #ffd300;
-  color: #111111;
-}
-
-.odds-pill--epic {
-  background: #1a1326;
-  color: #ff8cff;
-  border-color: #ff51ff;
-}
-
-.odds-pill--mythic {
-  background: linear-gradient(90deg, #ff6400 0%, #ffd300 50%, #ff51ff 100%);
-  color: #000000;
-  border-color: #000000;
+  animation: mysteryShake 0.56s ease-in-out;
 }
 
 /* ==========================================================================

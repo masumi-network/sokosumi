@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import {
   ME_SOKO_BOT,
   memberSokoBot,
@@ -91,6 +92,7 @@ async function handle(
     auth.userId,
     workspace.workspaceId,
     selector,
+    preprodViewerFromAuth(auth),
   );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }
