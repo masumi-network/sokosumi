@@ -1081,7 +1081,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     }
   });
 
-  it("reports the check that blocks a new one under any page filter, also past three hours", async () => {
+  it("reports the check in flight under any page filter, also past three hours, and starts a new one beside it", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const rows = await analyses();
     const check = rows.find((row) => row.kind === "page_check")!;
@@ -1123,14 +1123,11 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     });
     expect(outsideBatch.analysisBatches).toEqual([]);
     expect(outsideBatch.activeCheck).toEqual(activeCheck);
-    const refused = await request(fullAudit());
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({
-      kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK,
-    });
+    // A person's batch does not wait for the open check.
+    expect((await request(fullAudit())).status).toBe(200);
 
-    await prisma.task.update({
-      where: { id: check.taskId! },
+    await prisma.task.updateMany({
+      where: { workspaceId, status: { notIn: ["COMPLETED", "CANCELED"] } },
       data: { status: "CANCELED" },
     });
     expect(
@@ -1370,7 +1367,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     },
   );
 
-  it("shows a failed check whose Task holds the slot as the check that blocks a new one", async () => {
+  it("shows a failed check whose Task stays open as the check in flight, and starts a new one beside it", async () => {
     expect((await request(fullAudit())).status).toBe(200);
     const check = (await analyses()).find((row) => row.kind === "page_check")!;
     await prisma.task.updateMany({
@@ -1390,7 +1387,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
     const workspace = await getProjectSeoWorkspace(actor, {
       pageIds: [ids.aHome],
     });
-    // The open Task can still deliver a report that revives the check, so it keeps the slot and the reader is sent to it.
+    // The open Task can still deliver a report that revives the check, so it stays in flight and the reader is sent to it.
     expect(workspace.activeCheck).toMatchObject({
       analysisId: check.id,
       status: "failed",
@@ -1411,11 +1408,7 @@ describe.skipIf(!enabled)("SEO focus-page full audits", () => {
         (audit) => audit.id === auditId,
       ),
     ).toMatchObject({ hasActiveCheck: true, activeCheckNeedsAttention: true });
-    const refused = await request(fullAudit());
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({
-      kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK,
-    });
+    expect((await request(fullAudit())).status).toBe(200);
   });
 
   it("holds the slot by one Task rule in SQL and for a Task already read", async () => {

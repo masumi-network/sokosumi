@@ -30,7 +30,11 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
-import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
+import {
+  requireSeoDispatchSlot,
+  SEO_SLOT_LEASE_MS,
+  SEO_TASK_ENDED_WITHOUT_RESULT,
+} from "./project-seo-analysis-concurrency";
 import { failSeoAnalysesOfEndedTasks } from "./project-seo-import.service";
 import { createProjectSeoMonitor } from "./project-seo-monitor.service";
 import {
@@ -81,7 +85,7 @@ function barrier() {
   });
   return { promise, resolve };
 }
-describe.skipIf(!enabled)("one active SEO check per audit", () => {
+describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
   beforeAll(async () => {
     env.SEO_ANALYSIS_DISPATCH_ENABLED = true;
     env.SEO_ANALYSIS_EXECUTOR = {
@@ -250,17 +254,34 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
     ).toMatchObject({ state: "ENDED" });
   });
 
-  it("rejects a different kind and page while an audit Task is active", async () => {
+  it("starts a second user check while the first Task is open", async () => {
     await requestProjectSeoAnalysis(actor, request());
-    await expect(
-      requestProjectSeoAnalysis(actor, {
-        ...request("audit_lite"),
-        pageIds: [secondPageId],
-      }),
-    ).rejects.toMatchObject({ status: 409 });
+    const second = await requestProjectSeoAnalysis(actor, {
+      ...request("audit_lite"),
+      pageIds: [secondPageId],
+    });
+    expect(second.taskId).not.toBeNull();
     expect(await prisma.projectSeoAnalysis.count({ where: { auditId } })).toBe(
-      1,
+      2,
     );
+  });
+  it("starts a new check while a FAILED Task reopened to READY stays open", async () => {
+    const stuck = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: stuck.taskId! },
+      data: { status: "FAILED" },
+    });
+    await prisma.$transaction((tx) =>
+      applyGuardedTaskStatusUpdate({
+        tx,
+        taskId: stuck.taskId!,
+        expectedStatus: "FAILED",
+        eventStatus: "READY",
+      }),
+    );
+    expect(
+      (await requestProjectSeoAnalysis(actor, request("audit_lite"))).id,
+    ).not.toBe(stuck.id);
   });
   it("returns an idempotent retry while the same Task is active", async () => {
     const input = request(),
@@ -306,7 +327,7 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
     Prisma.TransactionIsolationLevel.ReadCommitted,
     Prisma.TransactionIsolationLevel.Serializable,
   ])(
-    "rejects a stale snapshot after a concurrent %s dispatch",
+    "commits two concurrent user checks after a %s dispatch",
     async (isolationLevel) => {
       const holding = barrier(),
         release = barrier(),
@@ -344,14 +365,13 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
       release.resolve();
       const results = await Promise.allSettled([first, second]);
       expect(firstPid).not.toBe(secondPid);
-      expect(results[0].status).toBe("fulfilled");
-      expect(results[1]).toMatchObject({
-        status: "rejected",
-        reason: { status: 409 },
-      });
+      expect(results.map((result) => result.status)).toEqual([
+        "fulfilled",
+        "fulfilled",
+      ]);
       expect(
         await prisma.projectSeoAnalysis.count({ where: { auditId } }),
-      ).toBe(1);
+      ).toBe(2);
     },
   );
   it("releases a monitor backlog one Run at a time without rolling back its first Task", async () => {
@@ -432,7 +452,154 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
       ).state,
     ).toBe("ENDED");
   });
-  it("guards restoration of an archived waiting check and permits it after the other check ends", async () => {
+  const leaseExpired = (taskId: string) =>
+    prisma.task.update({
+      where: { id: taskId },
+      data: { updatedAt: new Date(Date.now() - SEO_SLOT_LEASE_MS - 60000) },
+    });
+  it.each(["Asia/Tokyo", "America/New_York"])(
+    "measures the lease in UTC under the session time zone %s",
+    async (zone) => {
+      const open = await requestProjectSeoAnalysis(actor, request());
+      const slot = () =>
+        prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`;
+          await requireSeoDispatchSlot(tx, actor, { humanOneOff: false });
+        });
+      await expect(slot()).rejects.toMatchObject({
+        status: 409,
+        cause: { kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK },
+      });
+      await leaseExpired(open.taskId!);
+      await expect(slot()).resolves.toBeUndefined();
+    },
+  );
+  it("makes a Soko Bot check wait for an open check within its lease", async () => {
+    await requestProjectSeoAnalysis(actor, request());
+    await expect(
+      requestProjectSeoAnalysis(
+        { ...actor, sokoBotId: randomUUID() },
+        request("audit_lite"),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      cause: { kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK },
+    });
+  });
+  it("refuses to reopen a monitor Task while another check is open within its lease", async () => {
+    const monitor = await createProjectSeoMonitor(
+      {
+        isAuthenticated: true,
+        networkScope: testNetworkScope(),
+        authContext: {
+          actor: "user" as const,
+          userId,
+          organizationId: null,
+          role: "user",
+        },
+        workspaceContext: { workspaceId, userId, organizationId: null },
+      },
+      actor,
+      {
+        operationId: randomUUID(),
+        rule: {
+          expr: "0 9 * * *",
+          timezone: "UTC",
+          endsMode: "AFTER",
+          targetRunCount: 1,
+        },
+        analysis: request(),
+      },
+    );
+    const due = new Date(Date.now() - 60000);
+    await prisma.taskScheduleRun.updateMany({
+      where: { scheduleId: monitor.id },
+      data: { originalScheduledAt: due, effectiveScheduledAt: due },
+    });
+    await prisma.taskSchedule.update({
+      where: { id: monitor.id },
+      data: { nextRunAt: due },
+    });
+    await taskScheduleReleaseService.releaseDueSchedules({
+      abortSignal: new AbortController().signal,
+      deadlineMs: Date.now() + 10000,
+      shouldContinue: () => true,
+    });
+    const { releasedTaskId } = await prisma.taskScheduleRun.findFirstOrThrow({
+      where: { scheduleId: monitor.id },
+    });
+    await prisma.task.update({
+      where: { id: releasedTaskId! },
+      data: { status: "FAILED" },
+    });
+    const open = await requestProjectSeoAnalysis(actor, request());
+    const reopen = () =>
+      prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: releasedTaskId!,
+          expectedStatus: "FAILED",
+          eventStatus: "READY",
+        }),
+      );
+    await expect(reopen()).rejects.toMatchObject({
+      status: 409,
+      cause: { kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK },
+    });
+    await leaseExpired(open.taskId!);
+    await reopen();
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: releasedTaskId! } }))
+        .status,
+    ).toBe("READY");
+  });
+  it("releases a monitor Run past an open check whose Task left its lease", async () => {
+    const stuck = await requestProjectSeoAnalysis(actor, request());
+    await prisma.task.update({
+      where: { id: stuck.taskId! },
+      data: { updatedAt: new Date(Date.now() - SEO_SLOT_LEASE_MS - 60000) },
+    });
+    const monitor = await createProjectSeoMonitor(
+      {
+        isAuthenticated: true,
+        networkScope: testNetworkScope(),
+        authContext: {
+          actor: "user" as const,
+          userId,
+          organizationId: null,
+          role: "user",
+        },
+        workspaceContext: { workspaceId, userId, organizationId: null },
+      },
+      actor,
+      {
+        operationId: randomUUID(),
+        rule: {
+          expr: "0 9 * * *",
+          timezone: "UTC",
+          endsMode: "AFTER",
+          targetRunCount: 1,
+        },
+        analysis: request(),
+      },
+    );
+    const due = new Date(Date.now() - 60000);
+    await prisma.taskScheduleRun.updateMany({
+      where: { scheduleId: monitor.id },
+      data: { originalScheduledAt: due, effectiveScheduledAt: due },
+    });
+    await prisma.taskSchedule.update({
+      where: { id: monitor.id },
+      data: { nextRunAt: due },
+    });
+    const result = await taskScheduleReleaseService.releaseDueSchedules({
+      abortSignal: new AbortController().signal,
+      deadlineMs: Date.now() + 10000,
+      shouldContinue: () => true,
+    });
+    expect(result.released).toBe(1);
+  });
+  it("restores an archived waiting check while another check is open", async () => {
     const earlier = await requestProjectSeoAnalysis(actor, request());
     await prisma.task.update({
       where: { id: earlier.taskId! },
@@ -442,48 +609,31 @@ describe.skipIf(!enabled)("one active SEO check per audit", () => {
     const archived = await prisma.task.findUniqueOrThrow({
       where: { id: earlier.taskId! },
     });
-    const restore = () =>
-      prisma.$transaction((tx) =>
-        restoreTaskRecord(tx, archived, { kind: "user", userId }),
-      );
-    await expect(restore()).rejects.toMatchObject({ status: 409 });
-    expect(
-      (await prisma.task.findUniqueOrThrow({ where: { id: earlier.taskId! } }))
-        .archivedAt,
-    ).not.toBeNull();
-    await prisma.task.update({
-      where: { id: current.taskId! },
-      data: { status: "COMPLETED" },
-    });
-    await restore();
+    await prisma.$transaction((tx) =>
+      restoreTaskRecord(tx, archived, { kind: "user", userId }),
+    );
+    expect(current.taskId).not.toBeNull();
     expect(
       await prisma.task.findUniqueOrThrow({ where: { id: earlier.taskId! } }),
     ).toMatchObject({ archivedAt: null, status: "DRAFT" });
   });
   it.each(["COMPLETED", "CANCELED", "FAILED"] as const)(
-    "guards reopening a %s check until another check finishes",
+    "reopens a %s check while another check is open",
     async (status) => {
       const earlier = await requestProjectSeoAnalysis(actor, request());
       await prisma.task.update({
         where: { id: earlier.taskId! },
         data: { status },
       });
-      const current = await requestProjectSeoAnalysis(actor, request());
-      const reopen = () =>
-        prisma.$transaction((tx) =>
-          applyGuardedTaskStatusUpdate({
-            tx,
-            taskId: earlier.taskId!,
-            expectedStatus: status,
-            eventStatus: "READY",
-          }),
-        );
-      await expect(reopen()).rejects.toMatchObject({ status: 409 });
-      await prisma.task.update({
-        where: { id: current.taskId! },
-        data: { status: "COMPLETED" },
-      });
-      await reopen();
+      await requestProjectSeoAnalysis(actor, request());
+      await prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: earlier.taskId!,
+          expectedStatus: status,
+          eventStatus: "READY",
+        }),
+      );
       expect(
         (
           await prisma.task.findUniqueOrThrow({

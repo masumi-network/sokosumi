@@ -36,7 +36,11 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
-import { recheckSeoAuditSafely } from "./project-seo-audit-recheck-run";
+import { contradicts, readIssues } from "./project-seo-audit-recheck";
+import {
+  newerReadIssues,
+  recheckSeoAuditSafely,
+} from "./project-seo-audit-recheck-run";
 import {
   BATCH_CHECK_KINDS,
   seoCheckSummary,
@@ -415,16 +419,21 @@ export async function importProjectSeoAudit(
       await tx.$executeRaw`UPDATE ${ownerTable} SET "updatedAt" = "updatedAt" WHERE id = ${actor.owner.id}::uuid`;
     }
     // Decide with the owner locked. A later commit must not disqualify a pending recheck.
-    const needsAuditRecheck =
+    // A newer read of a rule on a page that found otherwise supersedes this one for that rule only: checks of other
+    // pages or rules run beside it and may import first. The recheck skips the superseded rules.
+    const newer =
       canRecheck &&
-      !(await tx.projectSeoObservation.findFirst({
-        where: {
-          ...owner,
-          kind: { in: [...PAGE_RULE_KINDS] },
-          observedAt: { gt: observedAt },
-        },
-        select: { id: true },
-      }));
+      (await newerReadIssues(
+        tx,
+        { ...owner, pageIds: { hasSome: pageIds } },
+        observedAt,
+      ));
+    const needsAuditRecheck =
+      !!newer &&
+      (!newer.size ||
+        [...readIssues(payload)].some(
+          ([key, read]) => !contradicts(newer, key, read),
+        ));
     const observation = await tx.projectSeoObservation.create({
       omit: omitRecheckState,
       data: {
@@ -571,7 +580,7 @@ export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
       FOR UPDATE OF a SKIP LOCKED
     )
     UPDATE ${sharedTable("project_seo_analysis")}
-    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now()
+    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now() AT TIME ZONE 'UTC'
     WHERE id IN (SELECT id FROM open)
   `;
 }

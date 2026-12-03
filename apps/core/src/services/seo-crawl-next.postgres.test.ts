@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma, Task } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { seoCrawlNextPrice } from "@sokosumi/utils";
@@ -13,7 +14,10 @@ import {
 } from "vitest";
 import { getEnv } from "@/config/env";
 import { publicSeoPayloadSchema } from "@/helpers/project-seo-report";
+import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
+import { getRestClient } from "@/lib/ably/client";
 import prisma from "@/lib/db/prisma";
+import { CRAWL_STEP_CHARGED_COMMENT } from "@/lib/seo/audit-settlement";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { requestSeoCrawlNextSchema } from "@/schemas/seo-audit-price.schema";
@@ -27,7 +31,11 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
-import { importProjectSeoAudit } from "./project-seo-import.service";
+import { SEO_SLOT_LEASE_MS } from "./project-seo-analysis-concurrency";
+import {
+  importProjectSeoAudit,
+  reconcileProjectSeoTaskFile,
+} from "./project-seo-import.service";
 import { SEO_WORKSPACE_EVIDENCE_LIMIT } from "./project-seo-store";
 import { requestSeoCrawlNext } from "./seo-crawl-next.service";
 
@@ -151,6 +159,124 @@ async function setBalance(credits: bigint) {
 
 const continueFrom = async () =>
   (await getProjectSeoWorkspace(actor)).availableActions.continueCrawlFrom;
+
+const debits = () =>
+  mainnet!.transaction.count({ where: { userId, amount: { lt: 0 } } });
+
+/** A failed continuation of the audit's crawl and the replacement sold after it. */
+async function failAndReplace() {
+  await storeCrawl(
+    "audit_full",
+    { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+    new Date("2026-11-01"),
+  );
+  await setBalance(250n);
+  const first = await requestSeoCrawlNext(actor, request());
+  await prisma.task.update({
+    where: { id: first.taskId! },
+    data: { status: "FAILED" },
+  });
+  return { first, replacement: await requestSeoCrawlNext(actor, request()) };
+}
+
+/** Runs and settles a continuation's Task as the SEO check service does. */
+async function settleCrawl(
+  taskId: string,
+  start = true,
+  extra: Record<string, unknown> = {},
+) {
+  const app = createTaskScheduleTestApp(
+    mountTaskEvents,
+    { actor: "coworker", coworkerId, vendorId },
+    null,
+  );
+  const post = (path: string, body: Record<string, unknown>) =>
+    app.request(
+      `http://localhost/${taskId}/events${path}`,
+      jsonRequest("POST", {
+        expectedContext: { ownerId: userId, organizationId: null, workspaceId },
+        ...body,
+      }),
+    );
+  const task = await prisma.task.findUniqueOrThrow({ where: { id: taskId } });
+  if (start && task.status !== "RUNNING")
+    expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(201);
+  return post("/seo-settlement-v1", {
+    status: "COMPLETED",
+    credits: 100,
+    fullAuditCost: {
+      version: 1,
+      gatewayMicroUsd: 0,
+      directModelMicroUsd: 0,
+      dataForSeoMicroUsd: 0,
+      otherApiMicroUsd: 0,
+    },
+    ...extra,
+  });
+}
+
+/** Imports the Report of a continuation that read the next crawl. */
+async function importCrawl(taskId: string) {
+  const body = JSON.stringify({
+    kind: "crawl_next",
+    request: { url: SITE, continues: AUDIT_CRAWL },
+    crawl: {
+      snapshotId: NEXT_CRAWL,
+      request: { url: SITE },
+      crawl: { fetched: 500, read: 480, stop: "page cap" },
+    },
+    head: { parent: AUDIT_CRAWL, crawl: NEXT_CRAWL, pages: [], skipped: [] },
+    pages: [],
+  });
+  const file = await prisma.taskFile.create({
+    data: {
+      taskId,
+      name: `seo-report-${taskId}.json`,
+      fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${taskId}/report.json`,
+      mimeType: "application/json",
+      size: BigInt(Buffer.byteLength(body)),
+      uploadedByCoworkerId: coworkerId,
+    },
+  });
+  await importProjectSeoAudit(
+    actor,
+    { taskId, fileId: file.id },
+    { fetchImpl: async () => new Response(body) },
+  );
+}
+
+/** Moves a continuation's charge, its row and its Task to `when`, as if that much time passed since. */
+async function ageCharge(taskId: string, when: Date) {
+  const analysis = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+    where: { taskId },
+  });
+  await prisma.projectSeoAnalysis.update({
+    where: { taskId },
+    data: {
+      createdAt: when,
+      updatedAt: when,
+      request: {
+        ...(analysis.request as Record<string, unknown>),
+        fullAuditChargedAt: when.toISOString(),
+      },
+    },
+  });
+  await prisma.task.update({
+    where: { id: taskId },
+    data: { updatedAt: when },
+  });
+}
+
+/** Sets a Task's status as its owner does in the Task view. */
+const setStatus = (taskId: string, status: string) =>
+  createTaskScheduleTestApp(
+    mountTaskEvents,
+    { actor: "user", userId, organizationId: null, role: "user" },
+    { workspaceId, userId, organizationId: null },
+  ).request(
+    `http://localhost/${taskId}/events`,
+    jsonRequest("POST", { status }),
+  );
 
 describe.skipIf(!enabled)("crawl continuation request", () => {
   beforeAll(async () => {
@@ -402,6 +528,444 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
       });
       await prisma.projectSeoPage.delete({ where: { id: related.id } });
     }
+  });
+
+  it("offers and sells a continuation when the only open check left its lease", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    const stuck = await prisma.task.create({
+      data: {
+        name: "SEO page check",
+        workspaceId,
+        status: "READY",
+        ownerId: userId,
+        updatedAt: new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000),
+      },
+    });
+    await prisma.projectSeoAnalysis.create({
+      data: {
+        auditId,
+        idempotencyKey: randomUUID(),
+        requestHash: "x",
+        kind: "page_check",
+        pageIds: [pageId],
+        taskId: stuck.id,
+        request: {},
+        requestedBy: userId,
+      },
+    });
+    expect(await continueFrom()).toBe(AUDIT_CRAWL);
+    await setBalance(100n);
+    expect((await requestSeoCrawlNext(actor, request())).kind).toBe(
+      "crawl_next",
+    );
+  });
+
+  it("charges one continuation of a crawl while an earlier one is open past its lease", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { updatedAt: new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000) },
+    });
+    expect(await continueFrom()).toBeNull();
+    await expect(requestSeoCrawlNext(actor, request())).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("still open"),
+    });
+    const app = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    const expectedContext = {
+      ownerId: userId,
+      organizationId: null,
+      workspaceId,
+    };
+    const debits = () =>
+      mainnet!.transaction.count({ where: { userId, amount: { lt: 0 } } });
+    const before = await debits();
+    const tasks = await prisma.task.findMany({ where: { workspaceId } });
+    for (const { id } of tasks) {
+      const post = (path: string, body: Record<string, unknown>) =>
+        app.request(
+          `http://localhost/${id}/events${path}`,
+          jsonRequest("POST", { expectedContext, ...body }),
+        );
+      expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(
+        201,
+      );
+      const settled = await post("/seo-settlement-v1", {
+        status: "COMPLETED",
+        credits: 100,
+        fullAuditCost: {
+          version: 1,
+          gatewayMicroUsd: 0,
+          directModelMicroUsd: 0,
+          dataForSeoMicroUsd: 0,
+          otherApiMicroUsd: 0,
+        },
+      });
+      expect(settled.status).toBe(201);
+    }
+    expect(await debits()).toBe(before + 1);
+  });
+
+  it("refuses to reopen a continuation while another of the same crawl is open past its lease", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { status: "FAILED" },
+    });
+    const second = await requestSeoCrawlNext(actor, request());
+    await prisma.task.update({
+      where: { id: second.taskId! },
+      data: { updatedAt: new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000) },
+    });
+    await expect(
+      prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: first.taskId!,
+          expectedStatus: "FAILED",
+          eventStatus: "READY",
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("refuses to reopen a failed continuation after its replacement completed and charged", async () => {
+    const { first, replacement } = await failAndReplace();
+    const before = await debits();
+    await settleCrawl(replacement.taskId!);
+    await importCrawl(replacement.taskId!);
+    expect(await continueFrom()).toBe(NEXT_CRAWL);
+    await expect(
+      prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: first.taskId!,
+          expectedStatus: "FAILED",
+          eventStatus: "READY",
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: first.taskId! } }))
+        .status,
+    ).toBe("FAILED");
+    expect(await debits()).toBe(before + 1);
+  });
+
+  it("charges a crawl step once after the owner cancels its old replacement charged just now", async () => {
+    const { first, replacement } = await failAndReplace();
+    const old = new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000);
+    await prisma.projectSeoAnalysis.update({
+      where: { taskId: replacement.taskId! },
+      data: { createdAt: old, updatedAt: old },
+    });
+    const before = await debits();
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
+    expect((await setStatus(replacement.taskId!, "CANCELED")).status).toBe(201);
+    expect((await setStatus(first.taskId!, "READY")).status).toBe(409);
+    // Whatever path brings the failed continuation back to work, its settlement refuses the second charge.
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { status: "RUNNING" },
+    });
+    const refused = await settleCrawl(first.taskId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain(CRAWL_STEP_CHARGED_COMMENT);
+    const ended = await prisma.task.findUniqueOrThrow({
+      where: { id: first.taskId! },
+      include: { events: { orderBy: { createdAt: "desc" }, take: 1 } },
+    });
+    expect(ended.status).toBe("FAILED");
+    expect(ended.events[0]).toMatchObject({
+      status: "FAILED",
+      comment: CRAWL_STEP_CHARGED_COMMENT,
+      cents: null,
+    });
+    expect(await debits()).toBe(before + 1);
+  });
+
+  it("ends a refused crawl step's Task once and tells its owner", async () => {
+    const { first, replacement } = await failAndReplace();
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { status: "RUNNING" },
+    });
+    const publish = vi.mocked(getRestClient().channels.get("task").publish);
+    publish.mockClear();
+    expect(
+      (
+        await settleCrawl(first.taskId!, true, {
+          mentionedUserIds: [userId],
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      await prisma.taskEventMention.count({ where: { taskId: first.taskId! } }),
+    ).toBe(0);
+    expect(publish).toHaveBeenCalledWith("task_event", {
+      taskId: first.taskId,
+      eventType: "task_event",
+    });
+    expect((await settleCrawl(first.taskId!, false)).status).toBe(409);
+    expect(
+      await prisma.taskEvent.count({
+        where: { taskId: first.taskId!, comment: CRAWL_STEP_CHARGED_COMMENT },
+      }),
+    ).toBe(1);
+  });
+
+  it("charges a refused crawl step's Task nothing after the winner's charge ages past the wait", async () => {
+    const { first, replacement } = await failAndReplace();
+    const before = await debits();
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { status: "RUNNING" },
+    });
+    expect((await settleCrawl(first.taskId!)).status).toBe(409);
+    await ageCharge(
+      replacement.taskId!,
+      new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000),
+    );
+    expect((await settleCrawl(first.taskId!, false)).status).toBe(409);
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: first.taskId! } }))
+        .status,
+    ).toBe("FAILED");
+    expect(await debits()).toBe(before + 1);
+  });
+
+  it("keeps an owner's cancel when a refused crawl step settles after it", async () => {
+    const { first, replacement } = await failAndReplace();
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
+    await prisma.task.update({
+      where: { id: first.taskId! },
+      data: { status: "RUNNING" },
+    });
+    expect((await setStatus(first.taskId!, "CANCELED")).status).toBe(201);
+    expect((await settleCrawl(first.taskId!, false)).status).toBe(409);
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: first.taskId! } }))
+        .status,
+    ).toBe("CANCELED");
+  });
+
+  it("keeps a crawl step charged by a receipt without its charge time after the ended-Task sweep runs in a database session of another time zone", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    const before = await debits();
+    expect((await settleCrawl(first.taskId!)).status).toBe(201);
+    expect((await setStatus(first.taskId!, "CANCELED")).status).toBe(201);
+    const { fullAuditChargedAt: _chargedAt, ...receipt } = (
+      await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { taskId: first.taskId! },
+      })
+    ).request as Record<string, unknown>;
+    await prisma.projectSeoAnalysis.update({
+      where: { taskId: first.taskId! },
+      data: { request: receipt as Prisma.InputJsonObject },
+    });
+    const cache = globalThis as { coreDatabase?: unknown };
+    const shared = cache.coreDatabase;
+    const original = await import("@/lib/db/prisma");
+    let local: typeof prisma | undefined;
+    try {
+      delete cache.coreDatabase;
+      vi.resetModules();
+      vi.stubEnv("PGOPTIONS", "-c TimeZone=America/Los_Angeles");
+      vi.doUnmock("@/lib/db/prisma");
+      local = (await import("@/lib/db/prisma")).default;
+      const [session] = await local.$queryRaw<
+        { zone: string }[]
+      >`SELECT current_setting('TimeZone') AS zone`;
+      expect(session?.zone).toBe("America/Los_Angeles");
+      const { failSeoAnalysesOfEndedTasks } = await import(
+        "./project-seo-import.service"
+      );
+      await failSeoAnalysesOfEndedTasks();
+    } finally {
+      await local?.$disconnect();
+      cache.coreDatabase = shared;
+      vi.unstubAllEnvs();
+      vi.doMock("@/lib/db/prisma", () => original);
+      vi.resetModules();
+    }
+    expect(await continueFrom()).toBeNull();
+    await expect(requestSeoCrawlNext(actor, request())).rejects.toMatchObject({
+      status: 409,
+    });
+    expect((await debits()) - before).toBe(1);
+  });
+
+  it("charges one of two continuations of a crawl step that settle at once and ends the other", async () => {
+    const { first, replacement } = await failAndReplace();
+    const before = await debits();
+    await prisma.task.updateMany({
+      where: { id: { in: [first.taskId!, replacement.taskId!] } },
+      data: { status: "RUNNING" },
+    });
+    const results = await Promise.all(
+      [first, replacement].map((sale) => settleCrawl(sale.taskId!)),
+    );
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    const refused = [first, replacement][
+      results.findIndex((result) => result.status === 409)
+    ]!;
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: refused.taskId! } }))
+        .status,
+    ).toBe("FAILED");
+    expect(await debits()).toBe(before + 1);
+  });
+
+  it("waits for a charged continuation's Report after the owner cancels its Task", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    await settleCrawl(first.taskId!);
+    expect((await setStatus(first.taskId!, "CANCELED")).status).toBe(201);
+    expect(await continueFrom()).toBeNull();
+    await expect(requestSeoCrawlNext(actor, request())).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("has not arrived yet"),
+    });
+  });
+
+  it.each([
+    [
+      "cancels",
+      async (task: Task) =>
+        expect((await setStatus(task.id, "CANCELED")).status).toBe(201),
+    ],
+    [
+      "archives",
+      async (task: Task) => {
+        const { archiveTaskRecord } = await import(
+          "@/services/task-domain-archive"
+        );
+        await prisma.$transaction((tx) => archiveTaskRecord(tx, task));
+      },
+    ],
+  ] as const)(
+    "waits for the Report of an old continuation charged just now after the owner %s its Task",
+    async (_, end) => {
+      await storeCrawl(
+        "audit_full",
+        { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+        new Date("2026-11-01"),
+      );
+      await setBalance(250n);
+      const first = await requestSeoCrawlNext(actor, request());
+      const old = new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000);
+      await prisma.projectSeoAnalysis.update({
+        where: { taskId: first.taskId! },
+        data: { createdAt: old, updatedAt: old },
+      });
+      const before = await debits();
+      expect((await settleCrawl(first.taskId!)).status).toBe(201);
+      await end(
+        await prisma.task.findUniqueOrThrow({ where: { id: first.taskId! } }),
+      );
+      expect(await continueFrom()).toBeNull();
+      await expect(requestSeoCrawlNext(actor, request())).rejects.toMatchObject(
+        {
+          status: 409,
+          message: expect.stringContaining("has not arrived yet"),
+        },
+      );
+      expect(await debits()).toBe(before + 1);
+    },
+  );
+
+  it("charges the step again when a charged continuation's Report never arrived", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    const before = await debits();
+    expect((await settleCrawl(first.taskId!)).status).toBe(201);
+    await ageCharge(
+      first.taskId!,
+      new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000),
+    );
+    const replacement = await requestSeoCrawlNext(actor, request());
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
+    expect(await debits()).toBe(before + 2);
+  });
+
+  it("sells the step again after a charge past the wait whose rejected Report arrives again", async () => {
+    await storeCrawl(
+      "audit_full",
+      { snapshotId: AUDIT_CRAWL, stop: "page cap" },
+      new Date("2026-11-01"),
+    );
+    await setBalance(250n);
+    const first = await requestSeoCrawlNext(actor, request());
+    expect((await settleCrawl(first.taskId!)).status).toBe(201);
+    await ageCharge(
+      first.taskId!,
+      new Date(Date.now() - SEO_SLOT_LEASE_MS - 60_000),
+    );
+    const body = "{}";
+    const file = await prisma.taskFile.create({
+      data: {
+        taskId: first.taskId!,
+        name: `seo-report-${first.taskId}.json`,
+        fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${first.taskId}/report.json`,
+        mimeType: "application/json",
+        size: BigInt(Buffer.byteLength(body)),
+        uploadedByCoworkerId: coworkerId,
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response(body));
+    try {
+      await reconcileProjectSeoTaskFile(first.taskId!, file.id);
+      expect(await continueFrom()).toBe(AUDIT_CRAWL);
+      await reconcileProjectSeoTaskFile(first.taskId!, file.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(
+      await prisma.projectSeoAnalysis.findUniqueOrThrow({
+        where: { taskId: first.taskId! },
+      }),
+    ).toMatchObject({ status: "failed" });
+    expect(await continueFrom()).toBe(AUDIT_CRAWL);
+    const replacement = await requestSeoCrawlNext(actor, request());
+    expect((await settleCrawl(replacement.taskId!)).status).toBe(201);
   });
 
   it("offers and sells no continuation of a full audit past the history the workspace loads", async () => {
