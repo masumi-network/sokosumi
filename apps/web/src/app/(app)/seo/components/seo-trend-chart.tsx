@@ -175,10 +175,6 @@ export function SeoTrendChart({
   const barWidth = model.band * BAR_FILL;
   const plotHeight = compact ? "h-32 sm:h-48" : "h-48";
   const tickLabels = model.ticks.map((tick) => formatValue(tick.value));
-  const widestTick = tickLabels.reduce(
-    (widest, label) => (label.length > widest.length ? label : widest),
-    "",
-  );
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
   );
@@ -240,11 +236,16 @@ export function SeoTrendChart({
               plotHeight,
             )}
           >
-            {/* The labels are absolute and add no width: the widest one, hidden, sizes the column, so a long
-                count stays inside the card on a phone. */}
-            <span className="invisible block h-0 overflow-hidden">
-              {widestTick}
-            </span>
+            {/* The labels are absolute and add no width: every label, hidden, sizes the column, so a long
+                count stays inside the card on a phone. The browser measures them, not a character count. */}
+            {model.ticks.map((tick, index) => (
+              <span
+                key={tick.value}
+                className="invisible block h-0 overflow-hidden"
+              >
+                {tickLabels[index]}
+              </span>
+            ))}
             {model.ticks.map((tick, index) => (
               <span
                 key={tick.value}
