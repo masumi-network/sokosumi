@@ -6,6 +6,8 @@ import {
 import { PrismaRaw } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
+
 import { CalendarErasureBlockedError } from "./calendar-erasure";
 import { lastVendorAdminBlockerWhere } from "./deletion-evaluate";
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
@@ -420,8 +422,8 @@ describe("prepareTasksForUserDeletion", () => {
     expect(deleteTaskFileIfOwnedMock).not.toHaveBeenCalled();
   });
 
-  describe("a surviving claim debit after rollback", () => {
-    function refusal() {
+  describe("a surviving claim transaction after rollback", () => {
+    function refusal(key = "task_payment_claim_transactionId_fkey") {
       return Object.assign(new Error("Database refusal"), {
         code: "P2003",
         meta: {
@@ -429,7 +431,7 @@ describe("prepareTasksForUserDeletion", () => {
           driverAdapterError: {
             cause: {
               kind: "ForeignKeyConstraintViolation",
-              constraint: { index: "task_payment_claim_transactionId_fkey" },
+              constraint: { index: key },
             },
           },
         },
@@ -440,16 +442,18 @@ describe("prepareTasksForUserDeletion", () => {
       layout.split = true;
     });
 
-    it("returns the neutral blocker only after the transaction rejects", async () => {
-      const rolledBack = Promise.withResolvers<void>();
-      transactionMock.mockImplementation(async () => {
-        await rolledBack.promise;
-        throw refusal();
-      });
+    it.each([
+      "task_payment_claim_transactionId_fkey",
+      "task_payment_claim_refundTransactionId_fkey",
+    ])("returns the neutral blocker for %s and skips cleanup", async (key) => {
+      const entries = expectCoreLog(
+        "warn",
+        "Account deletion refused by a task payment claim",
+      );
+      transactionMock.mockRejectedValue(refusal(key));
       const result = prepareTasksForUserDeletion("user_delete", {
         $transaction: transactionMock,
       } as never);
-      rolledBack.resolve();
       await expect(result).rejects.toMatchObject({
         status: "BAD_REQUEST",
         body: {
@@ -461,6 +465,15 @@ describe("prepareTasksForUserDeletion", () => {
       expect(deleteTaskFileIfOwnedMock).not.toHaveBeenCalled();
       expect(cancelNotificationEmailsMock).not.toHaveBeenCalled();
       expect(queryRawMock).not.toHaveBeenCalled();
+      expect(entries).toHaveLength(1);
+      expect(entries[0].event.warnings).toEqual([
+        {
+          message: "Account deletion refused by a task payment claim",
+          why: "A task payment claim still references an account transaction.",
+          details: { operation: "prepare_user_deletion", constraint: key },
+          requestLogIndex: expect.any(Number),
+        },
+      ]);
     });
 
     it.each([
@@ -479,10 +492,24 @@ describe("prepareTasksForUserDeletion", () => {
     });
 
     it.each([
+      "task_payment_claim_transactionId_fkey",
+      "task_payment_claim_refundTransactionId_fkey",
+    ])("preserves %s reached from another model operation", async (key) => {
+      const error = refusal(key);
+      error.meta.modelName = "Transaction";
+      transactionMock.mockRejectedValue(error);
+      await expect(
+        prepareTasksForUserDeletion("user_delete", {
+          $transaction: transactionMock,
+        } as never),
+      ).rejects.toBe(error);
+    });
+
+    it.each([
       "code",
       "model",
       "kind",
-      "refund",
+      "PG18 restrict",
       "other table",
       "fields",
       "message only",
@@ -499,10 +526,10 @@ describe("prepareTasksForUserDeletion", () => {
       if (change === "code") error.code = "23503";
       if (change === "model") error.meta.modelName = "Transaction";
       if (change === "kind") cause.kind = "OtherConstraintViolation";
-      if (change === "refund")
-        cause.constraint.index = "task_payment_claim_refundTransactionId_fkey";
+      // PostgreSQL 18 maps RESTRICT to RestrictViolation; keep the old 500 there.
+      if (change === "PG18 restrict") cause.kind = "RestrictViolation";
       if (change === "other table")
-        cause.constraint.index = "other_transactionId_fkey";
+        cause.constraint.index = "other_task_payment_claim_transactionId_fkey";
       if (change === "fields")
         Object.assign(cause, { constraint: { fields: ["transactionId"] } });
       if (change === "message only")

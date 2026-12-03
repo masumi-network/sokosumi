@@ -16,6 +16,7 @@ import {
   vi,
 } from "vitest";
 
+import { expectCoreLog } from "@/test/core-log";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   insertRow,
@@ -210,6 +211,10 @@ describe.runIf(onSplitLayout)(
             throw new Error("Lock holder ended before its signal");
           }),
         ]);
+        expectCoreLog(
+          "warn",
+          "Account deletion refused by a task payment claim",
+        );
         const deleting = prepareTasksForUserDeletion(ada, prisma).then(
           () => undefined,
           (error: unknown) => error,

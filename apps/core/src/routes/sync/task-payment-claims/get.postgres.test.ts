@@ -1910,6 +1910,12 @@ describe.runIf(enabled && onSplitLayout)(
         await setControl("open", "1");
 
         state.on = false;
+        if (kind === "account") {
+          expectCoreLog(
+            "warn",
+            "Account deletion refused by a task payment claim",
+          );
+        }
         const response = await core.request(
           kind === "Organization"
             ? `${ORIGIN}/auth/organization/delete`

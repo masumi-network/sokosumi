@@ -182,6 +182,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
     let fixture: Awaited<ReturnType<typeof signedIn>>;
     let debit: string;
     let claim: string;
+    let refund: string;
     let workspaceId: string;
     let taskId: string;
     let tables: ReturnType<typeof createSqlTables>;
@@ -201,6 +202,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
       });
       fixture = await signedIn("Surviving payment");
       debit = v7();
+      refund = v7();
       claim = v7();
       workspaceId = v7();
       taskId = v7();
@@ -242,17 +244,40 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
         ? (["mainnet", "preprod"] as const)
         : (["mainnet"] as const)) {
         await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "task_payment_claim")} WHERE id = ${claim}`;
-        await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "Transaction")} WHERE id = ${debit}`;
+        await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "Transaction")} WHERE id IN (${debit}, ${refund})`;
       }
     });
 
     async function addClaim(
       network: Network,
       status: TaskPaymentClaimStatus = TaskPaymentClaimStatus.PURCHASED,
+      refundFirst = false,
     ) {
+      if (status === TaskPaymentClaimStatus.REFUNDED) {
+        if (refundFirst) {
+          await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "Transaction")} WHERE id = ${debit}`;
+          [debit, refund] = [refund, debit];
+        }
+        await insertRow(prisma, tables.netTable(network, "Transaction"), {
+          id: refund,
+          userId: fixture.user.id,
+          amount: 1,
+          updatedAt: new Date(),
+        });
+        if (refundFirst) {
+          await insertRow(prisma, tables.netTable(network, "Transaction"), {
+            id: debit,
+            userId: fixture.user.id,
+            amount: -1,
+            updatedAt: new Date(),
+          });
+        }
+      }
       await insertRow(prisma, tables.netTable(network, "task_payment_claim"), {
         id: claim,
         transactionId: debit,
+        refundTransactionId:
+          status === TaskPaymentClaimStatus.REFUNDED ? refund : null,
         network,
         blockchainIdentifier: claim,
         purchasePayload: {},
@@ -272,7 +297,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
         ? (["mainnet", "preprod"] as const)
         : (["mainnet"] as const)) {
         money.push(
-          await prisma.$queryRaw`SELECT * FROM ${tables.netTable(network, "Transaction")} WHERE id = ${debit}`,
+          await prisma.$queryRaw`SELECT * FROM ${tables.netTable(network, "Transaction")} WHERE id IN (${debit}, ${refund}) ORDER BY id`,
         );
         money.push(
           await prisma.$queryRaw`SELECT * FROM ${tables.netTable(network, "task_payment_claim")} WHERE id = ${claim}`,
@@ -289,6 +314,10 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
           const before = await snapshot();
           const preview = await fixture.request("/v1/users/me/deletion", "GET");
           expect((await preview.json()).data).toEqual({ blockers: [] });
+          expectCoreLog(
+            "warn",
+            "Account deletion refused by a task payment claim",
+          );
           const response = await fixture.request("/auth/delete-user", "POST");
           expect(response.status).toBe(400);
           expect(await response.json()).toEqual({
@@ -313,9 +342,78 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
       },
     );
 
+    it.runIf(onSplitLayout).each(["debit", "refund"] as const)(
+      "refuses a real refunded claim with %s stored first and preserves every row",
+      async (first) => {
+        await addClaim(
+          "preprod",
+          TaskPaymentClaimStatus.REFUNDED,
+          first === "refund",
+        );
+        const before = await snapshot();
+        const error = await prisma
+          .$transaction(async (tx) => {
+            await tx.task.deleteMany({ where: { id: taskId } });
+            return tx.user.deleteMany({ where: { id: fixture.user.id } });
+          })
+          .catch((error: unknown) => error);
+        expect(error).toMatchObject({
+          code: "P2003",
+          meta: {
+            modelName: "User",
+            driverAdapterError: {
+              cause: {
+                kind: "ForeignKeyConstraintViolation",
+                constraint: {
+                  index:
+                    first === "debit"
+                      ? "task_payment_claim_transactionId_fkey"
+                      : "task_payment_claim_refundTransactionId_fkey",
+                },
+              },
+            },
+          },
+        });
+        expect(await snapshot()).toEqual(before);
+        const warnings = expectCoreLog(
+          "warn",
+          "Account deletion refused by a task payment claim",
+        );
+        const response = await fixture.request("/auth/delete-user", "POST");
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({
+          code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+          message,
+        });
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0].event.warnings).toEqual([
+          {
+            message: "Account deletion refused by a task payment claim",
+            why: "A task payment claim still references an account transaction.",
+            details: {
+              operation: "prepare_user_deletion",
+              constraint:
+                first === "debit"
+                  ? "task_payment_claim_transactionId_fkey"
+                  : "task_payment_claim_refundTransactionId_fkey",
+            },
+            requestLogIndex: expect.any(Number),
+          },
+        ]);
+        expect(await snapshot()).toEqual(before);
+        expect(cleanupCalendarErasureResources).not.toHaveBeenCalled();
+        expect(deleteStripeCustomerBestEffort).not.toHaveBeenCalled();
+      },
+    );
+
     it("keeps the late Mainnet-claim contract for this layout and permits a terminal retry", async () => {
       race.afterSweep = () => addClaim("mainnet");
-      if (!onSplitLayout) {
+      if (onSplitLayout) {
+        expectCoreLog(
+          "warn",
+          "Account deletion refused by a task payment claim",
+        );
+      } else {
         expectCoreLog("error", "", 1);
         expectConsole("error", "# SERVER_ERROR:", 1);
       }
