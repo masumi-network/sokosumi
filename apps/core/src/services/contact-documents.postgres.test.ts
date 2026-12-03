@@ -5,7 +5,7 @@ import {
   FileSourceKind,
   FileSourceScope,
 } from "@sokosumi/database";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
@@ -20,7 +20,16 @@ import { writeVersionChunks } from "@/services/file-index.service";
 /**
  * The mention lookup is raw SQL over the authorized Files relation, so only a
  * real PostgreSQL can say it matches the right files for the right reader.
+ * File bytes come from a map the fixtures fill, in place of Blob storage.
  */
+const stored = vi.hoisted(() => new Map<string, string>());
+vi.mock("@/lib/drive-blob", async (original) => ({
+  ...(await original<typeof import("@/lib/drive-blob")>()),
+  driveRead: async (pathname: string) => {
+    const text = stored.get(pathname);
+    return text === undefined ? null : { stream: new Response(text).body };
+  },
+}));
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled =
@@ -47,6 +56,7 @@ async function seedFile(input: {
   stale?: boolean;
 }) {
   const owner = input.ownerUserId ?? ownerId;
+  stored.set(`drive/users/${owner}/${input.displayName}`, input.text);
   const resource = await prisma.fileResource.create({
     data: {
       workspaceId,
@@ -140,6 +150,16 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
 
   it("lists the reader's Documents whose current text links the contact", async () => {
     const mention = `[@Ada](${contactMentionHref(contactId)})`;
+    // An older mention behind more than one batch of newer pasted URLs.
+    const older = await seedFile({
+      displayName: "Older.md",
+      text: `Met ${mention}.`,
+    });
+    for (let i = 0; i < 25; i++)
+      await seedFile({
+        displayName: `Pasted ${i}.md`,
+        text: `See ${contactMentionHref(contactId)}.`,
+      });
     const notes = await seedFile({
       displayName: "Investor notes.md",
       // Far past one chunk, so the link sits wherever the chunker cut.
@@ -163,6 +183,11 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
     await seedFile({
       displayName: "Code.md",
       text: `Write \`${mention}\` to tag.\n\n\`\`\`\n${mention}\n\`\`\``,
+    });
+    // Indented code at the start: indexing trims it, the stored text does not.
+    await seedFile({
+      displayName: "Indented.md",
+      text: `    ${mention}\n\nAn example of the syntax.`,
     });
     await seedFile({ displayName: "Spreadsheet.csv", text: mention });
     await seedFile({
@@ -192,6 +217,7 @@ describe.skipIf(!enabled)("Documents that mention a contact", () => {
       long,
       board,
       notes,
+      older,
     ]);
     expect(documents[2]?.name).toBe("Investor notes.md");
   });
