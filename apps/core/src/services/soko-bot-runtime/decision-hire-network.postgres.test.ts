@@ -11,11 +11,18 @@ import {
   it,
   vi,
 } from "vitest";
+import { errorHandler } from "@/helpers/error-handler";
 import * as jobs from "@/helpers/job";
 import * as control from "@/helpers/preprod-control";
 import * as catalog from "@/lib/agent-catalog/hire";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { createNestedOpenAPIHono } from "@/lib/hono";
+import {
+  NETWORK_HEADER,
+  networkScopeMiddleware,
+} from "@/middleware/network-scope";
+import mountDecision from "@/routes/v1/soko-bots/me/decisions/[decisionId]/post";
 import { sokoBotRuntimeService as runtime } from "@/services/soko-bot-runtime.service";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
@@ -37,13 +44,16 @@ import {
   serializeSellerReservationMarker,
 } from "./seller-recovery";
 
-vi.hoisted(async () => {
-  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod") {
-    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
-    await (
-      await import("@/test-fixtures/delegation-job-history")
-    ).useDelegationTestCopy();
+await vi.hoisted(async () => {
+  if (process.env.DATABASE_SCHEMA_PREPROD !== "preprod") {
+    // Collecting a skipped suite must not seed OAuth resources on the worker.
+    vi.doMock("@/lib/auth", () => ({ auth: {} }));
+    return;
   }
+  vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+  await (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy();
 });
 vi.mock("@sokosumi/net", async (original) => ({
   ...(await original<typeof import("@sokosumi/net")>()),
@@ -76,6 +86,13 @@ describe.runIf(
       confirmation,
       scope(),
     );
+  async function expireProcessing(id: string) {
+    const changed = await db.query(
+      `UPDATE ${shared("soko_bot_pending_decision")} SET status='EXPIRED' WHERE id=$1 AND status='PROCESSING' RETURNING id`,
+      [id],
+    );
+    expect(changed.rows).toEqual([{ id }]);
+  }
   async function setControl(key: string, value: string) {
     await prisma.syncMetadata.upsert({
       where: { key },
@@ -538,6 +555,24 @@ describe.runIf(
     expect(ssrfSafeFetch).not.toHaveBeenCalled();
     await assertEffects(hire, false);
   });
+  it("requires the decision to remain processing before reserving a hire", async () => {
+    const hire = await world.decision("hire_agent");
+    const read = catalog.requireAgentForHire;
+    vi.spyOn(catalog, "requireAgentForHire").mockImplementationOnce(
+      async (...args) => {
+        const offer = await read(...args);
+        await expireProcessing(hire.id);
+        return offer;
+      },
+    );
+    await expect(hire.resolve()).rejects.toThrow(
+      "Agent hire is no longer processing",
+    );
+    expect((await hire.read()).status).toBe("EXPIRED");
+    expect(await hire.reservation()).toBeNull();
+    expect(ssrfSafeFetch).not.toHaveBeenCalled();
+    await assertEffects(hire, false);
+  });
   it("checks the quoted price against the Preprod catalog before dispatch", async () => {
     const hire = await world.decision("hire_agent");
     const proposal = (await hire.read()).proposal as Record<string, string>;
@@ -853,6 +888,84 @@ describe.runIf(
         await expect(hire.resolve()).rejects.toThrow();
         expect(ssrfSafeFetch).toHaveBeenCalledOnce();
       }
+    },
+  );
+  it.each(["mainnet", "preprod"] as const)(
+    "records a seller rejection after the decision expires on %s",
+    async (network) => {
+      if (network === "mainnet") {
+        await prisma.sokoBotTurn.update({
+          where: { id: world.ids.turn },
+          data: { network, preprodGeneration: null },
+        });
+      }
+      const hire = await world.decision("hire_agent");
+      const app = createNestedOpenAPIHono().onError(errorHandler);
+      app.use("*", async (c, next) => {
+        c.set("authContext", {
+          actor: "user",
+          userId: world.ids.user,
+          role: "user",
+          organizationId: null,
+          authenticationMethod: "session",
+        });
+        await next();
+      });
+      app.use("*", networkScopeMiddleware);
+      mountDecision(app);
+      const approve = async () =>
+        app.request(`/me/decisions/${hire.id}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            [NETWORK_HEADER]: network,
+          },
+          body: JSON.stringify({ resolution: "ACCEPT" }),
+        });
+      expectCoreLog("warn", "A seller's start_job call failed", 1);
+      const seller = Promise.withResolvers<void>();
+      const rejection = Promise.withResolvers<Response>();
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(() => {
+        seller.resolve();
+        return rejection.promise;
+      });
+      const approval = approve();
+      try {
+        await Promise.race([
+          seller.promise,
+          approval.then(() => {
+            throw new Error("Approval returned before seller dispatch");
+          }),
+        ]);
+        if (network === "preprod") {
+          await raise();
+          expect((await approve()).status).toBe(409);
+        } else {
+          await expireProcessing(hire.id);
+        }
+      } finally {
+        rejection.resolve(new Response(null, { status: 400 }));
+      }
+      const response = await approval;
+      expect({
+        http: response.status,
+        decision: (await hire.read()).status,
+        reservation: (await hire.reservation())?.outcome,
+        receipt: await prisma.sokoBotToolCall.findUnique({
+          where: { turnId_toolCallId: hire.key },
+          select: { status: true, disposition: true },
+        }),
+      }).toEqual({
+        http: 422,
+        decision: "EXPIRED",
+        reservation: "failed",
+        receipt: { status: "FAILED", disposition: "REJECTED" },
+      });
+      expect(await response.json()).toMatchObject({
+        message: expect.stringContaining("Paid agent job start failed"),
+      });
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+      await assertEffects(hire, false, "REJECTED");
     },
   );
   it.each(["network", "generation", "marker"] as const)(

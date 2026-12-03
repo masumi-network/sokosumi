@@ -385,9 +385,9 @@ export async function applyDecision(
                   "Agent hire reservation changed during seller response",
                 );
               if (rejected) {
-                await tx.sokoBotToolCall.update({
+                await tx.sokoBotToolCall.updateMany({
                   where: {
-                    turnId_toolCallId: receiptKey,
+                    ...receiptKey,
                     disposition: "UNKNOWN",
                   },
                   data: {
@@ -396,7 +396,7 @@ export async function applyDecision(
                     verification: "NONE",
                   },
                 });
-                await tx.sokoBotPendingDecision.update({
+                await tx.sokoBotPendingDecision.updateMany({
                   where: { id: decision.id, status: "PROCESSING" },
                   data: { status: "PENDING", resolvedByUserId: null },
                 });

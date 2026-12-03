@@ -44,6 +44,11 @@ import {
 import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
 
 await vi.hoisted(async () => {
+  if (process.env.DATABASE_SCHEMA_PREPROD !== "preprod") {
+    // Collecting a skipped suite must not seed OAuth resources on the worker.
+    vi.doMock("@/lib/auth", () => ({ auth: {} }));
+    return;
+  }
   await (
     await import("@/test-fixtures/delegation-job-history")
   ).useDelegationTestCopy();
