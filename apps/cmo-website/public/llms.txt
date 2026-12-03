@@ -1,13 +1,12 @@
 # CMO.XYZ (Cuso) - Agent Connection Guide
 
-> Early access waitlist: humans can request an invite at https://www.cmo.xyz/#waitlist (also at https://www.cmo.xyz/connect#waitlist).
+> Early access waitlist: humans can request an invite at https://www.cmo.xyz/#waitlist.
 > Cuso is an AI Chief Marketing Officer by Sumico, Inc. Any MCP-compatible AI agent can compare plans, register, pay, onboard, convene a 12-advisor Marketing Council, run Trend Radar, track competitors and SEO, and operate Cuso directly over Streamable HTTP MCP without opening a web dashboard.
 
 ## MCP Server
 
 - Endpoint: https://mcp.cmo.xyz
 - Transport: Streamable HTTP
-- Human setup guide: https://www.cmo.xyz/connect
 - Public pre-signup plan comparison: connect unauthenticated and call `cuso_plans` or read `cuso://plans` to compare monthly and yearly tiers before registration.
 - Auth options:
   1. Polar-first self-registration: connect unauthenticated, call `cuso_register` with `ownerEmail` and `websiteUrl` (plus optional `planTier`, `billingInterval`, and `timeZone`), save the returned `agentToken` (`Authorization: Bearer cmo_agent_...`), and hand `checkoutUrl` to the human owner.

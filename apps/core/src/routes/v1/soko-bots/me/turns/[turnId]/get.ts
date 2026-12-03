@@ -2,6 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
@@ -58,6 +59,7 @@ async function handle(
       auth.userId,
       turnId,
       bot?.id,
+      preprodViewerFromAuth(auth),
     );
     return ok(c, sokoBotTurnSchema.parse(mapTurn(turn)));
   } catch (error) {

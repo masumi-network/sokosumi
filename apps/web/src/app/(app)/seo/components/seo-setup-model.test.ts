@@ -272,7 +272,8 @@ describe("SEO first-run setup", () => {
       late: false,
     });
     expect(seoRunAction(workspace)).toMatchObject({
-      label: "setup.checkAttentionBadge",
+      // The run names the check a press starts; the status says the other one waits.
+      label: "runFullAudit",
       needsAttention: true,
       running: true,
     });
@@ -502,7 +503,7 @@ describe("SEO first-run setup", () => {
     };
     expect(seoRunningCheck(workspace)).toMatchObject({ needsAttention: true });
     expect(seoRunAction(workspace)).toMatchObject({
-      label: "setup.checkAttentionBadge",
+      label: "runFullAudit",
       needsAttention: true,
       ready: true,
     });

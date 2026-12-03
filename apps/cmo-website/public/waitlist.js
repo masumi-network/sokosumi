@@ -5,7 +5,7 @@
     /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i;
   const REF_CODE_RE = /^[a-z0-9_-]{4,64}$/i;
   const REF_STORAGE_KEY = "cmo_waitlist_ref_v1";
-  const STATE_STORAGE_KEY = "cmo_waitlist_state_v1";
+  const STATE_STORAGE_KEY = "cmo_waitlist_state_v2";
 
   function captureReferralCode() {
     try {
@@ -131,7 +131,7 @@
         form.setAttribute("aria-busy", "true");
       } else {
         delete submitBtn.dataset.loading;
-        submitBtn.textContent = defaultBtnLabel;
+        submitBtn.textContent = submitBtn.dataset.defaultLabel || defaultBtnLabel;
         form.removeAttribute("aria-busy");
       }
     }

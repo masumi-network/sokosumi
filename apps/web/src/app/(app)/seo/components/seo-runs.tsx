@@ -242,7 +242,9 @@ export function SeoRuns({
           <div
             // A fill without an outline: the checks card around it is the one frame. More room over the dots than
             // under the dates, so the line does not sit on the top edge.
-            className="bg-background basis-full rounded-lg px-2 pt-5 pb-3 max-sm:pt-2 max-sm:pb-1"
+            // min-w-0: a flex item is at least as wide as its content, so without it the stops widen the page on a
+            // phone instead of scrolling inside the line.
+            className="bg-background min-w-0 basis-full rounded-lg px-2 pt-5 pb-3 max-sm:pt-2 max-sm:pb-1"
           >
             <ol
               ref={line}
