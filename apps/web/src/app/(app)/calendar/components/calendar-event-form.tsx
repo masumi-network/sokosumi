@@ -515,11 +515,12 @@ export function CalendarEventForm({
                       ))}
                     </span>
                     <span
-                      className={
+                      className={cn(
+                        "min-w-0 flex-1 basis-40",
                         slots.length > 0
                           ? "font-medium"
-                          : "text-muted-foreground"
-                      }
+                          : "text-muted-foreground",
+                      )}
                     >
                       {slots.length > 0
                         ? t("form.freeTitle")
