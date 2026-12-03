@@ -60,7 +60,7 @@ async function openAgents(page: Page, name: string) {
     );
     await tapUntil(page, () => agents.click({ timeout: 10_000 }), agentsUrl);
   } else if (name === "tablet") {
-    const work = nav.getByRole("button", { name: "Work" });
+    const work = nav.getByRole("button", { name: "Agents" });
     await tapUntil(
       page,
       async () => {
@@ -115,7 +115,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
                   document
                     .querySelector('nav[aria-label="Main navigation"]')
                     ?.querySelector('[aria-current="location"]')
-                    ?.textContent?.trim() === "Work",
+                    ?.textContent?.trim() === "Agents",
                 null,
                 { timeout: 10_000 },
               )

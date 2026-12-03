@@ -50,7 +50,7 @@ export function SocialAccounts({ accounts }: SocialAccountsProps) {
     setLoading(true);
     const result = await authClient.linkSocial({
       provider,
-      callbackURL: getAbsoluteAuthRedirectUrl("/connections"),
+      callbackURL: getAbsoluteAuthRedirectUrl("/account"),
     });
     if (result.error) {
       const errorMessage = result.error.message ?? t("error", { provider });

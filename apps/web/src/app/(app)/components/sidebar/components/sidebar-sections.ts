@@ -2,7 +2,7 @@ import { AnnouncedFeature } from "@sokosumi/core-client";
 import {
   Binoculars,
   Bot,
-  Briefcase,
+  BotMessageSquare,
   Building2,
   CalendarDays,
   CalendarOff,
@@ -19,10 +19,12 @@ import {
   Mail,
   Megaphone,
   PanelsTopLeft,
+  Plug,
   Repeat,
   ScrollText,
   SearchCheck,
   Share2,
+  Store,
   Table2,
   Users,
 } from "lucide-react";
@@ -47,7 +49,7 @@ interface MenuItemConfig {
 
 /** The headings the nav's destinations sit under, in the order they show. */
 export const NAV_GROUPS = [
-  { id: "work", Icon: Briefcase },
+  { id: "work", Icon: Bot },
   { id: "calendar", Icon: CalendarDays },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
@@ -68,6 +70,10 @@ interface NavDestination extends MenuItemConfig {
   requiresCompanyManage?: true;
   /** A query the row adds to `href`; current only when the page's own matches. */
   query?: Readonly<Record<string, string>>;
+  /** A section of the page the row opens at. */
+  hash?: string;
+  /** Other paths that make this row current. */
+  alsoActiveOn?: readonly string[];
   /** The row that is current on `href` without a query. */
   defaultForHref?: true;
 }
@@ -75,11 +81,34 @@ interface NavDestination extends MenuItemConfig {
 export const AGENTS_ROUTE = "/agents";
 
 export const NAV_DESTINATIONS = [
+  // The Agents page holds the bots, the coworkers and the marketplace. Each
+  // row is one view of it (`?section=`); a plain `/agents` is the marketplace.
+  // A bot's own pages make the Soko Bots row current, and its sub-navigation
+  // sits under it (docs/adr/0091-connections-tab.md).
+  {
+    key: "soko-bots",
+    href: AGENTS_ROUTE,
+    query: { section: "bots" },
+    hash: "agents-soko-bots",
+    alsoActiveOn: [
+      SOKO_BOT_ROUTE,
+      SOKO_BOTS_ROUTE,
+      `${AGENTS_ROUTE}/soko-bots`,
+    ],
+    labelKey: "sokoBot",
+    Icon: BotMessageSquare,
+    feature: AnnouncedFeature.SOKO_BOTS,
+    group: "work",
+  },
   {
     key: "explore-agents",
     href: AGENTS_ROUTE,
+    query: { section: "marketplace" },
+    defaultForHref: true,
+    alsoActiveOn: [`${AGENTS_ROUTE}/coworkers`],
+    hash: "agents-marketplace",
     labelKey: "exploreAgents",
-    Icon: Bot,
+    Icon: Store,
     feature: AnnouncedFeature.AGENTS,
     group: "work",
     prefetchContent: true,
@@ -101,6 +130,14 @@ export const NAV_DESTINATIONS = [
     feature: AnnouncedFeature.SCHEDULES,
     group: "work",
     prefetchContent: true,
+  },
+  // Every account that can be connected, and which features read it.
+  {
+    key: "connections",
+    href: "/connections",
+    labelKey: "connections",
+    Icon: Plug,
+    group: "work",
   },
   // One calendar with layers (docs/adr/0089-one-calendar-with-layers.md):
   // the views are a switch in its toolbar, its filters sit under this row.
@@ -265,11 +302,9 @@ export type SidebarSection = NavGroup | "chats";
 
 export function sidebarSection(pathname: string): SidebarSection | null {
   if (pathname === "/") return "chats";
-  if (
-    ["/chat", SOKO_BOT_ROUTE].some((route) => isPathActive(pathname, route))
-  ) {
-    return "chats";
-  }
+  if (isPathActive(pathname, "/chat")) return "chats";
+  // The bot's console is a page of Agents, not of the chat list.
+  if (isPathActive(pathname, SOKO_BOT_ROUTE)) return "work";
 
   if (isPathActive(pathname, "/projects")) return "work";
   // A shared bot's console opens from its Agents profile.

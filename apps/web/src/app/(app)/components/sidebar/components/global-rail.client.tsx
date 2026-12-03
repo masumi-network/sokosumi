@@ -136,13 +136,7 @@ function RailControls({ mobile }: { mobile: boolean }) {
                 }
               }}
             >
-              <Icon
-                aria-hidden
-                className={cn(
-                  "size-4 shrink-0",
-                  id !== "work" && "md:size-3.5",
-                )}
-              />
+              <Icon aria-hidden className="size-4 shrink-0 md:size-3.5" />
               <span aria-hidden className="max-w-full truncate">
                 {label}
               </span>

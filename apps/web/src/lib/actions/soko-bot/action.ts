@@ -1,6 +1,9 @@
 "use server";
 
-import type { SokoBotIntegrationCatalogEntry } from "@sokosumi/core-client";
+import type {
+  Connections,
+  SokoBotIntegrationCatalogEntry,
+} from "@sokosumi/core-client";
 import {
   type InstallSokoBotSkillResponse,
   type SokoBot,
@@ -707,6 +710,17 @@ const providerSchema = z
   .string()
   .trim()
   .regex(/^[a-z0-9_-]{1,40}$/);
+
+export const listConnectionsAction = withSession<
+  AuthenticatedRequest,
+  ActionResultDto<Connections, ActionError>
+>(async () => {
+  try {
+    return toActionResult(ok(await sokoBotService.listConnections()));
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
 
 export const searchSokoBotIntegrationCatalogAction = withSession<
   AuthenticatedRequest & { query: unknown },

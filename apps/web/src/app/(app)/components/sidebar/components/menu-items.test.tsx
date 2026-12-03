@@ -269,13 +269,15 @@ describe("MenuItems groups", () => {
     searchRef.current = "";
   });
 
-  it("files each destination under its Work, Records, Company or Marketing heading", () => {
+  it("files each destination under its Agents, Records, Company or Marketing heading", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
+      "sokoBot",
       "exploreAgents",
       "taskManager",
       "schedules",
+      "connections",
     ]);
     unmount();
     pathnameRef.current = "/calendar";
@@ -354,14 +356,61 @@ describe("MenuItems groups", () => {
     ).toBeInTheDocument();
   });
 
+  // Soko Bots and Marketplace are two views of the Agents page and of its
+  // child routes; exactly one of them is current on each route.
+  it.each([
+    ["/personal-assistant", "", "sokoBot"],
+    ["/personal-assistant/bot-1", "", "sokoBot"],
+    ["/soko-bots", "", "sokoBot"],
+    ["/soko-bots/bot-1", "", "sokoBot"],
+    ["/agents/soko-bots/bot-1", "", "sokoBot"],
+    ["/agents", "section=bots", "sokoBot"],
+    ["/agents", "", "exploreAgents"],
+    ["/agents", "section=marketplace", "exploreAgents"],
+    ["/agents/coworkers/c-1", "", "exploreAgents"],
+  ])("makes the right Agents row current on %s?%s", (path, search, current) => {
+    pathnameRef.current = path;
+    searchRef.current = search;
+    renderMenu(true, false);
+    for (const name of ["sokoBot", "exploreAgents"]) {
+      const link = screen.getByRole("link", { name });
+      if (name === current)
+        expect(link).toHaveAttribute("aria-current", "page");
+      else expect(link).not.toHaveAttribute("aria-current");
+    }
+  });
+
+  it("shows the bot sub-navigation under Soko Bots only", () => {
+    pathnameRef.current = "/personal-assistant";
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "yourSokoBot" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("link", { name: "sokoBotsTeam" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Connections current under Agents", () => {
+    pathnameRef.current = "/connections";
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "connections" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {
     renderMenu(true, true);
 
     expect(destinationsUnder("groups.work")).toEqual([
+      "sokoBot",
       "exploreAgents",
       "taskManager",
       "schedules",
+      "connections",
     ]);
   });
 });
@@ -577,7 +626,7 @@ describe("MenuItems project scope", () => {
     renderMenu(true, false);
     expect(screen.getByRole("link", { name: "exploreAgents" })).toHaveAttribute(
       "href",
-      "/agents",
+      "/agents?section=marketplace#agents-marketplace",
     );
   });
 
@@ -629,7 +678,7 @@ describe("MenuItems prefetch", () => {
     ["seo", "/seo"],
     ["calendarPage", "/calendar"],
     ["social", "/social"],
-    ["exploreAgents", "/agents"],
+    ["exploreAgents", "/agents?section=marketplace#agents-marketplace"],
     ["contentStudio", "/studio"],
   ])("loads the %s page content on a resting hover", (label, href) => {
     if (["ads", "seo", "social"].includes(label))

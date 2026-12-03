@@ -21,10 +21,13 @@ export default async function ConnectionsRoute({
   const params = await searchParams;
   const tabValue = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  // API keys moved to Developer; keep MCP on Connections.
+  // API keys moved to Developer; MCP stays here as its own group; the
+  // authorized apps moved to Account.
   if (tabValue === "api-keys") {
     redirect("/developer/api-keys");
   }
+  if (tabValue === "connected-apps") redirect("/account#sign-in-apps");
+  if (tabValue === "mcp") redirect("/connections#connections-agent-title");
 
   return <ConnectionsPage />;
 }

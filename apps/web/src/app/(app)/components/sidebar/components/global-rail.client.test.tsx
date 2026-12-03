@@ -227,7 +227,7 @@ it("rests Home like the rooms below it when another page is open", () => {
   expect(home).toHaveClass(...SIDEBAR_ROW_LINK_CLASS.split(" "));
 });
 
-it("keeps the approved Work briefcase at 16px and matches the other row glyphs", () => {
+it("gives every group a 16px glyph, Agents the bot", () => {
   render(<Fixture />);
   for (const button of within(screen.getByRole("navigation")).getAllByRole(
     "button",
@@ -235,12 +235,9 @@ it("keeps the approved Work briefcase at 16px and matches the other row glyphs",
     expect(button).toHaveClass("h-12", "w-16");
     const icon = button.querySelector("svg");
     expect(icon).toHaveAttribute("stroke-width", "2");
-    expect(icon).toHaveClass("size-4");
+    expect(icon).toHaveClass("size-4", "md:size-3.5");
     if (button.getAttribute("aria-label") === "groups.work") {
-      expect(icon).toHaveClass("lucide-briefcase");
-      expect(icon).not.toHaveClass("md:size-3.5");
-    } else {
-      expect(icon).toHaveClass("md:size-3.5");
+      expect(icon).toHaveClass("lucide-bot");
     }
   }
 });

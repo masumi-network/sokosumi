@@ -5269,6 +5269,59 @@ export type ClaimCoupon = {
     organizationId?: string | null;
 };
 
+export type Connections = {
+    configured: boolean;
+    connections: Array<Connection>;
+    hiddenToolkits: Array<{
+        provider: string;
+        name: string;
+        reason: 'not-one-click' | 'sokosumi-owned' | 'ads-project' | 'tiktok';
+    }>;
+};
+
+export type Connection = {
+    provider: string;
+    name: string;
+    description: string;
+    logoUrl: string | null;
+    category: string;
+    categoryName: string;
+    source: 'composio' | 'social' | 'seo' | 'ads';
+    status: 'connected' | 'needs_reconnect' | 'not_connected';
+    via: string | null;
+    owner: 'you' | 'team';
+    ownerName: string | null;
+    accountLabel: string | null;
+    accounts: Array<{
+        id: string;
+        label: string | null;
+        avatarUrl: string | null;
+        projects: Array<string>;
+        bots: Array<{
+            id: string;
+            name: string | null;
+            avatarImageUrl: string | null;
+            avatarSeed: string | null;
+        }>;
+    }>;
+    bots: Array<{
+        id: string;
+        name: string | null;
+        avatarImageUrl: string | null;
+        avatarSeed: string | null;
+    }>;
+    connectionId: string | null;
+    usedBy: Array<{
+        feature: string;
+        href: string;
+    }>;
+    scopes: Array<string>;
+    projects: Array<string>;
+    connectedAt: Date | null;
+    needsReconnect: boolean;
+    manageHref: string | null;
+};
+
 export type CreditCost = {
     id: string;
     createdAt: Date;
@@ -46549,6 +46602,64 @@ export type ClaimCouponResponses = {
 };
 
 export type ClaimCouponResponse = ClaimCouponResponses[keyof ClaimCouponResponses];
+
+export type ListConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/connections';
+};
+
+export type ListConnectionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListConnectionsError = ListConnectionsErrors[keyof ListConnectionsErrors];
+
+export type ListConnectionsResponses = {
+    /**
+     * Everything the caller can connect, with status and where each is used
+     */
+    200: {
+        data: Connections;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListConnectionsResponse = ListConnectionsResponses[keyof ListConnectionsResponses];
 
 export type GetCreditCostsData = {
     body?: never;

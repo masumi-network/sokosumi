@@ -1273,6 +1273,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   soko_bots_set_my_board_following: { body: { enabled: false } },
   soko_bots_set_my_team_standup: { body: { enabled: false } },
   soko_bots_my_skills: {},
+  connections_list: {},
   soko_bots_my_integrations: {},
   soko_bots_integrations: { sokoBotId: "bot-1" },
   soko_bots_integration_catalog: { query: "gmail" },
