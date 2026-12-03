@@ -1,5 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
-import { qualified, quote, RehearsalError, sqlState } from "./catalog.js";
+import {
+  qualified,
+  quote,
+  RehearsalError,
+  type requiredKind,
+  sqlState,
+} from "./catalog.js";
 
 // Bound checks for the placement record's consumers. Protection comes before
 // proof: the caller's one transaction takes the schema locks, then the
@@ -24,9 +31,18 @@ export const placementSchemas = [
 export type PlacementSchema = (typeof placementSchemas)[number];
 export type Namespaces = Record<PlacementSchema, string>;
 
+type RelationKind = ReturnType<typeof requiredKind>;
+interface PlacementRelation {
+  schema: PlacementSchema;
+  name: string;
+  /** Existing placement readers require an ordinary heap by default. */
+  kind?: RelationKind;
+}
+
 export interface BoundRelation {
   schema: PlacementSchema;
   name: string;
+  kind: RelationKind;
   oid: string;
   rowType: string;
   namespace: string;
@@ -101,14 +117,35 @@ async function settled(db: Client) {
 }
 
 /**
- * Takes the four schema-object locks, in order, and proves them. A table lock
+ * Takes the requested schema-object locks in placement order and proves them. A table lock
  * alone lets `ALTER SCHEMA … RENAME` commit; these make it wait for the
  * transaction. `recorded` are the namespace OIDs the caller trusts.
  */
-export async function lockSchemas(db: Client, recorded?: Namespaces) {
+export function lockSchemas(
+  db: Client,
+  recorded?: Namespaces,
+): Promise<Namespaces>;
+export function lockSchemas(
+  db: Client,
+  recorded: Partial<Namespaces> | undefined,
+  schemas: readonly PlacementSchema[],
+): Promise<Partial<Namespaces>>;
+export async function lockSchemas(
+  db: Client,
+  recorded?: Partial<Namespaces>,
+  schemas: readonly PlacementSchema[] = placementSchemas,
+) {
   await settled(db);
-  const locked = {} as Namespaces;
-  for (const schema of placementSchemas) {
+  const requested = placementSchemas.filter((schema) =>
+    schemas.includes(schema),
+  );
+  if (
+    !requested.length ||
+    schemas.some((schema) => !requested.includes(schema))
+  )
+    refuse("A nonempty set of placement schemas is required.");
+  const locked: Partial<Namespaces> = {};
+  for (const schema of requested) {
     try {
       // Resolving the address is what takes the AccessShareLock.
       const { rows } = await db.query<{ oid: string }>(
@@ -125,8 +162,9 @@ export async function lockSchemas(db: Client, recorded?: Namespaces) {
     `SELECT l.objid::text AS oid ${SCHEMA_HELD}`,
   );
   const held = new Set(rows.map(({ oid }) => oid));
-  for (const schema of placementSchemas) {
-    if (!held.has(locked[schema]))
+  for (const schema of requested) {
+    const oid = locked[schema];
+    if (!oid || !held.has(oid))
       refuse(`Schema ${schema} has no granted lock witness.`);
     if (recorded && recorded[schema] !== locked[schema])
       refuse(`Schema ${schema} is not the recorded namespace.`);
@@ -134,34 +172,35 @@ export async function lockSchemas(db: Client, recorded?: Namespaces) {
   return locked;
 }
 
-async function read(
-  db: Client,
-  tables: Pick<BoundRelation, "schema" | "name">[],
-  mode?: LockMode,
-) {
+async function read(db: Client, tables: PlacementRelation[], mode?: LockMode) {
   await settled(db);
   const { rows } = await db.query<
     BoundRelation & { refusal: string | null; held: boolean }
   >(
-    `SELECT w.schema, w.name, c.oid::text AS oid, c.reltype::text AS "rowType",
+    `SELECT w.schema, w.name, w.kind, c.oid::text AS oid, c.reltype::text AS "rowType",
        n.oid::text AS namespace,
        (SELECT md5(pg_catalog.string_agg(pg_catalog.concat_ws(' ', a.attnum, a.attname,
            a.atttypid, a.atttypmod, a.attcollation, a.attnotnull), ',' ORDER BY a.attnum))
          FROM pg_catalog.pg_attribute a
          WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
        ${EDGES("c.oid")} AS edges, ${MEMBERS("n.oid")} AS members,
-       EXISTS (SELECT ${HELD} AND l.locktype = 'relation' AND l.mode = $3
+       EXISTS (SELECT ${HELD} AND l.locktype = 'relation' AND l.mode =
+         CASE WHEN w.kind = 'sequence' THEN 'AccessShareLock' ELSE $3 END
          AND l.relation = c.oid) AND EXISTS (SELECT ${SCHEMA_HELD} AND l.objid = n.oid) AS held,
        CASE WHEN c.oid IS NULL THEN 'is missing'
-         WHEN c.relkind <> 'r' THEN 'is not an ordinary table'
+         WHEN w.kind = 'table' AND c.relkind <> 'r' THEN 'is not an ordinary table'
+         WHEN w.kind = 'view' AND c.relkind <> 'v' THEN 'is not a view'
+         WHEN w.kind = 'sequence' AND c.relkind <> 'S' THEN 'is not a sequence'
+         WHEN w.kind IS NULL OR w.kind NOT IN ('table', 'view', 'sequence') THEN 'has an unknown required kind'
          WHEN c.relpersistence <> 'p' THEN 'is not permanent'
          WHEN c.relrowsecurity OR c.relforcerowsecurity THEN 'has row security'
-         WHEN EXISTS (SELECT FROM pg_catalog.pg_rewrite r WHERE r.ev_class = c.oid)
+         WHEN EXISTS (SELECT FROM pg_catalog.pg_rewrite r WHERE r.ev_class = c.oid
+           AND NOT (c.relkind = 'v' AND r.rulename = '_RETURN' AND r.ev_type = '1'))
            THEN 'has a rule'
          WHEN c.relispartition OR EXISTS (SELECT FROM pg_catalog.pg_inherits i
            WHERE c.oid IN (i.inhrelid, i.inhparent)) THEN 'has an inheritance or partition edge'
        END AS refusal
-     FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS w(schema, name, position)
+     FROM unnest($1::text[], $2::text[], $4::text[]) WITH ORDINALITY AS w(schema, name, kind, position)
      LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = w.schema
      LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = w.name
      ORDER BY w.position`,
@@ -169,6 +208,7 @@ async function read(
       tables.map(({ schema }) => schema),
       tables.map(({ name }) => name),
       mode ? lockModes[mode] : null,
+      tables.map(({ kind = "table" }) => kind),
     ],
   );
   return rows.map(({ refusal, ...relation }) =>
@@ -180,11 +220,12 @@ async function read(
  * Reads what each named table is and refuses any shape whose `ONLY` read or
  * wipe would miss or hide rows: anything but a permanent ordinary table, row
  * security, a rule, and an inheritance or partition edge in either direction.
- * Read before the locks, it proves nothing yet: `lockRelations` does.
+ * A caller may explicitly request a permanent sequence or a view with only
+ * its SELECT rule. Read before the locks, it proves nothing yet: `lockRelations` does.
  */
 export async function inventory(
   db: Client,
-  tables: Pick<BoundRelation, "schema" | "name">[],
+  tables: PlacementRelation[],
 ): Promise<BoundRelation[]> {
   return (await read(db, tables)).map(({ held: _, ...relation }) => relation);
 }
@@ -210,7 +251,16 @@ export async function lockRelations(
   );
   for (const relation of ordered) {
     try {
-      await db.query(`LOCK TABLE ONLY ${name(relation)} IN ${mode} MODE`);
+      if (relation.kind === "sequence") {
+        // Preparing the zero-row read pins the relation without planning or
+        // evaluating a view that replaced it. The lock outlives DEALLOCATE.
+        const pin = quote(`sequence_${randomUUID()}`);
+        await db.query(
+          `PREPARE ${pin} AS SELECT FROM ONLY ${name(relation)} LIMIT 0; DEALLOCATE ${pin}`,
+        );
+      } else {
+        await db.query(`LOCK TABLE ONLY ${name(relation)} IN ${mode} MODE`);
+      }
     } catch (error) {
       refuse(`${label(relation)} cannot be locked: ${sqlState(error)}.`);
     }
@@ -220,15 +270,14 @@ export async function lockRelations(
     const { held, ...now } = live[index];
     if (
       !held ||
-      // The OID needs no comparison of its own: with the namespace equal, the
-      // membership hash holds this name's OID, and the name is the same.
-      (["rowType", "namespace", "columns", "edges", "members"] as const).some(
-        (field) => now[field] !== relation[field],
-      )
+      // For a sequence or a view, comparing OIDs is the identity check.
+      (
+        ["oid", "rowType", "namespace", "columns", "edges", "members"] as const
+      ).some((field) => now[field] !== relation[field])
     )
       refuse(`${label(relation)} is not the relation that was inventoried.`);
     // What was read under the locks, not what the caller brought.
-    return { ...now, locked: mode };
+    return { ...now, locked: now.kind === "sequence" ? "ACCESS SHARE" : mode };
   });
 }
 
@@ -278,6 +327,8 @@ export async function boundCounts(
   { where = {}, by }: { where?: Record<string, string>; by?: string } = {},
 ) {
   await settled(db);
+  if (relation.kind !== "table")
+    refuse(`${label(relation)} is not an ordinary table.`);
   const on = Object.keys(where).map(
     (column, index) => `r.${quote(column)} = $${index + 4}`,
   );
