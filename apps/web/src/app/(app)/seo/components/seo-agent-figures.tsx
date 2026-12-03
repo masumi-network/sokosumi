@@ -106,7 +106,7 @@ export function SeoAgentFigures({
           // A keyword found is good news; none is no alarm, so it stays neutral.
           tint={keywords.found ? "bg-chart-2-quinary" : "bg-quinary"}
           icon={SEO_FIGURE_ICON.rankings}
-          // Green is 2.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
+          // Persimmon (--chart-2) is 2.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
           onOpen={open("rankings")}
         >
