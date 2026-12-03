@@ -43,6 +43,12 @@ import {
 } from "@/test-fixtures/decision-job";
 import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
 
+await vi.hoisted(async () => {
+  await (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy();
+});
+
 vi.mock("@vercel/functions", async (original) => ({
   ...(await original<typeof import("@vercel/functions")>()),
   waitUntil: vi.fn(),
@@ -834,7 +840,7 @@ describe.runIf(
       },
     );
 
-    it("drives all three stages of foreign Preprod-reservation reconciliation, enforces resolver and generation controls, and keeps Preprod fresh seller guards closed", async () => {
+    it("drives all three stages of foreign Preprod-reservation reconciliation, enforces resolver and generation controls, and enforces the request Network for a fresh hire", async () => {
       expectCoreLog("warn", "A seller's start_job call failed", 1);
       const preprodDb = createNetworkScope("preprod").networkDb;
 
@@ -1420,7 +1426,7 @@ describe.runIf(
           ).status,
         ).toBe("EXPIRED");
 
-        // Fresh Preprod hire_agent and provide_job_input guards MUST remain closed (503)!
+        // A fresh hire needs the matching request Network. Fresh input remains unavailable.
         const preprodTurn = await prisma.sokoBotTurn.create({
           data: {
             sokoBotId: world.ids.bot,
@@ -1464,10 +1470,14 @@ describe.runIf(
                     },
             },
           });
-          const r503 = await postDecision(freshPreprod.id, {
-            networkHeader: "preprod",
+          const response = await postDecision(freshPreprod.id, {
+            networkHeader: toolName === "hire_agent" ? "mainnet" : "preprod",
           });
-          expect(r503.status).toBe(503);
+          expect(response.status).toBe(toolName === "hire_agent" ? 403 : 503);
+          if (toolName === "hire_agent")
+            expect(await response.json()).toMatchObject({
+              kind: "network_mismatch",
+            });
           expect(
             (
               await prisma.sokoBotPendingDecision.findUniqueOrThrow({

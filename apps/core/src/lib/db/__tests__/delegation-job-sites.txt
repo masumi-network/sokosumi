@@ -75,6 +75,7 @@ apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | soko
 apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.update
 apps/core/src/services/soko-bot-lab.service.ts | simulateSokoBotTaskEvent | sokoBotDelegation.update
 apps/core/src/services/soko-bot-proactive.service.ts | findAttentionItems | sokoBotDelegation.findMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | relation delegations
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sharedTable("soko_bot_delegation")
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.create
@@ -84,6 +85,8 @@ apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | soko
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.update
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
