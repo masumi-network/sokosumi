@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+import {
+  getCurrentAdapter,
+  runWithTransaction,
+} from "@better-auth/core/context";
 import { AUTH_CAPTCHA_ACTION, AUTH_CAPTCHA_HEADER } from "@sokosumi/utils";
+import type { User } from "better-auth";
 import { hashPassword } from "better-auth/crypto";
+import type { Organization } from "better-auth/plugins/organization";
 import { Hono } from "hono";
 import {
   afterAll,
@@ -193,6 +199,44 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
     });
     await prisma.$disconnect();
     vi.unstubAllEnvs();
+  });
+
+  it("creates a session with membership visible only inside its auth transaction", async () => {
+    const { adapter, internalAdapter } = await auth.$context;
+    const rollback = new Error("roll back the fixture");
+    await expect(
+      runWithTransaction(adapter, async () => {
+        const db = await getCurrentAdapter(adapter);
+        const now = new Date();
+        const slug = randomUUID();
+        const user = await db.create<User>({
+          model: "user",
+          data: {
+            name: "Session fixture",
+            email: `${slug}@example.test`,
+            emailVerified: true,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        const org = await db.create<Organization>({
+          model: "organization",
+          data: { name: "Session fixture", slug, createdAt: now },
+        });
+        await db.create({
+          model: "member",
+          data: {
+            userId: user.id,
+            organizationId: org.id,
+            role: "member",
+            createdAt: now,
+          },
+        });
+        const session = await internalAdapter.createSession(user.id);
+        expect(session).toMatchObject({ activeOrganizationId: org.id });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("signs in with email and password through the real adapter", async () => {

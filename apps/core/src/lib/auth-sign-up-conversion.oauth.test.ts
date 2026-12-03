@@ -13,6 +13,7 @@ import {
   oauthSignUpOptions,
   recordSignUpConversion,
 } from "./auth-sign-up-conversion";
+import { accountOptions } from "./auth-social-providers";
 
 // Owned stateful persistence fixture: tests observe claims and rollback, rather
 // than returning the expected query results independently of earlier writes.
@@ -165,12 +166,7 @@ function createAuth(origin = CORE, proxy = false) {
     database: memoryAdapter(store),
     trustedOrigins: [WEB, CORE, PREVIEW],
     emailAndPassword: { enabled: true },
-    account: {
-      accountLinking: {
-        enabled: true,
-        trustedProviders: ["google", "microsoft"],
-      },
-    },
+    account: accountOptions,
     socialProviders: {
       google: { clientId: "fixture-google", clientSecret: "fixture-secret" },
       microsoft: {
