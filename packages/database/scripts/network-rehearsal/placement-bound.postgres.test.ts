@@ -122,12 +122,13 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   });
 
   afterAll(async () => {
+    if (!admin) return;
     try {
       for (const database of databases)
         await admin.query(`DROP DATABASE IF EXISTS ${quote(database)}`);
       await admin.query(`DROP ROLE IF EXISTS ${quote(reader)}`);
     } finally {
-      await admin?.end();
+      await admin.end();
     }
   }, hookTimeout);
 

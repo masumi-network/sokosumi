@@ -270,8 +270,7 @@ export async function lockRelations(
     const { held, ...now } = live[index];
     if (
       !held ||
-      // For a heap the membership hash already holds this name's OID. Check the
-      // supplied OID too: a caller may carry the binding across transactions.
+      // For a sequence or a view, comparing OIDs is the identity check.
       (
         ["oid", "rowType", "namespace", "columns", "edges", "members"] as const
       ).some((field) => now[field] !== relation[field])

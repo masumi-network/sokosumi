@@ -323,15 +323,18 @@ describe.skipIf(!databaseUrl)(
         };
       }
 
-      it.each(["table", "view"])(
-        "refuses a %s in place of a shared sequence",
-        async (replacement) => {
+      it.each([
+        ["table", "sequence", "calendar_invalidation_revision_seq"],
+        ["view", "sequence", "calendar_invalidation_revision_seq"],
+        ["table", "view", "task_visible_topic"],
+      ])(
+        "refuses a %s in place of a shared %s",
+        async (replacement, kind, name) => {
           await withDatabase(template, async (db) => {
             const asOf = new Date();
             const before = await publicState(db, asOf);
-            const name = "calendar_invalidation_revision_seq";
             await db.query("BEGIN; SET LOCAL row_security = off");
-            await db.query(`DROP SEQUENCE public.${quote(name)}`);
+            await db.query(`DROP ${kind} public.${quote(name)}`);
             await db.query(
               replacement === "view"
                 ? `CREATE VIEW public.${quote(name)} AS SELECT 1 AS id`
@@ -341,7 +344,7 @@ describe.skipIf(!databaseUrl)(
               inventory(db, [
                 { schema: "public", name, kind: requiredKind(name) },
               ]),
-            ).rejects.toThrow(`public.${name} is not a sequence`);
+            ).rejects.toThrow(`public.${name} is not a ${kind}.`);
             await db.query("ROLLBACK");
             expect(await publicState(db, asOf)).toEqual(before);
           });
