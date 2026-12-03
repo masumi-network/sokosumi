@@ -18,14 +18,26 @@ const INVALIDATION_MAX_ERROR_LENGTH = 1_000;
 const INVALIDATION_RETENTION_DAYS = 7;
 const INVALIDATION_PRUNE_BATCH_SIZE = 1_000;
 
+// Only known credential and permission failures should stop delivery.
+// https://ably.com/docs/platform/errors/codes
 const ABLY_PERMANENT_AUTH_ERROR_CODES = new Set([
   40100, // Unauthorized
   40101, // Invalid credentials
   40102, // Incompatible credentials
-  40103, // Key revoked
-  40104, // Key disabled
-  40106, // Invalid key format
+  40103, // Basic authentication requires TLS
+  40106, // No valid authentication method
+  40130, // Key not recognized
+  40131, // Key revoked
+  40132, // Key expired
+  40141, // Token revoked
+  40144, // Invalid JWT
+  40145, // Invalid Ably token
   40160, // Capability denied (e.g. "Unauthorized to publish to channel")
+  40161, // Identified client required
+  40162, // Basic authentication required
+  40163, // Channel requires TLS
+  40300, // Forbidden
+  40320, // Authentication required
 ]);
 
 export interface CalendarInvalidationSyncOptions {
@@ -53,27 +65,13 @@ function errorMessage(error: unknown): string {
 }
 
 function isPermanentAuthorizationError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  const code =
-    "code" in error && typeof error.code === "number" ? error.code : null;
-  const statusCode =
-    "statusCode" in error && typeof error.statusCode === "number"
-      ? error.statusCode
-      : null;
-
-  if (code !== null) {
-    if (ABLY_PERMANENT_AUTH_ERROR_CODES.has(code)) {
-      return true;
-    }
-    if (code >= 40300 && code < 40400) {
-      return true;
-    }
-    return false;
-  }
-
-  return statusCode === 401 || statusCode === 403;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "number" &&
+    ABLY_PERMANENT_AUTH_ERROR_CODES.has(error.code)
+  );
 }
 
 function accessRevocation(payload: Prisma.JsonValue): {
@@ -445,21 +443,25 @@ export const calendarInvalidationOutboxService = {
               isPermanentAuthorizationError(error) &&
               attempts >= INVALIDATION_PERMANENT_AUTH_MAX_ATTEMPTS
             ) {
-              result.failed += 1;
-              result.permanentlyFailed += 1;
-              lastPermanentAuthError ??= error;
-              await prisma.calendarInvalidationOutbox.updateMany({
-                where: {
-                  id: claimedInvalidation.id,
-                  attempts,
-                  publishedAt: null,
-                  failedAt: null,
+              const marked = await prisma.calendarInvalidationOutbox.updateMany(
+                {
+                  where: {
+                    id: claimedInvalidation.id,
+                    attempts,
+                    publishedAt: null,
+                    failedAt: null,
+                  },
+                  data: {
+                    failedAt: new Date(),
+                    lastError: errorMessage(error),
+                  },
                 },
-                data: {
-                  failedAt: new Date(),
-                  lastError: errorMessage(error),
-                },
-              });
+              );
+              if (marked.count === 1) {
+                result.failed += 1;
+                result.permanentlyFailed += 1;
+                lastPermanentAuthError ??= error;
+              }
               continue;
             }
             throw error;

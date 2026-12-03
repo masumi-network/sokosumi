@@ -4049,7 +4049,7 @@ model CalendarInvalidationOutbox {
   lastError     String?
 
   @@index([publishedAt, nextAttemptAt])
-  @@index([publishedAt, failedAt, nextAttemptAt], map: "calendar_invalidation_outbox_pending_idx")
+  @@index([nextAttemptAt, id], map: "calendar_invalidation_outbox_pending_idx", where: { publishedAt: null, failedAt: null })
   @@index([workspaceId, calendarRevision])
   @@index([projectId, calendarRevision])
   @@map("calendar_invalidation_outbox")

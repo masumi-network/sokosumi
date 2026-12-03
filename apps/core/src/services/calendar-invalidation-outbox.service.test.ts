@@ -648,10 +648,69 @@ describe("calendarInvalidationOutboxService", () => {
     });
   });
 
+  it("does not count a permanent rejection after another worker reclaims the row", async () => {
+    const firstPublishStarted = Promise.withResolvers<void>();
+    const firstPublish = Promise.withResolvers<void>();
+    findManyMock.mockResolvedValueOnce([{ id: OUTBOX_ROW.id, attempts: 2 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 3 });
+    updateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    publishMock.mockImplementationOnce(() => {
+      firstPublishStarted.resolve();
+      return firstPublish.promise;
+    });
+    const { calendarInvalidationOutboxService } = await import(
+      "./calendar-invalidation-outbox.service"
+    );
+    const options = { shouldContinue: () => true };
+
+    const firstSync =
+      calendarInvalidationOutboxService.syncInvalidations(options);
+    await firstPublishStarted.promise;
+    findManyMock.mockResolvedValueOnce([{ id: OUTBOX_ROW.id, attempts: 3 }]);
+    findUniqueMock.mockResolvedValue({ ...OUTBOX_ROW, attempts: 4 });
+    const replacement =
+      await calendarInvalidationOutboxService.syncInvalidations(options);
+
+    firstPublish.reject(
+      Object.assign(new Error("Unauthorized to publish to channel"), {
+        code: 40160,
+      }),
+    );
+    await expect(firstSync).resolves.toEqual({
+      claimed: 1,
+      published: 0,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
+    expect(replacement).toEqual({
+      claimed: 1,
+      published: 1,
+      failed: 0,
+      permanentlyFailed: 0,
+    });
+    expect(updateManyMock).toHaveBeenCalledTimes(4);
+    expect(updateManyMock).toHaveBeenNthCalledWith(4, {
+      where: {
+        id: OUTBOX_ROW.id,
+        attempts: 3,
+        publishedAt: null,
+        failedAt: null,
+      },
+      data: {
+        failedAt: expect.any(Date),
+        lastError: "Unauthorized to publish to channel",
+      },
+    });
+  });
+
   it.each([
     { code: 40101, statusCode: 401, message: "Invalid credentials" },
+    { code: 40131, statusCode: 401, message: "Key revoked" },
     { code: 40300, statusCode: 403, message: "Forbidden" },
-    { statusCode: 403, message: "Forbidden" },
   ])(
     "marks backlog rows failed immediately on permanent auth rejection ($message)",
     async (errorFields) => {
@@ -700,6 +759,14 @@ describe("calendarInvalidationOutboxService", () => {
     { code: 50000, statusCode: 500, message: "Internal error" },
     { code: 42910, statusCode: 429, message: "Rate limit exceeded" },
     { code: 40142, statusCode: 401, message: "Token expired" },
+    { code: 40112, statusCode: 401, message: "Account message limit exceeded" },
+    {
+      code: 40331,
+      statusCode: 403,
+      message: "Account not permitted in cluster",
+    },
+    { statusCode: 401, message: "Unauthorized" },
+    { statusCode: 403, message: "Forbidden" },
   ])(
     "keeps retrying transient errors even past the permanent-auth attempt bound ($message)",
     async (errorFields) => {
