@@ -151,6 +151,31 @@ describe("FileDetailClient", () => {
     expect(screen.getByTestId("file-preview")).toBeInTheDocument();
   });
 
+  it("goes back to Files without naming a view, so back returns to the folder it came from", async () => {
+    // A query in the href only matches a list entry with the same query, so
+    // `?view=workspace` never matched `?view=workspace&folder=…` and back
+    // replaced the page with the workspace root instead.
+    signedInWithOrg();
+    fetchFileResourceMock.mockResolvedValue(resource);
+
+    renderWithQueryClient(<FileDetailClient resourceId="resource-1" />);
+
+    await screen.findByTestId("file-detail");
+    expect(
+      screen.getByRole("link", { name: "backToFiles" }).getAttribute("href"),
+    ).toBe("/drive");
+  });
+
+  it("shows the size the way the file list does", async () => {
+    signedInWithOrg();
+    fetchFileResourceMock.mockResolvedValue({ ...resource, sizeBytes: 88 });
+
+    renderWithQueryClient(<FileDetailClient resourceId="resource-1" />);
+
+    // The list says 88 B; the detail used to round it up to 1 KB.
+    expect(await screen.findByText(/· 88 B/)).toBeInTheDocument();
+  });
+
   it("is not defeated by a stale rejection landing last", async () => {
     // The real sequence, on one mounted component: the personal-scope
     // request goes out first, the session resolves to an organization, the

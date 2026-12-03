@@ -110,7 +110,11 @@ export function DriveFileRow({
         key={label.id}
         variant={variant}
         title={label.evidenceSnippet ?? undefined}
-        className={cn(dismissable && "gap-1 overflow-visible py-0 pe-0")}
+        // Above the row's stretched link, so its tooltip still shows.
+        className={cn(
+          "relative",
+          dismissable && "gap-1 overflow-visible py-0 pe-0",
+        )}
       >
         {label.displayName}
         {dismissable ? (
@@ -126,7 +130,7 @@ export function DriveFileRow({
   return (
     <li
       className={cn(
-        "flex items-start gap-3 p-3",
+        "relative flex items-start gap-3 p-3",
         viewMode === "grid" && "bg-card-background rounded-lg border",
       )}
     >
@@ -135,7 +139,9 @@ export function DriveFileRow({
         aria-label={t("selectFile", { name: item.displayName })}
         onClick={(event) => onToggle(event.shiftKey)}
         onCheckedChange={() => undefined}
-        className="mt-1"
+        // An 18px box; `hit-area` grows what a finger can hit to 40px, and
+        // `z-10` keeps it above the row's stretched link.
+        className="hit-area z-10 mt-1"
       />
       <span className="mt-0.5 size-5 shrink-0">
         <FileTypeIcon extension={fileExtension(item.displayName)} />
@@ -176,7 +182,9 @@ export function DriveFileRow({
               isDocumentFile(item) ? prefetchDocumentEditor : undefined
             }
             onFocus={isDocumentFile(item) ? prefetchDocumentEditor : undefined}
-            className="focus-visible:ring-ring min-w-0 truncate text-sm leading-6 font-medium focus-visible:outline-none focus-visible:ring-2"
+            // Stretched over the whole row, as a Recents row is: on a phone the
+            // name alone was the only place a tap opened the file.
+            className="min-w-0 truncate text-sm leading-6 font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
             onClick={(event) => {
               if (!onOpen) return;
               // Anything the reader did to ask for a new tab or window is

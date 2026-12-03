@@ -20,6 +20,7 @@ import {
   type FileStore,
   updateFileMetadata,
 } from "@/lib/utils/file-search.client";
+import { formatBytes } from "@/lib/utils/format-bytes";
 import { invalidateDrive } from "@/queries/drive";
 
 /**
@@ -232,7 +233,7 @@ export function FileDetailView({
           <p className="text-muted-foreground text-xs">
             {resource.mimeType ?? t("unknownType")}
             {resource.sizeBytes !== null
-              ? ` · ${Math.max(1, Math.round(resource.sizeBytes / 1024))} KB`
+              ? ` · ${formatBytes(resource.sizeBytes)}`
               : ""}
             {` · ${t(`source.${resource.sourceKind}`)}`}
           </p>
