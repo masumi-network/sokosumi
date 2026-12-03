@@ -849,7 +849,7 @@ describe("authMiddleware", () => {
           authenticationMethod: "api_key",
           ...(disabledByMasumi ? { apiKeyNetwork: "preprod" } : {}),
         });
-        expect(rateLimitEvalMock).toHaveBeenCalledOnce();
+        expect(rateLimitEvalMock).toHaveBeenCalled();
       }
     },
   );

@@ -140,7 +140,6 @@ async function load(env: Record<string, string | undefined>) {
   const fixture = await import("@/test-fixtures/core-session");
   const { getEnv } = await import("@/config/env");
   const { isPreprodOn } = await import("@/lib/network");
-  const { networkFromUserApiKeyPrefix } = await import("@/lib/user-api-key");
   const { default: prisma } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   // The product's own creation path, so a fixture workspace has its Files
@@ -152,7 +151,6 @@ async function load(env: Record<string, string | undefined>) {
     fixture,
     getEnv,
     isPreprodOn,
-    networkFromUserApiKeyPrefix,
     prisma,
     createNetworkScope,
     createPersonalWorkspace,
@@ -173,7 +171,7 @@ async function call(
   loaded: Loaded,
   path: string,
   headers: Record<string, string>,
-  storedPrefix: string | null = null,
+  expectedKeyNetwork: "mainnet" | "preprod" = "mainnet",
 ): Promise<Answer> {
   const before = sent.statements;
   const detailCalls = sent.detailReads.length;
@@ -184,7 +182,7 @@ async function call(
     const refusedAtAuth =
       !loaded.isPreprodOn() &&
       loaded.getEnv().configuredNetwork !== "Preprod" &&
-      loaded.networkFromUserApiKeyPrefix(storedPrefix) === "preprod";
+      expectedKeyNetwork === "preprod";
     expect(sent.detailReads.slice(detailCalls)).toEqual(
       refusedAtAuth ? [] : [0],
     );
@@ -525,8 +523,8 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
     let optedIn: { id: string; cookie: string };
     let plain: { id: string; cookie: string };
     const oauthClientIds: string[] = [];
-    /** The admin's keys and token, each as the headers that send it and its stored label. */
-    let bearers: [string, Record<string, string>, string | null][];
+    /** The admin's keys and token, each as the headers that send it and its expected Network. */
+    let bearers: [string, Record<string, string>, "mainnet" | "preprod"][];
 
     async function person(name: string, role?: string) {
       const user = await loaded.fixture.createPasswordUser(name, role);
@@ -577,21 +575,25 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
         // off, only an exact `soko_preprod_` key is refused with 403
         // `preprod_off` unless the deployment is configured as Preprod.
         bearers = [];
-        for (const [name, prefix] of [
-          ["an old key", null],
-          ["a soko_mainnet_ key", "soko_mainnet_"],
-          ["a soko_preprod_custom_ key", "soko_preprod_custom_"],
-          ["a key stored as soko_preprod_", "soko_preprod_"],
+        for (const [name, prefix, expectedNetwork] of [
+          ["an old key", null, "mainnet"],
+          ["a soko_mainnet_ key", "soko_mainnet_", "mainnet"],
+          ["a soko_preprod_custom_ key", "soko_preprod_custom_", "mainnet"],
+          ["a key stored as soko_preprod_", "soko_preprod_", "preprod"],
         ] as const) {
           const key = await loaded.fixture.createApiKey(admin.id, prefix);
-          bearers.push([name, { authorization: `Bearer ${key}` }, prefix]);
+          bearers.push([
+            name,
+            { authorization: `Bearer ${key}` },
+            expectedNetwork,
+          ]);
         }
         const oauth = await loaded.fixture.createOAuthToken(admin.id);
         oauthClientIds.push(oauth.clientId);
         bearers.push([
           "an OAuth token",
           { authorization: `Bearer ${oauth.token}` },
-          null,
+          "mainnet",
         ]);
       })();
       return setup;
@@ -627,11 +629,11 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
     async function warm(
       path: string,
       cookie: string | Record<string, string>,
-      storedPrefix: string | null = null,
+      expectedKeyNetwork: "mainnet" | "preprod" = "mainnet",
     ) {
       const headers = typeof cookie === "string" ? { cookie } : cookie;
-      await call(loaded, path, headers, storedPrefix);
-      await call(loaded, path, headers, storedPrefix);
+      await call(loaded, path, headers, expectedKeyNetwork);
+      await call(loaded, path, headers, expectedKeyNetwork);
     }
 
     /** Routes that serve shared data, each read by a session. */
@@ -663,9 +665,8 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
       ];
     }
 
-    const refusedPreprodKey = (prefix: string | null) =>
-      deploymentNetwork !== "Preprod" &&
-      loaded.networkFromUserApiKeyPrefix(prefix) === "preprod";
+    const refusedPreprodKey = (expectedNetwork: "mainnet" | "preprod") =>
+      deploymentNetwork !== "Preprod" && expectedNetwork === "preprod";
     const preprodOffBody = expect.objectContaining({
       kind: "preprod_off",
       message: "Preprod is switched off",
@@ -692,8 +693,8 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
       }
       // The admin's keys and token, counted the same way on origin/main at
       // d8da3ca70, before ticket 21: the key's Network costs no read.
-      for (const [name, credential, prefix] of bearers) {
-        await warm("/v1/users/me", credential, prefix);
+      for (const [name, credential, expectedNetwork] of bearers) {
+        await warm("/v1/users/me", credential, expectedNetwork);
         for (const headers of [{}, { [HEADER]: "mainnet" }] as Record<
           string,
           string
@@ -705,9 +706,9 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
               ...credential,
               ...headers,
             },
-            prefix,
+            expectedNetwork,
           );
-          if (refusedPreprodKey(prefix)) {
+          if (refusedPreprodKey(expectedNetwork)) {
             expect([name, answer.status, answer.body]).toEqual([
               name,
               403,
@@ -738,9 +739,9 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
     }, async () => {
       for (const path of fixedPaths(admin.id)) {
         let oldKey: Answer | undefined;
-        for (const [name, credential, prefix] of bearers) {
-          await warm(path, credential, prefix);
-          const none = await call(loaded, path, credential, prefix);
+        for (const [name, credential, expectedNetwork] of bearers) {
+          await warm(path, credential, expectedNetwork);
+          const none = await call(loaded, path, credential, expectedNetwork);
           const mainnet = await call(
             loaded,
             path,
@@ -748,13 +749,13 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
               ...credential,
               [HEADER]: "mainnet",
             },
-            prefix,
+            expectedNetwork,
           );
           expect([name, path, mainnet]).toEqual([name, path, none]);
           // The token too: it answers as the key of the same person.
           oldKey ??= none;
           if (
-            refusedPreprodKey(prefix) &&
+            refusedPreprodKey(expectedNetwork) &&
             path.startsWith("/v1/") &&
             path !== "/v1/agents"
           ) {
@@ -802,10 +803,10 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
           expect([path, preprod]).toEqual([path, none]);
         }
       }
-      for (const [name, credential, prefix] of bearers) {
+      for (const [name, credential, expectedNetwork] of bearers) {
         for (const path of sharedPaths(admin.id)) {
-          await warm(path, credential, prefix);
-          const none = await call(loaded, path, credential, prefix);
+          await warm(path, credential, expectedNetwork);
+          const none = await call(loaded, path, credential, expectedNetwork);
           const preprod = await call(
             loaded,
             path,
@@ -813,9 +814,9 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
               ...credential,
               [HEADER]: "preprod",
             },
-            prefix,
+            expectedNetwork,
           );
-          if (refusedPreprodKey(prefix) && path.startsWith("/v1/")) {
+          if (refusedPreprodKey(expectedNetwork) && path.startsWith("/v1/")) {
             expect([name, path, preprod.status, preprod.body]).toEqual([
               name,
               path,
@@ -859,7 +860,7 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
           ]);
         }
       }
-      for (const [name, credential, prefix] of bearers) {
+      for (const [name, credential, expectedNetwork] of bearers) {
         for (const path of [
           "/v1/agents",
           "/v1/credit-costs",
@@ -872,7 +873,7 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
               ...credential,
               [HEADER]: "preprod",
             },
-            prefix,
+            expectedNetwork,
           );
           expect([name, path, answer.status, answer.body]).toEqual([
             name,
@@ -957,10 +958,10 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
       "refuses a Preprod API key without reading past user verification or touching the throttle store",
       async () => {
         const preprodEntry = bearers.find(
-          ([, , prefix]) => prefix === "soko_preprod_",
+          ([, , expectedNetwork]) => expectedNetwork === "preprod",
         );
         if (!preprodEntry) throw new Error("Missing Preprod bearer fixture");
-        const [, preprodBearer, preprodPrefix] = preprodEntry;
+        const [, preprodBearer, preprodExpectedNetwork] = preprodEntry;
         const preprodKeyRow = await loaded.prisma.apikey.findFirstOrThrow({
           where: { referenceId: admin.id, prefix: "soko_preprod_" },
         });
@@ -995,7 +996,7 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod", undefined] as const)(
             loaded,
             "/v1/users/me",
             preprodBearer,
-            preprodPrefix,
+            preprodExpectedNetwork,
           );
           expect(refused).toMatchObject({
             status: 403,
@@ -2229,7 +2230,7 @@ it.runIf(enabled && onSplitLayout)(
         authorization: `Bearer ${await loaded.fixture.createApiKey(user.id, "soko_mainnet_")}`,
       };
       for (const path of ["/v1/users/me", "/v1/credit-costs", "/v1/agents"]) {
-        const refused = await call(loaded, path, preprodKey, "soko_preprod_");
+        const refused = await call(loaded, path, preprodKey, "preprod");
         expect([path, refused.status, refused.body]).toEqual([
           path,
           403,
