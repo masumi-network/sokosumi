@@ -7,7 +7,7 @@ import {
 } from "@sokosumi/utils";
 import { CalendarClock, ChevronDown, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,6 +50,7 @@ import {
   SEO_SCROLL_DIALOG_BODY_CLASS,
   SEO_SCROLL_DIALOG_CLASS,
   SEO_SCROLL_DIALOG_FOOTER_CLASS,
+  useScrollDialogFit,
 } from "./seo-scroll-dialog";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoSitemapInput } from "./seo-sitemap-input";
@@ -75,6 +76,14 @@ export function SeoAnalysisDialog({
   const t = useTranslations("App.Seo");
   const form = useSeoAnalysisForm(model, monitor);
   const formElement = useRef<HTMLFormElement>(null);
+  const fitBody = useScrollDialogFit();
+  const formRef = useCallback(
+    (node: HTMLFormElement | null) => {
+      formElement.current = node;
+      fitBody(node);
+    },
+    [fitBody],
+  );
   const formId = useId();
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
@@ -238,7 +247,7 @@ export function SeoAnalysisDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          ref={formElement}
+          ref={formRef}
           id={formId}
           className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-6")}
           onFocus={revealFocused}
