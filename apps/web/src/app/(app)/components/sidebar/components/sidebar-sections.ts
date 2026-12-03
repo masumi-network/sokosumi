@@ -80,16 +80,23 @@ interface NavDestination extends MenuItemConfig {
 export const AGENTS_ROUTE = "/agents";
 
 export const NAV_DESTINATIONS = [
-  // Your own Soko Bot's settings. Its tabs lead on to the team's Agents
-  // page (and that page holds the marketplace), so the row is current on both
-  // (docs/adr/0091-connections-tab.md).
+  // Your own Soko Bot's settings.
   {
     key: "soko-bot",
     href: SOKO_BOT_ROUTE,
-    alsoActiveOn: [AGENTS_ROUTE, SOKO_BOTS_ROUTE],
     labelKey: "sokoBotNav",
     Icon: BotMessageSquare,
     feature: AnnouncedFeature.SOKO_BOTS,
+    group: "work",
+  },
+  // The team's bots, coworkers and the marketplace; a shared bot's console
+  // opens from here too.
+  {
+    key: "agents",
+    href: AGENTS_ROUTE,
+    alsoActiveOn: [SOKO_BOTS_ROUTE],
+    labelKey: "agentsNav",
+    Icon: Users,
     group: "work",
   },
   {

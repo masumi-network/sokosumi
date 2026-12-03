@@ -6185,7 +6185,8 @@
           "connections": "Connections",
           "yourSokoBot": "Your Soko Bot",
           "sokoBotsTeam": "Team",
-          "sokoBotNav": "Soko Bot"
+          "sokoBotNav": "Soko Bot",
+          "agentsNav": "Agents"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -10001,11 +10002,6 @@
         "giveTaskName": "Give a task to {name}",
         "startTask": "Start a task",
         "startTaskName": "Start a task with {name}"
-      },
-      "Tabs": {
-        "settings": "Settings",
-        "agents": "Agents",
-        "label": "Soko Bot and team"
       }
     },
     "DesignMd": {
