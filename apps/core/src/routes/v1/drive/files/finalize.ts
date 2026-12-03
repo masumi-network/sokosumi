@@ -9,13 +9,16 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireProjectAccess } from "@/lib/image-studio/access";
 import { driveFileScopeSchema } from "@/schemas/drive-file.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { activateDriveUploadResource } from "@/services/file-catalog.service";
 
 const bodySchema = z.object({
   scope: driveFileScopeSchema,
   organizationId: z.string().optional(),
   pathname: z.string().min(1).max(1_000),
+  projectId: z.string().uuid().optional(),
 });
 
 const responseSchema = z.object({
@@ -65,6 +68,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const metadata = await driveHead(body.pathname);
     if (!metadata) throw notFound("No uploaded file at that path");
 
+    if (body.projectId) {
+      await requireProjectAccess({
+        projectId: body.projectId,
+        workspaceId: context.workspaceId,
+        userId: context.actor.userId,
+      });
+      await requireNotCmoProject(body.projectId, context.workspaceId);
+    }
+
     const activated = await activateDriveUploadResource({
       key: {
         workspaceId: context.workspaceId,
@@ -74,6 +86,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
       sizeBytes: metadata.size,
       mimeType: metadata.contentType ?? "application/octet-stream",
+      ...(body.projectId
+        ? { projectId: body.projectId, actorUserId: context.actor.userId }
+        : {}),
     });
 
     if (!activated) throw notFound("No upload is pending at that path");
