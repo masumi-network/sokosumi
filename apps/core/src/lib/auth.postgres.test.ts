@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { errorHandler } from "@/helpers/error-handler";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -19,6 +20,7 @@ import { NETWORKS } from "@/lib/network";
 import { USER_API_KEY_PREFIXES } from "@/lib/user-api-key";
 import { type AuthVariables, authMiddleware } from "@/middleware/auth";
 import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
+import mountCoworkerEvents from "@/routes/v1/coworkers/me/events/get";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 import { onSplitLayout } from "@/test/split-layout";
@@ -464,6 +466,42 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       expect(rejected.status).toBe(401);
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
+    });
+
+    it("returns the stored user-key throttle and retry delay on the Coworker events route", async () => {
+      const warnings = expectCoreLog("warn", "Failed to validate API key:");
+      const key = randomUUID();
+      const now = new Date();
+      await prisma.apikey.create({
+        data: {
+          key: keyHash(key),
+          referenceId: apiKeyUserId,
+          enabled: true,
+          rateLimitEnabled: true,
+          rateLimitTimeWindow: 60_000,
+          rateLimitMax: 100,
+          requestCount: 100,
+          lastRequest: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      const app = new OpenAPIHonoWithAuth();
+      app.onError(errorHandler);
+      mountCoworkerEvents(app);
+
+      const response = await app.request("/me/events", {
+        headers: { authorization: `Bearer ${key}` },
+      });
+
+      expect(response.status).toBe(429);
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      expect(retryAfter).toBeGreaterThan(0);
+      expect(retryAfter).toBeLessThanOrEqual(60);
+      expect(await response.json()).toMatchObject({
+        retryAfterSeconds: retryAfter,
+      });
+      expect(warnings).toHaveLength(1);
     });
 
     it(

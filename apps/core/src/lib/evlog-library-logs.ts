@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import { BetterAuthError } from "@better-auth/core/error";
+import { APIError, BetterAuthError } from "@better-auth/core/error";
 import type { ComposioLogger } from "@composio/core";
 import { getOAuthState } from "better-auth/api";
 import type { BetterAuthOptions } from "better-auth/minimal";
@@ -163,6 +163,16 @@ export const betterAuthLogger = {
     const pending = request ? pendingBetterAuthLogs.get(request) : undefined;
     const write = (clientRedirect = false) => {
       let eventLevel = level;
+      const [error] = args;
+      if (
+        level === "error" &&
+        message === "Failed to validate API key:" &&
+        error instanceof APIError &&
+        error.statusCode === 429 &&
+        error.body?.code === "RATE_LIMITED"
+      ) {
+        eventLevel = "warn";
+      }
       if (pending && (level === "warn" || level === "error")) {
         const errors = args.filter(Error.isError);
         if (errors.length === 0 && clientRedirect) eventLevel = "info";

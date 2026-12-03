@@ -8,7 +8,7 @@ import { bearerAuth } from "hono/bearer-auth";
 import { createMiddleware } from "hono/factory";
 import { getWebAppBaseUrl } from "@/config/env";
 import { resolveAgentApiKeyAuthContext } from "@/helpers/agent-api-key-auth";
-import { forbidden, unauthorized } from "@/helpers/error";
+import { forbidden, tooManyRequests, unauthorized } from "@/helpers/error";
 import {
   hashStoredOAuthToken,
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -506,6 +506,20 @@ async function verifyApiKey(
   const apiKeyResult = await auth.api.verifyApiKey({
     body: { configId: "default", key: token },
   });
+
+  const { error } = apiKeyResult;
+  if (error?.code === "RATE_LIMITED") {
+    const details = "details" in error ? error.details : null;
+    const waitMs =
+      details && typeof details === "object" && "tryAgainIn" in details
+        ? details.tryAgainIn
+        : undefined;
+    const retryAfterSeconds =
+      typeof waitMs === "number" && Number.isFinite(waitMs) && waitMs >= 0
+        ? Math.max(1, Math.ceil(waitMs / 1_000))
+        : undefined;
+    throw tooManyRequests("API key rate limit exceeded", { retryAfterSeconds });
+  }
 
   if (apiKeyResult.valid && apiKeyResult.key) {
     const dbUser = await prisma.user.findUnique({
