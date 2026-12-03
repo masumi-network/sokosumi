@@ -65,7 +65,7 @@ function createApp(authContext: AuthenticationContext) {
 
 describe("POST /composio/callback/complete", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    completeComposioCallbackMock.mockResolvedValue(undefined);
     requireSocialBetaAccessMock.mockResolvedValue(undefined);
   });
 
@@ -115,7 +115,6 @@ describe("POST /composio/callback/complete", () => {
   });
 
   it("redeems for CMO's first-party OAuth token", async () => {
-    completeComposioCallbackMock.mockResolvedValue(undefined);
     const response = await createApp(FIRST_PARTY_OAUTH_AUTH).request(
       "http://localhost/callback/complete",
       {

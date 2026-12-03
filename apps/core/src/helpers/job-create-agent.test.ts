@@ -11,6 +11,14 @@ import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import { createAgentJobForUser } from "./job";
 
 const {
+  requireAssignedOrganizationSeatMock,
+  jobPurchaseRepositoryCreateJobPurchaseMock,
+} = vi.hoisted(() => ({
+  requireAssignedOrganizationSeatMock: vi.fn(),
+  jobPurchaseRepositoryCreateJobPurchaseMock: vi.fn(),
+}));
+
+const {
   agentFindFirstMock,
   calculateCentsFromMasumiAmountStringsMock,
   createAgentClientMock,
@@ -93,7 +101,7 @@ vi.mock("@sentry/node", () => ({
   captureException: sentryCaptureExceptionMock,
 }));
 
-const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+const notifyLowBalanceAfterChargeMock = vi.fn();
 const registerJobPurchaseMock = vi.fn();
 const actualPurchaseRegistration = await vi.importActual<
   typeof import("@/helpers/job-purchase-registration")
@@ -137,7 +145,7 @@ vi.mock("@/lib/db/prisma", () => {
 });
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 
 vi.mock("@sokosumi/database/repositories", () => ({
@@ -147,7 +155,7 @@ vi.mock("@sokosumi/database/repositories", () => ({
     recordSpend: creditBucketRecordSpendMock,
   },
   jobPurchaseRepository: {
-    createJobPurchase: vi.fn().mockResolvedValue({ id: "purchase_1" }),
+    createJobPurchase: jobPurchaseRepositoryCreateJobPurchaseMock,
   },
 }));
 
@@ -269,6 +277,14 @@ function createInput(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+beforeEach(() => {
+  notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+  jobPurchaseRepositoryCreateJobPurchaseMock.mockResolvedValue({
+    id: "purchase_1",
+  });
+});
 
 describe("createAgentJobForUser schedule/max-cents behavior", () => {
   beforeEach(() => {

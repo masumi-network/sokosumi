@@ -5,12 +5,26 @@
  */
 import { randomUUID } from "node:crypto";
 import { CHAT_MENTION_MESSAGE_KEY } from "@sokosumi/utils";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { ChatSignalEvaluator } from "@/lib/chat-signals/jev-tagger";
 import prisma from "@/lib/db/prisma";
 import { tagRoomChatSignals } from "./chat-message-signals.service";
 import { captureExternalRoomContacts } from "./chat-signal-effects.service";
 import { chatOpenLoopsBlock } from "./soko-bot-proactive.service";
+
+const { publishChatRoomsChangedMock, publishChatRoomMessageRealtimeByIdMock } =
+  vi.hoisted(() => ({
+    publishChatRoomsChangedMock: vi.fn(),
+    publishChatRoomMessageRealtimeByIdMock: vi.fn(),
+  }));
 
 // The flow publishes over Ably; the test env has no real key.
 vi.mock("@/lib/ably/client", async () =>
@@ -19,10 +33,10 @@ vi.mock("@/lib/ably/client", async () =>
 
 vi.mock("@/lib/ably/publish", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtimeById: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeById: publishChatRoomMessageRealtimeByIdMock,
 }));
 
 const enabled =
@@ -106,6 +120,11 @@ async function chatNotifications(userId: string) {
     select: { eventId: true, messageKey: true },
   });
 }
+
+beforeEach(() => {
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+});
 
 describe.runIf(enabled)("chat signal effects on PostgreSQL", () => {
   beforeAll(async () => {

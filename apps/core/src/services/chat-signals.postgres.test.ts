@@ -5,7 +5,15 @@
  * cached summary). Jev and the summary model are scripted.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { ChatSignalEvaluator } from "@/lib/chat-signals/jev-tagger";
 import prisma from "@/lib/db/prisma";
 import type { SyncExecutionContext } from "@/routes/sync/handler";
@@ -27,11 +35,17 @@ import {
   setChatMessageSignalLoop,
 } from "./chat-signal-views.service";
 
+const { publishChatRoomsChangedMock, publishChatRoomMessageRealtimeByIdMock } =
+  vi.hoisted(() => ({
+    publishChatRoomsChangedMock: vi.fn(),
+    publishChatRoomMessageRealtimeByIdMock: vi.fn(),
+  }));
+
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtimeById: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeById: publishChatRoomMessageRealtimeByIdMock,
 }));
 
 const enabled =
@@ -160,6 +174,11 @@ async function taggedMessage(input: {
   });
   return message.id;
 }
+
+beforeEach(() => {
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+});
 
 describe.runIf(enabled)("chat signals on PostgreSQL", () => {
   let question: string;

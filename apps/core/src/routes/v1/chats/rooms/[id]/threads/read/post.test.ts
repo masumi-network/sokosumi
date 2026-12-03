@@ -103,8 +103,8 @@ const tx = {
     findMany: threadReadFindManyMock,
   },
   chatRoomMessage: { findMany: messageFindManyMock },
-  chatRoomUserMention: { findMany: vi.fn().mockResolvedValue([]) },
-  chatRoomMention: { findMany: vi.fn().mockResolvedValue([]) },
+  chatRoomUserMention: { findMany: vi.fn() },
+  chatRoomMention: { findMany: vi.fn() },
   notification: {
     findMany: notificationFindManyMock,
     updateManyAndReturn: notificationUpdateManyAndReturnMock,
@@ -207,6 +207,8 @@ function answerThreadReplies(
 }
 
 beforeEach(() => {
+  tx.chatRoomUserMention.findMany.mockResolvedValue([]);
+  tx.chatRoomMention.findMany.mockResolvedValue([]);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue(room());

@@ -64,9 +64,17 @@ export function readConsent(): ConsentChoice | null {
   const match = document.cookie.match(
     new RegExp(`(?:^|; )${CONSENT_COOKIE}=([^;]+)`),
   );
-  if (!match) return null;
+  return parseConsent(match?.[1]);
+}
+
+/**
+ * Parse a raw `sokosumi_consent` cookie value. The server reads the same
+ * cookie to decide whether the first HTML carries the banner.
+ */
+export function parseConsent(raw: string | undefined): ConsentChoice | null {
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(decodeURIComponent(match[1])) as StoredConsent;
+    const parsed = JSON.parse(decodeURIComponent(raw)) as StoredConsent;
     // Mirror the beforeInteractive inline script: a stale schema or a
     // hand-crafted cookie must not count as a decision. Coercing with !!
     // would treat "false" as granted and hide the banner.

@@ -32,6 +32,8 @@ const {
   sokoBotMemberCreateManyMock,
   userMemberCreateManyMock,
   readStateUpsertMock,
+  chatRoomPinnedMessageGroupByMock,
+  responseUserFindManyMock,
   prismaTransactionMock,
 } = vi.hoisted(() => ({
   roomFindFirstMock: vi.fn(),
@@ -50,6 +52,8 @@ const {
   sokoBotMemberCreateManyMock: vi.fn(),
   userMemberCreateManyMock: vi.fn(),
   readStateUpsertMock: vi.fn(),
+  chatRoomPinnedMessageGroupByMock: vi.fn(),
+  responseUserFindManyMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
 }));
 
@@ -67,13 +71,13 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: readStateFindManyMock,
     },
     chatRoomPinnedMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomPinnedMessageGroupByMock,
     },
     member: {
       findMany: memberFindManyMock,
     },
     user: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: responseUserFindManyMock,
     },
   },
 }));
@@ -282,6 +286,8 @@ function coworkerDirectRoom(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
+  responseUserFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   roomFindFirstMock.mockReset();
   roomCreateMock.mockReset();

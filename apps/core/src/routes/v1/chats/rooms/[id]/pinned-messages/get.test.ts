@@ -6,6 +6,8 @@ import type { AuthVariables } from "@/middleware/auth";
 
 import mountGetChatRoomPinnedMessages from "./get";
 
+const chatRoomMessageGroupByMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -30,7 +32,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     chatRoom: { findFirst: roomFindFirstMock },
     organization: { findUnique: organizationFindUniqueMock },
     member: { findUnique: memberFindUniqueMock },
@@ -69,6 +71,7 @@ const userAuthContext: AuthVariables["authContext"] = {
 };
 
 beforeEach(() => {
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
   vi.clearAllMocks();
   roomFindFirstMock.mockResolvedValue({
     id: ROOM_ID,

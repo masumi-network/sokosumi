@@ -4,6 +4,8 @@ import { OpenAPIHonoWithAuth } from "@/lib/hono";
 
 import mountRestoreChatRoom from "./post";
 
+const chatRoomPinnedMessageGroupByMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -43,7 +45,7 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: prismaTransactionMock,
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
-    chatRoomPinnedMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
   },
 }));
 
@@ -126,6 +128,7 @@ function restore(userId = SELF_ID) {
 }
 
 beforeEach(() => {
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   organizationFindUniqueMock.mockResolvedValue({ id: "org_1" });

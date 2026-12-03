@@ -95,7 +95,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -159,6 +159,8 @@ import type { EnvVariables } from "@/lib/hono";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 import app from "./index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function createApp() {
   const parent = new Hono<{
@@ -231,6 +233,10 @@ function post(path: string, body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("shared Soko Bot routes", () => {
   beforeEach(() => {

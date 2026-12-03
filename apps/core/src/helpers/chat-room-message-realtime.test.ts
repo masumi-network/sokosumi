@@ -7,7 +7,7 @@ const {
   mapChatRoomMessageMock,
   withChatRoomReplyCountMock,
 } = vi.hoisted(() => ({
-  findRoomMembersMock: vi.fn().mockResolvedValue([{ userId: "user_b" }]),
+  findRoomMembersMock: vi.fn(),
   findUniqueMessageMock: vi.fn(),
   publishChatRoomMessageEventMock: vi.fn(),
   mapChatRoomMessageMock: vi.fn(),
@@ -20,14 +20,14 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: findRoomMembersMock,
     },
     chatRoomMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
+      groupBy: async () => [],
       findUnique: (...args: unknown[]) => findUniqueMessageMock(...args),
     },
   },
 }));
 
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: vi.fn(),
   publishChatRoomMessageEvent: (...args: unknown[]) =>
     publishChatRoomMessageEventMock(...args),
 }));
@@ -88,6 +88,7 @@ describe("publishChatRoomMessageRealtime", () => {
     mapChatRoomMessageMock.mockReset();
     findRoomMembersMock.mockResolvedValue([{ userId: "user_b" }]);
     publishChatRoomMessageEventMock.mockResolvedValue(undefined);
+    vi.mocked(publishChatRoomsChanged).mockResolvedValue(undefined);
     mapChatRoomMessageMock.mockReturnValue(viewerNeutralDto);
     withChatRoomReplyCountMock.mockReset();
     withChatRoomReplyCountMock.mockImplementation(
@@ -319,6 +320,7 @@ describe("publishChatRoomMessageRealtimeById", () => {
     mapChatRoomMessageMock.mockReset();
     findRoomMembersMock.mockResolvedValue([{ userId: "user_b" }]);
     publishChatRoomMessageEventMock.mockResolvedValue(undefined);
+    vi.mocked(publishChatRoomsChanged).mockResolvedValue(undefined);
     mapChatRoomMessageMock.mockReturnValue(viewerNeutralDto);
     withChatRoomReplyCountMock.mockReset();
     withChatRoomReplyCountMock.mockImplementation(

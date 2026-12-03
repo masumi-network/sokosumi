@@ -76,11 +76,11 @@ vi.mock("@/lib/db/prisma", () => ({
   }),
   default: {
     sokoBot: { findUnique: sokoBotFindUniqueMock },
-    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotNudge: { findMany: sokoBotNudgeFindManyMock },
     sokoBotIntegration: {
-      findMany: vi.fn().mockResolvedValue([{ provider: "gmail" }]),
+      findMany: sokoBotIntegrationFindManyMock,
     },
-    sokoBotSchedule: { findUnique: vi.fn().mockResolvedValue(null) },
+    sokoBotSchedule: { findUnique: sokoBotScheduleFindUniqueMock },
     brandBrain: { findUnique: brandBrainFindUniqueMock },
     coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     project: { count: projectCountMock, findMany: projectFindManyMock },
@@ -117,6 +117,16 @@ import {
   scheduledRunTaskCapabilityHint,
   triggerHints,
 } from "./context-packet";
+
+const {
+  sokoBotNudgeFindManyMock,
+  sokoBotIntegrationFindManyMock,
+  sokoBotScheduleFindUniqueMock,
+} = vi.hoisted(() => ({
+  sokoBotNudgeFindManyMock: vi.fn(),
+  sokoBotIntegrationFindManyMock: vi.fn(),
+  sokoBotScheduleFindUniqueMock: vi.fn(),
+}));
 
 const NOW = new Date("2026-08-18T10:00:00.000Z");
 const EARLIER = new Date("2026-08-17T10:00:00.000Z");
@@ -278,6 +288,9 @@ function recentTurn(
 }
 
 beforeEach(() => {
+  sokoBotNudgeFindManyMock.mockResolvedValue([]);
+  sokoBotIntegrationFindManyMock.mockResolvedValue([{ provider: "gmail" }]);
+  sokoBotScheduleFindUniqueMock.mockResolvedValue(null);
   vi.clearAllMocks();
   sharedLayout.value = true;
   networkQueryRawMock.mockResolvedValue([]);

@@ -18,7 +18,15 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { testSchemaNames } from "@/test/split-layout";
 
 import { syncPolarYearlyGrants } from "./polar-yearly-grant-sync.service";
@@ -76,9 +84,12 @@ function networkDatabase() {
 }
 
 describe.skipIf(!db)("the yearly grant job against PostgreSQL", () => {
+  beforeEach(() => {
+    m.listPolarProducts.mockResolvedValue([PRODUCT]);
+  });
+
   beforeAll(async () => {
     if (!db) return;
-    m.listPolarProducts.mockResolvedValue([PRODUCT]);
     await db.$executeRaw`INSERT INTO ${sharedTable("organization")} ("id", "name", "slug", "createdAt") VALUES (${ORGANIZATION}, 'Polar Org', ${ORGANIZATION}, NOW())`;
     await db.$executeRaw`INSERT INTO ${sharedTable("workspace")} ("id", "createdAt", "updatedAt", "userId", "organizationId") VALUES (${WORKSPACE}::uuid, NOW(), NOW(), NULL, ${ORGANIZATION})`;
     await db.$executeRaw`INSERT INTO ${sharedTable("project")} ("id", "createdAt", "updatedAt", "workspaceId", "name") VALUES (${PROJECT}::uuid, NOW(), NOW(), ${WORKSPACE}::uuid, 'Cuso project')`;

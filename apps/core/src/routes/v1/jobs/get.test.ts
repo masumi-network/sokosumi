@@ -4,6 +4,8 @@ import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 
 import mountGetJobs from "./get";
 
+const getWorkspaceGrantMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -33,11 +35,7 @@ vi.mock("@/helpers/vendor-grants", async (importOriginal) => {
     await importOriginal<typeof import("@/helpers/vendor-grants")>();
   return {
     ...actual,
-    getWorkspaceGrant: vi.fn().mockResolvedValue({
-      id: "grant_123",
-      status: "GRANTED",
-      permission: "WORKSPACE",
-    }),
+    getWorkspaceGrant: getWorkspaceGrantMock,
   };
 });
 
@@ -65,6 +63,14 @@ function createApp() {
   mountGetJobs(app);
   return app;
 }
+
+beforeEach(() => {
+  getWorkspaceGrantMock.mockResolvedValue({
+    id: "grant_123",
+    status: "GRANTED",
+    permission: "WORKSPACE",
+  });
+});
 
 describe("GET /jobs", () => {
   beforeEach(() => {

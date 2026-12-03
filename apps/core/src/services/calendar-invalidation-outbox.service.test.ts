@@ -46,8 +46,8 @@ vi.mock("@/lib/ably/publish", () => ({
   publishCalendarInvalidationToUsers: publishMock,
 }));
 
-vi.mock("@/lib/db/prisma", () => {
-  const client = {
+function outboxDatabase() {
+  return {
     $executeRaw: executeRawMock,
     $queryRaw: queryRawMock,
     calendarInvalidationOutbox: {
@@ -62,18 +62,10 @@ vi.mock("@/lib/db/prisma", () => {
       updateMany: workspaceUpdateManyMock,
     },
   };
-  transactionMock.mockImplementation(
-    async (operation: (tx: typeof client) => unknown) => {
-      inTransaction.value = true;
-      try {
-        return await operation(client);
-      } finally {
-        inTransaction.value = false;
-      }
-    },
-  );
-  return { default: { ...client, $transaction: transactionMock } };
-});
+}
+vi.mock("@/lib/db/prisma", () => ({
+  default: { ...outboxDatabase(), $transaction: transactionMock },
+}));
 
 const OUTBOX_ROW = {
   id: "11111111-1111-7111-8111-111111111111",
@@ -100,6 +92,17 @@ describe("calendarInvalidationOutboxService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     inTransaction.value = false;
+    const client = outboxDatabase();
+    transactionMock.mockImplementation(
+      async (operation: (tx: typeof client) => unknown) => {
+        inTransaction.value = true;
+        try {
+          return await operation(client);
+        } finally {
+          inTransaction.value = false;
+        }
+      },
+    );
     cancelNotificationEmailsMock.mockResolvedValue(undefined);
     findManyMock.mockResolvedValue([{ id: OUTBOX_ROW.id, attempts: 0 }]);
     findUniqueMock.mockResolvedValue(OUTBOX_ROW);

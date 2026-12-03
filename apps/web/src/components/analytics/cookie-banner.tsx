@@ -24,7 +24,12 @@ export function openConsentPreferences() {
  * accordingly. The denied-by-default state is set earlier by <ConsentModeInit>,
  * before GTM loads. See apps/web/TRACKING.md.
  */
-export function CookieBanner() {
+export function CookieBanner({
+  initialVisible = false,
+}: {
+  /** The server's read of the consent cookie: true when nobody decided yet. */
+  initialVisible?: boolean;
+}) {
   const t = useTranslations("CookieConsent");
   const pathname = usePathname();
   const chromeLeftPx = useCookieBannerChromeLeftPx();
@@ -38,7 +43,7 @@ export function CookieBanner() {
     setMarketing,
     product,
     decide,
-  } = useCookieConsentBanner();
+  } = useCookieConsentBanner(initialVisible);
 
   if (!visible || NEWSLETTER_EMBED_PATH.test(pathname)) return null;
 
@@ -52,7 +57,12 @@ export function CookieBanner() {
       <div className="app-scrollbar bg-background max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-lg border p-5 shadow-lg">
         <p className="text-sm font-medium">{t("title")}</p>
         <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
-          {t("body", { product })}{" "}
+          {/* Collapsed below lg: a full-width paragraph here outsized the
+              sign-in form copy and became the mobile LCP element. "Manage
+              preferences" shows it with each category. */}
+          <span className={cn(!expanded && "hidden lg:inline")}>
+            {t("body", { product })}{" "}
+          </span>
           <a
             href={
               product === "CMO.XYZ"

@@ -6,7 +6,7 @@ const { integrationFindMany, memberFindUnique, fetchEvents, nativeFindMany } =
     integrationFindMany: vi.fn(),
     memberFindUnique: vi.fn(),
     fetchEvents: vi.fn(),
-    nativeFindMany: vi.fn().mockResolvedValue([]),
+    nativeFindMany: vi.fn(),
   }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -62,6 +62,10 @@ function connection(
     updatedAt: new Date(0),
   };
 }
+
+beforeEach(() => {
+  nativeFindMany.mockResolvedValue([]);
+});
 
 describe("meetingAsSeen", () => {
   it("gives the owner everything, the setting included", () => {

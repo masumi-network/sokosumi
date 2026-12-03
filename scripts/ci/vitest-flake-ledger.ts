@@ -1,10 +1,4 @@
-import {
-  appendFileSync,
-  existsSync,
-  globSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import type { JsonTestResults } from "vitest/node";
@@ -120,7 +114,11 @@ export function collectRun(
     samples,
     problems,
     failures: [...failures.values()].sort(
-      (a, b) => b.count - a.count || a.file.localeCompare(b.file),
+      (a, b) =>
+        b.count - a.count ||
+        a.file.localeCompare(b.file) ||
+        a.test.localeCompare(b.test) ||
+        a.kind.localeCompare(b.kind),
     ),
   };
 }
@@ -173,11 +171,50 @@ if (import.meta.main) {
     sha: process.env.GITHUB_SHA ?? "",
     date: new Date().toISOString(),
   });
-  const previousFile = join(temp, "previous-ledger", "flake-ledger.json");
-  const previous: Run[] = existsSync(previousFile)
-    ? JSON.parse(readFileSync(previousFile, "utf8")).runs
-    : [];
-  const runs = rollLedger(previous, run);
+  if (process.env.LEDGER_RESTORE_FAILED === "true") {
+    run.problems.push("Could not restore all previous Vitest ledgers");
+  }
+  const previous = new Map<string, Run>();
+  const previousFiles = globSync(
+    [
+      "previous-ledger/flake-ledger.json",
+      "recovered-ledgers/*/flake-ledger.json",
+    ],
+    { cwd: temp },
+  );
+  for (const previousFile of previousFiles) {
+    try {
+      const { runs } = JSON.parse(
+        readFileSync(join(temp, previousFile), "utf8"),
+      ) as {
+        runs: Run[];
+      };
+      if (
+        !Array.isArray(runs) ||
+        !runs.every(
+          (entry) =>
+            typeof entry?.id === "string" &&
+            typeof entry.date === "string" &&
+            Number.isFinite(Date.parse(entry.date)) &&
+            Array.isArray(entry.failures) &&
+            entry.failures.every(
+              (failure) =>
+                typeof failure?.file === "string" &&
+                typeof failure.test === "string",
+            ),
+        )
+      ) {
+        throw new Error("invalid ledger history");
+      }
+      for (const entry of runs) previous.set(entry.id, entry);
+    } catch {
+      run.problems.push("Previous Vitest ledger is unusable");
+    }
+  }
+  const runs = rollLedger(
+    [...previous.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    run,
+  );
   writeFileSync(
     join(temp, "flake-ledger.json"),
     `${JSON.stringify({ runs }, null, 2)}\n`,

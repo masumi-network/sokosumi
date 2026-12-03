@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   db,
@@ -190,7 +190,7 @@ function job(
 
 beforeEach(() => {
   vi.useFakeTimers({ now });
-  vi.clearAllMocks();
+  db.sokoBotToolCall.findMany.mockResolvedValue([]);
   cuso.mockResolvedValue({
     sokoBotId: "bot-1",
     projectId: "project-1",
@@ -215,6 +215,8 @@ beforeEach(() => {
     async (pathname: string) => `https://blob/${pathname}`,
   );
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("listCmoChatWork", () => {
   it("reads only this Cuso's finished tool calls", async () => {
