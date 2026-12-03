@@ -54,7 +54,7 @@ jobs:
             prefix="$RUNNER_TEMP/flake-samples/$seed"
             echo "::group::$PACKAGE repetition $repetition (seed $seed)"
             status=0
-            timeout 15m pnpm --filter "$PACKAGE" --fail-if-no-match exec vitest run \
+            timeout --kill-after=30s 15m pnpm --filter "$PACKAGE" --fail-if-no-match exec vitest run \
               --retry=0 --passWithNoTests=false \
               --sequence.shuffle.files --sequence.shuffle.tests --sequence.seed="$seed" \
               --reporter=default --reporter=json --outputFile.json="$prefix.json" || status=$?
@@ -69,6 +69,7 @@ jobs:
           name: vitest-flake-samples-${{ matrix.suite }}
           path: ${{ runner.temp }}/flake-samples/
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   report:
@@ -118,4 +119,5 @@ jobs:
           name: ${{ github.event_name == 'schedule' && 'nightly-vitest-flake-ledger' || 'vitest-flake-dispatch' }}
           path: ${{ runner.temp }}/flake-ledger.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
