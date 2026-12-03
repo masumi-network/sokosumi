@@ -44,7 +44,7 @@ async function tapUntil(page: Page, tap: () => Promise<void>, url: RegExp) {
 
 /**
  * Agents through the app's own navigation: the phone's You tab and the
- * tablet rail's Work section list it; the desktop sidebar has a Soko Bots row.
+ * tablet rail's Work section list it; the desktop sidebar has an Agents row.
  * A brand-new user has no rooms, and the phone's empty chat list carries no
  * Soko Bots row.
  */
@@ -71,10 +71,6 @@ async function openAgents(page: Page, name: string) {
       agentsUrl,
     );
   } else {
-    await page
-      .getByRole("link", { name: "Soko Bot", exact: true })
-      .first()
-      .click();
     await page
       .getByRole("link", { name: "Agents", exact: true })
       .first()

@@ -274,6 +274,7 @@ describe("MenuItems groups", () => {
 
     expect(destinationsUnder("groups.work")).toEqual([
       "sokoBotNav",
+      "agentsNav",
       "taskManager",
       "schedules",
       "connections",
@@ -355,17 +356,11 @@ describe("MenuItems groups", () => {
     ).toBeInTheDocument();
   });
 
-  // Soko Bot is current on its own page and on the team's Agents page (its
-  // second tab) with every child route: no Marketplace row exists.
+  // Soko Bot is current on its own page only; the team's Agents page has its
+  // own row, and so does a shared bot's console (/soko-bots redirects there).
   it.each([
     ["/personal-assistant", ""],
     ["/personal-assistant/bot-1", ""],
-    ["/soko-bots", ""],
-    ["/soko-bots/bot-1", ""],
-    ["/agents", ""],
-    ["/agents", "section=bots"],
-    ["/agents/soko-bots/bot-1", ""],
-    ["/agents/coworkers/c-1", ""],
   ])("keeps the Soko Bot row current on %s?%s", (path, search) => {
     pathnameRef.current = path;
     searchRef.current = search;
@@ -374,8 +369,29 @@ describe("MenuItems groups", () => {
       "aria-current",
       "page",
     );
-    expect(screen.queryByRole("link", { name: "exploreAgents" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "yourSokoBot" })).toBeNull();
+    expect(screen.getByRole("link", { name: "agentsNav" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it.each([
+    ["/soko-bots", ""],
+    ["/soko-bots/bot-1", ""],
+    ["/agents", ""],
+    ["/agents", "section=bots"],
+    ["/agents/soko-bots/bot-1", ""],
+    ["/agents/coworkers/c-1", ""],
+  ])("keeps the Agents row current on %s?%s", (path, search) => {
+    pathnameRef.current = path;
+    searchRef.current = search;
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "agentsNav" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("link", { name: "sokoBotNav" }),
+    ).not.toHaveAttribute("aria-current");
   });
 
   it("leaves the Soko Bot row alone on other pages", () => {
@@ -401,6 +417,7 @@ describe("MenuItems groups", () => {
 
     expect(destinationsUnder("groups.work")).toEqual([
       "sokoBotNav",
+      "agentsNav",
       "taskManager",
       "schedules",
       "connections",

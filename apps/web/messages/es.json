@@ -1541,8 +1541,8 @@
       "alreadyRegistered": "Correo ya registrado"
     },
     "SignInError": {
-      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Conexiones.",
-      "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Conexiones.",
+      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Ajustes de la cuenta.",
+      "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Ajustes de la cuenta.",
       "cancelled": "Se canceló el inicio de sesión. Elige cómo quieres continuar.",
       "generic": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
       "expired": "Ese inicio de sesión tardó demasiado o se inició en otro navegador. Inténtalo de nuevo.",
@@ -6185,7 +6185,8 @@
           "connections": "Conexiones",
           "yourSokoBot": "Tu Soko Bot",
           "sokoBotsTeam": "Equipo",
-          "sokoBotNav": "Soko Bot"
+          "sokoBotNav": "Soko Bot",
+          "agentsNav": "Agentes"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -9965,11 +9966,6 @@
         "giveTaskName": "Dar una tarea a {name}",
         "startTask": "Iniciar una tarea",
         "startTaskName": "Iniciar una tarea con {name}"
-      },
-      "Tabs": {
-        "settings": "Ajustes",
-        "agents": "Agentes",
-        "label": "Soko Bot y equipo"
       }
     },
     "EmailVerificationNotice": {
