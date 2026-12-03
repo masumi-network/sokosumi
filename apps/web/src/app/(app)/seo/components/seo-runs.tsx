@@ -252,8 +252,9 @@ export function SeoRuns({
               // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest.
               // Without a track, the faded edge is the cue that more days lie that way.
               // The track hides only where the fade can show: a browser without scroll-driven animations keeps it.
+              // It opens at the newest day, so a browser without scroll-driven animations fades the left edge.
               // The margin over it gives the dots room under the top edge of the box (owner: "margin top").
-              className="app-scrollbar stagger scroll-edge-x -mx-1 mt-2 -mb-1 flex max-sm:mt-1 min-w-0 flex-1 overflow-x-auto p-1 text-sm max-sm:supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
+              className="app-scrollbar stagger scroll-edge-x [--edge-still:left] -mx-1 mt-2 -mb-1 flex max-sm:mt-1 min-w-0 flex-1 overflow-x-auto p-1 text-sm max-sm:supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
             >
               {stops.map((entry, index) => (
                 <li key={entry.day} className={STOP_CLASS}>
