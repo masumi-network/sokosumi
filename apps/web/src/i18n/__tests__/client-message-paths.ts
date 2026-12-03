@@ -180,8 +180,8 @@ export function messagePathsInSource(
 
 const IMPORT_SPECIFIER =
   /(?:^|[\s;])(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm;
-const USE_CLIENT =
-  /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*["']use client["']/;
+/** Matched against source with comments blanked. */
+const USE_CLIENT = /^\s*["']use client["']/;
 
 export interface SourceGraphOptions {
   srcDir: string;
@@ -227,10 +227,11 @@ export function createSourceGraph({ srcDir, aliases }: SourceGraphOptions) {
       return cached;
     }
     const source = fs.readFileSync(file, "utf8");
-    const imports = [...blankComments(source).matchAll(IMPORT_SPECIFIER)]
+    const code = blankComments(source);
+    const imports = [...code.matchAll(IMPORT_SPECIFIER)]
       .map((match) => resolveImport(file, match[1] ?? match[2] ?? ""))
       .filter((resolved): resolved is string => resolved !== null);
-    const entry = { imports, isClient: USE_CLIENT.test(source), source };
+    const entry = { imports, isClient: USE_CLIENT.test(code), source };
     files.set(file, entry);
     return entry;
   }
