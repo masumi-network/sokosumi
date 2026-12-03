@@ -96,8 +96,12 @@ function connection(config: ClientConfig, readOnly = false) {
   return client;
 }
 
-async function readOnly<T>(db: Client, run: () => Promise<T>) {
-  await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+async function readOnly<T>(
+  db: Client,
+  run: () => Promise<T>,
+  isolation: "REPEATABLE READ" | "READ COMMITTED" = "REPEATABLE READ",
+) {
+  await db.query(`BEGIN ISOLATION LEVEL ${isolation} READ ONLY`);
   try {
     await db.query("SET LOCAL row_security = off");
     return await run();
@@ -853,12 +857,6 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
-            await linkNetworkCheckGate(
-              db,
-              "soko_bot_delegation_job",
-              "soko_bot_delegation",
-            ),
             await validatedKeysGate(db),
             await orphanGate(
               db,
@@ -872,6 +870,21 @@ export async function rehearse(
         });
       }
     });
+    if (!reverse) {
+      // The link gate proves under its own locks: its reads must begin after
+      // them, which the evidence snapshot above cannot.
+      stage = "Check link CHECKs under lock";
+      await time(stage, () =>
+        readOnly(
+          db,
+          async () => {
+            for (const table of linkTables)
+              gates.push(await linkNetworkCheckGate(db, table));
+          },
+          "READ COMMITTED",
+        ),
+      );
+    }
     if (
       !reverse &&
       [...catalogChecks, ...comparisons, ...gates].every(({ pass }) => pass)

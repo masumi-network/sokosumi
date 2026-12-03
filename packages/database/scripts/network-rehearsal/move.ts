@@ -571,12 +571,8 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
-        await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
-        await linkNetworkCheckGate(
-          db,
-          "soko_bot_delegation_job",
-          "soko_bot_delegation",
-        ),
+        await linkNetworkCheckGate(db, "task_event_charge"),
+        await linkNetworkCheckGate(db, "soko_bot_delegation_job"),
         await orphanGate(
           db,
           split.filter(

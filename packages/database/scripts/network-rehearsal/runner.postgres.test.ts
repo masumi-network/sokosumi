@@ -20,7 +20,9 @@ import {
 } from "./catalog.js";
 import {
   applicationRoles,
+  enforced,
   linkNetworkCheckGate,
+  linkTables,
   orphanGate,
   summarizeTable,
   writeSmoke,
@@ -411,12 +413,12 @@ describe.skipIf(!databaseUrl)(
         "wrong_literal",
         `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check,
           ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet')`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0, wrong_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0/,
       ],
       [
         "missing_check",
         "ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0, wrong_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0/,
       ],
       [
         "widening_collation",
@@ -427,7 +429,7 @@ describe.skipIf(!databaseUrl)(
          ALTER TABLE mainnet.task_event_charge
            DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
            ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, invalid_checks = 0, unsafe_checks = 1, wrong_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, invalid_checks = 0, unsafe_checks = 1/,
       ],
       [
         "preprod_link",
@@ -472,12 +474,12 @@ describe.skipIf(!databaseUrl)(
         "job_wrong_literal",
         `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
           ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0, wrong_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0/,
       ],
       [
         "job_missing_check",
         "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0, wrong_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0/,
       ],
       [
         "nonempty_job_clone",
@@ -974,24 +976,9 @@ describe.skipIf(!databaseUrl)(
     );
 
     // The split database as CI builds it for this file: moved, with no record.
-    // Every case is one transaction on it that is never committed.
-    describe.each([
-      [
-        "task_event_charge",
-        "taskEvent",
-        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
-           VALUES ('fault', now(), 'none', 'testnet')`,
-      ],
-      [
-        "soko_bot_delegation_job",
-        "soko_bot_delegation",
-        `INSERT INTO shared.soko_bot_delegation(id, "updatedAt", "turnId", "toolCallId", kind, action, network)
-           VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'fault',
-             (enum_range(NULL::shared."SokoBotDelegationKind"))[1], 'fault', 'testnet')`,
-      ],
-    ] as const)(
+    describe.each(linkTables)(
       "Both link CHECKs accept precisely one own tag: %s",
-      (link, parent, parentRow) => {
+      (link) => {
         const moved = `${prefix}_moved_${link}`;
         beforeAll(async () => {
           await copy(moved);
@@ -1009,58 +996,70 @@ describe.skipIf(!databaseUrl)(
             WHERE conrelid = 'mainnet.${link}'::regclass AND contype = 'f' LOOP
             EXECUTE format('ALTER TABLE mainnet.${link} DROP CONSTRAINT %I', k.conname);
           END LOOP; END $$`;
-        const thirdTag = `SET LOCAL session_replication_role = replica;
-          ALTER TABLE shared.${quote(parent)} DROP CONSTRAINT ${quote(`${parent}_network_check`)};
-          ${parentRow}`;
+        const ownOperator = `CREATE FUNCTION shared.fault_equal(text, text) RETURNS boolean
+            LANGUAGE sql IMMUTABLE AS 'SELECT true';
+          CREATE OPERATOR shared.= (LEFTARG = text, RIGHTARG = text, FUNCTION = shared.fault_equal);
+          ${replace("mainnet", "network OPERATOR(shared.=) 'mainnet'")}`;
+        const detail = (counts: readonly number[]) =>
+          `Expected zero. missing_tables = ${counts[0]}, wrong_checks = ${counts[1]}, invalid_checks = ${counts[2]}, unsafe_checks = ${counts[3]}`;
+        const extra = `ALTER TABLE mainnet.${link} ADD CONSTRAINT extra CHECK (network <> 'none')`;
 
+        // Every case is one transaction on the moved database, never committed.
         it.for([
-          ["each accepts its own tag only", "", [0, 0, 0, 0, 0]],
+          ["each accepts its own tag only", "", [0, 0, 0, 0]],
+          [
+            "a missing table",
+            `DROP TABLE preprod.${link} CASCADE`,
+            [1, 0, 0, 0],
+          ],
+          [
+            "a view under the table's name",
+            `ALTER TABLE preprod.${link} RENAME TO real;
+             CREATE VIEW preprod.${link} AS SELECT * FROM preprod.real`,
+            [1, 0, 0, 0],
+          ],
           [
             "an absent CHECK",
             `ALTER TABLE mainnet.${link} DROP CONSTRAINT ${check}`,
-            [0, 1, 1, 0, 1],
+            [0, 1, 1, 0],
           ],
-          [
-            "an extra CHECK",
-            `ALTER TABLE mainnet.${link} ADD CONSTRAINT extra CHECK (network <> 'none')`,
-            [0, 1, 1, 0, 0],
-          ],
+          ["an extra CHECK", extra, [0, 1, 1, 0]],
           [
             "a CHECK that is NOT VALID",
             `${replace("preprod", "network = 'preprod'")} NOT VALID`,
-            [0, 1, 1, 0, 0],
+            [0, 1, 1, 0],
           ],
           [
             "a CHECK that is NOT ENFORCED",
             `${replace("preprod", "network = 'preprod'")} NOT ENFORCED`,
-            [0, 1, 1, 0, 0],
+            [0, 1, 1, 0],
           ],
           [
             // Enforcement alone: PostgreSQL's own DDL also clears validation.
             "a validated CHECK the catalog marks NOT ENFORCED",
             `UPDATE pg_catalog.pg_constraint SET conenforced = false
                WHERE conrelid = 'preprod.${link}'::regclass AND contype = 'c'`,
-            [0, 1, 1, 0, 0],
+            [0, 1, 1, 0],
           ],
           [
             "two CHECKs that accept no tag",
             `${replace("mainnet", "network = 'none'")}; ${replace("preprod", "network = 'none'")}`,
-            [0, 2, 0, 0, 2],
+            [0, 2, 0, 0],
           ],
           [
             "a tag both accept",
             replace("preprod", "network IN ('mainnet', 'preprod')"),
-            [0, 1, 0, 0, 1],
+            [0, 1, 0, 0],
           ],
           [
-            "a wider CHECK while no parent carries a third tag",
+            "a wider CHECK",
             replace("mainnet", "network <> 'preprod'"),
-            [0, 1, 0, 0, 0],
+            [0, 1, 0, 0],
           ],
           [
-            "a wider CHECK that accepts a parent's third tag",
-            `${thirdTag}; ${replace("mainnet", "network <> 'preprod'")}`,
-            [0, 1, 0, 0, 1],
+            "a built-in call beside the canonical comparison",
+            replace("mainnet", "network = 'mainnet' AND lower(network) <> ''"),
+            [0, 1, 0, 0],
           ],
           [
             "a nondeterministic collation",
@@ -1068,21 +1067,20 @@ describe.skipIf(!databaseUrl)(
                deterministic = false, rules = '&m=p=n=r=a &e=i=o &t=d');
              ${dropKeys};
              ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-            [0, 0, 0, 1, 1],
+            [0, 0, 0, 1],
           ],
           [
             "a changed column type",
             `${dropKeys}; ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE varchar`,
-            [0, 1, 0, 1, 1],
+            [0, 1, 0, 1],
           ],
+          ["a changed operator", ownOperator, [0, 1, 0, 1]],
           [
-            // Evaluating this CHECK would raise: it must be refused unevaluated.
-            "a changed operator",
-            `CREATE FUNCTION shared.fault_equal(text, text) RETURNS boolean LANGUAGE plpgsql
-               AS $$ BEGIN RAISE EXCEPTION 'evaluated'; END $$;
-             CREATE OPERATOR shared.= (LEFTARG = text, RIGHTARG = text, FUNCTION = shared.fault_equal);
-             ${replace("mainnet", "network OPERATOR(shared.=) 'mainnet'")}`,
-            [0, 1, 0, 1, 1],
+            // Under this path PostgreSQL prints the operator as a bare "=".
+            "a changed operator the caller's search path prints as built-in",
+            `${ownOperator}; ${replace("preprod", "network OPERATOR(shared.=) 'preprod'")};
+             SET LOCAL search_path = shared, pg_catalog`,
+            [0, 2, 0, 2],
           ],
         ] as const)("%s", async ([name, fault, counts], { skip }) => {
           await withDatabase(moved, async (db) => {
@@ -1091,16 +1089,189 @@ describe.skipIf(!databaseUrl)(
             } = await db.query("SHOW server_version_num");
             // PostgreSQL 17 has no unenforced CHECK to refuse.
             skip(name.endsWith("NOT ENFORCED") && Number(version) < 180000);
-            // Read only from here: the gate may neither write nor take a sequence value.
+            // Read only from here: the gate may not write.
             await db.query(`BEGIN; ${fault}; SET TRANSACTION READ ONLY`);
-            const [missing, wrong, invalid, unsafe, tags] = counts;
-            expect(await linkNetworkCheckGate(db, link, parent)).toMatchObject({
+            const path = () => db.query("SHOW search_path");
+            const before = (await path()).rows;
+            expect(await linkNetworkCheckGate(db, link)).toMatchObject({
               pass: counts.every((count) => count === 0),
-              detail: `Expected zero. missing_tables = ${missing}, wrong_checks = ${wrong}, invalid_checks = ${invalid}, unsafe_checks = ${unsafe}, wrong_tags = ${tags}`,
+              detail: detail(counts),
             });
+            // A refusal costs the caller neither its transaction nor its path.
+            expect((await path()).rows).toEqual(before);
           });
         });
+
+        // Two sessions, ordered by lock waits. `at` runs a step once, right
+        // before the gate's first statement that contains `marker`.
+        const at = (
+          db: Client,
+          marker: string,
+          step: () => Promise<unknown>,
+        ) => {
+          let pending = true;
+          return new Proxy(db, {
+            get: (target, key) =>
+              key === "query"
+                ? async (...query: Parameters<Client["query"]>) => {
+                    if (pending && String(query[0]).includes(marker)) {
+                      pending = false;
+                      await step();
+                    }
+                    return target.query(...query);
+                  }
+                : Reflect.get(target, key),
+          });
+        };
+        // True once PostgreSQL shows the statement waiting for a lock, false
+        // if it ended without waiting.
+        async function blocked(db: Client, sql: string) {
+          const { rows } = await db.query("SELECT pg_backend_pid() AS pid");
+          let settled = false;
+          const statement = db.query(sql).finally(() => {
+            settled = true;
+          });
+          statement.catch(() => {});
+          const deadline = Date.now() + 20_000;
+          while (!settled && Date.now() < deadline) {
+            const waiting = await admin.query(
+              "SELECT FROM pg_catalog.pg_locks WHERE pid = $1 AND NOT granted",
+              [rows[0].pid],
+            );
+            if (waiting.rowCount) return { waited: true, statement };
+          }
+          return { waited: false, statement };
+        }
+        const twoSessions = async (
+          run: (a: Client, b: Client) => Promise<void>,
+        ) => {
+          const database = await copy(
+            `${prefix}_${randomBytes(4).toString("hex")}`,
+            moved,
+          );
+          await withDatabase(database, (a) =>
+            withDatabase(database, (b) => run(a, b)),
+          );
+        };
+        const beforeLock = "LOCK TABLE";
+        const afterLock = "pg_get_constraintdef";
+
+        it("sees a CHECK committed after its first read", async () => {
+          await twoSessions(async (a, b) => {
+            await a.query("BEGIN READ ONLY");
+            expect(
+              await linkNetworkCheckGate(
+                at(a, beforeLock, () => b.query(extra)),
+                link,
+              ),
+            ).toMatchObject({ pass: false, detail: detail([0, 1, 1, 0]) });
+          });
+        }, 30_000);
+
+        it("makes a CHECK change wait once it holds its locks", async () => {
+          await twoSessions(async (a, b) => {
+            await a.query("BEGIN READ ONLY");
+            let change: Awaited<ReturnType<typeof blocked>> | undefined;
+            const gate = await linkNetworkCheckGate(
+              at(a, afterLock, async () => {
+                change = await blocked(b, extra);
+              }),
+              link,
+            );
+            expect(change?.waited).toBe(true);
+            expect(gate).toMatchObject({ pass: true });
+            await a.query("ROLLBACK");
+            await change?.statement;
+            await a.query("BEGIN READ ONLY");
+            expect(await linkNetworkCheckGate(a, link)).toMatchObject({
+              detail: detail([0, 1, 1, 0]),
+            });
+          });
+        }, 30_000);
+
+        it("refuses a replaced table against the caller's OIDs", async () => {
+          await twoSessions(async (a, b) => {
+            const { rows } = await a.query<{
+              mainnet: string;
+              preprod: string;
+            }>(
+              `SELECT 'mainnet.${link}'::regclass::oid::text AS mainnet,
+                 'preprod.${link}'::regclass::oid::text AS preprod`,
+            );
+            await a.query("BEGIN READ ONLY");
+            // The same definition under the same name: only the OID tells.
+            const replaced = at(a, beforeLock, () =>
+              b.query(`ALTER TABLE mainnet.${link} RENAME TO replaced;
+                CREATE TABLE mainnet.${link} (network text,
+                  CONSTRAINT ${check} CHECK (network = 'mainnet'))`),
+            );
+            expect(
+              await linkNetworkCheckGate(replaced, link, rows[0]),
+            ).toMatchObject({ pass: false, detail: detail([1, 0, 0, 0]) });
+            expect(await linkNetworkCheckGate(a, link)).toMatchObject({
+              pass: true,
+            });
+          });
+        }, 30_000);
+
+        it("refuses a table it holds no lock on", async () => {
+          await twoSessions(async (a, b) => {
+            await a.query("BEGIN READ ONLY");
+            // A table lock does not hold the schema's name: a canonical decoy
+            // takes the name after the locks.
+            const decoy = at(a, afterLock, () =>
+              b.query(`ALTER SCHEMA mainnet RENAME TO aside; CREATE SCHEMA mainnet;
+                CREATE TABLE mainnet.${link} (network text,
+                  CONSTRAINT ${check} CHECK (network = 'mainnet'))`),
+            );
+            expect(await linkNetworkCheckGate(decoy, link)).toMatchObject({
+              pass: false,
+              detail: detail([1, 0, 0, 0]),
+            });
+          });
+        }, 30_000);
+
+        it("refuses a snapshot that can predate its locks", async () => {
+          await withDatabase(moved, async (db) => {
+            await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+            await expect(linkNetworkCheckGate(db, link)).rejects.toThrow(
+              "needs READ COMMITTED",
+            );
+          });
+        });
+
+        it("leaves the caller's transaction usable when a lock fails", async () => {
+          await twoSessions(async (a, b) => {
+            await b.query(
+              `BEGIN; LOCK TABLE preprod.${link} IN ACCESS EXCLUSIVE MODE`,
+            );
+            await a.query("BEGIN READ ONLY; SET LOCAL lock_timeout = '50ms'");
+            await expect(linkNetworkCheckGate(a, link)).rejects.toThrow(
+              `${link} cannot be locked`,
+            );
+            expect((await a.query("SELECT 1 AS usable")).rows).toEqual([
+              { usable: 1 },
+            ]);
+            await b.query("ROLLBACK");
+          });
+        }, 30_000);
       },
     );
+
+    it("counts a CHECK as enforced only where the catalog says so", async () => {
+      const state = async (rows: string) =>
+        (
+          await admin.query<{ enforced: boolean }>(
+            `SELECT ${enforced("c")} AS enforced FROM (${rows}) c`,
+          )
+        ).rows.map((row) => row.enforced);
+      // PostgreSQL 17 has no such column; a later server's may hold anything.
+      expect(await state("SELECT 1 AS conname")).toEqual([true]);
+      expect(
+        await state(
+          "SELECT * FROM (VALUES (true), (false), (NULL::boolean)) v(conenforced)",
+        ),
+      ).toEqual([true, false, false]);
+    });
   },
 );
