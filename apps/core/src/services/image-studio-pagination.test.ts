@@ -41,13 +41,15 @@ vi.mock("@/lib/db/prisma", () => ({
     projectImageJob: { findMany: vi.fn(), findFirst: vi.fn() },
     adFeedback: {
       groupBy: feedbackGroupByMock,
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: adFeedbackFindManyMock,
     },
     adEvent: { groupBy: eventGroupByMock },
   },
 }));
 
 import { listAssets } from "@/services/image-studio-assets.service";
+
+const adFeedbackFindManyMock = vi.hoisted(() => vi.fn());
 
 const SCOPE = {
   projectId: "project-1",
@@ -77,6 +79,7 @@ function asset(index: number, createdAt: Date) {
 }
 
 beforeEach(() => {
+  adFeedbackFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   requireProjectAccessMock.mockResolvedValue(SCOPE);
   feedbackGroupByMock.mockResolvedValue([]);

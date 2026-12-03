@@ -20,7 +20,15 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { ok } from "neverthrow";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import { syncPolarYearlyGrants } from "@/services/polar-yearly-grant-sync.service";
@@ -286,9 +294,12 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
       });
     }
 
+    beforeEach(() => {
+      m.listPolarProducts.mockResolvedValue([PRODUCT]);
+    });
+
     beforeAll(async () => {
       if (!db) return;
-      m.listPolarProducts.mockResolvedValue([PRODUCT]);
       await db.polarSubscription.create({
         data: {
           kind: "CMO",

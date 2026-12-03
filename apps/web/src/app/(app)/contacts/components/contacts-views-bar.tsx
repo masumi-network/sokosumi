@@ -152,7 +152,7 @@ export function ListsMenu<List extends MenuList>({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant={current ? "secondary" : "outline"}
+          variant={current ? "secondary" : "ghost"}
           size="sm"
           className={cn(TRIGGER, "max-w-64")}
         >
@@ -243,7 +243,7 @@ function CompaniesMenu({
       >
         <PopoverTrigger asChild>
           <Button
-            variant={organization ? "secondary" : "outline"}
+            variant={organization ? "secondary" : "ghost"}
             size="sm"
             className={cn(
               TRIGGER,

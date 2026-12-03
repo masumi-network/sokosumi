@@ -248,7 +248,7 @@ export async function replyToTask(
         const tableId = z.uuid().safeParse(match?.[1]);
         return (
           !tableId.success ||
-          event.comment !== `[Open table](/drive/tables/${tableId.data})` ||
+          event.comment !== `[Open table](/tables/${tableId.data})` ||
           event.id !==
             uuidv5(
               `table-created:task:${task.id}:${authorized.turn.sokoBotId}`,

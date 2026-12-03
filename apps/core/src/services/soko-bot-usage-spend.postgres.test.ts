@@ -34,6 +34,8 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import { recordingBaseline } from "@/test/parity-baseline";
 import { onSplitLayout } from "@/test/split-layout";
 
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
@@ -126,10 +128,7 @@ const CHECK_PRICE = convertCreditsToCents(CHECK_CREDITS);
 const BASE_PATH = fileURLToPath(
   new URL("./soko-bot-usage-spend.base.json", import.meta.url),
 );
-const { expectAsOnBase } = baseFile(
-  BASE_PATH,
-  process.env.RECORD_SOKO_BOT_USAGE_SPEND_BASE === "true",
-);
+const { expectAsOnBase } = baseFile(BASE_PATH, recordingBaseline());
 
 /**
  * `expectedNow` for a stale Preprod turn (30-3, Carbon, PR 2 round 3): its
@@ -472,6 +471,7 @@ async function observe(payer: Payer, call: () => Promise<unknown>) {
       await drainBackground();
     }
   });
+  await inspectParityStatements(log);
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its
@@ -933,8 +933,10 @@ describe.skipIf(!enabled)(
               update: { cursorId },
             });
           }
+          // Fund above PRICE so a replay could land a second debit, while
+          // leaving the remaining PRICE / 4n below LOW_CREDITS_THRESHOLD.
           const payer = await person("Preprod wallet owner", [
-            { name: "crossing", cents: PRICE / 2n, expiresInDays: 30 },
+            { name: "crossing", cents: PRICE + PRICE / 4n, expiresInDays: 30 },
           ]);
           // The asker's access is decided at admission (30-3); settlement of an
           // admitted turn does not check it again.
@@ -951,16 +953,59 @@ describe.skipIf(!enabled)(
           await drainBackground();
           const result = await rows(payer);
           expect(result.usage).toMatchObject([
-            { referenceId: id, cents: PRICE / 2n },
+            { referenceId: id, cents: PRICE },
           ]);
-          expect(result.notifications).toMatchObject([
-            { messageKey: "Notifications.Billing.lowBalance" },
+          expect(result.transactions).toMatchObject([
+            {
+              userId: payer.memberId,
+              organizationId: null,
+              amount: -PRICE,
+            },
+          ]);
+          expect(result.consumptions).toMatchObject([{ amount: PRICE }]);
+          expect(result.notifications).toEqual([
+            expect.objectContaining({
+              kind: "BILLING",
+              referenceId: payer.memberId,
+              eventId: `low-balance:${payer.bucketIds[0]}`,
+              messageKey: "Notifications.Billing.lowBalance",
+            }),
           ]);
           expect(
-            await createNetworkScope("preprod").networkDb.sokoBotUsage.count({
+            await prisma.notification.findMany({
+              where: { referenceId: payer.memberId, kind: "BILLING" },
+              select: { userId: true },
+            }),
+          ).toEqual([{ userId: payer.memberId }]);
+          const preprodDb = createNetworkScope("preprod").networkDb;
+          expect({
+            usage: await preprodDb.sokoBotUsage.count({
               where: { sokoBotId: payer.botId },
             }),
-          ).toBe(0);
+            transactions: await preprodDb.transaction.count({
+              where: payer.billedTo,
+            }),
+            consumptions: await preprodDb.creditConsumption.count({
+              where: { transaction: payer.billedTo },
+            }),
+            buckets: await preprodDb.creditBucket.count({
+              where: payer.billedTo,
+            }),
+          }).toEqual({
+            usage: 0,
+            transactions: 0,
+            consumptions: 0,
+            buckets: 0,
+          });
+
+          // Replaying settlement produces no extra charge or notice.
+          expect(await plane().expireTurn(id)).toBe(false);
+          await drainBackground();
+          const afterReplay = await rows(payer);
+          expect(afterReplay.usage).toEqual(result.usage);
+          expect(afterReplay.transactions).toEqual(result.transactions);
+          expect(afterReplay.consumptions).toEqual(result.consumptions);
+          expect(afterReplay.notifications).toEqual(result.notifications);
         } finally {
           await prisma.syncMetadata.deleteMany({
             where: { key: { in: keys } },

@@ -10,6 +10,8 @@ import { dispatchReclaimedChatRoomMentions } from "@/services/chat-room-coworker
 
 import mountGetChatRoomMessages from "./get";
 
+const dispatchReclaimedChatRoomMentionsMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -65,7 +67,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
-  dispatchReclaimedChatRoomMentions: vi.fn().mockReturnValue([]),
+  dispatchReclaimedChatRoomMentions: dispatchReclaimedChatRoomMentionsMock,
 }));
 vi.mock("@/services/chat-room-mention-state", () => ({
   listStaleSentChatRoomMentionIds: (...args: unknown[]) =>
@@ -182,6 +184,7 @@ function replyCounts(counts: Record<string, number>) {
 }
 
 beforeEach(() => {
+  dispatchReclaimedChatRoomMentionsMock.mockReturnValue([]);
   vi.clearAllMocks();
   messageFindFirstMock.mockReset();
   messageFindManyMock.mockReset();

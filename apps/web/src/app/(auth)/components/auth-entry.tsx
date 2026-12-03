@@ -8,6 +8,8 @@ import OAuthHandBack, {
 } from "@/auth/components/oauth-hand-back";
 import SignInErrorNotice from "@/auth/components/sign-in-error-notice";
 import TermsNotice from "@/auth/components/terms-notice";
+import { XEmailSignUp } from "@/auth/components/x-email-sign-up";
+import { isXSignInEnabled } from "@/lib/auth/auth.server";
 import type { AuthRedirectSearchParams } from "@/lib/auth/auth.utils";
 import { getLastUsedLoginMethodCookieName } from "@/lib/auth/auth-client.plugins";
 import { getInvitationEmail } from "@/lib/auth/invitation-email.server";
@@ -29,7 +31,7 @@ export async function renderAuthEntry(
   mode: AuthMode,
   searchParams: Promise<AuthEntrySearchParams>,
 ): Promise<ReactNode> {
-  const { invitationId, error, returnUrl } = await searchParams;
+  const { invitationId, error, returnUrl, xAttempt } = await searchParams;
   const oauthRequest = await readOAuthRequest(searchParams);
   if (oauthRequest?.hasExpired) {
     return <OAuthRequestError client={oauthRequest.client} />;
@@ -43,7 +45,25 @@ export async function renderAuthEntry(
       />
     );
   }
-  const cookieStore = await cookies();
+  const [cookieStore, xSignInEnabled, prefilledEmail] = await Promise.all([
+    cookies(),
+    isXSignInEnabled(),
+    getInvitationEmail(invitationId),
+  ]);
+  if (
+    xSignInEnabled &&
+    error === "x_email_required" &&
+    typeof xAttempt === "string" &&
+    /^[a-f0-9]{64}$/.test(xAttempt)
+  ) {
+    return (
+      <XEmailSignUp
+        key={xAttempt}
+        attempt={xAttempt}
+        prefilledEmail={prefilledEmail}
+      />
+    );
+  }
   const lastUsedMethod = parseLastUsedAuthMethod(
     cookieStore.get(getLastUsedLoginMethodCookieName())?.value,
   );
@@ -52,9 +72,10 @@ export async function renderAuthEntry(
     <AuthFlow
       mode={mode}
       client={oauthRequest?.client}
-      prefilledEmail={await getInvitationEmail(invitationId)}
+      prefilledEmail={prefilledEmail}
       invitationId={invitationId}
       lastUsedMethod={lastUsedMethod}
+      xSignInEnabled={xSignInEnabled}
       notice={
         <>
           <ChatInviteNotice returnUrl={returnUrl} />

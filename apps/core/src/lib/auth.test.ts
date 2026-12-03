@@ -331,8 +331,6 @@ vi.mock("@/config/env", async (importOriginal) => ({
   getBetterAuthProductionUrl: () => getBetterAuthProductionUrlMock(),
   getBetterAuthPublicBaseUrl: () => getBetterAuthPublicBaseUrlMock(),
   getWebAppBaseUrl: () => getWebAppBaseUrlMock(),
-  isExplicitPreprod: (await importOriginal<typeof import("@/config/env")>())
-    .isExplicitPreprod,
   isProductionEnvironment: (
     await importOriginal<typeof import("@/config/env")>()
   ).isProductionEnvironment,
@@ -563,37 +561,40 @@ describe("core auth config", () => {
     });
   });
 
-  it("does not mark email verified when a credential account is created", async () => {
-    await import("./auth");
+  it.each(["credential", "twitter"])(
+    "does not mark email verified merely from creating a %s account",
+    async (providerId) => {
+      await import("./auth");
 
-    const [[config]] = betterAuthMock.mock.calls as Array<
-      [
-        {
-          databaseHooks: {
-            account: {
-              create: {
-                after: (account: {
-                  userId: string;
-                  providerId: string;
-                }) => Promise<void>;
+      const [[config]] = betterAuthMock.mock.calls as Array<
+        [
+          {
+            databaseHooks: {
+              account: {
+                create: {
+                  after: (account: {
+                    userId: string;
+                    providerId: string;
+                  }) => Promise<void>;
+                };
               };
             };
-          };
-        },
-      ]
-    >;
+          },
+        ]
+      >;
 
-    await config.databaseHooks.account.create.after({
-      userId: "user_789",
-      providerId: "credential",
-    });
+      await config.databaseHooks.account.create.after({
+        userId: "user_789",
+        providerId,
+      });
 
-    expect(prismaUserUpdateManyMock).not.toHaveBeenCalled();
-    expect(webhookCallAccountCreatedMock).toHaveBeenCalledWith(
-      "user_789",
-      "credential",
-    );
-  });
+      expect(prismaUserUpdateManyMock).not.toHaveBeenCalled();
+      expect(webhookCallAccountCreatedMock).toHaveBeenCalledWith(
+        "user_789",
+        providerId,
+      );
+    },
+  );
 
   it("configures lastLoginMethod with the computed cookie name", async () => {
     getEnvMock.mockReturnValue({
@@ -994,6 +995,9 @@ describe("core auth config", () => {
     const [[config]] = betterAuthMock.mock.calls as Array<
       [
         {
+          account: {
+            accountLinking: { enabled: boolean; trustedProviders: string[] };
+          };
           basePath: string;
           plugins: unknown[];
         },
@@ -1001,11 +1005,18 @@ describe("core auth config", () => {
     >;
 
     expect(config.basePath).toBe("/auth");
-    // The default export of `@/lib/db/prisma` is the `shared` client.
-    expect(prismaAdapterMock).toHaveBeenCalledWith(prismaMock, {
-      provider: "postgresql",
-      transaction: true,
+    expect(config.account.accountLinking).toEqual({
+      enabled: true,
+      trustedProviders: ["google", "microsoft"],
     });
+    // The default export of `@/lib/db/prisma` is the `shared` client.
+    expect(prismaAdapterMock).toHaveBeenCalledWith(
+      expect.objectContaining({ user: prismaMock.user }),
+      {
+        provider: "postgresql",
+        transaction: true,
+      },
+    );
     expect(config.plugins).toEqual(
       expect.arrayContaining([
         "admin-plugin",
@@ -1055,30 +1066,26 @@ describe("core auth config", () => {
     // The plugin counts requests per timeWindow in milliseconds, while
     // TIME.RATE_LIMIT_WINDOW is a seconds value: 100 requests per 60 s.
     expect(apiKeyConfig.rateLimit).toEqual({
-      enabled: true,
+      enabled: false,
       timeWindow: 60_000,
       maxRequests: 100,
     });
   });
 
-  it.each([
-    ["Mainnet", "Mainnet", "soko_mainnet_", 19],
-    ["Preprod", "Preprod", undefined, 6],
-    [undefined, "Preprod", "soko_mainnet_", 19],
-  ] as const)(
-    "configures User key minting with NETWORK=%s",
-    async (deployment, parsedNetwork, defaultPrefix, charactersLength) => {
+  it.each(["Mainnet", "Preprod", undefined] as const)(
+    "configures the Mainnet User key default with NETWORK=%s",
+    async (deployment) => {
       vi.stubEnv("NETWORK", deployment);
       getEnvMock.mockReturnValue({
         ...getDefaultEnv(),
-        NETWORK: parsedNetwork,
+        NETWORK: deployment ?? "Preprod",
       });
       try {
         await import("./auth");
         expect(apiKeyPluginMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            defaultPrefix,
-            startingCharactersConfig: { charactersLength },
+            defaultPrefix: "soko_mainnet_",
+            startingCharactersConfig: { charactersLength: 19 },
           }),
         );
       } finally {
@@ -2341,6 +2348,17 @@ describe("core auth config", () => {
     expect(result.data.activeOrganizationId).toBe("org_pref");
     expect(resolveActiveOrganizationIdForSessionMock).toHaveBeenCalledWith(
       "user_123",
+      prismaMock,
+    );
+
+    const tx = { user: { findUnique: vi.fn() } };
+    prismaTransactionMock.mockImplementationOnce(async (run) => run(tx));
+    const [[client]] = prismaAdapterMock.mock.calls as [[typeof prismaMock]];
+    await client.$transaction(() =>
+      config.databaseHooks.session.create.before({ userId: "user_123" }),
+    );
+    expect(resolveActiveOrganizationIdForSessionMock.mock.lastCall?.[1]).toBe(
+      tx,
     );
   });
 

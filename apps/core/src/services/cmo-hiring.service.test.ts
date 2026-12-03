@@ -1205,32 +1205,31 @@ describe("ending a read in parts on its essentials (SOKD-167)", () => {
   });
 
   it("includes GTM model classification guidance in Brand Brain turn messages only when gtmChannelWeighting is enabled", () => {
-    const defaultMsg = cmoBrandBrainTurnMessage({
+    const frozenMsg = cmoBrandBrainTurnMessage({
       businessName: "HookStream",
       websiteUrl: "https://hookstream.example",
       resuming: false,
-      versionId: CMO_SOKO_BOT_VERSION_ID,
+      versionId: "cmo-v29",
     });
-    expect(defaultMsg).not.toContain("gtmModel");
-    expect(defaultMsg).not.toContain("b2b_sales");
+    expect(frozenMsg).not.toContain("gtmModel");
+    expect(frozenMsg).not.toContain("b2b_sales");
 
-    const optedInMsg = cmoBrandBrainTurnMessage({
+    const defaultLiveMsg = cmoBrandBrainTurnMessage({
       businessName: "HookStream",
       websiteUrl: "https://hookstream.example",
       resuming: false,
       versionId: CMO_SOKO_BOT_VERSION_ID,
-      gtmChannelWeighting: true,
     });
-    expect(optedInMsg).toContain("gtmModel");
-    expect(optedInMsg).toContain("b2b_sales");
-    expect(optedInMsg).toContain("devtool");
-    expect(optedInMsg).toContain("salesMotion");
+    expect(defaultLiveMsg).toContain("gtmModel");
+    expect(defaultLiveMsg).toContain("b2b_sales");
+    expect(defaultLiveMsg).toContain("devtool");
+    expect(defaultLiveMsg).toContain("salesMotion");
 
     const optedInResuming = cmoBrandBrainTurnMessage({
       businessName: "HookStream",
       websiteUrl: "https://hookstream.example",
       resuming: true,
-      versionId: CMO_SOKO_BOT_VERSION_ID,
+      versionId: "cmo-v29",
       gtmChannelWeighting: true,
     });
     expect(optedInResuming).toContain("gtmModel");

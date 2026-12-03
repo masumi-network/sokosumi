@@ -1,5 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -23,6 +22,13 @@ import packageJson from "../../package.json" with { type: "json" };
 import networkTables from "../../prisma/network-tables.json" with {
   type: "json",
 };
+import {
+  diffFileMaps,
+  hashDirectory,
+  runBin,
+  runTscCheck,
+  type TscDiagnostic,
+} from "../../scripts/client-candidate-test-helpers.js";
 import { DMMF_GENERATOR_SCRIPT } from "../../scripts/derive-client-schemas.js";
 import expectedRealCrossingFks from "./__fixtures__/prisma-subsets/real-crossing-fks.json" with {
   type: "json",
@@ -34,7 +40,6 @@ const FIXTURES_ROOT = fileURLToPath(
   new URL("./__fixtures__/prisma-subsets", import.meta.url),
 );
 const PRISMA_BIN = path.join(PACKAGE_ROOT, "node_modules/.bin/prisma");
-const TSC_BIN = path.join(PACKAGE_ROOT, "node_modules/.bin/tsc");
 const ACTIVE_GENERATED_DIR = path.join(PACKAGE_ROOT, "src/generated/prisma");
 const REAL_PRISMA_DIR = path.join(PACKAGE_ROOT, "prisma");
 
@@ -116,87 +121,7 @@ interface CrossingForeignKeyEntry {
   targetColumns: string[];
   onDelete: string;
   onUpdate: string;
-  status: "kept" | "retires in 54-7" | "retires in 54-13";
-}
-
-interface CommandResult {
-  status: number | null;
-  signal: NodeJS.Signals | null;
-  stdout: string;
-  stderr: string;
-}
-
-function runBin(
-  bin: string,
-  args: string[],
-  cwd: string,
-  envOverrides?: Record<string, string | undefined>,
-): CommandResult {
-  try {
-    const stdout = execFileSync(bin, args, {
-      cwd,
-      encoding: "utf8",
-      env: { ...process.env, ...envOverrides },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return { status: 0, signal: null, stdout, stderr: "" };
-  } catch (error) {
-    const failed = error as {
-      status?: number | null;
-      signal?: NodeJS.Signals | null;
-      stdout?: string;
-      stderr?: string;
-    };
-    return {
-      status: failed.status ?? 1,
-      signal: failed.signal ?? null,
-      stdout: failed.stdout ?? "",
-      stderr: failed.stderr ?? "",
-    };
-  }
-}
-
-function hashDirectory(rootDir: string): {
-  files: Map<string, string>;
-  treeDigest: string;
-} {
-  const files = new Map<string, string>();
-  const walk = (dir: string) => {
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    );
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else {
-        const rel = path.relative(rootDir, fullPath).split(path.sep).join("/");
-        const fileHash = createHash("sha256")
-          .update(readFileSync(fullPath))
-          .digest("hex");
-        files.set(rel, fileHash);
-      }
-    }
-  };
-  walk(rootDir);
-
-  const treeHash = createHash("sha256");
-  for (const [rel, fileHash] of [...files.entries()].sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )) {
-    treeHash.update(`${rel}\0${fileHash}\n`);
-  }
-  return { files, treeDigest: treeHash.digest("hex") };
-}
-
-function diffFileMaps(
-  before: Map<string, string>,
-  after: Map<string, string>,
-): string[] {
-  const keys = new Set([...before.keys(), ...after.keys()]);
-  return [...keys]
-    .filter((key) => before.get(key) !== after.get(key))
-    .sort((a, b) => a.localeCompare(b));
+  status: "kept";
 }
 
 function renderTemplate(
@@ -261,19 +186,6 @@ function normalizeReferentialAction(
     SetDefault: "SET DEFAULT",
   };
   return mapping[value] ?? value;
-}
-
-function retirementStatus(
-  ownerModel: string,
-  fieldName: string,
-): CrossingForeignKeyEntry["status"] {
-  if (ownerModel === "TaskEvent" && fieldName === "transaction") {
-    return "retires in 54-7";
-  }
-  if (ownerModel === "SokoBotDelegation" && fieldName === "job") {
-    return "retires in 54-13";
-  }
-  return "kept";
 }
 
 function extractCrossingRelationsFromDmmf(
@@ -359,7 +271,7 @@ function extractCrossingForeignKeysFromDmmf(
           defaultDelete,
         ),
         onUpdate: normalizeReferentialAction(field.relationOnUpdate, "Cascade"),
-        status: retirementStatus(model.name, field.name),
+        status: "kept",
       });
     }
   }
@@ -506,65 +418,6 @@ async function readGeneratedMetadata(clientDir: string): Promise<{
   };
 }
 
-interface TscDiagnostic {
-  file: string;
-  line: number;
-  code: string;
-  message: string;
-}
-
-function runTscCheck(
-  scratchRoot: string,
-  probeDir: string,
-  files: Record<string, string>,
-): { status: number | null; diagnostics: TscDiagnostic[]; raw: string } {
-  rmSync(probeDir, { recursive: true, force: true });
-  mkdirSync(probeDir, { recursive: true });
-  for (const [name, content] of Object.entries(files)) {
-    writeFileSync(path.join(probeDir, name), content);
-  }
-  writeFileSync(
-    path.join(probeDir, "tsconfig.json"),
-    JSON.stringify(
-      {
-        compilerOptions: {
-          target: "ES2023",
-          module: "NodeNext",
-          moduleResolution: "NodeNext",
-          strict: true,
-          strictNullChecks: true,
-          noEmit: true,
-          skipLibCheck: true,
-          noUnusedLocals: true,
-          allowImportingTsExtensions: true,
-          typeRoots: [path.join(scratchRoot, "node_modules/@types")],
-        },
-        include: ["./*.ts"],
-      },
-      null,
-      2,
-    ),
-  );
-  const res = runBin(
-    TSC_BIN,
-    ["--project", path.join(probeDir, "tsconfig.json"), "--pretty", "false"],
-    probeDir,
-  );
-  const raw = `${res.stdout}\n${res.stderr}`.trim();
-  const diagnostics: TscDiagnostic[] = [];
-  for (const line of raw.split("\n")) {
-    const match = /^(.+?)\((\d+),\d+\): error (TS\d+): (.+)$/.exec(line.trim());
-    if (!match) continue;
-    diagnostics.push({
-      file: path.basename(match[1]),
-      line: Number(match[2]),
-      code: match[3],
-      message: match[4],
-    });
-  }
-  return { status: res.status, diagnostics, raw };
-}
-
 interface PositiveCaseSpec {
   id: string;
   line: number;
@@ -574,7 +427,6 @@ interface PositiveCaseSpec {
 function buildPositiveProbeSource(
   clientImportPath: string,
   enumsImportPath: string,
-  phase: Phase,
   candidate: Candidate,
   side: Side,
   ownModels: string[],
@@ -629,28 +481,18 @@ function buildPositiveProbeSource(
       "    data: { workspaceId: ws.id, day: '2026-12-01', transactionId: 'tx-1' },",
       "  });",
     );
-    if (phase === "current") {
-      lines.push(
-        "  void db.taskEvent.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', transactionId: 'tx-1' },",
-        "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', jobId: 'job-1' },",
-        "  });",
-      );
-    } else {
-      lines.push(
-        "  void db.taskEvent.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet' },",
-        "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet' },",
-        "  });",
-      );
-    }
     lines.push(
+      "  void db.taskEvent.create({",
+      "    data: { workspaceId: ws.id, network: 'mainnet' },",
+      "  });",
+      "  void db.sokoBotDelegation.create({",
+      "    data: { workspaceId: ws.id, network: 'mainnet' },",
+      "  });",
       "  const payloadCheck: Prisma.$WorkspacePayload | null = null;",
       "  void payloadCheck;",
+      "  // @ts-expect-error The debit belongs to TaskEventCharge.",
+      "  const debitField = { transactionId: true } satisfies Prisma.TaskEventSelect;",
+      "  void debitField;",
     );
   } else {
     lines.push(
@@ -923,6 +765,19 @@ function buildNegativeProbeSource(
     }
   }
 
+  if (side === "shared") {
+    addCase(
+      "neg:shared:special:retired-delegation-job",
+      `export const retiredJob = { jobId: "job-1" } satisfies Prisma.SokoBotDelegationUncheckedCreateInput;`,
+      ["TS2353", "TS2561"],
+    );
+    addCase(
+      "neg:shared:special:retired-delegation-job-select",
+      `export const retiredJobSelect = { jobId: true } satisfies Prisma.SokoBotDelegationSelect;`,
+      ["TS2353", "TS2561"],
+    );
+  }
+
   // 4. Special cases: opposite enum type in Candidate 2, and CreateInput boundary
   if (candidate === "c2") {
     const oppositeEnum = side === "shared" ? "NetworkJobKind" : "SharedRole";
@@ -1079,7 +934,11 @@ function assertCompilerProbeCompleteness(params: {
   checkExactSet("negative probes", emittedNegativeIds, requiredNegativeIds);
 }
 
-describe("52-1: restricted Prisma client fixture and compiler proof", () => {
+// Cases run Prisma generations and tsc: up to 10.6 s alone, 17.9 s beside a second
+// package run and 20.7 s at load 40; 2x the worst. Covers the cases that had 5 s.
+describe("52-1: restricted Prisma client fixture and compiler proof", {
+  timeout: 60_000,
+}, () => {
   let scratchRoot = "";
   let activeGeneratedBefore: { files: Map<string, string>; treeDigest: string };
 
@@ -1185,21 +1044,14 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
 
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
-      // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
-      const physicalOnlyForeignKeys = new Set(["taskEvent_transactionId_fkey"]);
-      const exposedForeignKeys = expectedRealCrossingFks.filter(
-        (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
-      );
-      expect(exposedForeignKeys).toHaveLength(
-        expectedRealCrossingFks.length - physicalOnlyForeignKeys.size,
-      );
-      expect(inventory.crossingForeignKeys).toEqual(exposedForeignKeys);
+      expect(expectedRealCrossingFks).toHaveLength(35);
+      expect(inventory.crossingForeignKeys).toEqual(expectedRealCrossingFks);
       const retiredFks = inventory.crossingForeignKeys.filter(
         (fk) => fk.status !== "kept",
       );
       expect(
         retiredFks.map((fk) => `${fk.ownerModel}.${fk.fieldName}:${fk.status}`),
-      ).toEqual(["SokoBotDelegation.job:retires in 54-13"]);
+      ).toEqual([]);
       expect(inventory.keptForeignKeys.length).toBe(
         inventory.crossingForeignKeys.length - retiredFks.length,
       );
@@ -1283,7 +1135,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         sideOf,
       );
       expect(mutatedInventory.crossingForeignKeys).not.toEqual(
-        exposedForeignKeys,
+        expectedRealCrossingFks,
       );
 
       // Enum users derived strictly from freshly generated runtime metadata.
@@ -1309,7 +1161,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       expect(discoveredNetworkEnums).toEqual(
         [...networkTables.networkEnums].sort((a, b) => a.localeCompare(b)),
       );
-    }, 60_000);
+    });
   });
 
   describe("Prisma controls, union links, and config path resolution", () => {
@@ -1415,7 +1267,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       );
       expect(sharedMeta.modelNames).toEqual(expectedAll);
       expect(networkMeta.modelNames).toEqual(expectedAll);
-    }, 30_000);
+    });
 
     it("validates linked union ownership, rejects broken/escaping links and duplicate headers, and resolves --config from another cwd", async () => {
       const workDir = path.join(scratchRoot, "links-and-config");
@@ -1605,7 +1457,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         workDir,
       );
       expect(dupRes.status).not.toBe(0);
-    }, 30_000);
+    });
   });
 
   describe.each<Phase>(["current", "retired"])(
@@ -1651,7 +1503,8 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
           phaseCanonicalModels,
           (model) => FIXTURE_SIDE_BY_MODEL[model],
         );
-      }, 30_000);
+        // One Prisma generation, like the cases above it; same limit.
+      }, 60_000);
 
       it.each<Candidate>(["c1", "c2"])(
         "proves API/type isolation, mixed-key plain-call limits, enum boundary, and emitted-probe completeness for %s",
@@ -1731,7 +1584,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             const positiveProbe = buildPositiveProbeSource(
               "../gen/client.ts",
               "../gen/enums.ts",
-              phase,
               candidate,
               side,
               ownModels,
@@ -1849,7 +1701,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             emittedBySide,
           });
         },
-        45_000,
       );
 
       it("fails compiler completeness when a model or crossing field is omitted or placed in the wrong subset", () => {
@@ -1871,7 +1722,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             const pos = buildPositiveProbeSource(
               "../gen/client.ts",
               "../gen/enums.ts",
-              phase,
               "c2",
               side,
               ownModels,
@@ -1910,7 +1760,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         const netWithoutJob = buildPositiveProbeSource(
           "../gen/client.ts",
           "../gen/enums.ts",
-          phase,
           "c2",
           "network",
           allModels.filter(
@@ -1976,7 +1825,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         const sharedWithJob = buildPositiveProbeSource(
           "../gen/client.ts",
           "../gen/enums.ts",
-          phase,
           "c2",
           "shared",
           [
@@ -2102,7 +1950,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       expect(
         diffFileMaps(sharedBaseHash.files, sharedAfterNetworkEdit.files),
       ).toEqual(["internal/class.ts"]);
-    }, 30_000);
+    });
 
     it("proves strict byte isolation as YES for Candidate 2 (zero bytes change on opposite-side edit)", () => {
       const baseShared = readFileSync(
@@ -2159,7 +2007,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         diffFileMaps(sharedBaseHash.files, sharedAfterNetworkEdit.files),
       ).toEqual([]);
       expect(sharedAfterNetworkEdit.treeDigest).toBe(sharedBaseHash.treeDigest);
-    }, 30_000);
+    });
   });
 
   describe("interrupted generation and active release preservation", () => {
@@ -2232,7 +2080,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       );
       expect(cleanRes.status, cleanRes.stderr).toBe(0);
       expect(existsSync(path.join(cleanDir, "gen/client.ts"))).toBe(true);
-    }, 30_000);
+    });
 
     it("leaves the active generated Prisma client byte-identical", () => {
       const activeGeneratedAfter = hashDirectory(ACTIVE_GENERATED_DIR);

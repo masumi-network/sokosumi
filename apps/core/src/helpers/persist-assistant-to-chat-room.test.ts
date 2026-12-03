@@ -8,18 +8,18 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     chatRoom: { update: vi.fn() },
     chatRoomUserMember: {
-      findMany: vi.fn().mockResolvedValue([{ userId: "reader" }]),
+      findMany: chatRoomUserMemberFindManyMock,
     },
     $transaction: vi.fn(),
   },
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtimeById: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtimeById: publishChatRoomMessageRealtimeByIdMock,
 }));
 
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 const { waitUntilMock } = vi.hoisted(() => ({ waitUntilMock: vi.fn() }));
@@ -27,8 +27,8 @@ vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 
 const { persistChatHumanMentionsMock, emitChatMessageNotificationsMock } =
   vi.hoisted(() => ({
-    persistChatHumanMentionsMock: vi.fn().mockResolvedValue([]),
-    emitChatMessageNotificationsMock: vi.fn().mockResolvedValue(undefined),
+    persistChatHumanMentionsMock: vi.fn(),
+    emitChatMessageNotificationsMock: vi.fn(),
   }));
 vi.mock("@/helpers/chat-human-mentions", () => ({
   persistChatHumanMentions: persistChatHumanMentionsMock,
@@ -43,11 +43,29 @@ import {
   persistUserMessageToChatRoom,
 } from "./persist-assistant-to-chat-room";
 
+const {
+  chatRoomUserMemberFindManyMock,
+  publishChatRoomMessageRealtimeByIdMock,
+  publishChatRoomsChangedMock,
+} = vi.hoisted(() => ({
+  chatRoomUserMemberFindManyMock: vi.fn(),
+  publishChatRoomMessageRealtimeByIdMock: vi.fn(),
+  publishChatRoomsChangedMock: vi.fn(),
+}));
+
 async function runTransactionCallback<T>(
   callback: (tx: typeof prisma) => Promise<T>,
 ): Promise<T> {
   return callback(prisma);
 }
+
+beforeEach(() => {
+  chatRoomUserMemberFindManyMock.mockResolvedValue([{ userId: "reader" }]);
+  publishChatRoomMessageRealtimeByIdMock.mockResolvedValue(undefined);
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
+  persistChatHumanMentionsMock.mockResolvedValue([]);
+  emitChatMessageNotificationsMock.mockResolvedValue(undefined);
+});
 
 describe("persistAssistantToChatRoom", () => {
   beforeEach(() => {

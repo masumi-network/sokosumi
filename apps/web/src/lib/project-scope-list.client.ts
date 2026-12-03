@@ -1,4 +1,7 @@
+import type { SokosumiNetwork } from "@sokosumi/core-client";
+import { CancelledError } from "@tanstack/react-query";
 import type { RecentProjectsScope } from "@/hooks/use-recent-projects";
+import { MAINNET, NETWORK_HEADER } from "@/lib/network/network-choice";
 
 /**
  * Reads a project switcher list from its Route Handler, and refuses rows
@@ -9,6 +12,7 @@ export async function fetchScopeList<T>(
   path: string,
   expectedScope: RecentProjectsScope,
   signal?: AbortSignal,
+  expectedNetwork?: SokosumiNetwork,
 ): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -17,6 +21,12 @@ export async function fetchScopeList<T>(
   });
   if (!response.ok) {
     throw new Error(`Project list read failed: ${response.status}`);
+  }
+  if (
+    expectedNetwork !== undefined &&
+    (response.headers.get(NETWORK_HEADER) ?? MAINNET) !== expectedNetwork
+  ) {
+    throw new CancelledError();
   }
   const body = (await response.json()) as {
     scope: RecentProjectsScope;

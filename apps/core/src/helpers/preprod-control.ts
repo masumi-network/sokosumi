@@ -13,7 +13,7 @@ import {
 import { isPrismaTransactionConflict } from "@/helpers/prisma";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma, { type DbClient } from "@/lib/db/prisma";
-import { recordCoreError } from "@/lib/evlog";
+import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import {
   canUsePreprodInWorkspace,
   isPreprodOn,
@@ -62,10 +62,14 @@ export function reportPreprodControlUnavailableOnce<T>(work: () => T): T {
   return controlLog.run({ reported: false }, work);
 }
 
-function reportUnavailable(error: unknown): void {
+function reportUnavailable(error: unknown, warnOperation?: string): void {
   const log = controlLog.getStore();
   if (log?.reported) return;
   if (log) log.reported = true;
+  if (warnOperation) {
+    recordCoreWarning({ operation: warnOperation }, UNREADABLE);
+    return;
+  }
   recordCoreError(
     { operation: "read_preprod_control" },
     { ...UNREADABLE, cause: error },
@@ -93,6 +97,8 @@ interface ControlReadOptions {
    * unreadable, not paused, as in the claim's own fence.
    */
   admittedClaim?: true;
+  /** Log an unreadable control row at warn level under this operation name. */
+  warnOperation?: string;
 }
 
 /** A claim passes a pause, so its pause row must exist and hold a stored value. */
@@ -139,7 +145,7 @@ export async function readPreprodControl(
   try {
     return await readControl(db, options);
   } catch (error) {
-    reportUnavailable(error);
+    reportUnavailable(error, options.warnOperation);
     return { state: "unavailable" };
   }
 }
@@ -182,9 +188,10 @@ export async function readAdmittedPreprodControl(
  */
 export async function admittedPreprodGeneration(
   db: DbClient = prisma,
+  options?: ControlReadOptions,
 ): Promise<number | null> {
   if (!isPreprodOn()) return null;
-  const control = await readPreprodControl(db);
+  const control = await readPreprodControl(db, options);
   return control.state === "open" ? control.generation : null;
 }
 

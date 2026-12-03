@@ -2,6 +2,11 @@ import {
   SOKO_BOT_SYSTEM_SCHEDULES,
   type SokoBotScenario,
 } from "@sokosumi/soko-bot";
+import {
+  delegationJobReadInclude,
+  withDelegationJobIds,
+} from "@/helpers/soko-bot-delegation-job";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
@@ -154,6 +159,7 @@ export async function startLabScenarioTurn(
 
 /** A finished turn as `evaluateScenario` reads it, with what it cost. */
 export async function loadLabScenarioTurn(turnId: string) {
+  const selectTurnProvenance = !networkUsesSharedSchema();
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: turnId },
     select: {
@@ -166,9 +172,13 @@ export async function loadLabScenarioTurn(turnId: string) {
       costUsdMicros: true,
       errorKind: true,
       errorDetail: true,
+      ...(selectTurnProvenance
+        ? { id: true, network: true, workspaceId: true }
+        : {}),
       toolCalls: {
         orderBy: { createdAt: "asc" },
         select: {
+          ...(selectTurnProvenance ? { toolCallId: true, targetId: true } : {}),
           capability: true,
           status: true,
           input: true,
@@ -176,25 +186,81 @@ export async function loadLabScenarioTurn(turnId: string) {
           errorKind: true,
         },
       },
-      events: { select: { type: true, toolName: true } },
+      events: {
+        select: {
+          type: true,
+          toolName: true,
+          ...(selectTurnProvenance
+            ? { toolCallId: true, payload: true, summary: true }
+            : {}),
+        },
+      },
       delegations: {
         select: {
           id: true,
           taskId: true,
-          jobId: true,
+          network: true,
+          ...(selectTurnProvenance ? { toolCallId: true } : {}),
+          ...delegationJobReadInclude(),
           action: true,
           outcome: true,
           followUp: true,
         },
       },
-      pendingDecisions: { select: { id: true, resultingEntityId: true } },
+      pendingDecisions: {
+        select: {
+          id: true,
+          resultingEntityId: true,
+          ...(selectTurnProvenance ? { toolName: true, proposal: true } : {}),
+        },
+      },
       contextSnapshot: { select: { packet: true } },
     },
   });
-  const { pendingDecisions, contextSnapshot, ...rest } = turn;
+  const [
+    {
+      pendingDecisions,
+      contextSnapshot,
+      id: _turnId,
+      network: _turnNetwork,
+      workspaceId: _workspaceId,
+      ...rest
+    },
+  ] = await withDelegationJobIds([turn]);
+  if (selectTurnProvenance && Array.isArray(rest.toolCalls)) {
+    rest.toolCalls = rest.toolCalls.map(
+      ({
+        toolCallId: _toolCallId,
+        targetId: _targetId,
+        ...call
+      }: Record<string, unknown>) => call as (typeof turn.toolCalls)[number],
+    );
+  }
+  if (selectTurnProvenance && Array.isArray(rest.events)) {
+    rest.events = rest.events.map(({ type, toolName }) => ({
+      type,
+      toolName,
+    })) as typeof turn.events;
+  }
   return {
     ...rest,
-    decisions: pendingDecisions,
+    delegations: rest.delegations.map(
+      ({
+        network: _network,
+        toolCallId: _toolCallId,
+        ...row
+      }: Record<string, unknown>) =>
+        row as Omit<
+          (typeof rest.delegations)[number],
+          "network" | "toolCallId"
+        >,
+    ),
+    decisions: selectTurnProvenance
+      ? pendingDecisions.map(({ id, resultingEntityId }) => ({
+          id,
+          resultingEntityId,
+        }))
+      : pendingDecisions,
     contextPacket: contextSnapshot?.packet ?? null,
     costUsd:
       turn.costUsdMicros === null ? null : Number(turn.costUsdMicros) / 1e6,

@@ -13,6 +13,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { isCmoMcpHost, resolveCmoMcpHostHeader } from "@/lib/cmo-mcp/resource";
 import { bindCoreRequestContext, coreEvlogMiddleware } from "@/lib/evlog";
 import { betterAuthEvlogMiddleware } from "@/lib/evlog-better-auth";
+import { logMasumiPaymentRuntime } from "@/lib/masumi-payment-runtime";
 import { withPublicScheme } from "@/lib/request-scheme";
 import { initSentry } from "@/lib/sentry";
 import { appleClientMinimumBuildMiddleware } from "@/middleware/apple-client-minimum-build";
@@ -31,6 +32,7 @@ import wellKnownRouter from "@/routes/well-known/index";
 
 getEnv();
 initSentry();
+logMasumiPaymentRuntime();
 
 const faviconUrl = `${getBetterAuthPublicBaseUrl()}/favicon.ico`;
 

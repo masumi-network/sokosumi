@@ -132,7 +132,9 @@ describe("admin scenario turn read", () => {
     const response = await app.request(url);
 
     expect(response.status).toBe(200);
-    expect(getTurnMock).toHaveBeenCalledWith("user_admin", turnId);
+    expect(getTurnMock).toHaveBeenCalledWith("user_admin", turnId, undefined, {
+      userId: "user_admin",
+    });
     await expect(response.json()).resolves.toMatchObject({
       data: { toolCalls: [{ status: "FAILED", errorDetail }] },
     });

@@ -21,7 +21,7 @@ type AdminSeoAlert = z.output<typeof adminSeoAlerts>["items"][number];
 
 /**
  * One notification for each critical alert and platform admin that has none yet. The alert's Task keys it, so the
- * same failed Run notifies once however often the sync reads it; an alert without a Task is keyed by its own id.
+ * same failed Run notifies once however often the sync reads it; a run without a Task is keyed by its run id.
  */
 export function adminSeoAlertNotifications(
   alerts: Pick<AdminSeoAlert, "id" | "taskId" | "severity">[],
@@ -62,17 +62,24 @@ export const ADMIN_SEO_ALERT_MAX_PAGES = 8;
 export const ADMIN_SEO_ALERT_NOTIFY_HOURS = 24;
 const HOUR_MS = 3_600_000;
 
+type AdminSeoAlertRun = Pick<
+  AdminSeoAlert["runs"][number],
+  "id" | "taskId" | "severity" | "at"
+>;
 type AdminSeoAlertPage = {
   critical: number;
-  items: Pick<AdminSeoAlert, "id" | "taskId" | "severity" | "at">[];
+  items: (Pick<AdminSeoAlert, "severity" | "at"> & {
+    runs: AdminSeoAlertRun[];
+  })[];
 };
 
 /**
- * The critical alerts of the last `ADMIN_SEO_ALERT_NOTIFY_HOURS`. The list is sorted critical first, then newest
- * `at` first, so the read stops at the first page that is short or ends with an alert that is not critical or is
- * too old. `at` is the newest change of the Run (analysis row, price marker, last Task status event): it is not
- * the time the alert became critical. `capped` says the page limit cut the read; `old` counts the critical alerts
- * that are too old to notify. `shouldContinue` is the sync deadline: after it no further page is read, and the
+ * The critical runs of the last `ADMIN_SEO_ALERT_NOTIFY_HOURS`. The list is sorted critical first, then by the
+ * newest critical run, so the read stops at the first page that is short or ends with an alert that has no new
+ * critical run. A run's `at` is the newest change of the Run (analysis row, price marker, last Task status event):
+ * it is not the time the run became critical. An alert groups the runs of one audit: each new critical run notifies on its
+ * own Task, so a newer run does not hide an older one. `read` counts the alerts with a new critical run. `capped`
+ * says the page limit cut the read; `old` counts the critical alerts with no new critical run. `shouldContinue` is the sync deadline: after it no further page is read, and the
  * next run reads on.
  */
 export async function readAdminSeoAlerts(
@@ -81,34 +88,40 @@ export async function readAdminSeoAlerts(
   shouldContinue: () => boolean = () => true,
 ) {
   const since = now.getTime() - ADMIN_SEO_ALERT_NOTIFY_HOURS * HOUR_MS;
-  const isNew = (alert: AdminSeoAlertPage["items"][number]) =>
-    alert.severity === "critical" && Date.parse(alert.at) >= since;
-  const alerts: AdminSeoAlertPage["items"] = [];
+  const isNew = (run: AdminSeoAlertRun) =>
+    run.severity === "critical" && Date.parse(run.at) >= since;
+  const alerts: AdminSeoAlertRun[] = [];
+  let read = 0;
   for (let page = 1; ; page++) {
     const { critical, items } = await readPage(page);
-    alerts.push(...items.filter(isNew));
+    for (const item of items) {
+      const runs = item.runs.filter(isNew);
+      alerts.push(...runs);
+      if (runs.length) read++;
+    }
     const last = items.at(-1);
-    if (items.length < SEO_ALERTS_PAGE_SIZE || !last || !isNew(last))
-      return { critical, alerts, capped: false, old: critical - alerts.length };
+    if (items.length < SEO_ALERTS_PAGE_SIZE || !last?.runs.some(isNew))
+      return { critical, read, alerts, capped: false, old: critical - read };
     if (page === ADMIN_SEO_ALERT_MAX_PAGES || !shouldContinue())
-      return { critical, alerts, capped: critical > alerts.length, old: 0 };
+      return { critical, read, alerts, capped: critical > read, old: 0 };
   }
 }
 
 /**
  * Tells every platform admin about a new critical SEO alert, in the app. `critical` is the count of the whole
- * list and `read` the new critical alerts this run read. With `capped`, `critical - read` alerts were not read.
+ * list, `read` the alerts with a new critical run and `runs` their new critical runs. With `capped`,
+ * `critical - read` alerts were not read.
  */
 export async function notifyAdminSeoAlerts(
   shouldContinue: () => boolean = () => true,
   now = new Date(),
 ) {
-  const { critical, alerts, capped, old } = await readAdminSeoAlerts(
+  const { critical, read, alerts, capped, old } = await readAdminSeoAlerts(
     (page) => listAdminSeoAlerts({ period: ADMIN_SEO_ALERT_PERIOD, page }),
     now,
     shouldContinue,
   );
-  const counts = { critical, read: alerts.length, old, capped };
+  const counts = { critical, read, runs: alerts.length, old, capped };
   if (!alerts.length || !shouldContinue()) return { ...counts, sent: 0 };
   const users = await prisma.user.findMany({
     // The role is a comma-separated list: this narrows the read, hasAdminRole and isActiveUser decide.

@@ -5,7 +5,7 @@ import {
 } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
 import { auditSitemapInput } from "@/lib/seo/audit-sitemap-input";
-import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import { selectedModules } from "@/lib/seo/seo-task-summary";
 import {
   hasValidSeoLightAuditScope,
@@ -34,6 +34,7 @@ export function seoTaskPacket(
   requestId: string,
   context?: PublicPageGoals,
   lightAuditPrice: SeoLightAuditPrice = SEO_LIGHT_AUDIT_PRICE,
+  excludePageUrls: string[] = [],
 ): Prisma.InputJsonObject {
   if (
     Boolean(input.sharedBrief) !== Boolean(context) ||
@@ -48,7 +49,7 @@ export function seoTaskPacket(
   if (
     input.kind === "audit_full" &&
     price &&
-    new Set(pageUrls.map(seoPageComparisonKey)).size !== pageUrls.length
+    new Set(pageUrls.map(seoPageIdentityKey)).size !== pageUrls.length
   )
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",
@@ -64,6 +65,10 @@ export function seoTaskPacket(
           ...(price ? { price, inspectRelated: true } : {}),
           // The worker adds pages only with this count. The stored request freezes it for the import.
           ...(price && autoPages ? { autoPages } : {}),
+          // A page that a sibling audit of the batch reads is never added here too, so no page is paid for twice.
+          ...(price && autoPages && excludePageUrls.length
+            ? { excludePageUrls }
+            : {}),
           ...auditSitemapInput(input, pageUrls),
           ...(input.keywords[0] ? { keyword: input.keywords[0] } : {}),
           countryCode: input.countryCode,

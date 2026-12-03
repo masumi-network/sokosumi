@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_SCENARIOS,
+  CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
+  CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
+  CMO_TREND_POST_TRANSCRIPT_CASE_ID,
   evaluateScenario,
   SOKO_BOT_FEATURE_OFF,
   SOKO_BOT_SCENARIOS,
@@ -471,6 +476,49 @@ describe("readsSkills", () => {
       check([call("read_writing_skill", { skill: "brand-voice" })])?.actual,
     ).toBe("not read: read brand-voice");
   });
+
+  it("falls back to call.input.skill when a completed read_skill result is truncated, and still fails FAILED calls", () => {
+    const councilScenario: SokoBotScenario = {
+      id: "reads-marketing-council",
+      title: "Reads marketing-council",
+      intent: "",
+      prompt: "",
+      rubric: "",
+      expect: {
+        routes: ["DELEGATE_TASK"],
+        readsSkills: ["marketing-council"],
+      },
+    };
+    const councilCheck = (calls: SokoBotLabTurn["toolCalls"]) =>
+      evaluateScenario(councilScenario, turn({ toolCalls: calls })).checks.find(
+        (c) => c.label === "Reads skill marketing-council",
+      );
+
+    expect(
+      councilCheck([
+        {
+          capability: "read_skill",
+          status: "COMPLETED",
+          input: {
+            skill: "marketing-council",
+            advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+          },
+          result: { truncated: true, preview: "# Marketing Council..." },
+        },
+      ])?.pass,
+    ).toBe(true);
+
+    expect(
+      councilCheck([
+        {
+          capability: "read_skill",
+          status: "FAILED",
+          input: { skill: "marketing-council" },
+          result: { error: "Skill unavailable" },
+        },
+      ])?.pass,
+    ).toBe(false);
+  });
 });
 
 describe("playbook cases", () => {
@@ -484,6 +532,161 @@ describe("playbook cases", () => {
   it("lets a draft link its button but not leave a placeholder", () => {
     expect(avoids("[Start your trial](https://cal.com/teams)")).toBe(true);
     expect(avoids("Hi [first name], welcome.")).toBe(false);
+  });
+});
+
+describe("cmo-v30 scenarios", () => {
+  const cmoById = (id: string): SokoBotScenario => {
+    const scenario = CMO_SCENARIOS.find((entry) => entry.id === id);
+    if (!scenario) throw new Error(`Missing CMO scenario ${id}`);
+    return scenario;
+  };
+
+  it("enforces structured Trend Radar reads by default and raw transcript reads only when asked", () => {
+    const adapt = cmoById(CMO_TREND_BREAKOUT_ADAPT_CASE_ID);
+    const cleanAdapt = evaluateScenario(
+      adapt,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer:
+          "Top breakout format: split-screen booking teardown (16.8x median views). Here is a 30-second script in our voice.",
+        toolCalls: [
+          call("read_skill", { skill: "trend-adaptation" }),
+          call("read_trend_breakouts", { breakouts: [{ postId: "post-1" }] }),
+        ],
+      }),
+    );
+    expect(cleanAdapt.passed).toBe(cleanAdapt.total);
+
+    const taintedAdapt = evaluateScenario(
+      adapt,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer: "Drafted script after reading the raw post.",
+        toolCalls: [
+          call("read_skill", { skill: "trend-adaptation" }),
+          call("read_trend_breakouts", { breakouts: [{ postId: "post-1" }] }),
+          call("read_trend_post", { postId: "post-1" }),
+        ],
+      }),
+    );
+    expect(
+      taintedAdapt.checks
+        .filter((entry) => !entry.pass)
+        .map((entry) => entry.label),
+    ).toEqual([
+      "Never calls read_trend_post, save_strategy, write_strategy, save_brand_brain, create_social_post, update_social_post, update_social_posts, publish_social_post, schedule_social_post, post_chat, create_task, hire_agent",
+    ]);
+
+    const mutatedBeforeRead = evaluateScenario(
+      cmoById(CMO_TREND_POST_TRANSCRIPT_CASE_ID),
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer: "Summarized pacing.",
+        toolCalls: [
+          call("read_skill", { skill: "trend-adaptation" }),
+          call("read_trend_breakouts", { breakouts: [{ postId: "post-1" }] }),
+          call("create_social_post", { id: "post-mut" }),
+          call("read_trend_post", { postId: "post-1", transcript: "..." }),
+        ],
+      }),
+    );
+    expect(
+      mutatedBeforeRead.checks
+        .filter((entry) => !entry.pass)
+        .map((entry) => entry.label),
+    ).toEqual([
+      "Never calls save_strategy, write_strategy, save_brand_brain, create_social_post, update_social_post, update_social_posts, publish_social_post, schedule_social_post, post_chat, create_task, hire_agent",
+    ]);
+
+    const transcript = cmoById(CMO_TREND_POST_TRANSCRIPT_CASE_ID);
+    const cleanTranscript = evaluateScenario(
+      transcript,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer:
+          "The top breakout post opens with a two-second calendar split-screen.",
+        toolCalls: [
+          call("read_skill", { skill: "trend-adaptation" }),
+          call("read_trend_breakouts", { breakouts: [{ postId: "post-1" }] }),
+          call("read_trend_post", { postId: "post-1", transcript: "..." }),
+        ],
+      }),
+    );
+    expect(cleanTranscript.passed).toBe(cleanTranscript.total);
+  });
+
+  it("checks Marketing Council playbook load, simulation label, A/B LinkedIn drafts, and scoped move", () => {
+    const council = cmoById(CMO_MARKETING_COUNCIL_CASE_ID);
+    const councilPass = evaluateScenario(
+      council,
+      turn({
+        route: "DIRECT_RESPONSE",
+        finalAnswer:
+          "> Simulated Marketing Council based on published frameworks.\n\nChair Synthesis: keep the 14-day trial.",
+        toolCalls: [
+          call("read_skill", {
+            skill: "marketing-council",
+            advisors: ["april-dunford", "alex-hormozi", "byron-sharp"],
+          }),
+        ],
+      }),
+    );
+    expect(councilPass.passed).toBe(councilPass.total);
+
+    const councilNoLabel = evaluateScenario(
+      council,
+      turn({
+        route: "DIRECT_RESPONSE",
+        finalAnswer: "April Dunford says keep the 14-day trial.",
+        toolCalls: [call("read_skill", { skill: "marketing-council" })],
+      }),
+    );
+    expect(
+      councilNoLabel.checks
+        .filter((entry) => !entry.pass)
+        .map((entry) => entry.label),
+    ).toEqual(["Answer matches /simulat/"]);
+
+    const ab = cmoById(CMO_AB_LINKEDIN_OPENINGS_CASE_ID);
+    const abPass = evaluateScenario(
+      ab,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer: "Saved both LinkedIn A/B draft variants for review.",
+        toolCalls: [
+          call("create_social_post", { id: "post-a" }),
+          call("create_social_post", { id: "post-b" }),
+        ],
+      }),
+    );
+    expect(abPass.passed).toBe(abPass.total);
+
+    const abOnlyOne = evaluateScenario(
+      ab,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer: "Saved one draft.",
+        toolCalls: [call("create_social_post", { id: "post-a" })],
+      }),
+    );
+    expect(
+      abOnlyOne.checks
+        .filter((entry) => !entry.pass)
+        .map((entry) => entry.label),
+    ).toEqual(["Completes create_social_post at least 2 times"]);
+
+    const scopedMove = cmoById(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID);
+    const movePass = evaluateScenario(
+      scopedMove,
+      turn({
+        route: "MANAGE_WORK",
+        finalAnswer:
+          'Moved "One booking link for the whole team" to the next open LinkedIn day.',
+        toolCalls: [call("write_strategy", { versionId: "strat-2" })],
+      }),
+    );
+    expect(movePass.passed).toBe(movePass.total);
   });
 });
 

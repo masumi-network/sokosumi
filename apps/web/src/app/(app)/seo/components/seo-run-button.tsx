@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronDown, Clock, Loader2, Play } from "lucide-react";
+import { CalendarClock, ChevronDown, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,7 +55,7 @@ export function SeoRunButton({
       <Button
         size="sm"
         variant={variant}
-        // Not the disabled attribute: that drops focus. The button's own text says a check runs.
+        // Not the disabled attribute: that drops focus.
         aria-disabled={!ready || undefined}
         aria-describedby={describedBy}
         className={cn(
@@ -67,13 +67,8 @@ export function SeoRunButton({
           if (ready) model.openAnalysis(run.kind);
         }}
       >
-        {run.queued ? (
-          <Clock className="size-4" />
-        ) : run.running ? (
-          <Loader2 className="size-4 animate-spin motion-reduce:animate-pulse" />
-        ) : (
-          <Play className="size-4" />
-        )}
+        {/* It names the check a press starts, also while another runs: the runs line beside it shows that one. */}
+        <Play className="size-4" />
         {t(run.label)}
       </Button>
       {menu ? (

@@ -3,6 +3,7 @@
 import "./onboarding.css";
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { useCallback, useMemo, useState } from "react";
 import { useAnalytics } from "../../hooks/effects/use-analytics";
 import { useOnboardingPoll } from "../../hooks/effects/use-onboarding-poll";
@@ -13,6 +14,7 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { SkippedStep } from "../../lib/skipped-steps";
 import { AccountMenu } from "../account-menu";
+import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
 import { Logo } from "../logo";
@@ -26,6 +28,9 @@ import { PlanStep } from "./plan-step";
 import { SiteStep } from "./site-step";
 import { type OnboardingStep, onboardingStep, STEPS, stepIndex } from "./step";
 import { StepMarkers } from "./step-markers";
+
+/** Stable, like `preloadCmoApp`: `usePreloadWhenIdle` runs again when its `load` changes. */
+const noPreload = () => undefined;
 
 /** The steps the founder can open again once past them; Site only leads to Brand. */
 function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
@@ -135,6 +140,8 @@ export function OnboardingFlow({
   }
   const current = stepIndex(step);
   useOnboardingStepScroll(step);
+  // Launch leads into the app: warm it while the founder connects an account.
+  usePreloadWhenIdle(step === "launch" ? preloadCmoApp : noPreload);
 
   // A finished step opened again leads forward to where the founder was.
   const ahead = revisiting
@@ -326,6 +333,7 @@ export function OnboardingFlow({
             strategy={overview.approvedStrategy ?? overview.strategy}
             onCheckout={actions.startPlanCheckout}
             skip={skip}
+            vipFreeMonth={overview.billing.vipFreeMonth === true}
             onShowPlans={() => {
               setConfirming(false);
               window.history.replaceState(null, "", "/");

@@ -194,6 +194,7 @@ const STRATEGY_ID_LIST_CAP = 20;
 const STRATEGY_ID_LIST_MAX_BYTES = 1_200;
 const STRATEGY_VERSION_ID_MAX_BYTES = 256;
 const STRATEGY_NEXT_MAX_BYTES = 1_800;
+const STRATEGY_CHANGES_MAX_BYTES = 1_600;
 
 /**
  * Shortens one receipt line to `maxBytes` UTF-8 bytes without cutting off the
@@ -311,6 +312,80 @@ function positiveInt(value: unknown): number {
     : 0;
 }
 
+function compactStrategyChanges(
+  raw: unknown,
+  budgetBytes: number,
+): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as {
+    fields?: unknown;
+    updates?: unknown;
+    calendar?: unknown;
+  };
+  const compact: Record<string, unknown> = {};
+  if (Array.isArray(record.fields)) {
+    const fields = record.fields
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => truncateUtf8(item, 80))
+      .filter(Boolean)
+      .slice(0, 25);
+    if (fields.length > 0) compact.fields = fields;
+  }
+  if (
+    record.calendar &&
+    typeof record.calendar === "object" &&
+    !Array.isArray(record.calendar)
+  ) {
+    const cal = record.calendar as Record<string, unknown>;
+    if (
+      typeof cal.added === "number" &&
+      typeof cal.modified === "number" &&
+      typeof cal.removedOrSkipped === "number"
+    ) {
+      compact.calendar = {
+        added: cal.added,
+        modified: cal.modified,
+        removedOrSkipped: cal.removedOrSkipped,
+      };
+    }
+  }
+  if (
+    record.updates &&
+    typeof record.updates === "object" &&
+    !Array.isArray(record.updates)
+  ) {
+    const keptUpdates: Record<string, { from: string; to: string }> = {};
+    for (const [key, diff] of Object.entries(record.updates)) {
+      if (!diff || typeof diff !== "object" || Array.isArray(diff)) continue;
+      const entry = diff as { from?: unknown; to?: unknown };
+      const from =
+        typeof entry.from === "string" ? truncateUtf8(entry.from, 200) : "";
+      const to =
+        typeof entry.to === "string" ? truncateUtf8(entry.to, 200) : "";
+      const nextUpdates = {
+        ...keptUpdates,
+        [truncateUtf8(key, 60)]: { from, to },
+      };
+      if (
+        Buffer.byteLength(
+          JSON.stringify({ ...compact, updates: nextUpdates }),
+          "utf8",
+        ) > budgetBytes
+      ) {
+        break;
+      }
+      keptUpdates[truncateUtf8(key, 60)] = { from, to };
+    }
+    if (Object.keys(keptUpdates).length > 0) {
+      compact.updates = keptUpdates;
+    }
+  }
+  if (Object.keys(compact).length === 0) return undefined;
+  return Buffer.byteLength(JSON.stringify(compact), "utf8") <= budgetBytes
+    ? compact
+    : undefined;
+}
+
 /**
  * Keeps compact strategy save receipts, bounded post/entry IDs, remaining
  * counts, and continuation guidance top-level when a large `write_strategy` or
@@ -403,6 +478,10 @@ function compactStrategySaveReceipts(value: unknown): Record<string, unknown> {
         ? `${truncateUtf8(rawNext, Math.max(0, STRATEGY_NEXT_MAX_BYTES - Buffer.byteLength(extraSuffix, "utf8"))).trimEnd()}${extraSuffix}`.trim()
         : truncateUtf8(rawNext, STRATEGY_NEXT_MAX_BYTES)
       : "";
+  const strategyChanges = compactStrategyChanges(
+    record.strategyChanges,
+    STRATEGY_CHANGES_MAX_BYTES,
+  );
 
   return {
     ...(typeof record.written === "boolean" ? { written: record.written } : {}),
@@ -410,6 +489,13 @@ function compactStrategySaveReceipts(value: unknown): Record<string, unknown> {
     ...(typeof record.approved === "boolean"
       ? { approved: record.approved }
       : {}),
+    ...(typeof record.notApplied === "string"
+      ? { notApplied: truncateUtf8(record.notApplied, 300) }
+      : {}),
+    ...(typeof record.upcomingPosts === "string"
+      ? { upcomingPosts: truncateUtf8(record.upcomingPosts, 300) }
+      : {}),
+    ...(strategyChanges ? { strategyChanges } : {}),
     ...(typeof record.toOwner === "string"
       ? { toOwner: truncateUtf8(record.toOwner, 300) }
       : {}),

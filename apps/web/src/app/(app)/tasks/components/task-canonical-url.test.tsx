@@ -1,5 +1,12 @@
 import { render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 
 let pathname = "/tasks/SOK-12";
 
@@ -12,10 +19,10 @@ import { TaskCanonicalUrl } from "./task-canonical-url";
 const UUID = "550e8400-e29b-41d4-a716-446655440000";
 
 describe("TaskCanonicalUrl", () => {
-  const replaceState = vi.spyOn(window.history, "replaceState");
+  let replaceState: MockInstance<History["replaceState"]>;
 
   beforeEach(() => {
-    replaceState.mockClear();
+    replaceState = vi.spyOn(window.history, "replaceState");
   });
 
   function open(path: string) {

@@ -63,21 +63,17 @@ vi.mock("@/lib/db/prisma", () => {
       findMany: findManyMock,
       deleteMany: vi.fn(),
     },
-    evalLane: { findUnique: vi.fn().mockResolvedValue(null) },
+    evalLane: { findUnique: evalLaneFindUniqueMock },
     sokoBotTurn: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
-      findUnique: vi.fn().mockResolvedValue({ source: "CHAT" }),
-      findUniqueOrThrow: vi.fn().mockResolvedValue({
-        createdAt: new Date(),
-        parentTurnId: null,
-        deadlineAt: new Date(Date.now() + 15 * 60 * 1_000),
-      }),
-      update: vi.fn().mockResolvedValue({}),
+      findUnique: sokoBotTurnFindUniqueMock,
+      findUniqueOrThrow: sokoBotTurnFindUniqueOrThrowMock,
+      update: sokoBotTurnUpdateMock,
     },
-    sokoBotMcpServer: { findMany: vi.fn().mockResolvedValue([]) },
-    sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
-    sokoBotModelCall: { create: vi.fn().mockResolvedValue({}) },
+    sokoBotMcpServer: { findMany: sokoBotMcpServerFindManyMock },
+    sokoBotToolCall: { findMany: sokoBotToolCallFindManyMock },
+    sokoBotModelCall: { create: sokoBotModelCallCreateMock },
   };
   return {
     default: {
@@ -138,6 +134,24 @@ import {
 import { TypedToolError } from "./tool-errors";
 import { endedByTool } from "./turn-parts";
 
+const {
+  evalLaneFindUniqueMock,
+  sokoBotTurnFindUniqueMock,
+  sokoBotTurnFindUniqueOrThrowMock,
+  sokoBotTurnUpdateMock,
+  sokoBotMcpServerFindManyMock,
+  sokoBotToolCallFindManyMock,
+  sokoBotModelCallCreateMock,
+} = vi.hoisted(() => ({
+  evalLaneFindUniqueMock: vi.fn(),
+  sokoBotTurnFindUniqueMock: vi.fn(),
+  sokoBotTurnFindUniqueOrThrowMock: vi.fn(),
+  sokoBotTurnUpdateMock: vi.fn(),
+  sokoBotMcpServerFindManyMock: vi.fn(),
+  sokoBotToolCallFindManyMock: vi.fn(),
+  sokoBotModelCallCreateMock: vi.fn(),
+}));
+
 /** The model as the runtime gets it: behind the region check. */
 function behindRegionCheck(model: MockLanguageModelV3) {
   return wrapLanguageModel({
@@ -154,6 +168,20 @@ const TURN_ID = "01960001-0001-7001-8001-000000000001";
 function recordedEvents(): { type: string; data: Record<string, unknown> }[] {
   return createEventMock.mock.calls.map((call) => call[0].data);
 }
+
+beforeEach(() => {
+  evalLaneFindUniqueMock.mockResolvedValue(null);
+  sokoBotTurnFindUniqueMock.mockResolvedValue({ source: "CHAT" });
+  sokoBotTurnFindUniqueOrThrowMock.mockResolvedValue({
+    createdAt: new Date(),
+    parentTurnId: null,
+    deadlineAt: new Date(Date.now() + 15 * 60 * 1_000),
+  });
+  sokoBotTurnUpdateMock.mockResolvedValue({});
+  sokoBotMcpServerFindManyMock.mockResolvedValue([]);
+  sokoBotToolCallFindManyMock.mockResolvedValue([]);
+  sokoBotModelCallCreateMock.mockResolvedValue({});
+});
 
 describe("InProcessSokoBotRuntime", () => {
   beforeEach(() => {

@@ -1,11 +1,7 @@
 import * as Sentry from "@sentry/node";
 import { Prisma, TaskStatus } from "@sokosumi/database";
-import {
-  CORE_API_ERROR_KINDS,
-  userTaskStatusTransitionRequiresComment,
-} from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
-import { getEnv } from "@/config/env";
 import {
   readWorkspaceOrganizationId,
   requireTaskCommentAccess,
@@ -25,11 +21,6 @@ import { requireOwnerSeat } from "@/helpers/owner-seat";
 import { networkStamp } from "@/helpers/preprod-control";
 import { isBlockchainIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import { created, unprocessableWithData } from "@/helpers/response";
-import {
-  validateQueuedRequiresRunAt,
-  validateStatusTransition,
-  validateTaskAssigneeAssignment,
-} from "@/helpers/task";
 import { resolveTaskEventActorFields } from "@/helpers/task-event-actor";
 import {
   applyGuardedTaskStatusUpdate,
@@ -44,7 +35,6 @@ import {
   addTaskParticipantsFromComment,
   resolveTaskCommentMentionedUserIds,
 } from "@/helpers/task-participants";
-import { getSelectableTaskStatuses } from "@/helpers/task-selectable-statuses";
 import {
   requireNativeSeoWorkerAccess,
   requireTaskWorkerContext,
@@ -63,7 +53,11 @@ import {
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { isNetworkRoutingEnabled, NETWORK_BY_NAME } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { prepareAuditSettlement } from "@/lib/seo/audit-settlement";
+import {
+  CRAWL_STEP_CHARGED_COMMENT,
+  crawlStepAlreadyCharged,
+  prepareAuditSettlement,
+} from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
 import { paymentScope } from "@/middleware/network-scope";
@@ -85,6 +79,7 @@ import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
 import { requireSeoAdmission } from "./seo-admission";
 import { settleTaskEventCharge } from "./settle-charge";
+import { requireAllowedStatusChange } from "./validate-status-change";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   mountTaskEventRoute(app, "standard");
@@ -201,45 +196,14 @@ function mountTaskEventRoute(
         );
       }
 
-      if (status !== undefined) {
-        validateStatusTransition(task.status, status);
-        validateTaskAssigneeAssignment({
+      if (status !== undefined)
+        comment = requireAllowedStatusChange({
+          task,
           status,
-          assigneeId: task.assigneeId,
-          assigneeSokoBotId: task.assigneeSokoBotId,
-          assigneeUserId: task.assigneeUserId,
+          comment,
+          isAgent,
+          authContext,
         });
-        validateQueuedRequiresRunAt({ status, runAt: task.runAt });
-
-        // A person may only set what the status picker offered (ADR 0029).
-        if (
-          !isAgent &&
-          !getSelectableTaskStatuses(task, authContext).includes(status)
-        ) {
-          throw unprocessableEntity(
-            "This status is not selectable for this task",
-            { kind: CORE_API_ERROR_KINDS.STATUS_NOT_SELECTABLE },
-          );
-        }
-
-        if (
-          !isAgent &&
-          // Task.status is never CREATED.
-          userTaskStatusTransitionRequiresComment(
-            task.status as Exclude<TaskStatus, "CREATED">,
-            status,
-            task.assigneeId !== null || task.assigneeSokoBotId !== null,
-          )
-        ) {
-          const trimmedComment = comment?.trim();
-          if (!trimmedComment) {
-            throw unprocessableEntity(
-              "Tell the assignee what to do: a comment is required when sending a Task back to ready",
-            );
-          }
-          comment = trimmedComment;
-        }
-      }
 
       if (status === TaskStatus.RUNNING) {
         const auditStart = await requiredSeoAuditStartCheck(
@@ -265,15 +229,20 @@ function mountTaskEventRoute(
         () => {
           seoAnalysisTask = true;
         },
+        isAgent && (mode === "context" || mode === "seo-settlement"),
       );
-      let eventStatus: TaskStatus | null = status ?? null;
+      const crawlStepCharged = recordAuditCost === crawlStepAlreadyCharged;
+      if (crawlStepCharged) comment = CRAWL_STEP_CHARGED_COMMENT;
+      let eventStatus: TaskStatus | null = crawlStepCharged
+        ? TaskStatus.FAILED
+        : (status ?? null);
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
       let chargedScope: NetworkScope | undefined;
       /** Preprod's generation at admission: the claim's fence. */
       let preprodGeneration: number | undefined;
 
-      if (requestsCharge) {
+      if (requestsCharge && !crawlStepCharged) {
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
@@ -315,8 +284,18 @@ function mountTaskEventRoute(
         }
       }
 
-      if (eventStatus === TaskStatus.OUT_OF_CREDITS || transactionId)
-        await recordAuditCost?.(eventStatus);
+      const recoveryCompletion =
+        eventStatus === TaskStatus.COMPLETED &&
+        isAgent &&
+        (mode === "context" || mode === "seo-settlement") &&
+        body.fullAuditRecovery !== undefined;
+      if (
+        eventStatus === TaskStatus.OUT_OF_CREDITS ||
+        transactionId ||
+        recoveryCompletion
+      )
+        if (recordAuditCost !== crawlStepAlreadyCharged)
+          await recordAuditCost?.(eventStatus);
 
       const actorData = resolveTaskEventActorFields(authContext);
 
@@ -350,7 +329,6 @@ function mountTaskEventRoute(
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
           scope: chargedScope,
-          deploymentNetwork: getEnv().NETWORK,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox
@@ -406,8 +384,9 @@ function mountTaskEventRoute(
           : null;
 
       // Enqueue PENDING task-output files from comment (in-transaction for durability)
+      // Core wrote a refused crawl step's comment: it names no output and no one the worker mentioned.
       let addedParticipantUserIds: string[] = [];
-      if (comment) {
+      if (comment && !crawlStepCharged) {
         await sourceImportService.enqueueTaskOutputsFromMarkdown(
           taskId,
           comment,
@@ -459,6 +438,7 @@ function mountTaskEventRoute(
         chargedScope,
         preprodGeneration,
         approvedAuditCompletion,
+        crawlStepCharged,
       };
     };
     const commitEvent = (checkedStart?: string) =>
@@ -746,6 +726,10 @@ function mountTaskEventRoute(
         requestedStatus: body.status ?? null,
       });
     }
+
+    // The refused settlement committed the Task's FAILED event above, so the owner sees it as any other failure.
+    if (transactionResult.crawlStepCharged)
+      throw conflict(CRAWL_STEP_CHARGED_COMMENT);
 
     return created(c, parsedEvent);
   });

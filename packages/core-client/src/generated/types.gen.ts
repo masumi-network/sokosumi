@@ -45,6 +45,8 @@ export type AdminSeoAlerts = {
     critical: number;
     warning: number;
     info: number;
+    handled: number;
+    reopened: number;
     pageSize: number;
     failurePercent: number;
     importGraceMinutes: number;
@@ -56,6 +58,11 @@ export type AdminSeoAlerts = {
         auditId: string | null;
         projectId: string | null;
         workspaceId: string | null;
+        workspaceName: string | null;
+        workspaceOrganizationSlug: string | null;
+        workspaceUserId: string | null;
+        auditName: string | null;
+        siteUrl: string | null;
         at: Date;
         status: 'inProgress' | 'receiptsPending' | 'needsCredits' | 'retrying' | 'settled' | 'closed' | 'abandoned' | 'unverified';
         approvedMaxCredits: number | null;
@@ -70,6 +77,25 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         costDetail?: SeoFullAuditCostDetail | null;
+        recovery?: {
+            version: 1;
+            brightData: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            archive: {
+                succeeded: number;
+                failed: number;
+                skipped: number;
+            };
+            unresolved: number;
+            limitSkipped: number;
+            failures: Array<{
+                url: string;
+                reason: 'unresolved' | 'limit';
+            }>;
+        } | null;
     }>;
     connectionTotal: number;
     reconnect: number;
@@ -78,24 +104,64 @@ export type AdminSeoAlerts = {
         workspaceId: string | null;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
         userId: string;
+        userName: string | null;
+        userEmail: string | null;
         provider: 'ga4' | 'search_console';
         status: 'NEEDS_RECONNECT' | 'DISCONNECTED';
         at: Date;
+        auditCount: number;
     }>;
     items: Array<{
         id: string;
         workspaceId: string | null;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
         auditId: string | null;
         projectId: string | null;
         taskId: string | null;
         at: Date;
         severity: 'critical' | 'warning' | 'info';
         reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        runId: string;
+        runs: Array<{
+            id: string;
+            taskId: string | null;
+            at: Date;
+            severity: 'critical' | 'warning' | 'info';
+            reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        }>;
+        handled: {
+            at: Date;
+            byName: string | null;
+            note: string | null;
+        } | null;
+        reopened: {
+            at: Date;
+            byName: string | null;
+            note: string | null;
+            cause: 'newRun' | 'newReason' | 'newEvent';
+        } | null;
         failedPages: number;
         attemptedPages: number;
+        auditName: string | null;
+        siteUrl: string | null;
+        requesterId: string | null;
+        requesterName: string | null;
+        requesterEmail: string | null;
+        kind: 'full' | 'light';
+        startedAt: Date;
+        taskName: string | null;
+        taskStatus: string | null;
+        failureReason: string | null;
+        workerMessage: string | null;
+        failedPageUrls: Array<string>;
+        searchConsole: {
+            status: string;
+            since: Date;
+        } | null;
     }>;
 };
 
@@ -121,6 +187,14 @@ export type SeoFullAuditCostDetail = {
         reads: number;
         microUsd: number;
     }>;
+    otherApi?: Array<{
+        /**
+         * 1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.
+         */
+        provider: string;
+        reads: number;
+        microUsd: number | null;
+    }>;
     steps: Array<{
         /**
          * 1 to 200 characters, with no NUL character and no unpaired UTF-16 surrogate.
@@ -141,7 +215,11 @@ export type AdminSeoActionImpact = {
         workspaceId: string;
         workspaceOrganizationSlug: string | null;
         workspaceUserId: string | null;
+        workspaceName: string | null;
+        auditName: string | null;
+        siteUrl: string | null;
         userId: string;
+        userName: string | null;
         actions: Array<{
             id: string;
             pageUrl: string;
@@ -376,6 +454,81 @@ export type CreateBadgeCampaignRequest = {
 export type UpdateBadgeCampaignRequest = {
     startsAt: Date;
     endsAt: Date;
+};
+
+export type AdminCmoWaitlistList = {
+    tableId: string;
+    summary: AdminCmoWaitlistSummary;
+    entries: Array<AdminCmoWaitlistEntry>;
+};
+
+export type AdminCmoWaitlistSummary = {
+    total: number;
+    waitlistCount: number;
+    vipInvitedCount: number;
+    registeredCount: number;
+    totalReferrals: number;
+    cardsDrawnCount: number;
+    xSharedCount: number;
+};
+
+export type AdminCmoWaitlistEntry = {
+    id: string;
+    email: string;
+    name: string | null;
+    website: string | null;
+    status: AdminCmoWaitlistStatus;
+    position: number | null;
+    referralCode: string | null;
+    referredBy: string | null;
+    referralCount: number;
+    cusoCard: string | null;
+    sharedOnX: boolean;
+    bonusSpots: number;
+    totalBoost: number;
+    vipToken: string | null;
+    vipInviteUrl: string | null;
+    referralUrl: string | null;
+    invitedBy: string | null;
+    inviterRole: string | null;
+    inviterAvatar: string | null;
+    vipNote: string | null;
+    claimedUserId: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const AdminCmoWaitlistStatus = {
+    WAITLIST: 'waitlist',
+    VIP_INVITED: 'vip_invited',
+    REGISTERED: 'registered',
+    ARCHIVED: 'archived'
+} as const;
+
+export type AdminCmoWaitlistStatus = typeof AdminCmoWaitlistStatus[keyof typeof AdminCmoWaitlistStatus];
+
+export type CreateAdminCmoWaitlistEntryRequest = {
+    email?: string;
+    name?: string;
+    website?: string;
+    status?: 'waitlist' | 'vip_invited' | 'registered';
+    bonusSpots?: number;
+    invitedBy?: string;
+    inviterRole?: string;
+    inviterAvatar?: string;
+    vipNote?: string;
+};
+
+export type UpdateAdminCmoWaitlistEntryRequest = {
+    name?: string | null;
+    website?: string | null;
+    status?: AdminCmoWaitlistStatus;
+    bonusSpots?: number;
+    invitedBy?: string | null;
+    inviterRole?: string | null;
+    inviterAvatar?: string | null;
+    vipNote?: string | null;
+    generateVipToken?: boolean;
 };
 
 export type AdminOrganizationOption = {
@@ -639,7 +792,16 @@ export type AdminCmoSpend = {
         ownerEmail: string;
         turns: number;
         totalUsd: number;
+        llmUsd: number;
         overheadUsd: number;
+        picturesCredits: number;
+        picturesUsd: number;
+        shortVideosCredits: number;
+        shortVideosUsd: number;
+        talkingVideosCredits: number;
+        talkingVideosUsd: number;
+        mediaCredits: number;
+        mediaUsd: number;
         imagesCredits: number;
         chargedCredits: number;
         bySource: Array<{
@@ -1405,6 +1567,7 @@ export type SokoBot = {
     versionId?: string | null;
     followWholeBoard?: boolean;
     joinsTeamStandup?: boolean;
+    shareWorkContextInStandup?: boolean;
     mailAutoRead?: boolean;
     ingestTimezone?: string;
     proactivePaused?: boolean;
@@ -2686,6 +2849,7 @@ export type JobSummary = {
      * True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).
      */
     jobStatusSettled: boolean;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type WorkspaceSummary = {
@@ -2698,7 +2862,11 @@ export type WorkspaceSummary = {
     } | null;
 };
 
-export const JobType = { FREE: 'FREE', PAID: 'PAID' } as const;
+export const JobType = {
+    FREE: 'FREE',
+    PAID: 'PAID',
+    X402: 'X402'
+} as const;
 
 export type JobType = typeof JobType[keyof typeof JobType];
 
@@ -3467,6 +3635,30 @@ export type AgentRatingRequest = {
      * Optional comment
      */
     comment?: string | null;
+};
+
+export type X402JobHire = {
+    job: JobSummary;
+    /**
+     * The 402 price in credits. On a repeat: the stored charge.
+     */
+    quotedCredits: number;
+    /**
+     * The credits this hire charged. 0 where no credits apply.
+     */
+    chargedCredits: number;
+    /**
+     * The paid call's HTTP status. Null on a repeat or when no answer came.
+     */
+    httpStatus: number | null;
+    /**
+     * The paid call's media type: type/subtype only, lowercase, without parameters. Null on a repeat, when no answer came, or when the header is not a plain media type.
+     */
+    contentType: string | null;
+    /**
+     * What the Job stores: the answer when COMPLETED, else the failure as JSON with a `kind`. Exact text copies of the signed payment header, its signature and its nonce in the answer become `[redacted]`. An encoded or split copy is not caught and is returned as it is: an accepted residual risk, because a leaked EIP-3009 authorization can only pay payTo the debited amount, once.
+     */
+    result: string | null;
 };
 
 export type ChatRoomInvitation = {
@@ -5180,6 +5372,59 @@ export type ClaimCoupon = {
     organizationId?: string | null;
 };
 
+export type Connections = {
+    configured: boolean;
+    connections: Array<Connection>;
+    hiddenToolkits: Array<{
+        provider: string;
+        name: string;
+        reason: 'not-one-click' | 'sokosumi-owned' | 'ads-project' | 'tiktok';
+    }>;
+};
+
+export type Connection = {
+    provider: string;
+    name: string;
+    description: string;
+    logoUrl: string | null;
+    category: string;
+    categoryName: string;
+    source: 'composio' | 'social' | 'seo' | 'ads';
+    status: 'connected' | 'needs_reconnect' | 'not_connected';
+    via: string | null;
+    owner: 'you' | 'team';
+    ownerName: string | null;
+    accountLabel: string | null;
+    accounts: Array<{
+        id: string;
+        label: string | null;
+        avatarUrl: string | null;
+        projects: Array<string>;
+        bots: Array<{
+            id: string;
+            name: string | null;
+            avatarImageUrl: string | null;
+            avatarSeed: string | null;
+        }>;
+    }>;
+    bots: Array<{
+        id: string;
+        name: string | null;
+        avatarImageUrl: string | null;
+        avatarSeed: string | null;
+    }>;
+    connectionId: string | null;
+    usedBy: Array<{
+        feature: string;
+        href: string;
+    }>;
+    scopes: Array<string>;
+    projects: Array<string>;
+    connectedAt: Date | null;
+    needsReconnect: boolean;
+    manageHref: string | null;
+};
+
 export type CreditCost = {
     id: string;
     createdAt: Date;
@@ -6204,7 +6449,7 @@ export type TableView = {
     definition: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -7934,7 +8179,7 @@ export type SignUpConversionResponse = {
     /**
      * The social provider the user just signed up with, answered to the first claim only. Null when there is no uncounted social sign-up.
      */
-    provider: 'google' | 'microsoft' | null;
+    provider: 'google' | 'microsoft' | 'twitter' | null;
 };
 
 export type SignUpConversionRequest = {
@@ -10201,6 +10446,11 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10668,6 +10918,11 @@ export type MarketingStrategyRequest = {
                 expect: string;
                 judge: string;
             };
+            experiments?: Array<{
+                change: string;
+                expect: string;
+                judge: string;
+            }>;
         };
         openQuestions?: Array<string>;
         questions?: Array<{
@@ -10942,7 +11197,8 @@ export type WorkspaceCalendarEntry = {
     scheduledAt: Date;
     originalScheduledAt?: Date | null;
     originalAt?: Date;
-} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem);
+    endsAt?: Date | null;
+} & (WorkspaceCalendarItem | SocialPostCalendarItem | NewsletterIssueCalendarItem | ContactFollowUpCalendarItem | MarketingPieceCalendarItem | SokoBotRunCalendarItem | CompanyLeaveCalendarItem | MeetingCalendarItem);
 
 export type WorkspaceCalendarItem = {
     /**
@@ -11008,6 +11264,27 @@ export type WorkspaceCalendarItem = {
      * Project captured as the Calendar source, when applicable
      */
     sourceProjectId: string | null;
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Runs of this schedule on this day folded into this entry; present with `collapse=day`
+     */
+    count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
+};
+
+export type CalendarPerson = {
+    /**
+     * The member's user id, or `person:<id>` for a Company team row without an account
+     */
+    id: string;
+    name: string;
+    image: string | null;
 };
 
 export type SocialPostCalendarItem = {
@@ -11065,6 +11342,14 @@ export type SocialPostCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type NewsletterIssueCalendarItem = {
@@ -11079,6 +11364,10 @@ export type NewsletterIssueCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type ContactFollowUpCalendarItem = {
@@ -11096,6 +11385,10 @@ export type ContactFollowUpCalendarItem = {
     sourceProjectId: null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type MarketingPieceCalendarItem = {
@@ -11117,6 +11410,10 @@ export type MarketingPieceCalendarItem = {
     sourceProjectId: string;
     sourceWorkspaceId: string;
     sourceType: 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
 };
 
 export type SokoBotRunCalendarItem = {
@@ -11151,6 +11448,18 @@ export type SokoBotRunCalendarItem = {
     sourceProjectId: string | null;
     sourceWorkspaceId: string;
     sourceType: 'WORKSPACE' | 'PROJECT';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+    /**
+     * Runs of this schedule on this day folded into this entry; present with `collapse=day`
+     */
+    count?: number;
+    /**
+     * Fired by a schedule, a Soko Bot run or a post feed rather than planned by a person
+     */
+    automation?: boolean;
 };
 
 export type CompanyLeaveCalendarItem = {
@@ -11166,6 +11475,61 @@ export type CompanyLeaveCalendarItem = {
     from: string;
     to: string;
     allDay: true;
+    sourceId: string;
+    sourceProjectId: null;
+    sourceWorkspaceId: string;
+    sourceType: 'WORKSPACE';
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
+};
+
+export type MeetingCalendarItem = {
+    kind: 'meeting';
+    id: string;
+    scheduledAt: Date;
+    endsAt: Date | null;
+    allDay: boolean;
+    /**
+     * The connected calendar the event comes from
+     */
+    connectionId: string;
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
+    eventId: string;
+    /**
+     * A busy block: the owner shares the time, not the title
+     */
+    busy: boolean;
+    /**
+     * A plain meeting, Google's working-location marker (a chip beside the day), or out of office (an away strip)
+     */
+    eventType: 'meeting' | 'workingLocation' | 'outOfOffice';
+    /**
+     * `home`, `office` or a custom label when `eventType` is `workingLocation`
+     */
+    workingLocation: string | null;
+    title: string | null;
+    /**
+     * The caller's own calendar; the fields below are filled
+     */
+    own: boolean;
+    /**
+     * The calendar's setting; the owner sees it, others null
+     */
+    visibility: 'PRIVATE' | 'BUSY' | 'SHARED' | null;
+    location: string | null;
+    guests: Array<string>;
+    description: string | null;
+    link: string | null;
+    /**
+     * The Meet or Teams link, for the owner only
+     */
+    joinUrl: string | null;
+    /**
+     * The person behind the entry; null when nobody is
+     */
+    person: CalendarPerson | null;
     sourceId: string;
     sourceProjectId: null;
     sourceWorkspaceId: string;
@@ -13491,6 +13855,8 @@ export type ProjectSeoWorkspace = {
     timeline: Array<ProjectSeoTimelineItem>;
     runs?: Array<ProjectSeoRun>;
     analyses: Array<ProjectSeoAnalysis>;
+    analysisBatches?: Array<ProjectSeoAnalysisBatch>;
+    activeCheck?: ProjectSeoActiveCheck | null;
     auditSearchConsole?: Array<{
         clicks: number | null;
         impressions: number | null;
@@ -14629,6 +14995,7 @@ export type ProjectSeoRun = {
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;
+    batchPageCheck?: true;
 };
 
 export type ProjectSeoRunDiff = {
@@ -14706,6 +15073,35 @@ export type ProjectSeoAnalysis = {
     pageIds: Array<string>;
     scopeVersion: number;
     createdAt: Date;
+    batchId?: string;
+    primaryPageId?: string;
+};
+
+export type ProjectSeoAnalysisBatch = {
+    id: string;
+    state: 'running' | 'completed' | 'partial' | 'failed';
+    startedAt: Date;
+    checks: Array<{
+        analysisId: string;
+        kind: 'audit_full' | 'page_check';
+        status: 'requested' | 'running' | 'completed' | 'failed';
+        taskId: string | null;
+        needsAttention: boolean;
+        pageIds: Array<string>;
+        focusPageId: string | null;
+        savedAt: Date | null;
+        issues: number | null;
+    }>;
+};
+
+export type ProjectSeoActiveCheck = {
+    analysisId: string;
+    kind: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
+    status: 'requested' | 'running' | 'failed';
+    pageIds: Array<string>;
+    createdAt: Date;
+    taskId: string | null;
+    needsAttention: boolean;
 };
 
 export type ProjectSeoMonitor = {
@@ -14856,6 +15252,17 @@ export type RequestProjectSeoAnalysisRequest = {
     includePageDiscovery?: true;
     publicSitemapUrl?: string;
     sitemapPageHints?: Array<string>;
+    /**
+     * Focus pages of a full audit, 1 to 3. Each focus page gets its own full audit with the other selected pages on its host. Selected pages with no focus page on their host get one free page check. Each full audit costs at least the full-audit minimum.
+     */
+    primaryPageIds?: Array<string>;
+    /**
+     * The Search Console property of a focus page's full audit. A focus page without an entry uses searchConsolePropertyId when that property covers its audit, else the one property Core can choose alone. A 409 with kind seo_gsc_property names the focusPageId that needs an entry and the searchConsolePropertyIds that cover its audit.
+     */
+    focusSearchConsoleProperties?: Array<{
+        pageId: string;
+        propertyId: string;
+    }>;
     setupGoal?: {
         pageId: string;
         expectedRevision: number;
@@ -15188,6 +15595,14 @@ export type SeoAuditSummary = {
     projectId: string | null;
     pageCount: number;
     lastCheck: SeoAuditLastCheck | null;
+    /**
+     * A check of the Audit is in flight: its Task is open and not archived. Any check counts, not only the newest. It does not block a new check a person starts.
+     */
+    hasActiveCheck: boolean;
+    /**
+     * A check in flight waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.
+     */
+    activeCheckNeedsAttention: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -15513,6 +15928,7 @@ export type Job = {
         links: Array<Link>;
     }>;
     share: JobShare | null;
+    network?: 'mainnet' | 'preprod';
 };
 
 export type File = {
@@ -16553,6 +16969,10 @@ export type CmoOverview = {
          * The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.
          */
         maySkipSubscription: boolean;
+        /**
+         * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
+         */
+        vipFreeMonth?: boolean;
     };
     posts: {
         draft: number;
@@ -16911,6 +17331,11 @@ export type CmoPlan = {
             expect: string;
             judge: string;
         };
+        experiments?: Array<{
+            change: string;
+            expect: string;
+            judge: string;
+        }>;
     };
     openQuestions?: Array<string>;
     questions?: Array<{
@@ -17379,6 +17804,15 @@ export type CmoSubscriptionPlan = {
      */
     priceAmount: number;
     currency: string;
+};
+
+export type RedeemCmoVipInviteResponse = {
+    redeemed: true;
+    alreadyClaimed: boolean;
+};
+
+export type RedeemCmoVipInviteRequest = {
+    token: string;
 };
 
 export type CmoAdsConnect = {
@@ -17977,6 +18411,7 @@ export type SokoBotState = {
         versionId?: string | null;
         followWholeBoard?: boolean;
         joinsTeamStandup?: boolean;
+        shareWorkContextInStandup?: boolean;
         mailAutoRead?: boolean;
         ingestTimezone?: string;
         proactivePaused?: boolean;
@@ -18183,7 +18618,8 @@ export type UpdateSokoBotBoardFollowingRequest = {
 };
 
 export type UpdateSokoBotTeamStandupRequest = {
-    enabled: boolean;
+    enabled?: boolean;
+    shareWorkContext?: boolean;
 };
 
 export type RenameSokoBotRequest = {
@@ -20365,7 +20801,15 @@ export type WorkspaceCalendarSourcesResponse = {
     /**
      * Calendar features this viewer may show. Web offers only these in the Show filter.
      */
-    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave'>;
+    features: Array<'tasks' | 'social' | 'newsletter' | 'contacts' | 'marketing' | 'sokoBot' | 'leave' | 'meetings'>;
+    /**
+     * The team: the organization's members and the Company team rows without an account. Present for an interactive session in an organization workspace.
+     */
+    people: Array<CalendarTeamPerson>;
+    /**
+     * The caller owns or administers the organization and may read the Calendar as another member sees it
+     */
+    canViewAs: boolean;
 };
 
 export type WorkspaceCalendarSource = {
@@ -20389,6 +20833,107 @@ export type WorkspaceCalendarSource = {
      * Latest SCHEDULED or SENDING Newsletter issue in this Project and requested scope. Present only when Social posts are included (interactive Calendar).
      */
     latestScheduledNewsletterIssueAt?: Date | null;
+};
+
+export type CalendarTeamPerson = CalendarPerson & {
+    /**
+     * The member's e-mail, for inviting them to an event; null for a team row without an account
+     */
+    email: string | null;
+};
+
+export type CalendarConnection = {
+    id: string;
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
+    name: string;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    calendarVisibility: 'PRIVATE' | 'BUSY' | 'SHARED';
+    hiddenEventCount: number;
+    /**
+     * CONNECTED reads and writes; NEEDS_RECONNECT lost access and shows no events until the owner signs in again
+     */
+    status: 'CONNECTED' | 'NEEDS_RECONNECT';
+    /**
+     * When the account was last connected
+     */
+    connectedAt: Date | null;
+};
+
+export type UpdateCalendarConnectionRequest = {
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    calendarVisibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    unhideEventId?: string;
+};
+
+export type HideCalendarEventRequest = {
+    eventId: string;
+};
+
+export type CalendarEventWriteResult = {
+    eventId: string;
+    /**
+     * Where the provider shows the event
+     */
+    link: string | null;
+};
+
+export type CreateCalendarEventRequest = {
+    /**
+     * One of the caller's own connected calendars, or `00000000-0000-4000-8000-000000000000` for their Sokosumi calendar
+     */
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
+};
+
+export type UpdateCalendarEventRequest = {
+    connectionId: string;
+    title: string;
+    /**
+     * Instant the event starts
+     */
+    startsAt: Date;
+    /**
+     * Instant the event ends; after startsAt
+     */
+    endsAt: Date;
+    /**
+     * The zone the times are read in by the provider
+     */
+    timeZone: string;
+    guests?: Array<string>;
+    location?: string | null;
+    description?: string | null;
+    conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
 };
 
 export type WorkspaceSocialPost = {
@@ -20677,6 +21222,10 @@ export type ListAdminSeoAlertsData = {
         view?: 'counts' | 'connections' | 'billing';
         period?: '7' | '30' | '90' | 'all';
         page?: number;
+        severity?: 'critical' | 'warning' | 'info';
+        sort?: 'at' | 'severity' | 'customer' | 'pages' | 'status' | 'provider' | 'charged' | 'cost';
+        order?: 'asc' | 'desc';
+        state?: 'open' | 'handled' | 'reopened';
     };
     url: '/admin/seo-alerts';
 };
@@ -20731,6 +21280,200 @@ export type ListAdminSeoAlertsResponses = {
 };
 
 export type ListAdminSeoAlertsResponse = ListAdminSeoAlertsResponses[keyof ListAdminSeoAlertsResponses];
+
+export type ReopenAdminSeoAlertData = {
+    body?: never;
+    path: {
+        /**
+         * Alert id: the audit id, or the analysis id of a Project-only run
+         */
+        id: string;
+    };
+    query: {
+        seenAt: Date;
+    };
+    url: '/admin/seo-alerts/{id}/handled';
+};
+
+export type ReopenAdminSeoAlertErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the alert handling changed after the page loaded
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ReopenAdminSeoAlertError = ReopenAdminSeoAlertErrors[keyof ReopenAdminSeoAlertErrors];
+
+export type ReopenAdminSeoAlertResponses = {
+    /**
+     * Alert is open
+     */
+    204: void;
+};
+
+export type ReopenAdminSeoAlertResponse = ReopenAdminSeoAlertResponses[keyof ReopenAdminSeoAlertResponses];
+
+export type MarkAdminSeoAlertHandledData = {
+    body: {
+        runId: string;
+        reasons: Array<'priceUnverified' | 'priceUnpaid' | 'dataBudgetExceeded' | 'priceReceiptPending' | 'priceNeedsCredits' | 'priceRetry' | 'workerOverdue' | 'workerFailed' | 'auditFailed' | 'reportRejected' | 'pageException' | 'pageFailureRate' | 'seasonalFailed' | 'explorationFailed' | 'investigationFailed' | 'speedPagesFailed' | 'editorialGemini' | 'editorialCodex' | 'editorialValidation' | 'webRiskNotRun' | 'webRiskFailed' | 'lighthouseFailed' | 'reportMissing' | 'gscDisconnected' | 'gscProperty' | 'gscUnavailable' | 'gscSkipped'>;
+        note?: string | null;
+        seenAt?: Date | null;
+    };
+    path: {
+        /**
+         * Alert id: the audit id, or the analysis id of a Project-only run
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/handled';
+};
+
+export type MarkAdminSeoAlertHandledErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - the run is not part of this alert
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the alert handling changed after the page loaded
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type MarkAdminSeoAlertHandledError = MarkAdminSeoAlertHandledErrors[keyof MarkAdminSeoAlertHandledErrors];
+
+export type MarkAdminSeoAlertHandledResponses = {
+    /**
+     * Alert marked handled
+     */
+    204: void;
+};
+
+export type MarkAdminSeoAlertHandledResponse = MarkAdminSeoAlertHandledResponses[keyof MarkAdminSeoAlertHandledResponses];
 
 export type ListAdminSeoActionImpactData = {
     body?: never;
@@ -21712,6 +22455,370 @@ export type StartAdminBadgeCampaignResponses = {
 };
 
 export type StartAdminBadgeCampaignResponse = StartAdminBadgeCampaignResponses[keyof StartAdminBadgeCampaignResponses];
+
+export type ListAdminCmoWaitlistData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-waitlist';
+};
+
+export type ListAdminCmoWaitlistErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - waitlist table missing
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminCmoWaitlistError = ListAdminCmoWaitlistErrors[keyof ListAdminCmoWaitlistErrors];
+
+export type ListAdminCmoWaitlistResponses = {
+    /**
+     * CMO waitlist summary and entries
+     */
+    200: {
+        data: AdminCmoWaitlistList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminCmoWaitlistResponse = ListAdminCmoWaitlistResponses[keyof ListAdminCmoWaitlistResponses];
+
+export type CreateAdminCmoWaitlistEntryData = {
+    body?: CreateAdminCmoWaitlistEntryRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-waitlist';
+};
+
+export type CreateAdminCmoWaitlistEntryErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - waitlist table missing
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - email already exists
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminCmoWaitlistEntryError = CreateAdminCmoWaitlistEntryErrors[keyof CreateAdminCmoWaitlistEntryErrors];
+
+export type CreateAdminCmoWaitlistEntryResponses = {
+    /**
+     * The created waitlist or VIP invite entry
+     */
+    200: {
+        data: AdminCmoWaitlistEntry;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminCmoWaitlistEntryResponse = CreateAdminCmoWaitlistEntryResponses[keyof CreateAdminCmoWaitlistEntryResponses];
+
+export type DeleteAdminCmoWaitlistEntryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-waitlist/{id}';
+};
+
+export type DeleteAdminCmoWaitlistEntryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteAdminCmoWaitlistEntryError = DeleteAdminCmoWaitlistEntryErrors[keyof DeleteAdminCmoWaitlistEntryErrors];
+
+export type DeleteAdminCmoWaitlistEntryResponses = {
+    /**
+     * Archived
+     */
+    204: void;
+};
+
+export type DeleteAdminCmoWaitlistEntryResponse = DeleteAdminCmoWaitlistEntryResponses[keyof DeleteAdminCmoWaitlistEntryResponses];
+
+export type UpdateAdminCmoWaitlistEntryData = {
+    body?: UpdateAdminCmoWaitlistEntryRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-waitlist/{id}';
+};
+
+export type UpdateAdminCmoWaitlistEntryErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpdateAdminCmoWaitlistEntryError = UpdateAdminCmoWaitlistEntryErrors[keyof UpdateAdminCmoWaitlistEntryErrors];
+
+export type UpdateAdminCmoWaitlistEntryResponses = {
+    /**
+     * The updated waitlist entry
+     */
+    200: {
+        data: AdminCmoWaitlistEntry;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpdateAdminCmoWaitlistEntryResponse = UpdateAdminCmoWaitlistEntryResponses[keyof UpdateAdminCmoWaitlistEntryResponses];
 
 export type SearchAdminUsersData = {
     body?: never;
@@ -30939,6 +32046,238 @@ export type PostAgentsByIdJobsResponses = {
 };
 
 export type PostAgentsByIdJobsResponse = PostAgentsByIdJobsResponses[keyof PostAgentsByIdJobsResponses];
+
+export type PostAgentsByIdX402JobsData = {
+    body: {
+        /**
+         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         */
+        resource: string;
+        /**
+         * The HTTP method of the paid call.
+         */
+        method?: 'GET' | 'POST';
+        /**
+         * Query parameters Core appends to the resource URL.
+         */
+        query?: {
+            [key: string]: string;
+        };
+        /**
+         * JSON body Core sends with a POST call. Ignored for GET.
+         */
+        body?: unknown;
+        /**
+         * Caller-supplied key, unique per hire. Repeating a key returns the existing Job and never charges twice.
+         */
+        idempotencyKey: string;
+        /**
+         * Maximum credits this hire may cost. Required for dynamically priced agents. The 402 price is compared against it before any debit.
+         */
+        maxCredits?: number;
+        /**
+         * The Job name. Without one, Core generates a name as for other Jobs.
+         */
+        name?: string | null;
+        /**
+         * A Project of the payer's workspace. The Job belongs to it and charges its Project credits first.
+         */
+        projectId?: string | null;
+    };
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/agents/{id}/x402-jobs';
+};
+
+export type PostAgentsByIdX402JobsErrors = {
+    /**
+     * Bad Request. Dynamic pricing needs maxCredits (kind x402_max_credits_required; `quotedCredits` holds the price), the price is above maxCredits, or the balance is too low. Nothing was charged.
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: x402_job_key_reused (the key hired a different agent; use a new key) or concurrency_conflict (retry the same request).
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity. The resource is not https, or it, its 402, or the agent's listing failed verification. Nothing was charged.
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests. The payer started too many hires this minute.
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. Branch on `kind`: x402_pay_refused (the payment node refused) or x402_pay_outcome_unknown (no usable payment). Nothing was charged. Absent kind: the resource could not be reached.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostAgentsByIdX402JobsError = PostAgentsByIdX402JobsErrors[keyof PostAgentsByIdX402JobsErrors];
+
+export type PostAgentsByIdX402JobsResponses = {
+    /**
+     * The Job this idempotencyKey already created. Nothing was charged again.
+     */
+    200: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     */
+    201: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostAgentsByIdX402JobsResponse = PostAgentsByIdX402JobsResponses[keyof PostAgentsByIdX402JobsResponses];
 
 export type GetCategoriesData = {
     body?: never;
@@ -45986,6 +47325,64 @@ export type ClaimCouponResponses = {
 
 export type ClaimCouponResponse = ClaimCouponResponses[keyof ClaimCouponResponses];
 
+export type ListConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/connections';
+};
+
+export type ListConnectionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListConnectionsError = ListConnectionsErrors[keyof ListConnectionsErrors];
+
+export type ListConnectionsResponses = {
+    /**
+     * Everything the caller can connect, with status and where each is used
+     */
+    200: {
+        data: Connections;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListConnectionsResponse = ListConnectionsResponses[keyof ListConnectionsResponses];
+
 export type GetCreditCostsData = {
     body?: never;
     path?: never;
@@ -51420,6 +52817,21 @@ export type GetDriveResourcesByIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Service Unavailable - file storage unavailable
      */
     503: {
@@ -51443,9 +52855,172 @@ export type GetDriveResourcesByIdContentResponses = {
      * File bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the file
+     */
+    206: Blob | File;
 };
 
 export type GetDriveResourcesByIdContentResponse = GetDriveResourcesByIdContentResponses[keyof GetDriveResourcesByIdContentResponses];
+
+export type PutDriveResourcesByIdContentData = {
+    body: string;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * Drive file owner scope: 'me' for personal, 'org' for organization
+         */
+        scope: 'me' | 'org';
+        organizationId?: string;
+    };
+    url: '/drive/resources/{id}/content';
+};
+
+export type PutDriveResourcesByIdContentErrors = {
+    /**
+     * Bad Request - If-Match missing
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the file changed since If-Match
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - not a text file
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutDriveResourcesByIdContentError = PutDriveResourcesByIdContentErrors[keyof PutDriveResourcesByIdContentErrors];
+
+export type PutDriveResourcesByIdContentResponses = {
+    /**
+     * Saved
+     */
+    200: {
+        data: {
+            entityTag: string;
+            contentRevision: number;
+            sizeBytes: number;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutDriveResourcesByIdContentResponse = PutDriveResourcesByIdContentResponses[keyof PutDriveResourcesByIdContentResponses];
 
 export type GetDriveResourcesByIdGoogleSheetData = {
     body?: never;
@@ -53223,7 +54798,7 @@ export type PostDriveTablesByIdQueryData = {
     body?: {
         filters?: Array<{
             columnId: string;
-            operator: 'equals' | 'contains' | 'empty';
+            operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
             value?: string | number | boolean | Array<string> | null;
         }>;
         sort?: {
@@ -53549,7 +55124,7 @@ export type PostDriveTablesByIdViewsData = {
         definition: {
             filters?: Array<{
                 columnId: string;
-                operator: 'equals' | 'contains' | 'empty';
+                operator: 'equals' | 'not_equals' | 'contains' | 'starts_with' | 'gt' | 'lt' | 'empty';
                 value?: string | number | boolean | Array<string> | null;
             }>;
             sort?: {
@@ -71443,6 +73018,14 @@ export type GetProjectsByIdCalendarData = {
          * Only items whose Task has this status. Planned Runs have no Task yet, so they drop out; RUN_AT Tasks are QUEUED.
          */
         status?: TaskStatus & unknown;
+        /**
+         * `day`: the runs of one Task Schedule or Soko Bot schedule on one day (in `timeZone`) become one entry at the first run's time with `count`. For Month, Team and Agenda views.
+         */
+        collapse?: 'day';
+        /**
+         * Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.
+         */
+        viewAs?: string;
         /**
          * Opaque cursor for the next merged calendar page
          */
@@ -90023,6 +91606,10 @@ export type ListSeoAuditsData = {
         limit?: number;
         status?: 'active' | 'archived';
         projectId?: string;
+        /**
+         * Comma-separated Audit ids (1-100): only these Audits, for a list that reads its visible rows again
+         */
+        ids?: string;
     };
     url: '/seo/audits';
 };
@@ -95536,6 +97123,21 @@ export type GetJobsByIdFilesByFileIdContentErrors = {
         };
     };
     /**
+     * Range Not Satisfiable
+     */
+    416: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Storage unavailable
      */
     503: {
@@ -95559,6 +97161,10 @@ export type GetJobsByIdFilesByFileIdContentResponses = {
      * Output bytes
      */
     200: Blob | File;
+    /**
+     * Requested byte range of the output
+     */
+    206: Blob | File;
 };
 
 export type GetJobsByIdFilesByFileIdContentResponse = GetJobsByIdFilesByFileIdContentResponses[keyof GetJobsByIdFilesByFileIdContentResponses];
@@ -98568,6 +100174,124 @@ export type ListCmoPlansResponses = {
 };
 
 export type ListCmoPlansResponse = ListCmoPlansResponses[keyof ListCmoPlansResponses];
+
+export type RedeemCmoVipInviteData = {
+    body?: RedeemCmoVipInviteRequest;
+    path?: never;
+    query?: never;
+    url: '/cmo/vip-invites/redeem';
+};
+
+export type RedeemCmoVipInviteErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invitation not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invitation already claimed by another account
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RedeemCmoVipInviteError = RedeemCmoVipInviteErrors[keyof RedeemCmoVipInviteErrors];
+
+export type RedeemCmoVipInviteResponses = {
+    /**
+     * VIP invite claimed
+     */
+    200: {
+        data: RedeemCmoVipInviteResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RedeemCmoVipInviteResponse2 = RedeemCmoVipInviteResponses[keyof RedeemCmoVipInviteResponses];
 
 export type ConnectCmoAdsForProjectData = {
     body?: {
@@ -111973,6 +113697,10 @@ export type GetCoworkersMeEventsData = {
          * Number of items to return (max 100)
          */
         limit?: number;
+        /**
+         * Include the exact event count (default true). Set to false for polling with nextCursor.
+         */
+        includeTotal?: 'true' | 'false';
     };
     url: '/coworkers/me/events';
 };
@@ -112036,7 +113764,24 @@ export type GetCoworkersMeEventsResponses = {
         meta: {
             timestamp: Date;
             requestId: string;
-            pagination: PaginationMetadata;
+            pagination: {
+                /**
+                 * Cursor for the current page
+                 */
+                cursor: string | null;
+                /**
+                 * Number of items returned
+                 */
+                limit: number;
+                /**
+                 * Cursor for the next page
+                 */
+                nextCursor: string | null;
+                /**
+                 * Total number of items, or null when includeTotal is false
+                 */
+                total: number | null;
+            };
         };
     };
 };
@@ -118521,6 +120266,10 @@ export type PostTasksByIdEventsData = {
         status?: TaskStatus;
         comment?: string;
         /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
+        /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
         mentionedUserIds?: Array<string>;
@@ -118688,6 +120437,10 @@ export type PostTasksByIdEventsContextV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
@@ -119173,6 +120926,10 @@ export type PostTasksByIdEventsSeoSettlementV1Data = {
     body?: {
         status?: TaskStatus;
         comment?: string;
+        /**
+         * Optional SEO recovery outcomes. Invalid display data is dropped without changing the charge.
+         */
+        fullAuditRecovery?: unknown;
         /**
          * Workspace member ids @-mentioned in this comment. Unknown ids are ignored. Also read from @userId tokens in comment. Does not add participants unless comment is set.
          */
@@ -121041,6 +122798,232 @@ export type PostTasksByIdX402PaymentsResponses = {
 };
 
 export type PostTasksByIdX402PaymentsResponse = PostTasksByIdX402PaymentsResponses[keyof PostTasksByIdX402PaymentsResponses];
+
+export type PostTasksByIdX402JobsData = {
+    body: {
+        /**
+         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         */
+        resource: string;
+        /**
+         * The HTTP method of the paid call.
+         */
+        method?: 'GET' | 'POST';
+        /**
+         * Query parameters Core appends to the resource URL.
+         */
+        query?: {
+            [key: string]: string;
+        };
+        /**
+         * JSON body Core sends with a POST call. Ignored for GET.
+         */
+        body?: unknown;
+        /**
+         * Caller-supplied key, unique per hire. Repeating a key returns the existing Job and never charges twice.
+         */
+        idempotencyKey: string;
+        /**
+         * Maximum credits this hire may cost. Required for dynamically priced agents. The 402 price is compared against it before any debit.
+         */
+        maxCredits?: number;
+        /**
+         * The Job name. Without one, Core generates a name as for other Jobs.
+         */
+        name?: string | null;
+        /**
+         * The listed x402 agent to hire (GET /v1/agents?kind=x402)
+         */
+        agentId: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/x402-jobs';
+};
+
+export type PostTasksByIdX402JobsErrors = {
+    /**
+     * Bad Request. Dynamic pricing needs maxCredits (kind x402_max_credits_required; `quotedCredits` holds the price), the price is above maxCredits, or the balance is too low. Nothing was charged.
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: x402_job_key_reused (the key hired a different agent; use a new key) or concurrency_conflict (retry the same request).
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity. The resource is not https, or it, its 402, or the agent's listing failed verification. Nothing was charged.
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests. The payer started too many hires this minute.
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. Branch on `kind`: x402_pay_refused (the payment node refused) or x402_pay_outcome_unknown (no usable payment). Nothing was charged. Absent kind: the resource could not be reached.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdX402JobsError = PostTasksByIdX402JobsErrors[keyof PostTasksByIdX402JobsErrors];
+
+export type PostTasksByIdX402JobsResponses = {
+    /**
+     * The Job this idempotencyKey already created. Nothing was charged again.
+     */
+    200: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     */
+    201: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdX402JobsResponse = PostTasksByIdX402JobsResponses[keyof PostTasksByIdX402JobsResponses];
 
 export type GetToolsSiteIconData = {
     body?: never;
@@ -124633,6 +126616,14 @@ export type GetWorkspacesCalendarData = {
          */
         status?: TaskStatus & unknown;
         /**
+         * `day`: the runs of one Task Schedule or Soko Bot schedule on one day (in `timeZone`) become one entry at the first run's time with `count`. For Month, Team and Agenda views.
+         */
+        collapse?: 'day';
+        /**
+         * Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.
+         */
+        viewAs?: string;
+        /**
          * Opaque cursor for the next merged calendar page
          */
         cursor?: string;
@@ -124865,6 +126856,555 @@ export type GetWorkspacesCalendarSourcesResponses = {
 };
 
 export type GetWorkspacesCalendarSourcesResponse = GetWorkspacesCalendarSourcesResponses[keyof GetWorkspacesCalendarSourcesResponses];
+
+export type GetWorkspacesCalendarConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/workspaces/calendar/connections';
+};
+
+export type GetWorkspacesCalendarConnectionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarConnectionsError = GetWorkspacesCalendarConnectionsErrors[keyof GetWorkspacesCalendarConnectionsErrors];
+
+export type GetWorkspacesCalendarConnectionsResponses = {
+    /**
+     * The caller's calendar connections
+     */
+    200: {
+        data: Array<CalendarConnection>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetWorkspacesCalendarConnectionsResponse = GetWorkspacesCalendarConnectionsResponses[keyof GetWorkspacesCalendarConnectionsResponses];
+
+export type PatchWorkspacesCalendarConnectionsByIdData = {
+    body: UpdateCalendarConnectionRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}';
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdError = PatchWorkspacesCalendarConnectionsByIdErrors[keyof PatchWorkspacesCalendarConnectionsByIdErrors];
+
+export type PatchWorkspacesCalendarConnectionsByIdResponses = {
+    /**
+     * The connection
+     */
+    200: {
+        data: CalendarConnection;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarConnectionsByIdResponse = PatchWorkspacesCalendarConnectionsByIdResponses[keyof PatchWorkspacesCalendarConnectionsByIdResponses];
+
+export type PostWorkspacesCalendarConnectionsByIdHideData = {
+    body: HideCalendarEventRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/connections/{id}/hide';
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideError = PostWorkspacesCalendarConnectionsByIdHideErrors[keyof PostWorkspacesCalendarConnectionsByIdHideErrors];
+
+export type PostWorkspacesCalendarConnectionsByIdHideResponses = {
+    /**
+     * The connection
+     */
+    200: {
+        data: CalendarConnection;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarConnectionsByIdHideResponse = PostWorkspacesCalendarConnectionsByIdHideResponses[keyof PostWorkspacesCalendarConnectionsByIdHideResponses];
+
+export type PostWorkspacesCalendarEventsData = {
+    body: CreateCalendarEventRequest;
+    path?: never;
+    query?: never;
+    url: '/workspaces/calendar/events';
+};
+
+export type PostWorkspacesCalendarEventsErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsError = PostWorkspacesCalendarEventsErrors[keyof PostWorkspacesCalendarEventsErrors];
+
+export type PostWorkspacesCalendarEventsResponses = {
+    /**
+     * The new event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWorkspacesCalendarEventsResponse = PostWorkspacesCalendarEventsResponses[keyof PostWorkspacesCalendarEventsResponses];
+
+export type DeleteWorkspacesCalendarEventsByIdData = {
+    body?: never;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * The caller's connection the event lives in
+         */
+        connectionId: string;
+    };
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type DeleteWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdError = DeleteWorkspacesCalendarEventsByIdErrors[keyof DeleteWorkspacesCalendarEventsByIdErrors];
+
+export type DeleteWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * Deleted
+     */
+    200: {
+        data: {
+            ok: true;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DeleteWorkspacesCalendarEventsByIdResponse = DeleteWorkspacesCalendarEventsByIdResponses[keyof DeleteWorkspacesCalendarEventsByIdResponses];
+
+export type PatchWorkspacesCalendarEventsByIdData = {
+    body: UpdateCalendarEventRequest;
+    path: {
+        /**
+         * The provider's event id, as `eventId` on the Calendar entry
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/workspaces/calendar/events/{id}';
+};
+
+export type PatchWorkspacesCalendarEventsByIdErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdError = PatchWorkspacesCalendarEventsByIdErrors[keyof PatchWorkspacesCalendarEventsByIdErrors];
+
+export type PatchWorkspacesCalendarEventsByIdResponses = {
+    /**
+     * The event
+     */
+    200: {
+        data: CalendarEventWriteResult;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchWorkspacesCalendarEventsByIdResponse = PatchWorkspacesCalendarEventsByIdResponses[keyof PatchWorkspacesCalendarEventsByIdResponses];
 
 export type GetWorkspacesSocialPostsData = {
     body?: never;

@@ -3,6 +3,7 @@ import type { SokoBotDelegation } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as env from "@/config/env";
+import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
@@ -13,6 +14,11 @@ import * as billing from "./soko-bot-billing.service";
 import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
 import { sokoBotEventsSyncService } from "./soko-bot-events-sync.service";
 import * as proactive from "./soko-bot-proactive.service";
+
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+});
 
 vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
@@ -40,6 +46,11 @@ function turnData(clientTurnId: string, network: Network) {
 }
 
 beforeEach(async () => {
+  if (onSplitLayout)
+    vi.spyOn(env, "getEnv").mockReturnValue({
+      ...env.getEnv(),
+      NETWORK_PREPROD_ENABLED: false,
+    });
   cleanUpJobs = [];
   ownerId = randomUUID();
   workspaceId = randomUUID();
@@ -105,17 +116,33 @@ async function source(
   network: Network,
   entityId: string,
   eventId?: string,
+  linked = false,
 ) {
-  const delegation = await prisma.sokoBotDelegation.create({
-    data: {
-      turnId: parentId,
-      toolCallId: randomUUID(),
-      kind,
-      action: "delegate",
-      network,
-      lastSeenStatus: "RUNNING",
-    },
-    include: { turn: { include: { sokoBot: true } } },
+  const delegation = await prisma.$transaction(async (tx) => {
+    const row = await tx.sokoBotDelegation.create({
+      data: {
+        turnId: parentId,
+        toolCallId: randomUUID(),
+        kind,
+        action: "delegate",
+        network,
+        lastSeenStatus: "RUNNING",
+      },
+      include: { turn: { include: { sokoBot: true } } },
+    });
+    if (linked)
+      expect(
+        await tx.$executeRaw(
+          delegationJobLink({
+            scope: createNetworkScope(network),
+            turnId: row.turnId,
+            toolCallId: row.toolCallId,
+            jobId: entityId,
+            existing: "refuse",
+          }),
+        ),
+      ).toBe(1);
+    return row;
   });
   const entity = {
     id: entityId,
@@ -160,7 +187,10 @@ async function scan(rows: ScannedRow[]) {
     // Ticket 30-3 owns the Preprod Job event wake. Deliver observations at the
     // page-read boundary; grouping, consumed lookups, turns and inbox use PostgreSQL.
     vi.spyOn(prisma.sokoBotDelegation, "findMany").mockResolvedValueOnce(
-      rows as never,
+      rows.map(({ job, ...row }) => ({
+        ...row,
+        jobLink: job ? { job } : null,
+      })) as never,
     );
     return await sokoBotEventsSyncService.syncDelegatedWork({
       abortSignal: new AbortController().signal,
@@ -430,14 +460,10 @@ it("keeps the Mainnet-only scanner gated and consumes colliding physical Job eve
     });
   }
   const mainJob = await persistedJob("mainnet");
-  const main = await source("JOB", "mainnet", jobId, eventId);
-  const pre = await source("JOB", "preprod", jobId, eventId);
-  await prisma.sokoBotDelegation.updateMany({
-    where: { id: { in: [main.id, pre.id] } },
-    data: { jobId },
-  });
-  if (onSplitLayout) {
-    const preJob = await persistedJob("preprod");
+  const main = await source("JOB", "mainnet", jobId, eventId, true);
+  const preJob = onSplitLayout ? await persistedJob("preprod") : null;
+  const pre = await source("JOB", "preprod", jobId, eventId, onSplitLayout);
+  if (preJob) {
     const observations = [
       { ...main, job: mainJob },
       { ...pre, job: preJob },

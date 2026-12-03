@@ -7,6 +7,8 @@ import {
   updatePolarCustomerBilling,
 } from "@/clients/polar.client";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
+import { getEnv } from "@/config/env";
+import { hasCmoVipFreeMonthEligibility } from "@/helpers/cmo-waitlist";
 import { serviceUnavailable } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { type CmoPlan, getCmoCatalog } from "@/services/cmo-catalog.service";
@@ -38,6 +40,7 @@ export async function startCmoCheckout(
     returnUrl: string;
     backUrl: string;
     analytics?: CheckoutAnalytics | undefined;
+    discountId?: string | undefined;
   },
   kind: "plan" | "top-up",
   productsFor: (cuso: Cuso) => Promise<string[]>,
@@ -84,6 +87,7 @@ export async function startCmoCheckout(
     // A top-up grants its pack in full whatever was paid: codes for plans only
     // (FREEMONTH: first month free on the monthly plans).
     allowDiscountCodes: kind === "plan",
+    ...(input.discountId ? { discountId: input.discountId } : {}),
   });
   return { url };
 }
@@ -179,23 +183,33 @@ export async function startCmoPlanCheckout(
     analytics?: CheckoutAnalytics | undefined;
   },
 ): Promise<{ url: string }> {
-  return await startCmoCheckout(input, "plan", async (cuso) => {
-    const subscription = await prisma.polarSubscription.findFirst({
-      where: { projectId: cuso.projectId, endedAt: null },
-      select: { id: true },
-    });
-    if (subscription) {
-      throw new CmoConflictError("This Cuso already has a CMO subscription");
-    }
-    const plans = (await getCmoCatalog()).plans.filter(
-      (plan) => plan.interval === input.interval,
-    );
-    if (plans.length === 0) {
-      throw serviceUnavailable("CMO plans are not set up");
-    }
-    return [
-      ...plans.filter((plan) => plan.tier === input.tier),
-      ...plans.filter((plan) => plan.tier !== input.tier),
-    ].map((plan) => plan.productId);
-  });
+  const vipDiscountId =
+    input.interval === "month" &&
+    (await hasCmoVipFreeMonthEligibility(input.userId))
+      ? getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID
+      : undefined;
+
+  return await startCmoCheckout(
+    { ...input, discountId: vipDiscountId },
+    "plan",
+    async (cuso) => {
+      const subscription = await prisma.polarSubscription.findFirst({
+        where: { projectId: cuso.projectId, endedAt: null },
+        select: { id: true },
+      });
+      if (subscription) {
+        throw new CmoConflictError("This Cuso already has a CMO subscription");
+      }
+      const plans = (await getCmoCatalog()).plans.filter(
+        (plan) => plan.interval === input.interval,
+      );
+      if (plans.length === 0) {
+        throw serviceUnavailable("CMO plans are not set up");
+      }
+      return [
+        ...plans.filter((plan) => plan.tier === input.tier),
+        ...plans.filter((plan) => plan.tier !== input.tier),
+      ].map((plan) => plan.productId);
+    },
+  );
 }

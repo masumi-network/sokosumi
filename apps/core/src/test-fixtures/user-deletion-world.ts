@@ -134,6 +134,7 @@ export interface DeletionWorld {
 export async function seedDeletionWorld(
   tx: Tx,
   networks: readonly Network[],
+  stage: "current" | "pre-drop" = "current",
 ): Promise<DeletionWorld> {
   const id = namedIds();
   const ada = id("ada");
@@ -355,6 +356,10 @@ export async function seedDeletionWorld(
   // A shared row with a Network holds that Network's name; none is Mainnet.
   // One of each per Network, at rows of Ada's, and one of Mainnet's at the
   // twins.
+  const { delegationJobLink } = await import(
+    "@/helpers/soko-bot-delegation-job"
+  );
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
   for (const [name, tag, jobId, transactionId] of [
     ...networks.map(
       (network) =>
@@ -374,9 +379,18 @@ export async function seedDeletionWorld(
       toolCallId: id(`delegation.${name}`),
       kind: "JOB",
       action: "test",
-      jobId,
-      network: tag,
+      network: tag ?? "mainnet",
     });
+    const linked = await tx.$executeRaw(
+      delegationJobLink({
+        scope: createNetworkScope(tag ?? "mainnet"),
+        turnId: id("turn"),
+        toolCallId: id(`delegation.${name}`),
+        jobId,
+        existing: "refuse",
+      }),
+    );
+    if (linked !== 1) throw new Error("Expected one linked deletion fixture");
     await insertRow(tx, netTable(tag ?? "mainnet", "soko_bot_schedule"), {
       id: id(`schedule.${name}`),
       updatedAt: AT,
@@ -394,7 +408,7 @@ export async function seedDeletionWorld(
       id: id(`event.charged.${name}`),
       updatedAt: AT,
       taskId: id("task.bob"),
-      transactionId,
+      ...(stage === "pre-drop" && { transactionId }),
       network: tag ?? "mainnet",
     });
     await insertRow(tx, netTable(tag ?? "mainnet", "task_event_charge"), {

@@ -10,6 +10,11 @@
  *
  * Runs against whatever DATABASE_URL the environment supplies. Read-only.
  */
+import {
+  delegationJobReadInclude,
+  turnNeedsPreprodCheck,
+  withDelegationJobIds,
+} from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
 
 const args = process.argv.slice(2);
@@ -35,13 +40,14 @@ function short(value: unknown, max = 160): string {
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
-async function traceTurn(turnId: string): Promise<void> {
+export async function traceTurn(turnId: string): Promise<void> {
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: turnId },
     include: {
       events: { orderBy: { sequence: "asc" } },
       toolCalls: { orderBy: { createdAt: "asc" } },
-      delegations: true,
+      delegations: { include: delegationJobReadInclude() },
+      pendingDecisions: true,
     },
   });
   if (!turn) {
@@ -49,10 +55,66 @@ async function traceTurn(turnId: string): Promise<void> {
     return;
   }
 
-  const runtimeEvents = await prisma.sokoBotRuntimeEvent.findMany({
+  const [display] = await withDelegationJobIds([turn]);
+  const displayToolCalls = display.toolCalls;
+  const keptCallIds = new Set(displayToolCalls.map((call) => call.toolCallId));
+  const checkPreprod = turnNeedsPreprodCheck(turn);
+
+  const rawRuntimeEvents = await prisma.sokoBotRuntimeEvent.findMany({
     where: { turnId },
     orderBy: { startIndex: "asc" },
   });
+  type RuntimeEventRow = (typeof rawRuntimeEvents)[number];
+  const runtimeEvents: RuntimeEventRow[] = checkPreprod
+    ? rawRuntimeEvents.flatMap((event): RuntimeEventRow[] => {
+        const data = event.data as Record<string, unknown> | null;
+        if (event.type === "actions.requested") {
+          const actions = Array.isArray(data?.actions)
+            ? (data.actions as { id?: unknown; name?: string }[])
+            : [];
+          const kept = actions.filter((a) =>
+            typeof a?.id === "string"
+              ? keptCallIds.has(a.id)
+              : turn.network !== "preprod",
+          );
+          if (actions.length > 0 && kept.length === 0) return [];
+          return kept.length === actions.length
+            ? [event]
+            : [
+                {
+                  ...event,
+                  data: { ...data, actions: kept } as RuntimeEventRow["data"],
+                },
+              ];
+        }
+        if (event.type === "action.result") {
+          const callId =
+            typeof data?.id === "string"
+              ? data.id
+              : typeof data?.callId === "string"
+                ? data.callId
+                : null;
+          if (
+            callId !== null
+              ? !keptCallIds.has(callId)
+              : turn.network === "preprod"
+          ) {
+            return [];
+          }
+        }
+        if (event.type === "turn.failed" && display.errorDetail === null) {
+          return [
+            {
+              ...event,
+              data: {
+                code: String(data?.code ?? ""),
+              } as RuntimeEventRow["data"],
+            },
+          ];
+        }
+        return [event];
+      })
+    : rawRuntimeEvents;
 
   console.log("=".repeat(78));
   console.log(`turn      ${turn.id}`);
@@ -74,9 +136,9 @@ async function traceTurn(turnId: string): Promise<void> {
       `cost      $${(Number(turn.costUsdMicros) / 1_000_000).toFixed(4)}`,
     );
   }
-  if (turn.errorKind || turn.errorDetail) {
+  if (turn.errorKind || display.errorDetail) {
     console.log(
-      `error     ${turn.errorKind ?? "?"}: ${short(turn.errorDetail, 300)}`,
+      `error     ${turn.errorKind ?? "?"}: ${short(display.errorDetail, 300)}`,
     );
   }
   console.log(`message   ${short(turn.userMessage, 200)}`);
@@ -122,7 +184,7 @@ async function traceTurn(turnId: string): Promise<void> {
   // `action.result` is appended only on success, so a request without one is
   // either a tool that failed — its error is listed below — or one that never
   // came back at all, which is what a hung turn looks like.
-  const failedCalls = turn.toolCalls.filter(
+  const failedCalls = displayToolCalls.filter(
     (call) => call.status === "FAILED",
   ).length;
   const unaccounted = requested - resulted - failedCalls;
@@ -136,15 +198,15 @@ async function traceTurn(turnId: string): Promise<void> {
     );
   }
 
-  console.log(`\ntool calls (${turn.toolCalls.length}):`);
-  for (const call of turn.toolCalls) {
+  console.log(`\ntool calls (${displayToolCalls.length}):`);
+  for (const call of displayToolCalls) {
     console.log(
       `  ${call.capability.padEnd(24)} ${call.status.padEnd(10)} ${call.errorKind ?? ""} ${short(call.errorDetail ?? call.result, 120)}`,
     );
   }
-  if (turn.delegations.length > 0) {
-    console.log(`\ndelegations (${turn.delegations.length}):`);
-    for (const d of turn.delegations) {
+  if (display.delegations.length > 0) {
+    console.log(`\ndelegations (${display.delegations.length}):`);
+    for (const d of display.delegations) {
       console.log(
         `  ${d.action ?? "?"} task=${d.taskId ?? "—"} job=${d.jobId ?? "—"} outcome=${d.outcome ?? "—"}`,
       );

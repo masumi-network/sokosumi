@@ -146,6 +146,25 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
+  it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
+    const file = "scripts/network-deploy/child.postgres.test.ts";
+    assert.ok(
+      steps.includes(
+        [
+          "name: Test Network deploy child against PostgreSQL",
+          "        env:",
+          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "        run: |",
+          `          test -f packages/database/${file}`,
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${file}`,
+        ].join("\n"),
+      ),
+      "Test Packages must run the gated deploy child file and fail on a missing match",
+    );
+  });
+
   it("advisory jobs cover local env, CI config, and agent-db", async () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(jobBlock(test, "local-env"), /run: pnpm local-env:test\n/);
@@ -387,6 +406,26 @@ describe("GitHub OIDC remote cache wiring", () => {
     assert.match(jobBlock(test, "cli"), /Smoke the built CLI\n/);
   });
 
+  it("Test Agent db selects its scripts and Core fixture dependencies with every", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const filter = await readRepoFile(".github", "js-paths-filter.yml");
+
+    assert.ok(ci.includes('predicate-quantifier: "every"'));
+    assert.ok(
+      filter.includes(
+        'agent-db:\n  - "{scripts/agent-db/**,package.json,vitest.config.ts,apps/core/src/config/network-layout.ts,apps/core/src/lib/db/crossing-keys.ts}"\n\n',
+      ),
+    );
+    assert.ok(
+      jobBlock(ci, "changes").includes("steps.filter.outputs.agent-db"),
+    );
+    assert.ok(
+      jobBlock(ci, "agent-db").includes(
+        "needs.changes.outputs.agent-db != 'false'",
+      ),
+    );
+  });
+
   it("CLI-only PRs skip the rest of CI", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
 
@@ -569,21 +608,23 @@ describe("Vercel web turbo build command", () => {
     );
     await writeFile(
       path.join(fixture, "pnpm-workspace.yaml"),
-      "packages:\n  - apps/*\n",
+      "packages:\n  - apps/*\n  - packages/*\n",
     );
     await writeFile(
       path.join(fixture, "pnpm-lock.yaml"),
-      "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  apps/web: {}\n  apps/core: {}\n  apps/cmo: {}\n  apps/cmo-website: {}\n",
+      "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  apps/web: {}\n  apps/core: {}\n  apps/cmo: {}\n  apps/cmo-website: {}\n  packages/database: {}\n",
     );
+    // turbo.json's root script tasks depend on @sokosumi/database#prisma:generate.
     for (const [app, name] of [
-      ["web", "web"],
-      ["core", "@sokosumi/core"],
-      ["cmo", "cmo"],
-      ["cmo-website", "cmo-website"],
+      ["apps/web", "web"],
+      ["apps/core", "@sokosumi/core"],
+      ["apps/cmo", "cmo"],
+      ["apps/cmo-website", "cmo-website"],
+      ["packages/database", "@sokosumi/database"],
     ]) {
-      await mkdir(path.join(fixture, "apps", app), { recursive: true });
+      await mkdir(path.join(fixture, app), { recursive: true });
       await writeFile(
-        path.join(fixture, "apps", app, "package.json"),
+        path.join(fixture, app, "package.json"),
         JSON.stringify({ name }),
       );
     }
@@ -601,7 +642,7 @@ describe("Vercel web turbo build command", () => {
       ],
       [
         "pnpm-workspace.yaml",
-        "packages:\n  - apps/*\nverifyDepsBeforeRun: warn\n",
+        "packages:\n  - apps/*\n  - packages/*\nverifyDepsBeforeRun: warn\n",
         1,
       ],
       ["README.md", "Documentation change\n", 0],

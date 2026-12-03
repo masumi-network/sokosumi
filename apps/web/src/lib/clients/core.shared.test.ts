@@ -342,7 +342,12 @@ describe("createCoreClient calendar sources", () => {
   it("forwards Social scope without caching workspace data", async () => {
     vi.mocked(coreGetWorkspacesCalendarSources).mockResolvedValue({
       data: {
-        data: { sources: [], features: ["tasks"] },
+        data: {
+          sources: [],
+          features: ["tasks"],
+          people: [],
+          canViewAs: false,
+        },
         meta: { timestamp: new Date(), requestId: "req_1" },
       },
       response: new Response(null, { status: 200 }),

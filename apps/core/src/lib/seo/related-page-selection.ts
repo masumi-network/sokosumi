@@ -36,6 +36,13 @@ export function seoPageComparisonKey(value: string) {
   });
 }
 
+/** One page for the worker, which also reads http as https: http://host/%61bout is https://host/about. */
+export function seoPageIdentityKey(value: string) {
+  const url = new URL(value);
+  if (url.protocol === "http:") url.protocol = "https:";
+  return seoPageComparisonKey(url.href);
+}
+
 /** Discovery selects indexing evidence on the approved exact host, never additional full-audit pages. */
 export function selectSeoRelatedPages(
   seedPageUrls: string[],
@@ -268,14 +275,16 @@ export function validateSeoSiteEvidence(
   }
 }
 
-/** Indexing evidence metadata never changes the original Task packet, report scope or approved price. */
+/** Indexing evidence and batch metadata never change the original Task packet, report scope or approved price. */
 export function originalSeoAuditPacket(value: unknown) {
   const {
     searchConsoleAccess: _access,
     fullAuditCost: _cost,
     fullAuditCostDetail: _costDetail,
     pendingFullAuditCost: _pendingCost,
+    fullAuditChargedAt: _chargedAt,
     fullAuditBillingContext: _billing,
+    batch: _batch,
     ...request
   } = requestObject.parse(value);
   if (request.relatedIndexingSelection === undefined) return request;

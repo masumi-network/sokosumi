@@ -2,6 +2,7 @@
 name: watch
 description: "Use when monitoring a long-running Sokosumi task or job, surfacing feedback, or handling pending input requests."
 metadata:
+  source: masumi-network
   internal: false
 ---
 

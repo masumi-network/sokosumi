@@ -24,6 +24,12 @@ import type {
 } from "./core-auth-read-error";
 import { CORE_AUTH_REQUEST_TIMEOUT_MS } from "./core-auth-timeout";
 import { CoreAuthUnavailableError } from "./errors";
+import {
+  CORE_SOCIAL_PROVIDERS_PATH,
+  CoreSocialProvidersFetchError,
+  getCachedCoreSocialProviders,
+  isHangingPromiseRejection,
+} from "./social-providers-cache";
 
 interface GetSessionOptions {
   refresh?: boolean;
@@ -79,6 +85,55 @@ function classifyCoreAuthReadFailure(error: unknown): CoreAuthReadErrorReason {
   return "network";
 }
 
+function recordCoreAuthHttpFailure(
+  path: string,
+  status: number,
+  options?: {
+    failureLogMessage?: string;
+    sentryIgnoreHttpStatuses?: number[];
+  },
+): CoreAuthReadError {
+  const failureLogMessage =
+    options?.failureLogMessage ?? "Failed to fetch from Core auth";
+  const authReadError: CoreAuthReadError = {
+    path,
+    reason: "http",
+    status,
+  };
+
+  // An expected status (e.g. OAuth-client 404 → "not found") is routine,
+  // not an outage: log it at warn and skip the Sentry report so it does
+  // not pollute error logs or alerting.
+  const isIgnoredStatus =
+    options?.sentryIgnoreHttpStatuses?.includes(status) ?? false;
+  const logFailure = isIgnoredStatus ? console.warn : console.error;
+
+  logFailure(failureLogMessage, { path, status });
+
+  if (!isIgnoredStatus) {
+    reportCoreAuthReadOutage(authReadError, failureLogMessage);
+  }
+
+  return authReadError;
+}
+
+function recordCoreAuthThrownFailure(
+  path: string,
+  error: unknown,
+  failureLogMessage = "Failed to fetch from Core auth",
+): CoreAuthReadError {
+  const reason = classifyCoreAuthReadFailure(error);
+  const authReadError: CoreAuthReadError = {
+    path,
+    reason,
+  };
+
+  console.error(failureLogMessage, { path, reason, error });
+  reportCoreAuthReadOutage(authReadError, failureLogMessage);
+
+  return authReadError;
+}
+
 async function fetchCoreAuth<T>(
   path: string,
   requestHeaders: Headers,
@@ -104,31 +159,7 @@ async function fetchCoreAuth<T>(
     });
 
     if (!response.ok) {
-      const failureLogMessage =
-        options?.failureLogMessage ?? "Failed to fetch from Core auth";
-      const authReadError: CoreAuthReadError = {
-        path,
-        reason: "http",
-        status: response.status,
-      };
-
-      // An expected status (e.g. OAuth-client 404 → "not found") is routine,
-      // not an outage: log it at warn and skip the Sentry report so it does
-      // not pollute error logs or alerting.
-      const isIgnoredStatus =
-        options?.sentryIgnoreHttpStatuses?.includes(response.status) ?? false;
-      const logFailure = isIgnoredStatus ? console.warn : console.error;
-
-      logFailure(failureLogMessage, {
-        path,
-        status: response.status,
-      });
-
-      if (!isIgnoredStatus) {
-        reportCoreAuthReadOutage(authReadError, failureLogMessage);
-      }
-
-      return err(authReadError);
+      return err(recordCoreAuthHttpFailure(path, response.status, options));
     }
 
     return ok((await response.json()) as T);
@@ -136,27 +167,13 @@ async function fetchCoreAuth<T>(
     // PPR soft-abort during shell probe — not an auth failure. Rethrow so React
     // / Cache Components can finish the boundary instead of treating this as a
     // Core outage.
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "digest" in error &&
-      error.digest === "HANGING_PROMISE_REJECTION"
-    ) {
+    if (isHangingPromiseRejection(error)) {
       throw error;
     }
 
-    const reason = classifyCoreAuthReadFailure(error);
-    const failureLogMessage =
-      options?.failureLogMessage ?? "Failed to fetch from Core auth";
-    const authReadError: CoreAuthReadError = {
-      path,
-      reason,
-    };
-
-    console.error(failureLogMessage, { path, reason, error });
-    reportCoreAuthReadOutage(authReadError, failureLogMessage);
-
-    return err(authReadError);
+    return err(
+      recordCoreAuthThrownFailure(path, error, options?.failureLogMessage),
+    );
   }
 }
 
@@ -370,6 +387,34 @@ export async function getEmailChangeStatus(): Promise<
     { failureLogMessage: "Failed to fetch email change status from Core" },
   );
 }
+
+export const isXSignInEnabled = cache(async (): Promise<boolean> => {
+  try {
+    const providers = await getCachedCoreSocialProviders(
+      getServerCoreAppBaseUrl(),
+    );
+    return providers.twitter === true;
+  } catch (error) {
+    if (isHangingPromiseRejection(error)) {
+      throw error;
+    }
+
+    if (
+      error instanceof CoreSocialProvidersFetchError &&
+      error.status !== undefined
+    ) {
+      recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
+        sentryIgnoreHttpStatuses: [404],
+      });
+      return false;
+    }
+
+    const causeError =
+      error instanceof CoreSocialProvidersFetchError ? error.causeError : error;
+    recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
+    return false;
+  }
+});
 
 const getCachedOAuthClientPublic = cache(
   async (

@@ -81,7 +81,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("link", { name: "Later" }).click();
       await page.waitForURL(`${BASE_URL}/`);
 
-      await page.goto(`${BASE_URL}/drive?view=tables`);
+      await page.goto(`${BASE_URL}/tables`);
       await page.getByRole("button", { name: "New table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
       await create.getByLabel("Title").fill("Expo leads");

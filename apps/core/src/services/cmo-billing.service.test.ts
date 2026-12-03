@@ -1,3 +1,4 @@
+import { CMO_PLAN_CREDITS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   creditBucketFindFirst,
@@ -80,6 +81,7 @@ const listPolarProducts = vi.hoisted(() => vi.fn());
 vi.mock("@/clients/polar.client", () => ({ listPolarProducts }));
 
 import {
+  CMO_TESTER_CREDITS,
   cmoExecutionRefusal,
   cmoPlanLevel,
   maySkipCmoSubscription,
@@ -277,6 +279,11 @@ describe("how much of the month a plan makes", () => {
     testerCredits();
     polarSubscriptionFindFirst.mockResolvedValue({ tier: "starter" });
     expect(await cmoPlanLevel("project-1", NOW)).toBe("all_in");
+  });
+
+  it("grants Scale (all_in) credits when a tester skips the subscription", () => {
+    expect(CMO_TESTER_CREDITS).toBe(CMO_PLAN_CREDITS.all_in);
+    expect(CMO_TESTER_CREDITS).toBe(50_000);
   });
 
   it("makes an active plan's share, and asks only for an active one", async () => {

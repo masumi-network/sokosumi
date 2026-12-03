@@ -144,13 +144,17 @@ describe("MenuItems", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows Calendar to everyone", () => {
+  it("shows the Calendar page and its connections to everyone, as their own group", () => {
+    pathnameRef.current = "/calendar";
     renderMenu();
 
-    expect(screen.getByRole("link", { name: "calendar" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "calendarPage" })).toHaveAttribute(
       "href",
       "/calendar",
     );
+    expect(
+      screen.getByRole("link", { name: "calendarConnections" }),
+    ).toHaveAttribute("href", "/calendar/connections");
   });
 
   it("shows Schedules to everyone", () => {
@@ -178,12 +182,7 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = [
-      "exploreAgents",
-      "taskManager",
-      "schedules",
-      "calendar",
-    ];
+    const primaryOrder = ["sokoBotNav", "taskManager", "schedules"];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -242,12 +241,12 @@ describe("MenuItems", () => {
         <MenuItems />
       </TestQueryProvider>,
     );
-    const link = screen.getByRole("link", { name: "exploreAgents" });
+    const link = screen.getByRole("link", { name: "sokoBotNav" });
     // The icon rides the shared 24px slot, so a nav mark sits on the same
     // axis a room's mark does — and the label after it on the same column.
     const slot = link.querySelector('[data-slot="sidebar-row-slot"]');
     expect(slot?.querySelector("svg")).not.toBeNull();
-    expect(slot?.nextElementSibling).toHaveTextContent("exploreAgents");
+    expect(slot?.nextElementSibling).toHaveTextContent("sokoBotNav");
   });
 });
 
@@ -270,19 +269,31 @@ describe("MenuItems groups", () => {
     searchRef.current = "";
   });
 
-  it("files each destination under its Work, Records, Company or Marketing heading", () => {
+  it("files each destination under its Agents, Records, Company or Marketing heading", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "exploreAgents",
+      "sokoBotNav",
+      "agentsNav",
       "taskManager",
       "schedules",
-      "calendar",
+      "connections",
     ]);
     unmount();
+    pathnameRef.current = "/calendar";
+    const calendar = renderMenu(true, false);
+    expect(destinationsUnder("groups.calendar")).toEqual([
+      "calendarPage",
+      "calendarConnections",
+    ]);
+    calendar.unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
-    expect(destinationsUnder("groups.records")).toEqual(["contacts", "drive"]);
+    expect(destinationsUnder("groups.records")).toEqual([
+      "contacts",
+      "tables",
+      "drive",
+    ]);
     records.unmount();
     pathnameRef.current = "/company/team";
     const company = renderMenu(true, false, false, true);
@@ -345,15 +356,71 @@ describe("MenuItems groups", () => {
     ).toBeInTheDocument();
   });
 
+  // Soko Bot is current on its own page only; the team's Agents page has its
+  // own row, and so does a shared bot's console (/soko-bots redirects there).
+  it.each([
+    ["/personal-assistant", ""],
+    ["/personal-assistant/bot-1", ""],
+  ])("keeps the Soko Bot row current on %s?%s", (path, search) => {
+    pathnameRef.current = path;
+    searchRef.current = search;
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "agentsNav" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it.each([
+    ["/soko-bots", ""],
+    ["/soko-bots/bot-1", ""],
+    ["/agents", ""],
+    ["/agents", "section=bots"],
+    ["/agents/soko-bots/bot-1", ""],
+    ["/agents/coworkers/c-1", ""],
+  ])("keeps the Agents row current on %s?%s", (path, search) => {
+    pathnameRef.current = path;
+    searchRef.current = search;
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "agentsNav" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("link", { name: "sokoBotNav" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("leaves the Soko Bot row alone on other pages", () => {
+    pathnameRef.current = "/tasks";
+    renderMenu(true, false);
+    expect(
+      screen.getByRole("link", { name: "sokoBotNav" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Connections current under Agents", () => {
+    pathnameRef.current = "/connections";
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "connections" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {
     renderMenu(true, true);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "exploreAgents",
+      "sokoBotNav",
+      "agentsNav",
       "taskManager",
       "schedules",
-      "calendar",
+      "connections",
     ]);
   });
 });
@@ -537,7 +604,7 @@ describe("MenuItems project scope", () => {
       ["schedules", "/schedules"],
       ["ads", "/ads", "/studio"],
       ["seo", "/seo", "/studio"],
-      ["calendar", "/calendar"],
+      ["calendarPage", "/calendar", "/calendar"],
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio", "/studio"],
       ["drive", "/drive", "/drive"],
@@ -554,7 +621,7 @@ describe("MenuItems project scope", () => {
     for (const [name, href, pathname = "/tasks"] of [
       ["taskManager", "/tasks?projectId=p-1"],
       ["schedules", "/schedules?projectId=p-1"],
-      ["calendar", "/calendar?projectId=p-1"],
+      ["calendarPage", "/calendar?projectId=p-1", "/calendar"],
       // Contacts belong to the workspace, not a project.
       ["contacts", "/contacts", "/contacts"],
       ["contentStudio", "/studio?projectId=p-1", "/studio"],
@@ -567,9 +634,9 @@ describe("MenuItems project scope", () => {
     }
     pathnameRef.current = "/tasks";
     renderMenu(true, false);
-    expect(screen.getByRole("link", { name: "exploreAgents" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "href",
-      "/agents",
+      "/personal-assistant",
     );
   });
 
@@ -619,14 +686,15 @@ describe("MenuItems prefetch", () => {
     ["schedules", "/schedules"],
     ["ads", "/ads"],
     ["seo", "/seo"],
-    ["calendar", "/calendar"],
+    ["calendarPage", "/calendar"],
     ["social", "/social"],
-    ["exploreAgents", "/agents"],
     ["contentStudio", "/studio"],
   ])("loads the %s page content on a resting hover", (label, href) => {
     if (["ads", "seo", "social"].includes(label))
       pathnameRef.current = "/studio";
     if (label === "contentStudio") pathnameRef.current = "/social";
+    // The Calendar rows show in their own group; from the connections page the Calendar row is another page.
+    if (label === "calendarPage") pathnameRef.current = "/calendar/connections";
     renderMenu(true, false);
 
     restOn(new RegExp(`^${label}$`));

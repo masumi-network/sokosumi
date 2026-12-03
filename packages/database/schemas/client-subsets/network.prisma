@@ -1,6 +1,16 @@
 // Generated from prisma/*.prisma and prisma/network-tables.json. Do not edit.
 // Run from packages/database: pnpm exec tsx scripts/derive-client-schemas.ts
 
+// How a Job is paid (`Job.jobType`).
+
+enum JobType {
+  FREE
+  PAID
+  /// A hire of a listed x402 agent: Core signs, debits, then replays the
+  /// resource once. Status comes from the events, as for FREE.
+  X402
+}
+
 
 
 model UnitValue {
@@ -441,12 +451,6 @@ model CreditConsumption {
 }
 
 
-enum JobType {
-  FREE
-  PAID
-}
-
-
 model Job {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -499,12 +503,15 @@ model Job {
   refundedTransaction   Transaction? @relation("RefundedTransactionJob", fields: [refundedTransactionId], references: [id])
   refundedTransactionId String?      @unique
 
+  /// The caller's idempotency key of an X402 hire, scoped to its payer:
+  /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
+  x402IdempotencyKey String? @unique @db.VarChar(300)
+
   name String?
 
 // Public Share
 
   events             JobEvent[]
-
   delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { API_KEY_ERROR_CODES, apiKey } from "@better-auth/api-key";
 import { i18n } from "@better-auth/i18n";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -5,7 +6,7 @@ import { passkey } from "@better-auth/passkey";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { stripe } from "@better-auth/stripe";
 import * as Sentry from "@sentry/node";
-import { MemberRole } from "@sokosumi/database";
+import { MemberRole, type Prisma } from "@sokosumi/database";
 import {
   ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE,
   hasConsumableEnterpriseContract,
@@ -49,7 +50,6 @@ import {
   getBetterAuthPublicBaseUrl,
   getEnv,
   getWebAppBaseUrl,
-  isExplicitPreprod,
   isProductionEnvironment,
 } from "@/config/env";
 import { sendEmailInBackground } from "@/helpers/background-email";
@@ -119,13 +119,14 @@ import {
 import { signUpEmailStatus } from "./auth-sign-up-email-status";
 import {
   accountOptions,
-  isSocialProviderId,
+  isTrustedSocialProviderId,
   socialProviderOptions,
 } from "./auth-social-providers";
 import {
   validateUpdatedUserName,
   validateUserNameLength,
 } from "./auth-user-name";
+import { validateXUser, xIdentity } from "./auth-x-identity";
 import {
   betterAuthLogger,
   captureBetterAuthOAuthErrorURL,
@@ -144,12 +145,14 @@ const ORGANIZATION_SEATS_CHANGE_NOT_ALLOWED =
 const EMAIL_CODE_EXPIRES_IN_SECONDS = 10 * 60;
 
 const env = getEnv();
-const userApiKeyPrefix = isExplicitPreprod(env)
-  ? undefined
-  : USER_API_KEY_PREFIXES.mainnet;
 const apiKeyNetwork = z.enum(NETWORKS).optional();
 const apiKeyListBody = z.looseObject({
   apiKeys: z.array(z.looseObject({ prefix: z.string().nullable() })),
+});
+const createdUserApiKey = z.looseObject({
+  id: z.string(),
+  configId: z.literal("default"),
+  rateLimitEnabled: z.literal(false),
 });
 const webAppBaseUrl = getWebAppBaseUrl();
 const betterAuthBaseUrl = getBetterAuthPublicBaseUrl();
@@ -209,6 +212,18 @@ const APP_TOKEN_REVOKING_PATHS = new Set([
   "/revoke-other-sessions",
 ]);
 
+// Better Auth exposes its transaction adapter to hooks, but these workspace
+// reads need Prisma models outside Better Auth's schema. Keep its actual
+// interactive transaction client for the lifetime of the adapter callback.
+const authTransaction = new AsyncLocalStorage<Prisma.TransactionClient>();
+const authPrisma = new Proxy(prisma, {
+  get(client, key) {
+    if (key !== "$transaction") return Reflect.get(client, key);
+    return <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      client.$transaction((tx) => authTransaction.run(tx, run, tx));
+  },
+});
+
 export const auth = betterAuth({
   appName: "Sokosumi",
   logger: betterAuthLogger,
@@ -240,7 +255,7 @@ export const auth = betterAuth({
     // register a passkey and so mint a new permanent login factor.
     freshAge: TIME.SESSION_FRESH_AGE,
   },
-  database: prismaAdapter(prisma, {
+  database: prismaAdapter(authPrisma, {
     provider: "postgresql",
     transaction: true,
   }),
@@ -250,7 +265,7 @@ export const auth = betterAuth({
     account: {
       create: {
         after: async (account, _ctx) => {
-          if (isSocialProviderId(account.providerId)) {
+          if (isTrustedSocialProviderId(account.providerId)) {
             await prisma.user.updateMany({
               where: { id: account.userId, emailVerified: false },
               data: { emailVerified: true },
@@ -271,7 +286,10 @@ export const auth = betterAuth({
         before: async (session, _ctx) => {
           try {
             const activeOrganizationId =
-              await resolveActiveOrganizationIdForSession(session.userId);
+              await resolveActiveOrganizationIdForSession(
+                session.userId,
+                authTransaction.getStore() ?? prisma,
+              );
 
             return {
               data: {
@@ -473,6 +491,20 @@ export const auth = betterAuth({
       return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (
+        ctx.path === "/api-key/create" &&
+        ctx.body?.rateLimitEnabled === undefined
+      ) {
+        const created = createdUserApiKey.safeParse(ctx.context.returned);
+        if (created.success) {
+          await prisma.apikey.update({
+            where: { id: created.data.id },
+            data: { rateLimitEnabled: true },
+          });
+          return ctx.json({ ...created.data, rateLimitEnabled: true });
+        }
+      }
+
       if (ctx.path === "/api-key/list") {
         const list = apiKeyListBody.safeParse(ctx.context.returned);
         if (list.success) {
@@ -619,6 +651,8 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
   },
   user: {
+    // Keep the X email and linking checks in this hook when adding validation.
+    validateUserInfo: validateXUser,
     changeEmail: {
       enabled: true,
     },
@@ -661,6 +695,7 @@ export const auth = betterAuth({
     additionalFields: betterAuthUserAdditionalFields,
   },
   plugins: [
+    xIdentity(),
     createAuthCaptchaPlugin(env.TURNSTILE_SECRET_KEY),
     signUpEmailStatus(),
     pendingEmailChange({
@@ -729,12 +764,14 @@ export const auth = betterAuth({
     apiKey({
       configId: "default",
       references: "user",
-      defaultPrefix: userApiKeyPrefix,
+      defaultPrefix: USER_API_KEY_PREFIXES.mainnet,
       startingCharactersConfig: {
-        charactersLength: (userApiKeyPrefix?.length ?? 0) + 6,
+        charactersLength: USER_API_KEY_PREFIXES.mainnet.length + 6,
       },
       rateLimit: {
-        enabled: true,
+        // Core enforces the rolling window. The create hook enables that
+        // limit for new keys whose caller did not provide a server override.
+        enabled: false,
         // The plugin measures timeWindow in milliseconds; TIME is a seconds
         // table. The value is snapshotted onto each ApiKey row at creation.
         timeWindow: TIME.RATE_LIMIT_WINDOW * 1_000,

@@ -23,6 +23,7 @@ import {
   PREPROD_GENERATION_KEY,
   PREPROD_PAUSE_KEY,
 } from "@/helpers/preprod-control";
+import { delegationJobLink } from "@/helpers/soko-bot-delegation-job";
 import * as networkScopes from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import * as transactions from "@/lib/db/transaction";
@@ -30,6 +31,7 @@ import type { EnvVariables } from "@/lib/hono";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import mountConsoleSchedule from "@/routes/v1/soko-bots/me/schedules/post";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import {
   onSplitLayout,
@@ -75,26 +77,10 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 
-// Counts measured at the pool against origin/main on each layout.
-const mainnetStatements = {
-  "hire approval": [33, 33],
-  "input refusal": [33, 33],
-  "attach null": [32, 32],
-  "attach mainnet": [32, 32],
-  "recover null": [11, 11],
-  "recover mainnet": [11, 11],
-  create_task: [55, 58],
-  adopt: [6, 6],
-  archive_task: [53, 56],
-  update_task: [56, 59],
-  assign_task: [57, 60],
-  update_assigned_task: [55, 58],
-  reply_to_task: [54, 57],
-  create_schedule: [60, 60],
-} as const;
+const inspectStatements = networkStatementInspector();
 
-async function countMainnetStatements<T>(
-  label: keyof typeof mainnetStatements,
+async function recordMainnetStatements<T>(
+  label: string,
   run: () => Promise<T>,
 ) {
   const recorder = recordStatements();
@@ -102,13 +88,13 @@ async function countMainnetStatements<T>(
     return await run();
   } finally {
     recorder.restore();
-    expect(recorder.statements.flat(Infinity)).not.toContain(PREPROD_PAUSE_KEY);
-    expect(recorder.statements.flat(Infinity)).not.toContain(
+    expect(recorder.statements.flat(Infinity), label).not.toContain(
+      PREPROD_PAUSE_KEY,
+    );
+    expect(recorder.statements.flat(Infinity), label).not.toContain(
       PREPROD_GENERATION_KEY,
     );
-    expect(recorder.statements).toHaveLength(
-      mainnetStatements[label][onSplitLayout ? 1 : 0],
-    );
+    await inspectStatements(recorder, "mainnet");
   }
 }
 
@@ -250,15 +236,19 @@ async function seedHireDecision(status: "PENDING" | "PROCESSING" = "PENDING") {
       expiresAt: new Date(Date.now() + 60_000),
     },
   });
-  const reservation = () =>
-    prisma.sokoBotDelegation.findUniqueOrThrow({
-      where: {
-        turnId_toolCallId: {
-          turnId: turn.id,
-          toolCallId: `decision:${decision.id}`,
-        },
-      },
-    });
+  const reservation = async (target = decision.id) => {
+    const [row] = await prisma.$queryRaw<
+      {
+        network: string | null;
+        linked: string | null;
+        outcome: string;
+      }[]
+    >`
+      SELECT d.network,l."jobId" AS linked,d.outcome FROM ${sharedTable("soko_bot_delegation")} d
+      LEFT JOIN ${networkTable("soko_bot_delegation_job")} l ON l."delegationId"=d.id AND l.network=d.network
+      WHERE d."turnId"=${turn.id}::uuid AND d."toolCallId"=${"decision:" + target}`;
+    return row;
+  };
   const createJob = async (tx: Prisma.TransactionClient) => {
     await tx.$executeRaw`
       INSERT INTO ${networkTable("Job")} (
@@ -279,6 +269,44 @@ async function seedHireDecision(status: "PENDING" | "PROCESSING" = "PENDING") {
     reservation,
     createJob,
   };
+}
+
+async function seedHireReservation(
+  mode: "attach" | "recover",
+  network: "mainnet" | "preprod" | null,
+) {
+  const recovering = mode === "recover";
+  const fixture = await seedHireDecision(recovering ? "PROCESSING" : "PENDING");
+  const { turn, decision, jobId, createJob } = fixture;
+  if (recovering) await withFixtureSchemas(createJob);
+  await prisma.$transaction(async (tx) => {
+    await tx.sokoBotDelegation.create({
+      data: {
+        turnId: turn.id,
+        toolCallId: `decision:${decision.id}`,
+        kind: "JOB",
+        action: "hire_agent",
+        outcome: recovering ? "processing" : "failed",
+
+        network,
+      },
+    });
+    if (recovering && network === "mainnet") {
+      expect(
+        await tx.$executeRaw(
+          delegationJobLink({
+            scope: testNetworkScope(),
+            turnId: turn.id,
+            toolCallId: `decision:${decision.id}`,
+            jobId,
+            existing: "refuse",
+          }),
+        ),
+      ).toBe(1);
+    }
+  });
+
+  return fixture;
 }
 
 const execFileAsync = promisify(execFile);
@@ -306,11 +334,6 @@ async function setupNetworkGate(turnId: string, workspaceId: string) {
       CREATE VIEW ${view("soko_bot_turn").sql} AS
       SELECT "network" FROM ${sharedTable("soko_bot_turn").sql}
       WHERE "id" = ${escapeLiteral(turnId)}
-    `);
-    await tx.$executeRawUnsafe(`
-      CREATE VIEW ${view("soko_bot_delegation").sql} AS
-      SELECT "network", "jobId" FROM ${sharedTable("soko_bot_delegation").sql}
-      WHERE "turnId" = ${escapeLiteral(turnId)}
     `);
     await tx.$executeRawUnsafe(`
       CREATE VIEW ${networkView("mainnet", "soko_bot_schedule").sql} AS
@@ -372,6 +395,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
     },
   );
 
+  // Review measured 2.85 s at +10 ms per statement; 10 s gives over three times headroom.
   it("tags hire reservation, Job attachment and provision of Job input", async () => {
     const {
       userId,
@@ -389,7 +413,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       await input.beforeSellerStart?.();
       expect(await reservation()).toMatchObject({
         network: "mainnet",
-        jobId: null,
+
         outcome: "processing",
       });
       // The mocked seller boundary supplies the persisted Job. Only its ID
@@ -408,13 +432,14 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       });
     const initialDebits = await debits();
     await expect(
-      countMainnetStatements("hire approval", () =>
+      recordMainnetStatements("hire approval", () =>
         sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
       ),
     ).resolves.toMatchObject({ status: "ACCEPTED", resultingEntityId: jobId });
     expect(await reservation()).toMatchObject({
       network: "mainnet",
-      jobId,
+
+      linked: jobId,
       outcome: "accepted",
     });
 
@@ -434,19 +459,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       targetId: jobId,
     });
 
-    if (onSplitLayout) {
-      // These Job models in the decision service still use the legacy client.
-      const findInput = vi
-        .spyOn(prisma.jobInput, "findUnique")
-        .mockImplementation((args) => networkDb.jobInput.findUnique(args));
-      const findEvent = vi
-        .spyOn(prisma.jobEvent, "findFirst")
-        .mockImplementation((args) => networkDb.jobEvent.findFirst(args));
-      onTestFinished(() => {
-        findInput.mockRestore();
-        findEvent.mockRestore();
-      });
-    }
     const eventId = randomUUID();
     await withFixtureSchemas(
       (tx) => tx.$executeRaw`
@@ -468,124 +480,167 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       },
     });
     await expect(
-      countMainnetStatements("input refusal", () =>
+      recordMainnetStatements("input refusal", () =>
         sokoBotRuntimeService.resolveDecision(userId, provide.id, true),
       ),
     ).rejects.toThrow("Seller fixture refused input");
-    await expect(
-      prisma.sokoBotDelegation.findFirstOrThrow({
-        where: { turnId: turn.id, toolCallId: `decision:${provide.id}` },
-      }),
-    ).resolves.toMatchObject({
+    await expect(reservation(provide.id)).resolves.toMatchObject({
       network: "mainnet",
-      jobId,
+
+      linked: jobId,
       outcome: "failed",
     });
     await expect(debits()).resolves.toBe(initialDebits);
-  });
+  }, 10_000);
 
-  describe.each(["attach", "recover"] as const)("hire %s", (mode) => {
-    it.each([
-      [null, "mainnet"],
-      ["mainnet", "mainnet"],
-      ["preprod", "preprod"],
-    ] as const)(
-      "honours the Mainnet fence for a reservation tagged %s",
-      async (network, expected) => {
-        const recovering = mode === "recover";
-        const {
-          userId,
-          workspaceId,
-          turn,
-          decision,
-          jobId,
-          reservation,
-          createJob,
-        } = await seedHireDecision(recovering ? "PROCESSING" : "PENDING");
-        if (recovering) await withFixtureSchemas(createJob);
-        await prisma.sokoBotDelegation.create({
-          data: {
-            turnId: turn.id,
-            toolCallId: `decision:${decision.id}`,
-            kind: "JOB",
-            action: "hire_agent",
-            outcome: recovering ? "processing" : "failed",
-            jobId: recovering ? jobId : null,
-            network,
+  it.each([
+    ["attach", null],
+    ["attach", "mainnet"],
+    ["attach", "preprod"],
+    ["recover", "mainnet"],
+  ] as const)(
+    "hire %s honours the Mainnet fence for a reservation tagged %s",
+    async (mode, network) => {
+      const {
+        userId,
+        workspaceId,
+        turn,
+        decision,
+        jobId,
+        reservation,
+        createJob,
+      } = await seedHireReservation(mode, network);
+      const recovering = mode === "recover";
+      if (!recovering) {
+        vi.mocked(createAgentJobForUser).mockClear();
+        vi.mocked(createAgentJobForUser).mockImplementationOnce(
+          async (input) => {
+            await input.beforeSellerStart?.();
+            const job = { id: jobId } as JobWithListSummaryRelations;
+            await withFixtureSchemas(async (tx) => {
+              await createJob(tx);
+              await input.afterLocalJobCreate?.(job, tx);
+            });
+            return job;
           },
-        });
+        );
+      }
 
-        if (!recovering) {
-          vi.mocked(createAgentJobForUser).mockClear();
-          vi.mocked(createAgentJobForUser).mockImplementationOnce(
-            async (input) => {
-              await input.beforeSellerStart?.();
-              const job = { id: jobId } as JobWithListSummaryRelations;
-              await withFixtureSchemas(async (tx) => {
-                await createJob(tx);
-                await input.afterLocalJobCreate?.(job, tx);
-              });
-              return job;
-            },
-          );
-        }
-
-        const count =
-          network === null
-            ? await setupNetworkGate(turn.id, workspaceId)
-            : undefined;
-        if (count && recovering) {
-          await expect(count()).rejects.toMatchObject({
-            code: 1,
-            stdout:
-              "soko_bot_turn: 0\nsoko_bot_delegation: 1\nsoko_bot_schedule: 0\n",
-          });
-        }
-        if (network === "preprod") {
-          await expect(
-            sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
-          ).rejects.toMatchObject({ kind: "soko_bot_network_stale" });
-          await expect(reservation()).resolves.toMatchObject({
-            jobId: recovering ? jobId : null,
-            network,
-            outcome: recovering ? "processing" : "failed",
-          });
-          if (!recovering) {
-            expect(vi.mocked(createAgentJobForUser)).not.toHaveBeenCalled();
-            vi.mocked(createAgentJobForUser).mockReset();
-          }
-          return;
-        }
+      const count =
+        network === null
+          ? await setupNetworkGate(turn.id, workspaceId)
+          : undefined;
+      if (network === "preprod") {
         await expect(
-          countMainnetStatements(`${mode} ${network}`, () =>
+          sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
+        ).rejects.toMatchObject({ kind: "soko_bot_network_stale" });
+        await expect(reservation()).resolves.toMatchObject({
+          network,
+          outcome: "failed",
+        });
+        expect(vi.mocked(createAgentJobForUser)).not.toHaveBeenCalled();
+        vi.mocked(createAgentJobForUser).mockReset();
+        return;
+      }
+      await expect(
+        recordMainnetStatements(
+          mode === "recover" ? "recover mainnet" : `attach ${network}`,
+          () =>
             sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
-          ),
-        ).resolves.toMatchObject({
-          status: "ACCEPTED",
-          resultingEntityId: jobId,
+        ),
+      ).resolves.toMatchObject({
+        status: "ACCEPTED",
+        resultingEntityId: jobId,
+      });
+      expect(await reservation()).toMatchObject({
+        linked: jobId,
+        network: "mainnet",
+        outcome: "accepted",
+      });
+      if (count) {
+        await expect(count()).resolves.toMatchObject({
+          stdout: "soko_bot_turn: 0\nsoko_bot_schedule: 0\n",
         });
-        expect(await reservation()).toMatchObject({
-          jobId,
-          network: expected,
-          outcome: "accepted",
-        });
-        if (count) {
-          await expect(count()).resolves.toMatchObject({
-            stdout:
-              "soko_bot_turn: 0\nsoko_bot_delegation: 0\nsoko_bot_schedule: 0\n",
-          });
-        }
-      },
-      20_000,
-    );
-  });
+      }
+    },
+    20_000,
+  );
 
+  it.each([
+    {
+      network: null,
+      rule: "keeps an untagged PROCESSING hire without a link ambiguous",
+    },
+    {
+      network: "preprod",
+      rule: "keeps a Preprod-tagged hire processing during Mainnet recovery until 30-4",
+    },
+  ] as const)(
+    "$rule",
+    async ({ network }) => {
+      const { userId, workspaceId, turn, decision, reservation } =
+        await seedHireReservation("recover", network);
+      const count =
+        network === null
+          ? await setupNetworkGate(turn.id, workspaceId)
+          : undefined;
+      vi.mocked(createAgentJobForUser).mockClear();
+      const recorder = recordStatements();
+      try {
+        await expect(
+          sokoBotRuntimeService.resolveDecision(userId, decision.id, true),
+        ).rejects.toThrow("Pending decision processing outcome is ambiguous");
+      } finally {
+        recorder.restore();
+      }
+      expect(createAgentJobForUser).not.toHaveBeenCalled();
+      expect(recorder.statements.flat(Infinity)).not.toContain(
+        PREPROD_PAUSE_KEY,
+      );
+      expect(recorder.statements.flat(Infinity)).not.toContain(
+        PREPROD_GENERATION_KEY,
+      );
+      for (const plan of await inspectStatements(recorder, "mainnet")) {
+        expect(plan.writes).toEqual([]);
+      }
+      await expect(reservation()).resolves.toMatchObject({
+        linked: null,
+        network,
+        outcome: "processing",
+      });
+      await expect(
+        prisma.sokoBotPendingDecision.findUniqueOrThrow({
+          where: { id: decision.id },
+        }),
+      ).resolves.toMatchObject({
+        status: "PROCESSING",
+        resolvedAt: null,
+        resultingEntityId: null,
+      });
+      if (count) {
+        await expect(count()).resolves.toMatchObject({
+          stdout: "soko_bot_turn: 0\nsoko_bot_schedule: 0\n",
+        });
+        await prisma.sokoBotTurn.update({
+          where: { id: turn.id },
+          data: { network: null },
+        });
+        await expect(count()).rejects.toMatchObject({
+          code: 1,
+          stdout: "soko_bot_turn: 1\nsoko_bot_schedule: 0\n",
+        });
+      }
+    },
+    20_000,
+  );
+
+  // Review measured 2.63 s at +10 ms per statement; 10 s gives over three times headroom.
   it("tags the Task delegation and the spawned Task adopted in bulk", async () => {
     const fixture = await seedBot();
     const { bot, userId, workspaceId } = fixture;
     const turn = await seedLiveTurn(fixture, ["create_task"]);
     allowLegacyTaskHistoryTrigger();
-    const creation = await countMainnetStatements("create_task", async () => {
+    const creation = await recordMainnetStatements("create_task", async () => {
       const call = tool(turn.id, "create_task", {
         name: "Parent Task",
         status: "READY",
@@ -634,7 +689,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       });
     });
 
-    await countMainnetStatements("adopt", () => adoptCoworkerSpawnedTasks());
+    await recordMainnetStatements("adopt", () => adoptCoworkerSpawnedTasks());
     await expect(
       prisma.sokoBotDelegation.findFirstOrThrow({
         where: { turn: { sokoBotId: bot.id }, taskId: spawned.id },
@@ -644,7 +699,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       kind: "TASK",
       action: "follow_subtask",
     });
-  });
+  }, 10_000);
 
   it.each([
     ["archive_task", {}],
@@ -669,7 +724,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       }),
     );
     allowLegacyTaskHistoryTrigger();
-    const call = await countMainnetStatements(capability, async () => {
+    const call = await recordMainnetStatements(capability, async () => {
       const call = tool(turn.id, capability, {
         taskId: task.id,
         ...input,
@@ -748,7 +803,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
       true,
     );
 
-    const { toolCallId, created } = await countMainnetStatements(
+    const { toolCallId, created } = await recordMainnetStatements(
       "create_schedule",
       async () => {
         const call = tool(turn.id, "create_schedule", {

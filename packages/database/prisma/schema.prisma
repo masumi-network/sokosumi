@@ -41,6 +41,7 @@ model Account {
   issuer                String?
   accountId             String
   providerId            String
+  providerHandle        String?
   userId                String
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   accessToken           String?
@@ -54,6 +55,7 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   @@index([userId])
+  @@unique([accountId], map: "account_twitter_accountId_key", where: { providerId: "twitter" })
   @@map("account")
 }
 
@@ -169,6 +171,7 @@ model Workspace {
   companyProfile       CompanyProfile?
   companyPeople        CompanyPerson[]
   companyLeave         CompanyLeave[]
+  calendarEvents       CalendarEvent[]
   companyRounds        CompanyRound[]
 
   seoAudits            SeoAudit[]
@@ -1642,7 +1645,7 @@ model Transaction {
 
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
-  taskEvents               TaskEvent[]       @relation("TransactionTaskEvent") @ignore
+
   taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
@@ -1822,11 +1825,6 @@ model CreditConsumption {
   @@map("credit_consumption")
 }
 
-enum JobType {
-  FREE
-  PAID
-}
-
 model Job {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -1879,13 +1877,16 @@ model Job {
   refundedTransaction   Transaction? @relation("RefundedTransactionJob", fields: [refundedTransactionId], references: [id])
   refundedTransactionId String?      @unique
 
+  /// The caller's idempotency key of an X402 hire, scoped to its payer:
+  /// `task:<taskId>:<key>`, `org:<orgId>:<key>` or `user:<userId>:<key>`.
+  x402IdempotencyKey String? @unique @db.VarChar(300)
+
   name String?
 
   // Public Share
   share PublicShare?
 
   events             JobEvent[]
-  sokoBotDelegations SokoBotDelegation[]
   delegationJobs     SokoBotDelegationJob[]
   sokoBotSchedules   SokoBotSchedule[]
 
@@ -2542,6 +2543,15 @@ enum SokoBotIntegrationStatus {
   REVOKED
 }
 
+/// What teammates see of a connected calendar on the workspace Calendar
+/// (docs/adr/0089-one-calendar-with-layers.md): nothing, a busy block, or
+/// the title too. Guests, notes, location and links stay with the owner.
+enum CalendarVisibility {
+  PRIVATE
+  BUSY
+  SHARED
+}
+
 /// One connected external account (Gmail, Outlook, Google Calendar, …) of
 /// a Soko Bot, brokered by Composio. Tokens live in Composio; only the
 /// account reference and our sync position live here.
@@ -2574,6 +2584,10 @@ model SokoBotIntegration {
   lastIngestAt             DateTime?
   lastErrorAt              DateTime?
   contactCaptureState      ContactCaptureState?
+  /// The owner's choice of what teammates see of this calendar's events.
+  calendarVisibility       CalendarVisibility       @default(BUSY)
+  /// Provider event ids the owner hid one by one, whatever the visibility.
+  hiddenCalendarEventIds   String[]                 @default([])
 
   @@unique([sokoBotId, provider])
   @@index([status])
@@ -2710,6 +2724,10 @@ model SokoBot {
   /// When a member took this bot out of the daily stand-up; null = it joins
   /// (on by default, so every live bot speaks without a row written for it).
   leftTeamStandupAt   DateTime?
+  /// Whether this personal bot shares sanitized owner calendar and mail
+  /// context in the Organization Daily Stand-up (#Stand-up); public Tasks
+  /// remain included whenever the bot joins stand-up.
+  shareWorkContextInStandup Boolean @default(true)
   /// Kill switch for everything the bot starts on its own (rhythms, ingest, nudges).
   proactivePaused     Boolean   @default(false)
   /// Max self-started turns per local day; beyond it the syncs skip the bot.
@@ -3293,9 +3311,6 @@ model SokoBotDelegation {
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
-  jobId String?
-  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull)
-
   /// Entity status the bot last reacted to; the events sync wakes the bot when it drifts.
   lastSeenStatus  String?
   lastSeenEventId String?
@@ -3319,7 +3334,6 @@ model SokoBotDelegation {
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@unique([turnId, toolCallId])
   @@index([taskId])
-  @@index([jobId])
   @@map("soko_bot_delegation")
 }
 
@@ -4030,9 +4044,11 @@ model CalendarInvalidationOutbox {
   attempts      Int       @default(0)
   nextAttemptAt DateTime  @default(now())
   publishedAt   DateTime?
+  failedAt      DateTime?
   lastError     String?
 
   @@index([publishedAt, nextAttemptAt])
+  @@index([nextAttemptAt, id], map: "calendar_invalidation_outbox_pending_idx", where: { publishedAt: null, failedAt: null })
   @@index([workspaceId, calendarRevision])
   @@index([projectId, calendarRevision])
   @@map("calendar_invalidation_outbox")
@@ -4185,15 +4201,13 @@ model TaskEvent {
   sokoBotId String?  @db.Uuid
   sokoBot   SokoBot? @relation(fields: [sokoBotId], references: [id], onDelete: SetNull)
 
-  transactionId String? @ignore
-  transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
   /// "mainnet" or "preprod": the Network of this event's charge. It stays
-  /// when the Transaction is deleted and `transactionId` is cleared. Null on
+  /// when the Transaction and its charge link are deleted. Null on
   /// an uncharged event, and on a row written before the column or by a
   /// release that does not know it. The check `taskEvent_network_check`
   /// holds the two values; it lives in SQL only, because Prisma cannot
   /// express CHECKs.
-  network       String?
+  network String?
 
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
@@ -4202,7 +4216,6 @@ model TaskEvent {
 
   /// The target of `TaskEventCharge`'s key to the event and its tag.
   @@unique([id, network], map: "taskEvent_id_network_key")
-  @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])

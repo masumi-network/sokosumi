@@ -19,6 +19,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { computeJobStatus } from "@sokosumi/database/helpers";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { repeatedPollRefusal } from "./delegated-poll";
 
 const PLAN = "Draft the post from the research, for the owner's approval.";
@@ -134,6 +135,7 @@ describe("repeatedPollRefusal", () => {
     const job = (status: string) =>
       repeatedPollRefusal("run", {
         kind: "JOB",
+        scope: createNetworkScope("mainnet"),
         jobId: "job-1",
         status,
         changedAt: changed,

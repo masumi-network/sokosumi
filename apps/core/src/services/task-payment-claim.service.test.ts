@@ -127,9 +127,8 @@ describe("task payment claims", () => {
     const create = vi.fn().mockResolvedValue({ id: "claim-1" });
 
     const claimId = await createTaskPaymentClaim({
-      // The old Preprod deployment (NETWORK "Preprod", Preprod off): its claims keep its tag.
+      // Even with the old Preprod deployment setting, this charge belongs to Mainnet.
       scope: mainnet,
-      deploymentNetwork: "Preprod",
       blockchainIdentifier: "chain-1",
       purchasePayload,
       taskEventId: "event-1",
@@ -142,7 +141,7 @@ describe("task payment claims", () => {
     expect(claimId).toBe("claim-1");
     expect(create).toHaveBeenCalledWith({
       data: {
-        network: "Preprod",
+        network: "Mainnet",
         blockchainIdentifier: "chain-1",
         purchasePayload,
         taskEventId: "event-1",
@@ -633,7 +632,7 @@ describe("task payment claims", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           id: "claim-1",
-          network: "Preprod",
+          network: "Mainnet",
           status: TaskPaymentClaimStatus.PENDING,
           reviewRequiredAt: { not: null },
         }),
@@ -662,6 +661,7 @@ describe("task payment claims", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           id: "claim-1",
+          network: "Mainnet",
           reviewRequiredAt: { not: null },
         }),
         data: expect.objectContaining({
@@ -684,10 +684,23 @@ describe("task payment claims", () => {
       eligible: 1,
       reviewRequired: 0,
     });
+    expect(claimCountMock).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({
+        network: "Mainnet",
+        reviewRequiredAt: null,
+      }),
+    });
+    expect(claimCountMock).toHaveBeenNthCalledWith(2, {
+      where: {
+        network: "Mainnet",
+        status: TaskPaymentClaimStatus.PENDING,
+        reviewRequiredAt: { not: null },
+      },
+    });
     expect(claimFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          network: "Preprod",
+          network: "Mainnet",
           status: TaskPaymentClaimStatus.PENDING,
           reviewRequiredAt: null,
         }),

@@ -88,8 +88,8 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => {
   const client = {
     projectImageJob: {
-      aggregate: vi.fn().mockResolvedValue({ _sum: { chargedCents: null } }),
-      count: vi.fn().mockResolvedValue(0),
+      aggregate: projectImageJobAggregateMock,
+      count: projectImageJobCountMock,
       create: jobCreateMock,
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
@@ -99,8 +99,8 @@ vi.mock("@/lib/db/prisma", () => {
     },
     project: { findUnique: projectFindUniqueMock },
     projectImageAsset: {
-      findUnique: vi.fn().mockResolvedValue(null),
-      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: projectImageAssetFindUniqueMock,
+      findFirst: projectImageAssetFindFirstMock,
       create: assetCreateMock,
     },
   };
@@ -166,6 +166,18 @@ import {
   settleWithMedia,
 } from "@/services/image-studio-jobs.service";
 
+const {
+  projectImageJobAggregateMock,
+  projectImageJobCountMock,
+  projectImageAssetFindUniqueMock,
+  projectImageAssetFindFirstMock,
+} = vi.hoisted(() => ({
+  projectImageJobAggregateMock: vi.fn(),
+  projectImageJobCountMock: vi.fn(),
+  projectImageAssetFindUniqueMock: vi.fn(),
+  projectImageAssetFindFirstMock: vi.fn(),
+}));
+
 /** The charge's Network, handed down as the entry point would. */
 const scope = { network: "mainnet" } as MainnetScope;
 
@@ -191,6 +203,12 @@ const BASE_INPUT = {
 let stored: Record<string, unknown> = {};
 
 beforeEach(() => {
+  projectImageJobAggregateMock.mockResolvedValue({
+    _sum: { chargedCents: null },
+  });
+  projectImageJobCountMock.mockResolvedValue(0);
+  projectImageAssetFindUniqueMock.mockResolvedValue(null);
+  projectImageAssetFindFirstMock.mockResolvedValue(null);
   vi.clearAllMocks();
   assetCreateMock.mockImplementation(async ({ data }) => ({
     id: "asset-1",

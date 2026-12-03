@@ -39,10 +39,10 @@ import { jevRoute } from "@/test/jev-routes";
 
 const assignCodeMock = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-avatar-code.service", () => ({
-  giveNewSokoBotAvatar: assignCodeMock.mockResolvedValue(null),
+  giveNewSokoBotAvatar: assignCodeMock,
 }));
 
-const intentFindManyMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const intentFindManyMock = vi.hoisted(() => vi.fn());
 const competitorChecksOnForMock = vi.hoisted(() => vi.fn());
 vi.mock("@/services/competitors.service", () => ({
   competitorChecksOnFor: competitorChecksOnForMock,
@@ -153,7 +153,7 @@ const {
   memoryFindUniqueMock: vi.fn(),
   projectFindManyMock: vi.fn(),
   recordUsageMock: vi.fn(),
-  notifyOutOfCreditsMock: vi.fn().mockResolvedValue(undefined),
+  notifyOutOfCreditsMock: vi.fn(),
   requireFundingMock: vi.fn(),
   scheduleRunFindFirstMock: vi.fn(),
   scheduleRunFindUniqueMock: vi.fn(),
@@ -175,13 +175,11 @@ const {
   turnFindUniqueMock: vi.fn(),
   turnCountMock: vi.fn(),
   turnUpdateManyMock: vi.fn(),
-  turnUpdateMock: vi.fn().mockResolvedValue({}),
-  runtimeEventCreateMock: vi.fn().mockResolvedValue({}),
+  turnUpdateMock: vi.fn(),
+  runtimeEventCreateMock: vi.fn(),
   workspaceFindFirstMock: vi.fn(),
-  workspaceFindUniqueMock: vi
-    .fn()
-    .mockResolvedValue({ organizationId: "org_1" }),
-  chatRoomFindManyMock: vi.fn().mockResolvedValue([]),
+  workspaceFindUniqueMock: vi.fn(),
+  chatRoomFindManyMock: vi.fn(),
   availabilityMock: vi.fn(),
 }));
 
@@ -217,7 +215,7 @@ vi.mock("@/services/soko-bot-outcome.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/soko-bot-outcome.service")
   >()),
-  assessSokoBotIntentOutcome: vi.fn().mockResolvedValue(undefined),
+  assessSokoBotIntentOutcome: vi.fn(),
 }));
 vi.mock("@/lib/soko-bot/action-response", () => ({
   buildActionResponse: vi.fn(async (_scope, _tx, _turnId, answerText) => ({
@@ -229,12 +227,20 @@ vi.mock("@/lib/soko-bot/action-response", () => ({
 }));
 
 vi.mock("@/services/turn-action-result-previews.service", () => ({
-  prepareTurnActionResultPreviews: vi.fn().mockResolvedValue(undefined),
+  prepareTurnActionResultPreviews: vi.fn(),
+}));
+
+const eventFindManyMock = vi.hoisted(() => vi.fn());
+const eventFindFirstMock = vi.hoisted(() => vi.fn());
+
+const evaluateCustomScheduleTurnNoveltyMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/soko-bot/schedule-novelty", () => ({
+  evaluateCustomScheduleTurnNovelty: evaluateCustomScheduleTurnNoveltyMock,
 }));
 
 vi.mock("./soko-bot-delivery.service", () => ({
-  enqueueSokoBotDelivery: vi.fn().mockResolvedValue(undefined),
-  deliverSokoBotTurnOutbox: vi.fn().mockResolvedValue(undefined),
+  enqueueSokoBotDelivery: vi.fn(),
+  deliverSokoBotTurnOutbox: vi.fn(),
 }));
 
 const { postOwnerNoticeMock, openOwnerRoomMock, chatRoomFindFirstMock } =
@@ -244,23 +250,23 @@ const { postOwnerNoticeMock, openOwnerRoomMock, chatRoomFindFirstMock } =
     chatRoomFindFirstMock: vi.fn(),
   }));
 vi.mock("@/services/soko-bot-chat.service", () => ({
-  publishSokoBotChatProgress: vi.fn().mockResolvedValue(undefined),
+  publishSokoBotChatProgress: async () => undefined,
   postSokoBotOwnerNotice: postOwnerNoticeMock,
   findOrOpenOwnerDirectRoom: openOwnerRoomMock,
 }));
 
 vi.mock("@/config/env", () => ({ getEnv: getEnvMock }));
-const capturePreferenceMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const capturePreferenceMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/soko-bot/preference-capture", () => ({
   capturePreference: capturePreferenceMock,
   MIN_PREFERENCE_CONFIDENCE: 0.85,
 }));
-const afterCmoTurnMock = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const afterCmoTurnMock = vi.hoisted(() => vi.fn());
 vi.mock("@/services/cmo-strategy.service", () => ({
   afterCmoTurn: afterCmoTurnMock,
 }));
 vi.mock("@/lib/soko-bot/route-outcome", () => ({
-  logSokoBotRouteOutcome: vi.fn().mockResolvedValue(undefined),
+  logSokoBotRouteOutcome: async () => undefined,
 }));
 vi.mock("@/services/soko-bot-availability.service", () => ({
   getSokoBotAvailability: availabilityMock,
@@ -279,15 +285,15 @@ vi.mock("@/lib/db/prisma", () => ({
     // The only raw read here is the fleet move's selection; it returns the
     // bots the tests set up with botFindManyMock.
     $queryRaw: fleetSelectionMock,
-    sokoBotModelCall: { create: vi.fn().mockResolvedValue({}) },
+    sokoBotModelCall: { create: async () => ({}) },
     sokoBotIntent: { findMany: intentFindManyMock },
     chatRoomMention: {
-      findUnique: vi.fn().mockResolvedValue({ message: { roomId: "room-1" } }),
+      findUnique: async () => ({ message: { roomId: "room-1" } }),
     },
     chatRoom: {
       findFirst: chatRoomFindFirstMock,
       findMany: chatRoomFindManyMock,
-      findUnique: vi.fn().mockResolvedValue({
+      findUnique: async () => ({
         userMembers: [],
         coworkerMembers: [],
         sokoBotMembers: [],
@@ -309,12 +315,17 @@ vi.mock("@/lib/db/prisma", () => ({
       update: botUpdateMock,
     },
     sokoBotPendingDecision: {
-      count: vi.fn().mockResolvedValue(4),
+      count: async () => 4,
     },
     // No account question is open on these turns.
-    sokoBotAccountQuestion: { findFirst: vi.fn().mockResolvedValue(null) },
+    sokoBotAccountQuestion: { findFirst: async () => null },
     sokoBotRuntimeEvent: {
       create: runtimeEventCreateMock,
+    },
+    sokoBotEvent: {
+      findFirst: eventFindFirstMock,
+      findMany: eventFindManyMock,
+      createMany: async () => ({ count: 1 }),
     },
     sokoBotTurn: {
       count: turnCountMock,
@@ -338,8 +349,8 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: scheduleFindFirstMock,
       update: scheduleUpdateMock,
       // A new bot's built-in rhythms (`ensureSystemSchedules`): none exist yet.
-      findMany: vi.fn().mockResolvedValue([]),
-      create: vi.fn().mockResolvedValue({}),
+      findMany: async () => [],
+      create: async () => ({}),
     },
     sokoBotScheduleRunChange: { findMany: async () => [] },
     sokoBotScheduleRun: {
@@ -375,19 +386,17 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   notifySokoBotOutOfCredits: notifyOutOfCreditsMock,
   recordSokoBotTurnUsage: recordUsageMock,
   requireSokoBotTurnFunding: requireFundingMock,
-  sokoBotIdsOutOfCredits: vi.fn().mockResolvedValue(new Set(["bot_2"])),
+  sokoBotIdsOutOfCredits: async () => new Set(["bot_2"]),
 }));
 
-const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+const notifyLowBalanceAfterChargeMock = vi.fn();
 
 vi.mock("@/helpers/billing-notifications", () => ({
   notifyLowBalanceAfterCharge: (...args: unknown[]) =>
     notifyLowBalanceAfterChargeMock(...args),
 }));
 
-const notifyCusoLowCreditsAfterChargeMock = vi
-  .fn()
-  .mockResolvedValue(undefined);
+const notifyCusoLowCreditsAfterChargeMock = vi.fn();
 
 vi.mock("@/helpers/cuso-low-credit-notification", () => ({
   notifyCusoLowCreditsAfterCharge: (...args: unknown[]) =>
@@ -509,6 +518,11 @@ function transactionClient() {
     sokoBotRuntimeEvent: {
       create: runtimeEventCreateMock,
     },
+    sokoBotEvent: {
+      findFirst: eventFindFirstMock,
+      findMany: eventFindManyMock,
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     sokoBotTurn: {
       count: turnCountMock,
       create: turnCreateMock,
@@ -562,32 +576,57 @@ function builtContext(memoryVersion = 1): BuiltContextPacket {
 
 // Jev answers every classification; tests that need another route script it.
 beforeEach(() => {
+  assignCodeMock.mockResolvedValue(null);
+  intentFindManyMock.mockResolvedValue([]);
+  notifyOutOfCreditsMock.mockResolvedValue(undefined);
+  turnUpdateMock.mockResolvedValue({});
+  runtimeEventCreateMock.mockResolvedValue({});
+  workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+  chatRoomFindManyMock.mockResolvedValue([]);
+  eventFindManyMock.mockResolvedValue([]);
+  eventFindFirstMock.mockResolvedValue(null);
+  evaluateCustomScheduleTurnNoveltyMock.mockResolvedValue({
+    shouldPost: true,
+    reason: "test_default",
+  });
+  capturePreferenceMock.mockResolvedValue(null);
+  afterCmoTurnMock.mockResolvedValue(null);
+  notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
+  notifyCusoLowCreditsAfterChargeMock.mockResolvedValue(undefined);
+  vi.mocked(assessSokoBotIntentOutcome).mockResolvedValue(null);
+  vi.mocked(prepareTurnActionResultPreviews).mockResolvedValue(undefined);
+  vi.mocked(enqueueSokoBotDelivery).mockResolvedValue(undefined);
+  vi.mocked(deliverSokoBotTurnOutbox).mockResolvedValue(undefined);
   jevEvaluate.mockResolvedValue(jevRoute("DIRECT_RESPONSE"));
   newsletterDraftAvailableMock.mockResolvedValue(false);
   competitorChecksOnForMock.mockResolvedValue(false);
+  chatRoomFindFirstMock.mockResolvedValue({ id: "room-1" });
+  availabilityMock.mockResolvedValue({
+    disabled: false,
+    disabledAt: null,
+    disabledReason: null,
+  });
+  adminActionCreateMock.mockResolvedValue({});
+  adminActionFindFirstMock.mockResolvedValue(null);
+  adminActionFindManyMock.mockResolvedValue([]);
+  botFindFirstMock.mockImplementation(async () => adminBot());
+  transactionQueryRawMock.mockResolvedValue([{ id: BOT_ID }]);
+  workspaceFindFirstMock.mockResolvedValue({ id: "workspace_1" });
+  transactionMock.mockImplementation(
+    async (callback: (tx: ReturnType<typeof transactionClient>) => unknown) =>
+      callback(transactionClient()),
+  );
   fleetSelectionMock.mockImplementation(async () => botFindManyMock());
 });
 
 describe("SokoBotControlPlane lifecycle", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    chatRoomFindFirstMock.mockReset().mockResolvedValue({ id: "room-1" });
-    availabilityMock.mockResolvedValue({
-      disabled: false,
-      disabledAt: null,
-      disabledReason: null,
-    });
     getEnvMock.mockReturnValue({
       SOKO_BOT_PROACTIVE_PAUSED: false,
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: [],
     });
-    adminActionCreateMock.mockResolvedValue({});
-    runtimeEventCreateMock.mockReset().mockResolvedValue({});
-    adminActionFindFirstMock.mockResolvedValue(null);
-    adminActionFindManyMock.mockResolvedValue([]);
     tokenSignMock.mockResolvedValue("signed-request-token");
     turnGrantSignMock.mockResolvedValue("signed-turn-grant");
-    transactionQueryRawMock.mockResolvedValue([{ id: BOT_ID }]);
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     botUpdateManyMock.mockResolvedValue({ count: 1 });
     agentFindManyMock.mockResolvedValue([]);
@@ -597,7 +636,6 @@ describe("SokoBotControlPlane lifecycle", () => {
     jobFindManyMock.mockResolvedValue([]);
     projectFindManyMock.mockResolvedValue([]);
     taskFindManyMock.mockResolvedValue([]);
-    workspaceFindFirstMock.mockResolvedValue({ id: "workspace_1" });
     memoryFindUniqueMock.mockResolvedValue({ id: "memory_v1", version: 1 });
     scheduleCountMock.mockResolvedValue(0);
     scheduleRunFindFirstMock.mockResolvedValue(null);
@@ -1236,6 +1274,143 @@ describe("SokoBotControlPlane lifecycle", () => {
       vi.mocked(prepareTurnActionResultPreviews).mock.invocationCallOrder[0],
     ).toBeLessThan(
       vi.mocked(enqueueSokoBotDelivery).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("forwards NO_NEW_INFO suppressReason to enqueueSokoBotDelivery while preserving finalAnswer on the turn", async () => {
+    const draft = "Keine neuen Marketingänderungen seit dem letzten Check.";
+    turnFindUniqueMock.mockResolvedValueOnce({
+      sokoBotId: BOT_ID,
+      requestedByUserId: "user_1",
+      eveSessionId: "session_1",
+      startedAt: new Date(),
+      costUsdMicros: 0n,
+      status: "RUNNING",
+      finalAnswer: draft,
+      capabilityNames: ["list_tasks"],
+      leaseToken: "lease_1",
+      cancellationRequestedAt: null,
+      scheduleRun: null,
+    });
+
+    await new SokoBotControlPlane()["settleTurn"]({
+      turnId: "turn_1",
+      status: "COMPLETED",
+      leaseToken: "lease_1",
+      suppressReason: "NO_NEW_INFO",
+    });
+
+    expect(turnUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "COMPLETED",
+          finalAnswer: draft,
+        }),
+      }),
+    );
+    expect(enqueueSokoBotDelivery).toHaveBeenCalledWith(
+      expect.anything(),
+      "turn_1",
+      { suppressReason: "NO_NEW_INFO" },
+    );
+  });
+
+  it("evaluates custom schedule novelty outside the settlement transaction during reconcileTurn and suppresses NO_NEW_INFO", async () => {
+    const draft =
+      "Keine neuen Marketingänderungen. Offene Frage: Budget erhöhen?";
+    const callOrder: string[] = [];
+    let activeTransactions = 0;
+    let insideTxDuringNovelty: boolean | null = null;
+    evaluateCustomScheduleTurnNoveltyMock.mockImplementationOnce(async () => {
+      callOrder.push("novelty");
+      insideTxDuringNovelty = activeTransactions > 0;
+      return { shouldPost: false, reason: "repeats prior update" };
+    });
+    const baseTx = transactionMock.getMockImplementation();
+    transactionMock.mockImplementation(async (fn) => {
+      activeTransactions += 1;
+      callOrder.push("tx");
+      try {
+        return baseTx ? await baseTx(fn) : undefined;
+      } finally {
+        activeTransactions -= 1;
+      }
+    });
+    eventFindManyMock.mockResolvedValueOnce([
+      {
+        type: "turn.completed",
+        providerAt: new Date("2026-12-02T10:00:05.000Z"),
+        payload: null,
+      },
+      {
+        type: "session.waiting",
+        providerAt: new Date("2026-12-02T10:00:06.000Z"),
+        payload: null,
+      },
+    ]);
+
+    const plane = new SokoBotControlPlane(runtimeWithReset(vi.fn()));
+    turnFindUniqueMock
+      // 1. drainTurn initial load
+      .mockResolvedValueOnce({
+        id: "turn_sched_1",
+        sokoBotId: BOT_ID,
+        requestedByUserId: "user_1",
+        workspaceId: "ws_1",
+        source: "SCHEDULE",
+        parentTurnId: null,
+        clientTurnId: "schedule:sch_1:2026-12-02T10:00:00.000Z",
+        versionId: "v36",
+        eveSessionId: "session_1",
+        eveTurnId: "eve_1",
+        eveStreamIndex: 2,
+        status: "RUNNING",
+        finalAnswer: draft,
+        responseContract: null,
+        leaseToken: "lease_1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        reconcilerHeartbeatAt: new Date(),
+        createdAt: new Date(),
+        errorKind: null,
+        errorDetail: null,
+      })
+      // 2. persistedSettlement tx read
+      .mockResolvedValueOnce({
+        leaseToken: "lease_1",
+        errorKind: null,
+        errorDetail: null,
+      })
+      // 3. settleTurn tx read
+      .mockResolvedValueOnce({
+        sokoBotId: BOT_ID,
+        requestedByUserId: "user_1",
+        eveSessionId: "session_1",
+        startedAt: new Date(),
+        costUsdMicros: 0n,
+        status: "RUNNING",
+        finalAnswer: draft,
+        capabilityNames: ["list_tasks"],
+        leaseToken: "lease_1",
+        cancellationRequestedAt: null,
+        scheduleRun: null,
+      });
+
+    await plane.reconcileTurn("turn_sched_1", undefined, "lease_1");
+
+    expect(insideTxDuringNovelty).toBe(false);
+    expect(callOrder).toEqual(["tx", "novelty", "tx"]);
+    expect(evaluateCustomScheduleTurnNoveltyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        turnId: "turn_sched_1",
+        source: "SCHEDULE",
+        parentTurnId: null,
+        finalAnswer: draft,
+      }),
+    );
+    expect(enqueueSokoBotDelivery).toHaveBeenCalledWith(
+      expect.anything(),
+      "turn_sched_1",
+      { suppressReason: "NO_NEW_INFO" },
     );
   });
 
@@ -7524,9 +7699,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(notifyLowBalanceAfterChargeMock).not.toHaveBeenCalled();
   });
 
-  it("checks the owner's wallet for a low balance after a charged turn settled", async () => {
-    turnFindUniqueMock.mockResolvedValue({
+  function stubTurnForExpiry() {
+    const turn = {
+      id: "turn_1",
       sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
       requestedByUserId: "user_1",
       eveSessionId: "session_1",
       startedAt: new Date(Date.now() - 5_000),
@@ -7534,7 +7711,13 @@ describe("SokoBotControlPlane lifecycle", () => {
       status: "RUNNING",
       leaseToken: "lease_1",
       scheduleRun: null,
-    });
+    };
+    turnFindFirstMock.mockResolvedValue(turn);
+    turnFindUniqueMock.mockResolvedValue(turn);
+  }
+
+  it("checks the owner's wallet for a low balance after a charged turn settled", async () => {
+    stubTurnForExpiry();
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     botUpdateManyMock.mockResolvedValue({ count: 1 });
     recordUsageMock.mockResolvedValue({
@@ -7577,16 +7760,7 @@ describe("SokoBotControlPlane lifecycle", () => {
   });
 
   it("checks the wallet for a charge that committed even when settlement lost its lease", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      sokoBotId: BOT_ID,
-      requestedByUserId: "user_1",
-      eveSessionId: "session_1",
-      startedAt: new Date(Date.now() - 5_000),
-      costUsdMicros: 0n,
-      status: "RUNNING",
-      leaseToken: "lease_1",
-      scheduleRun: null,
-    });
+    stubTurnForExpiry();
     turnUpdateManyMock.mockResolvedValue({ count: 0 });
     recordUsageMock.mockResolvedValue({
       chargedCents: 5n,
@@ -7609,16 +7783,7 @@ describe("SokoBotControlPlane lifecycle", () => {
   });
 
   it("checks the Organization wallet a turn in an Organization workspace drew on", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      sokoBotId: BOT_ID,
-      requestedByUserId: "user_1",
-      eveSessionId: "session_1",
-      startedAt: new Date(Date.now() - 5_000),
-      costUsdMicros: 0n,
-      status: "RUNNING",
-      leaseToken: "lease_1",
-      scheduleRun: null,
-    });
+    stubTurnForExpiry();
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     botUpdateManyMock.mockResolvedValue({ count: 1 });
     recordUsageMock.mockResolvedValue({
@@ -7649,16 +7814,7 @@ describe("SokoBotControlPlane lifecycle", () => {
   ])(
     "sends no pool notice for a Cuso's charge paid from his Project credits, with %s",
     async () => {
-      turnFindUniqueMock.mockResolvedValue({
-        sokoBotId: BOT_ID,
-        requestedByUserId: "user_1",
-        eveSessionId: "session_1",
-        startedAt: new Date(Date.now() - 5_000),
-        costUsdMicros: 0n,
-        status: "RUNNING",
-        leaseToken: "lease_1",
-        scheduleRun: null,
-      });
+      stubTurnForExpiry();
       turnUpdateManyMock.mockResolvedValue({ count: 1 });
       botUpdateManyMock.mockResolvedValue({ count: 1 });
       recordUsageMock.mockResolvedValue({
@@ -7683,16 +7839,7 @@ describe("SokoBotControlPlane lifecycle", () => {
   );
 
   it("sends a Cuso in free hiring no low-credit notice, because nothing was charged", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      sokoBotId: BOT_ID,
-      requestedByUserId: "user_1",
-      eveSessionId: "session_1",
-      startedAt: new Date(Date.now() - 5_000),
-      costUsdMicros: 0n,
-      status: "RUNNING",
-      leaseToken: "lease_1",
-      scheduleRun: null,
-    });
+    stubTurnForExpiry();
     turnUpdateManyMock.mockResolvedValue({ count: 1 });
     botUpdateManyMock.mockResolvedValue({ count: 1 });
     recordUsageMock.mockResolvedValue({
@@ -7837,23 +7984,12 @@ describe("updateVersion", () => {
 
 describe("SET_VERSION and fleet migration", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    chatRoomFindFirstMock.mockReset().mockResolvedValue({ id: "room-1" });
-    availabilityMock.mockResolvedValue({
-      disabled: false,
-      disabledAt: null,
-      disabledReason: null,
-    });
     getEnvMock.mockReturnValue({
       SOKO_BOT_PROACTIVE_PAUSED: false,
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: [],
       SOKO_BOT_ENABLED: true,
     });
-    adminActionCreateMock.mockResolvedValue({});
-    runtimeEventCreateMock.mockReset().mockResolvedValue({});
-    adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindUniqueMock.mockResolvedValue(null);
-    transactionQueryRawMock.mockResolvedValue([{ id: BOT_ID }]);
     transactionMock.mockImplementation(
       async (callback: (tx: ReturnType<typeof transactionClient>) => unknown) =>
         callback(transactionClient()),

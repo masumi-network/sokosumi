@@ -1,3 +1,11 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 /**
  * The hire on the request's Network (ticket 25), through the real routes
  * `POST /v1/agents/{id}/jobs` and `POST /v1/tasks/{id}/jobs`, on a private
@@ -22,7 +30,7 @@
  */
 import "@hono/zod-openapi";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as Sentry from "@sentry/node";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -148,7 +156,7 @@ vi.mock("@/helpers/billing-notifications", async (load) => ({
 }));
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_JOB_HIRE_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 const basePath = new URL("./job-hire-network.base.json", import.meta.url);
 /** Each layout's Mainnet base: split compares with today's, statements aside. */
 const SETUP_TIMEOUT = 120_000;
@@ -721,7 +729,10 @@ interface Observed {
 /** One request, observed: its answer, calls, statements and rows. */
 async function observe(
   request: () => Promise<Response> | Response,
-  { fixedClock = true }: { fixedClock?: boolean } = {},
+  {
+    fixedClock = true,
+    network = "mainnet",
+  }: { fixedClock?: boolean; network?: "mainnet" | "preprod" } = {},
 ): Promise<Observed> {
   outside.calls = [];
   node.requests.length = 0;
@@ -736,6 +747,7 @@ async function observe(
       // The body as sent: its text, not a parse of it.
       return { status: response.status, body: await response.text() };
     });
+    await inspectParityStatements(log, network);
     const sentry = vi
       .mocked(Sentry.captureException)
       .mock.calls.map(([error]) => {
@@ -777,34 +789,60 @@ function expectAsOnMain(
 ) {
   if (recording) {
     if (onSplitLayout) throw new Error("Record on today's layout only");
-    writeFileSync(
-      basePath,
-      `${JSON.stringify({ ...recorded(), [name]: observed }, null, 2)}\n`,
+    // Reuse the comparison's allowed catalog order and dependency projection when recording.
+    const prior = recorded()[name];
+    const [canonical] = inBaseOrder(
+      observed.statements as Phase[],
+      (prior?.statements ?? observed.statements) as Phase[],
     );
+    const stable = canonical.map((phase) =>
+      "autocommit" in phase
+        ? {
+            autocommit: phase.autocommit.map((one) => ({
+              ...one,
+              after: "after" in one ? one.after : [],
+            })),
+          }
+        : phase,
+    );
+    writeRecordedBaseline(basePath, {
+      ...recorded(),
+      [name]: { ...observed, statements: stable },
+    });
     return;
   }
   const base = recorded()[name];
-  if (!base) throw new Error(`The base file has no case "${name}"`);
+  if (!base) {
+    expectRecordedParity(observed, base, { caseName: name });
+    return;
+  }
   if (!onSplitLayout) {
     const [here, there] = inBaseOrder(
       observed.statements as Phase[],
       base.statements as Phase[],
     );
-    expect({ ...observed, statements: here }).toEqual({
-      ...base,
-      statements: there,
-    });
+    expectRecordedParity(
+      { ...observed, statements: here },
+      { ...base, statements: there },
+      {
+        caseName: name,
+        business: (value) =>
+          withoutRecordedFields(value, sqlFieldsFor("job-hire-network")),
+      },
+    );
     return;
   }
   const { statements: _here, rows: hereRows, ...here } = observed;
   const { statements: _there, rows: thereRows, ...there } = base;
   if (split) {
-    expect(here.sentry).toEqual(split.sentry);
+    expectRecordedParity(here.sentry, split.sentry, { caseName: name });
     here.sentry = there.sentry;
   }
-  expect(renamed(here)).toEqual(renamed(there));
+  expectRecordedParity(renamed(here), renamed(there), { caseName: name });
   const { preprod, ...mainnetRows } = hereRows as Record<string, unknown>;
-  expect(renamed(mainnetRows)).toEqual(renamed(thereRows));
+  expectRecordedParity(renamed(mainnetRows), renamed(thereRows), {
+    caseName: name,
+  });
   // A Mainnet hire leaves Preprod's tables as the fixture made them.
   expect(preprod).toEqual(preprodAtStart);
 }
@@ -1443,7 +1481,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires the Preprod Agent of an equal id, at its endpoint and price, for a member without credits",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() => hire(ids.paid, preprodMember));
+        const observed = await observe(() => hire(ids.paid, preprodMember), {
+          network: "preprod",
+        });
         const after = await bothNetworks();
         expectOwnPurchase(observed, "preprod", {
           lovelace: PRICE.preprod,
@@ -1530,8 +1570,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires a free Preprod Agent with no debit",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() =>
-          hire(ids.free, onPreprod(ids.owner)),
+        const observed = await observe(
+          () => hire(ids.free, onPreprod(ids.owner)),
+          { network: "preprod" },
         );
         const after = await bothNetworks();
         expectOwnPurchase(observed, "preprod");
@@ -1559,8 +1600,9 @@ describe.runIf(enabled && onSplitLayout)(
         await setPreprodOpen(false);
         try {
           const before = await bothNetworks();
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           expect(observed.status).toBe(503);
           expect(JSON.parse(observed.body as string)).toEqual(
@@ -1593,8 +1635,9 @@ describe.runIf(enabled && onSplitLayout)(
           const before = await bothNetworks();
           outside.seller.during = during;
           try {
-            const observed = await observe(() =>
-              hire(ids.paid, onPreprod(ids.owner)),
+            const observed = await observe(
+              () => hire(ids.paid, onPreprod(ids.owner)),
+              { network: "preprod" },
             );
             expect(observed.status).toBe(status);
             expect(JSON.parse(observed.body as string)).toEqual(
@@ -1656,8 +1699,9 @@ describe.runIf(enabled && onSplitLayout)(
         };
         outside.seller.during = open;
         try {
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           expect(observed.status).toBe(503);
           expect(JSON.parse(observed.body as string)).toEqual(
@@ -1705,8 +1749,9 @@ describe.runIf(enabled && onSplitLayout)(
           },
         };
         try {
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           await endpoint(PREPROD_AGENT);
           expect(observed.status).toBe(409);
@@ -1731,8 +1776,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires on Preprod under a generation raised before the hire",
       async () => {
         await raiseGeneration();
-        const observed = await observe(() =>
-          hire(ids.paid, onPreprod(ids.owner)),
+        const observed = await observe(
+          () => hire(ids.paid, onPreprod(ids.owner)),
+          { network: "preprod" },
         );
         expectOwnPurchase(observed, "preprod", {
           lovelace: PRICE.preprod,
@@ -1768,8 +1814,9 @@ describe.runIf(enabled && onSplitLayout)(
       "refuses a Preprod hire without access before the seller and any Network row",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() =>
-          hire(ids.paid, onPreprod(ids.unopted)),
+        const observed = await observe(
+          () => hire(ids.paid, onPreprod(ids.unopted)),
+          { network: "preprod" },
         );
         expect(observed.status).toBe(403);
         expect(JSON.parse(observed.body as string)).toEqual(
@@ -1806,13 +1853,15 @@ describe.runIf(enabled && onSplitLayout)(
           const schema = network === "mainnet" ? mainnetSchema : preprodSchema;
           const before = await bothNetworks();
           const observed = await refusing(`"${schema}"."${table}"`, check, () =>
-            observe(() =>
-              hire(
-                ids.paid,
-                network === "preprod"
-                  ? onPreprod(ids.owner)
-                  : bearer(ids.owner),
-              ),
+            observe(
+              () =>
+                hire(
+                  ids.paid,
+                  network === "preprod"
+                    ? onPreprod(ids.owner)
+                    : bearer(ids.owner),
+                ),
+              { network },
             ),
           );
           expect(observed.status).toBe(500);
@@ -1825,6 +1874,170 @@ describe.runIf(enabled && onSplitLayout)(
           ).toEqual(["startPaidAgentJob"]);
           expect(observed.node).toEqual([]);
           expect(await bothNetworks()).toEqual(before);
+        },
+        CASE_TIMEOUT,
+      );
+    }
+
+    const setMemberSeat = (membershipId: string, assigned: boolean) =>
+      direct(async (client) => {
+        await client.query(
+          `UPDATE "${sharedSchema}"."member" SET "seatAssignedAt" = $1 WHERE id = $2`,
+          [assigned ? clock : null, membershipId],
+        );
+      });
+
+    for (const kind of ["paid", "free"] as const) {
+      it(
+        `refuses a ${kind} Preprod hire for a paid Organization's member without a Seat before the seller, and succeeds once seated`,
+        async () => {
+          await setMemberSeat("hire-seatless-membership", false);
+          try {
+            const mainnetControl = await observe(() =>
+              hire(ids[kind], {
+                ...bearer(ids.seatless),
+                ...organization,
+              }),
+            );
+            const before = await bothNetworks();
+            const observed = await observe(
+              () =>
+                hire(ids[kind], {
+                  ...onPreprod(ids.seatless),
+                  ...organization,
+                }),
+              { network: "preprod" },
+            );
+            expect(observed.status).toBe(403);
+            expect(JSON.parse(observed.body as string)).toEqual(
+              expect.objectContaining({
+                error: "Forbidden",
+                kind: "organization_seat_required",
+                message:
+                  "An assigned seat is required to use this organization",
+              }),
+            );
+            expect({
+              status: observed.status,
+              body: JSON.parse(observed.body as string),
+            }).toEqual({
+              status: mainnetControl.status,
+              body: JSON.parse(mainnetControl.body as string),
+            });
+            expect({
+              outside: observed.outside,
+              node: observed.node,
+              sentry: observed.sentry,
+              catalog: catalogReadOn(observed),
+            }).toEqual({ outside: [], node: [], sentry: [], catalog: [] });
+            expect(await bothNetworks()).toEqual(before);
+
+            // Seated with zero wallet: Preprod access and open controls are
+            // active, and the missing Seat was the sole reason for the refusal.
+            await setMemberSeat("hire-seatless-membership", true);
+            const seatedBefore = await bothNetworks();
+            const seatedObserved = await observe(
+              () =>
+                hire(ids[kind], {
+                  ...onPreprod(ids.seatless),
+                  ...organization,
+                }),
+              { network: "preprod" },
+            );
+            const seatedAfter = await bothNetworks();
+            if (kind === "paid") {
+              expectOwnPurchase(seatedObserved, "preprod", {
+                lovelace: PRICE.preprod,
+                charged: false,
+              });
+              expect(seatedObserved.outside).toEqual([
+                {
+                  call: "startPaidAgentJob",
+                  with: expect.objectContaining({ apiBaseUrl: PREPROD_AGENT }),
+                },
+              ]);
+              expect(seatedAfter.mainnet).toEqual(seatedBefore.mainnet);
+              expect(seatedAfter.preprod.buckets).toEqual([]);
+              expect(seatedAfter.preprod.consumptions).toEqual([]);
+            } else {
+              expectOwnPurchase(seatedObserved, "preprod");
+              expect(seatedObserved.outside).toEqual([
+                {
+                  call: "startFreeAgentJob",
+                  with: {
+                    apiBaseUrl: PREPROD_AGENT,
+                    inputData: { prompt: "hello" },
+                  },
+                },
+              ]);
+              expect(seatedAfter.mainnet).toEqual(seatedBefore.mainnet);
+              expect(seatedAfter.preprod.transactions).toEqual(
+                seatedBefore.preprod.transactions,
+              );
+            }
+          } finally {
+            await setMemberSeat("hire-seatless-membership", false);
+          }
+        },
+        CASE_TIMEOUT,
+      );
+
+      it(
+        `refuses a ${kind} Preprod hire whose Seat is revoked during the seller's call, at commit`,
+        async () => {
+          await setMemberSeat("hire-seated-membership", true);
+          const before = await bothNetworks();
+          let enteredBarrier = false;
+          outside.seller.during = async () => {
+            enteredBarrier = true;
+            await setMemberSeat("hire-seated-membership", false);
+          };
+          try {
+            const observed = await observe(
+              () =>
+                hire(ids[kind], {
+                  ...onPreprod(ids.seated),
+                  ...organization,
+                }),
+              { network: "preprod" },
+            );
+            expect(enteredBarrier, "seller barrier was entered").toBe(true);
+            const mainnetBase = recorded()[
+              "Seat revoked during the seller's call"
+            ] as Observed;
+            const mainnetBody = JSON.parse(
+              mainnetBase.body as string,
+            ) as Record<string, unknown>;
+            const observedBody = JSON.parse(observed.body as string) as Record<
+              string,
+              unknown
+            >;
+            expect(observed.status).toBe(mainnetBase.status);
+            expect({
+              error: observedBody.error,
+              kind: observedBody.kind,
+              message: observedBody.message,
+            }).toEqual({
+              error: mainnetBody.error,
+              kind: mainnetBody.kind,
+              message: mainnetBody.message,
+            });
+            // The external seller start happened before revocation; no local
+            // Job, debit, consumption, notice, or payment purchase committed.
+            expect(observed.outside).toEqual([
+              {
+                call:
+                  kind === "paid" ? "startPaidAgentJob" : "startFreeAgentJob",
+                with: expect.objectContaining({ apiBaseUrl: PREPROD_AGENT }),
+              },
+            ]);
+            expect(observed.node).toEqual([]);
+            expect(observed.sentry).toEqual([]);
+            expect(await bothNetworks()).toEqual(before);
+          } finally {
+            outside.seller.during = undefined;
+            await setMemberSeat("hire-seated-membership", false);
+          }
         },
         CASE_TIMEOUT,
       );
@@ -1959,10 +2172,14 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
         const seen = await idsOfHires(fixed);
         if (recording) {
           if (onSplitLayout) throw new Error("Record on today's layout only");
-          writeFileSync(
-            basePath,
-            `${JSON.stringify({ ...recorded(), [`ids, ${fixed ? "fixed" : "running"} clock`]: seen }, null, 2)}\n`,
-          );
+          writeRecordedBaseline(basePath, {
+            ...recorded(),
+            [`ids, ${fixed ? "fixed" : "running"} clock`]: {
+              ...seen,
+              allInOneMillisecond: fixed,
+              idTimeAfterCreation: 0,
+            },
+          });
           return;
         }
         const base = recorded()[`ids, ${fixed ? "fixed" : "running"} clock`];
@@ -1980,7 +2197,9 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
           idTimeAfterCreation: _onMain,
           ...there
         } = base as unknown as typeof seen;
-        expect(here).toEqual(there);
+        expectRecordedParity(here, there, {
+          caseName: `ids, ${fixed ? "fixed" : "running"} clock`,
+        });
         if (fixed) expect(seen.allInOneMillisecond).toBe(true);
         if (onSplitLayout) expect(idTimeAfterCreation).toBe(0);
       },

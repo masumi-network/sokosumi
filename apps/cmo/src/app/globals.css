@@ -1527,6 +1527,26 @@ a.cuso-says:focus-visible {
   background: var(--warn);
 }
 
+/* Keep muted copy, notes, legal links, and ghost buttons readable on the strip. */
+.banner
+  :is(
+    .muted,
+    .note,
+    .legal-notice,
+    .legal-notice a,
+    .note a,
+    .muted a,
+    .button-ghost,
+    .button-ghost:hover
+  ) {
+  color: var(--strip-foreground);
+}
+
+.banner :is(.button, a):focus-visible {
+  outline: 2px solid var(--strip-foreground);
+  outline-offset: 2px;
+}
+
 /* ── Chat: rows like Sokosumi's chat rooms, no bubbles ── */
 /* The chat scrolls right down to the composer: no empty band above it. */
 .scroll.chat {
@@ -2429,6 +2449,24 @@ video.draft-media {
   gap: 28px;
   width: 100%;
   max-width: 1040px;
+}
+
+/* A page whose chunk is still on its way holds the page's place, so nothing moves when it lands. */
+.page-loading {
+  min-height: 60vh;
+}
+
+/* Code that did not load: the note and Try again, where it would have been. */
+.chunk-failed {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  /* Outside the app (hiring, or the app itself failed) there is no --page-x. */
+  padding: 40px var(--page-x, 48px);
+}
+
+.page .chunk-failed {
+  padding: 0;
 }
 
 .page-lead {
@@ -4648,6 +4686,16 @@ button.cal-card:hover {
   border: 0;
 }
 
+.today-live {
+  display: grid;
+  gap: 14px;
+}
+
+.today-live > .month {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 .today-week {
   flex: 1 0 auto;
   grid-template-rows: auto minmax(200px, 1fr);
@@ -4675,6 +4723,18 @@ button.cal-card:hover {
   .today-month {
     gap: 8px;
     padding: 14px 20px;
+  }
+
+  .today-live {
+    gap: 10px;
+  }
+
+  .today-live > .month {
+    padding-top: 10px;
+  }
+
+  .today-live .live-gen-body {
+    gap: 8px;
   }
 
   .today-month .month {
@@ -4943,7 +5003,16 @@ button.week-date {
   color: var(--muted);
 }
 
+.week-generating {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
 .week-today .week-none {
+  color: var(--primary-foreground);
+}
+
+.week-today .week-generating {
   color: var(--primary-foreground);
 }
 
@@ -5237,6 +5306,10 @@ button.week-more {
 
   .week-day[data-shown] .week-none {
     color: var(--muted);
+  }
+
+  .week-day[data-shown] .week-generating {
+    color: var(--foreground);
   }
 
   button.week-post {
@@ -5881,11 +5954,17 @@ body:has(.app) > .cookie-panel {
   max-width: calc(100vw - 32px);
 }
 
+.live-gen-body {
+  display: grid;
+  gap: 10px;
+}
+
 .live-gen-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
 }
 
 .live-gen-title {
@@ -5894,6 +5973,11 @@ body:has(.app) > .cookie-panel {
   gap: 8px;
   min-width: 0;
   font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.live-gen-body .live-gen-title {
+  font-size: 1rem;
   line-height: 1.25rem;
 }
 
@@ -5915,6 +5999,18 @@ body:has(.app) > .cookie-panel {
 .live-gen-count,
 .live-gen-detail {
   margin: 0;
+}
+
+.live-gen-body .live-gen-count {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  white-space: nowrap;
 }
 
 .live-gen-stages {
@@ -5988,7 +6084,8 @@ body:has(.app) > .cookie-panel {
 }
 
 .live-gen .uprogress,
-.live-gen-inline .uprogress {
+.live-gen-inline .uprogress,
+.live-gen-body .uprogress {
   width: 100%;
   margin-top: 0;
 }
@@ -6008,6 +6105,7 @@ body:has(.app) > .cookie-panel {
     animation: live-gen-run 1.6s ease-in-out infinite;
   }
 
+  .live-gen-dot,
   .live-gen-step-dot {
     animation: live-gen-pulse 1.2s ease-in-out infinite alternate;
   }

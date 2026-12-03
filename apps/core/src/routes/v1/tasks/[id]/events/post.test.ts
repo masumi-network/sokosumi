@@ -30,6 +30,8 @@ import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountPostTaskEvents from "./post";
 
+const requireAssignedOrganizationSeatMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -58,6 +60,7 @@ const {
   requireTaskCommentAccessMock,
   requireTaskCollaborationMock,
   requireTaskStatusWriteAccessMock,
+  requireTaskWorkerContextMock,
   waitUntilCapturedPromises,
 } = vi.hoisted(() => ({
   calculateCentsFromMasumiAmountStringsMock: vi.fn(),
@@ -66,28 +69,20 @@ const {
   processTaskPaymentClaimMock: vi.fn(),
   createTaskPaymentClaimMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
-  enqueueTaskOutputsFromMarkdownMock: vi.fn().mockResolvedValue(undefined),
+  enqueueTaskOutputsFromMarkdownMock: vi.fn(),
   cardanoV2ReadySourcesMock: vi.fn(),
   requireRatesMock: vi.fn(),
   sokoBotFindFirstMock: vi.fn(),
   prismaTaskEventFindUniqueMock: vi.fn(),
   prismaTaskFindFirstMock: vi.fn(),
-  prismaTaskFindUniqueMock: vi.fn().mockResolvedValue({
-    id: "tsk_123",
-    ownerId: "user_123",
-    name: "Test task",
-    assignee: { name: "Test coworker" },
-    project: { name: "Test project" },
-    projectId: "proj_123",
-    workspaceId: "ws_123",
-    user: { notificationsOptIn: true },
-  }),
+  prismaTaskFindUniqueMock: vi.fn(),
   prismaTransactionMock: vi.fn(),
   projectMemoryRefreshMock: vi.fn(),
   publishTaskEventDataMock: vi.fn(),
   requireTaskCommentAccessMock: vi.fn(),
   requireTaskCollaborationMock: vi.fn(),
   requireTaskStatusWriteAccessMock: vi.fn(),
+  requireTaskWorkerContextMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
 
@@ -118,17 +113,21 @@ vi.mock("@/helpers/access-control", () => ({
   requireTaskCommentAccess: requireTaskCommentAccessMock,
 }));
 
+vi.mock("@/helpers/task-worker-context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-worker-context")>()),
+  requireTaskWorkerContext: requireTaskWorkerContextMock,
+}));
+
 vi.mock("@/helpers/notifications", () => ({
   createNotification: createNotificationMock,
 }));
 
-const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+const notifyLowBalanceAfterChargeMock = vi.fn();
 
 const notifyTaskStatusEventMock = vi.hoisted(() => vi.fn());
 vi.mock("@/helpers/task-notifications", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/helpers/task-notifications")>();
-  notifyTaskStatusEventMock.mockImplementation(actual.notifyTaskStatusEvent);
   return { ...actual, notifyTaskStatusEvent: notifyTaskStatusEventMock };
 });
 
@@ -210,7 +209,7 @@ vi.mock("@/services/source-import.service", () => ({
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 
 const TASK_ID = "tsk_123";
@@ -239,13 +238,13 @@ const validMasumiPaymentBody = {
 
 const V2_READY_POLICY_ID =
   "67ab0c92c4ac1610895a1c965ee50aba41a8f1513b15240723b3bd0b";
-const V2_READY_CONTRACT_ADDRESS = "addr_test1_ready_contract";
+const V2_READY_CONTRACT_ADDRESS = "addr1_ready_contract";
 
 const validV2MasumiPaymentBody = {
   ...validMasumiPaymentBody,
   agentIdentifier: `${V2_READY_POLICY_ID}${"ab".repeat(29)}000002`,
   PaymentSource: {
-    network: "Preprod",
+    network: "Mainnet",
     policyId: V2_READY_POLICY_ID,
     smartContractAddress: V2_READY_CONTRACT_ADDRESS,
   },
@@ -269,8 +268,12 @@ interface TaskEventRecord {
 interface TransactionMock {
   /** The charge's link (`linkTaskEventCharge`): the only raw statement. */
   $executeRaw?: ReturnType<typeof vi.fn>;
+  /** A reopen's lock on its SEO check row (`reviveSeoAnalysisOfReopenedTask`). */
+  $queryRaw?: ReturnType<typeof vi.fn>;
   projectSeoAnalysis?: {
     findUnique: ReturnType<typeof vi.fn>;
+    update?: ReturnType<typeof vi.fn>;
+    updateMany?: ReturnType<typeof vi.fn>;
   };
   taskEvent: {
     create: ReturnType<typeof vi.fn>;
@@ -412,8 +415,10 @@ function enrichTaskEventRowForResponse(record: TaskEventRecord) {
 
 function mockTransaction(tx: TransactionMock) {
   tx.$executeRaw ??= vi.fn().mockResolvedValue(1);
+  tx.$queryRaw ??= vi.fn().mockResolvedValue([]);
   tx.projectSeoAnalysis ??= {
     findUnique: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
   if (!tx.taskLink) {
     tx.taskLink = {
@@ -467,6 +472,29 @@ function mockTransaction(tx: TransactionMock) {
     },
   );
 }
+
+beforeEach(() => {
+  enqueueTaskOutputsFromMarkdownMock.mockResolvedValue(undefined);
+  prismaTaskFindUniqueMock.mockResolvedValue({
+    id: "tsk_123",
+    ownerId: "user_123",
+    name: "Test task",
+    assignee: { name: "Test coworker" },
+    project: { name: "Test project" },
+    projectId: "proj_123",
+    workspaceId: "ws_123",
+    user: { notificationsOptIn: true },
+  });
+  notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+});
+
+beforeEach(async () => {
+  const { notifyTaskStatusEvent } = await vi.importActual<
+    typeof import("@/helpers/task-notifications")
+  >("@/helpers/task-notifications");
+  notifyTaskStatusEventMock.mockImplementation(notifyTaskStatusEvent);
+});
 
 describe("POST /{id}/events", () => {
   beforeEach(() => {
@@ -2083,6 +2111,67 @@ describe("POST /{id}/events", () => {
     expect(tx.taskEvent.create).toHaveBeenCalled();
   });
 
+  it("stores fixed-price recovery on a completed worker event without a charge transaction", async () => {
+    const recovery = {
+      version: 1,
+      brightData: { succeeded: 1, failed: 0, skipped: 0 },
+      archive: { succeeded: 0, failed: 0, skipped: 0 },
+      unresolved: 0,
+      limitSkipped: 0,
+      failures: [],
+    };
+    const update = vi.fn().mockResolvedValue({});
+    const tx: TransactionMock = {
+      projectSeoAnalysis: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "analysis-1",
+          kind: "audit_full",
+          request: { price: { kind: "fixed", credits: 750 } },
+        }),
+        update,
+      },
+      taskEvent: {
+        create: vi
+          .fn()
+          .mockResolvedValue(createTaskEvent({ status: TaskStatus.COMPLETED })),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    mockTransaction(tx);
+    requireTaskWorkerContextMock.mockResolvedValue(createTask());
+
+    const app = createApp({
+      actor: "coworker",
+      coworkerId: COWORKER_ID,
+      vendorId: TEST_VENDOR_ID,
+    });
+    const response = await app.request(
+      `http://localhost/${TASK_ID}/events/context-v1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: TaskStatus.COMPLETED,
+          expectedContext: {
+            ownerId: USER_ID,
+            organizationId: null,
+            workspaceId: "00000000-0000-4000-8000-000000000001",
+          },
+          fullAuditRecovery: recovery,
+        }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          request: expect.objectContaining({ fullAuditRecovery: recovery }),
+        },
+      }),
+    );
+  });
+
   it("queues a project memory refresh after a project task completes", async () => {
     const tx: TransactionMock = {
       taskEvent: {
@@ -2245,7 +2334,6 @@ describe("POST /{id}/events", () => {
     expect(createTaskEventTransactionMock).toHaveBeenCalled();
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith({
       scope: expect.objectContaining({ network: "mainnet" }),
-      deploymentNetwork: "Preprod",
       blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
       purchasePayload: expect.objectContaining({
         blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
@@ -2617,7 +2705,6 @@ describe("POST /{id}/events", () => {
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: expect.objectContaining({ network: "mainnet" }),
-        deploymentNetwork: "Preprod",
         purchasePayload: expect.objectContaining({
           blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
           identifierFromPurchaser:
@@ -2719,9 +2806,9 @@ describe("POST /{id}/events", () => {
           ...validMasumiPaymentBody,
           supportedPaymentSourceIndex: 0,
           PaymentSource: {
-            network: "Preprod",
+            network: "Mainnet",
             policyId: validMasumiPaymentBody.agentIdentifier.slice(0, 56),
-            smartContractAddress: "addr_test1_v1_escrow_contract",
+            smartContractAddress: "addr1_v1_escrow_contract",
           },
         },
       }),

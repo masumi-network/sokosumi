@@ -36,17 +36,14 @@
 #    script mirrors the window: until the old keys are gone, a second
 #    Network's row with the same id is refused, and once they are gone the
 #    migrations' History bodies fail on their conflict target.
-#    Also dropped, in this test layout only: `taskEvent_transactionId_fkey`
-#    from shared `taskEvent` to Mainnet's `Transaction`, so a Task event can
-#    link a Preprod debit (ticket 29, slice 3). Production keeps the key until
-#    ticket 54.
 #    `prisma/network-layout/shared-trigger-bodies.sql` replaces the bodies of
 #    the functions behind the triggers on shared tables, with every name given
 #    its schema. Its guard refuses when a migration changed one of them since
-#    its digest was recorded. `prisma/network-layout/network-trigger-bodies.sql`
-#    does the same for the Network functions, once per Network: it is one
-#    template, and each copy is that text with `@network@` replaced by the
-#    schema's name, so the two cannot differ in anything else. Then, in the
+#    its digest was recorded. The files of
+#    `prisma/network-layout/network-trigger-bodies/` do the same for the Network
+#    functions, once per Network: they are one template, read in name order, and
+#    each copy is that text with `@network@` replaced by the schema's name, so
+#    the two cannot differ in anything else. Then, in the
 #    same transaction: every function of `shared` is one the file replaced,
 #    and every function of `mainnet` and `preprod` is one the template
 #    replaced. So a migration that changes or adds a function fails here until
@@ -201,7 +198,8 @@ END
 \$\$;"
 
 bodies="${here%/scripts}/prisma/network-layout/shared-trigger-bodies.sql"
-network_bodies="${here%/scripts}/prisma/network-layout/network-trigger-bodies.sql"
+# One template in several files, read in name order (the guard first).
+network_bodies="${here%/scripts}/prisma/network-layout/network-trigger-bodies"
 {
   cat <<'SQL'
 CREATE TEMP TABLE functions_before ON COMMIT DROP AS
@@ -211,19 +209,15 @@ SQL
   cat <<'SQL'
 DROP INDEX shared."history_kind_entityId_key";
 DROP INDEX shared."notification_userId_kind_referenceId_eventId_messageKey_key";
--- Test only, never in production (ticket 29, slice 3): a shared Task event
--- links the debit of its own Network, and a Preprod debit has no Mainnet row.
--- Ticket 54 owns the production drop and what replaces the key.
-ALTER TABLE shared."taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey";
 SQL
   cat "$bodies"
-  sed 's/@network@/mainnet/g' "$network_bodies"
-  sed 's/@network@/preprod/g' "$network_bodies"
+  cat "$network_bodies"/*.sql | sed 's/@network@/mainnet/g'
+  cat "$network_bodies"/*.sql | sed 's/@network@/preprod/g'
   cat <<'SQL'
 DO $check$
 DECLARE
   shared_file CONSTANT text := 'packages/database/prisma/network-layout/shared-trigger-bodies.sql';
-  network_file CONSTANT text := 'packages/database/prisma/network-layout/network-trigger-bodies.sql';
+  network_file CONSTANT text := 'packages/database/prisma/network-layout/network-trigger-bodies';
   file text;
   fn record;
 BEGIN

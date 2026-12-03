@@ -92,17 +92,20 @@ export async function checkCmoSearchRankings(
     .digest("hex")
     .slice(0, 40)}`;
   try {
-    await requestProjectSeoAnalysis(actor, {
-      kind: "rankings",
-      pageIds: [page.id],
-      keywords,
-      countryCode: market.countryCode,
-      languageCode: market.languageCode,
-      devices: ["mobile"],
-      competitorUrls: [],
-      maxProviderCalls: keywords.length,
-      idempotencyKey,
-    });
+    await requestProjectSeoAnalysis(
+      { ...actor, automated: true },
+      {
+        kind: "rankings",
+        pageIds: [page.id],
+        keywords,
+        countryCode: market.countryCode,
+        languageCode: market.languageCode,
+        devices: ["mobile"],
+        competitorUrls: [],
+        maxProviderCalls: keywords.length,
+        idempotencyKey,
+      },
+    );
     const { id } = await prisma.projectSeoAnalysis.findUniqueOrThrow({
       where: {
         projectId_idempotencyKey: { projectId: cuso.projectId, idempotencyKey },

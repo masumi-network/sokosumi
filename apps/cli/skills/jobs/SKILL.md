@@ -2,6 +2,7 @@
 name: jobs
 description: "Use when inspecting Sokosumi jobs or submitting answers to pending job input requests through the headless CLI."
 metadata:
+  source: masumi-network
   internal: false
 ---
 

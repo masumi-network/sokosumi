@@ -146,6 +146,8 @@ import {
   withoutUnaskedAds,
 } from "./cmo-strategy.service";
 
+const detectSiteLanguageMock = vi.hoisted(() => vi.fn());
+
 beforeEach(resetCmoServiceMocks);
 
 const HIRE = {
@@ -165,8 +167,12 @@ vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/site-platform", () => ({
-  detectSiteLanguage: vi.fn().mockResolvedValue("German"),
+  detectSiteLanguage: detectSiteLanguageMock,
 }));
+
+beforeEach(() => {
+  detectSiteLanguageMock.mockResolvedValue("German");
+});
 
 describe("requestCmoStrategy", () => {
   const brandBrain = {
@@ -4168,11 +4174,81 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       sourceOfTruth:
         "Google Analytics key events; no connected sales source is available.",
       experiment: {
-        change: "Open one post with a verified customer result.",
-        expect: "Higher link clicks than a walkthrough opening.",
-        judge: "Compare clicks over each post's first 48 hours.",
+        change: "Baseline test",
+        expect: "More visits",
+        judge: "After two weeks",
       },
+      experiments: [
+        {
+          change: "Open one post with a verified customer result.",
+          expect: "Higher link clicks than a walkthrough opening.",
+          judge: "Compare clicks over each post's first 48 hours.",
+        },
+      ],
     });
+
+    // Additive supporting/tracking/rules merge preserves existing items and deduplicates.
+    const additiveMeasurement = patchPlan(
+      patchedMeasurement,
+      {
+        calendar: [],
+        measurement: {
+          primary: "Team plan visits",
+          supporting: ["Pricing page visits", "Newsletter clicks"],
+          tracking: ["UTM tag newsletter links"],
+          rules: [
+            {
+              when: "Newsletter clicks rise",
+              then: "Feature top issue link on social",
+            },
+          ],
+          experiment: {
+            change: "Open one post with a verified customer result.",
+            expect: "Higher link clicks than a walkthrough opening.",
+            judge: "Compare clicks over each post's first 48 hours.",
+          },
+        },
+      },
+      [],
+    );
+    expect(additiveMeasurement.measurement?.supporting).toEqual([
+      "Search ad clicks",
+      "Pricing page visits",
+      "Newsletter clicks",
+    ]);
+    expect(additiveMeasurement.measurement?.tracking).toEqual([
+      "Tag all social and search links",
+      "UTM tag newsletter links",
+    ]);
+    expect(additiveMeasurement.measurement?.rules).toHaveLength(2);
+    expect(additiveMeasurement.measurement?.experiments).toHaveLength(1);
+
+    // Explicit clear of measurement.experiment replaces the primary experiment.
+    const replacedPrimaryExperiment = patchPlan(
+      base,
+      {
+        calendar: [],
+        measurement: {
+          primary: "Team plan visits",
+          supporting: [],
+          tracking: [],
+          rules: [],
+          experiment: {
+            change: "Explicit replacement test",
+            expect: "Higher conversion",
+            judge: "After 14 days",
+          },
+        },
+      },
+      [],
+      { clear: ["measurement.experiment"] },
+    );
+    expect(replacedPrimaryExperiment.measurement?.experiment).toEqual({
+      change: "Explicit replacement test",
+      expect: "Higher conversion",
+      judge: "After 14 days",
+    });
+    expect(replacedPrimaryExperiment.measurement?.experiments).toBeUndefined();
 
     const patchedOfferAndAds = patchPlan(
       base,
@@ -4235,6 +4311,98 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
       base.measurement?.supporting,
     );
     expect(clearedAndPreserved.ads?.setByOwner).toBe(true);
+  });
+
+  it("preserves nested budget, focus, and start arrays on partial patches unless explicitly cleared (P2 #2)", () => {
+    const base = marketingStrategyPlanSchema.parse({
+      ...strategy,
+      budget: {
+        total: "$600/month",
+        basis: "assumption",
+        lines: [
+          { item: "Search", amount: "$400" },
+          { item: "Retargeting", amount: "$200" },
+        ],
+      },
+      focus: {
+        segment: "Operations leads at 50-person SaaS teams",
+        problem: "Manual triage delays customer responses",
+        trigger: "Support backlog crosses 200 tickets a week",
+        objections: ["Migration takes weeks", "Requires engineering time"],
+        where: ["LinkedIn", "Operations newsletters"],
+      },
+      start: {
+        working: [{ text: "Organic founder posts", basis: "fact" }],
+        gaps: [{ text: "No comparison page", basis: "fact" }],
+        resources: [{ text: "Two recorded product demos", basis: "fact" }],
+      },
+    });
+
+    // Partial patch carrying Zod-defaulted empty arrays must preserve existing arrays & trigger.
+    const partial = patchPlan(
+      base,
+      {
+        calendar: [],
+        budget: {
+          total: "$500/month",
+          basis: "fact",
+          lines: [],
+        },
+        focus: {
+          segment: "Operations leads at 50-person SaaS teams",
+          problem: "Manual handoffs slow onboarding",
+          objections: [],
+          where: [],
+        },
+        start: {
+          working: [],
+          gaps: [{ text: "Missing pricing FAQ", basis: "fact" }],
+          resources: [],
+        },
+      },
+      [],
+    );
+    expect(partial.budget).toEqual({
+      total: "$500/month",
+      basis: "fact",
+      lines: base.budget?.lines,
+    });
+    expect(partial.focus).toEqual({
+      segment: "Operations leads at 50-person SaaS teams",
+      problem: "Manual handoffs slow onboarding",
+      trigger: "Support backlog crosses 200 tickets a week",
+      objections: base.focus?.objections,
+      where: base.focus?.where,
+    });
+    expect(partial.start).toEqual({
+      working: base.start?.working,
+      gaps: [{ text: "Missing pricing FAQ", basis: "fact" }],
+      resources: base.start?.resources,
+    });
+
+    // Explicit clear allows emptying targeted sub-arrays and trigger.
+    const cleared = patchPlan(
+      partial,
+      {
+        calendar: [],
+        budget: { total: "$0", basis: "fact", lines: [] },
+        focus: {
+          segment: "Operations leads at 50-person SaaS teams",
+          problem: "Manual handoffs slow onboarding",
+          objections: [],
+          where: [],
+        },
+        start: { working: [], gaps: [], resources: [] },
+      },
+      [],
+      { clear: ["budget.lines", "focus.trigger", "focus.where", "start.gaps"] },
+    );
+    expect(cleared.budget?.lines).toEqual([]);
+    expect(cleared.focus?.trigger).toBeUndefined();
+    expect(cleared.focus?.where).toEqual([]);
+    expect(cleared.focus?.objections).toEqual(base.focus?.objections);
+    expect(cleared.start?.gaps).toEqual([]);
+    expect(cleared.start?.working).toEqual(base.start?.working);
   });
 
   it("normalizes newly added or undrafted status: draft entries to idea on Cuso strategy saves while preserving existing drafted entries", async () => {

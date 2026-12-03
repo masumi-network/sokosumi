@@ -1,5 +1,12 @@
 import { afterAll, vi } from "vitest";
 
+// The drain in wait-until.ts reads mock.calls. Record the SDK's default calls
+// too, so background imports finish while their test file's mocks still apply.
+vi.mock("@vercel/functions", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@vercel/functions")>();
+  return { ...sdk, waitUntil: vi.fn(sdk.waitUntil) };
+});
+
 /**
  * The unit suite runs with `isolate: false` (see `vitest.config.ts`): one
  * worker process runs many files, and Node keeps every `node_modules`

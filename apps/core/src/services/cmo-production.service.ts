@@ -50,7 +50,10 @@ import {
   listCmoChannels,
   listCusosWithApprovedStrategy,
 } from "@/services/cmo-cuso.service";
-import { scheduleCmoIndustry } from "@/services/cmo-industry.service";
+import {
+  readCmoIndustry,
+  scheduleCmoIndustry,
+} from "@/services/cmo-industry.service";
 import {
   advanceCmoMedia,
   type CmoMediaJob,
@@ -76,12 +79,16 @@ import {
   advanceCmoMonthReview,
   type CmoPillarShare,
   cmoBrandFacts,
+  cmoMonthReviewNeedsFacts,
   cmoPillarShares,
   parseCmoMonthReview,
 } from "@/services/cmo-month-review.service";
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
-import { scheduleCmoSitePages } from "@/services/cmo-site-pages.service";
+import {
+  readCmoSitePages,
+  scheduleCmoSitePages,
+} from "@/services/cmo-site-pages.service";
 import {
   approvedMarketingStrategy,
   entryMedia,
@@ -531,6 +538,8 @@ export function cmoProductionMessage(input: {
   coreWrites?: boolean;
   /** cmo-v26: name the writing skills by id; Cuso reads each with read_skill. */
   skillsById?: boolean;
+  /** Mid-month change run scoped strictly to changed/added calendar entries. */
+  scoped?: boolean;
 }): string {
   const { strategy } = input;
   const forCore = input.coreWrites ? cmoWriterPieces(input.pending) : [];
@@ -538,10 +547,16 @@ export function cmoProductionMessage(input: {
   const batch = pending.slice(0, PIECES_PER_RUN);
   const connected = [...input.connected];
   return [
-    `Background run: make ${input.businessName}'s month`,
+    input.scoped
+      ? `Background run: make the changed pieces for ${input.businessName}`
+      : `Background run: make ${input.businessName}'s month`,
     input.topUp
-      ? "The month is made. The pieces below are new or still missing something: a piece the daily watch added for news or a holiday, one the owner changed, or a finished draft for a network connected since. Make them now, following your production skill, so they fit the month around them."
-      : "The owner approved the strategy and paid. Make every piece below now, in this run, following your production skill, so the month reads as one rather than as pieces written day by day.",
+      ? input.scoped
+        ? "The month is made. Only the changed pieces in this run need work now, following your production skill, so they fit the month around them. Leave all other calendar entries untouched."
+        : "The month is made. The pieces below are new or still missing something: a piece the daily watch added for news or a holiday, one the owner changed, or a finished draft for a network connected since. Make them now, following your production skill, so they fit the month around them."
+      : input.scoped
+        ? "Only the changed pieces in this run need work now, following your production skill, so they fit the month around them. Leave all other calendar entries untouched."
+        : "The owner approved the strategy and paid. Make every piece below now, in this run, following your production skill, so the month reads as one rather than as pieces written day by day.",
     !input.topUp && input.attempt > 1
       ? "An earlier run made part of the month; these pieces are still missing something."
       : "",
@@ -567,7 +582,9 @@ export function cmoProductionMessage(input: {
     "",
     batch.length > 0
       ? `${forCore.length > 0 ? "Pieces for you" : "Pieces"} (${batch.length}${pending.length > batch.length ? ` of ${pending.length}; the rest come in the next run` : ""}):`
-      : "",
+      : input.scoped
+        ? "There are no non-social pieces for you in this run; leave all other calendar entries untouched."
+        : "",
     ...batch.map((piece) =>
       cmoPieceLine(piece, input.failedMedia?.has(piece.id) ?? false),
     ),
@@ -1334,7 +1351,18 @@ export async function advanceCmoProduction(
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
     await alertCmoMonthBelowFloor(cuso, version.id, current, now);
+    const needsReviewFacts = cmoMonthReviewNeedsFacts(
+      version.monthReview,
+      runs,
+    );
     const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+    const [site, industry] =
+      brain && needsReviewFacts
+        ? await Promise.all([
+            readCmoSitePages(cuso.projectId).catch(() => null),
+            readCmoIndustry(cuso.projectId).catch(() => null),
+          ])
+        : [null, null];
     await advanceCmoMonthReview({
       sokoBotId: cuso.sokoBotId,
       projectId: cuso.projectId,
@@ -1342,7 +1370,14 @@ export async function advanceCmoProduction(
       version,
       strategy,
       voice: brain?.voice ?? null,
-      facts: brain ? cmoBrandFacts(brain, strategy.offer) : null,
+      facts: brain
+        ? needsReviewFacts
+          ? cmoBrandFacts(brain, strategy.offer, {
+              sitePages: site?.pages,
+              industry: industry?.items,
+            })
+          : cmoBrandFacts(brain, strategy.offer)
+        : null,
       runs,
       runIdPrefix: approvalRunPrefix(cuso.sokoBotId, approvedAt),
       ready: current.ready,
@@ -1385,6 +1420,7 @@ export async function advanceCmoProduction(
     styles: referenceLibraryAvailable(),
     coreWrites: flags.coreWrites,
     skillsById: flags.skillsById,
+    ...(scopeIds ? { scoped: true } : {}),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
     startProductionRun(

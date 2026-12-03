@@ -2,8 +2,13 @@ import { randomUUID } from "node:crypto";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+
 import * as env from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
@@ -12,10 +17,28 @@ import mountAction from "@/routes/v1/admin/soko-bots/[sokoBotId]/actions/post";
 import mountDetail from "@/routes/v1/admin/soko-bots/[sokoBotId]/get";
 import mountUsage, { mountById } from "@/routes/v1/soko-bots/me/usage/get";
 import { linkFixtureEvents, setHistoricalEventDebit } from "@/test/charge-link";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
+import type { Sent } from "@/test/statement-log";
+import {
+  createFixtureDelegation,
+  setHistoricalDelegationJob,
+} from "@/test-fixtures/delegation-job-writes";
 import { activityStats } from "./soko-bot-activity-stats.service";
 import { sokoBotUsageTotals } from "./soko-bot-usage.service";
+
+const useHistoricalColumn = await vi.hoisted(async () => {
+  const { copyHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  const { useDelegationTestCopy } = await import(
+    "@/test-fixtures/delegation-job-history"
+  );
+  return useDelegationTestCopy((source) =>
+    copyHistoricalTaskEventDatabase(source, "task_event_pick_test"),
+  );
+});
 
 vi.mock("@vercel/functions", async (original) => {
   const actual = await original<typeof import("@vercel/functions")>();
@@ -29,9 +52,28 @@ vi.mock("@vercel/functions", async (original) => {
   };
 });
 
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    process.env.NETWORK_PREPROD_ENABLED = "true";
+});
+
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
+const inspectStatements = networkStatementInspector();
+async function inspectQueries(log: readonly Sent[]) {
+  const values = log.flatMap((row) => row.values).flat(Infinity);
+  expect(values).not.toContain(PREPROD_PAUSE_KEY);
+  expect(values).not.toContain(PREPROD_GENERATION_KEY);
+  await inspectStatements(
+    {
+      texts: log.map((row) => row.text),
+      statements: log.map((row) => row.values),
+      clients: log.map((row) => row.connection),
+    },
+    "mainnet",
+  );
+}
 const since = new Date("2000-01-01");
 const until = new Date("2099-01-01");
 
@@ -208,22 +250,25 @@ async function moneyFixture() {
   const legacyJob = await job(main, 10, 3);
   await refundPart(legacyJob.id);
   const paid = await job(main, 6, 0);
-  const jobReceipt = (
+  const jobReceipt = async (
     jobId: string,
     network: "mainnet" | "preprod" | null,
     action = "hire_agent",
-  ) =>
-    prisma.sokoBotDelegation.create({
-      data: {
+  ) => {
+    const row = await createFixtureDelegation(
+      {
         turnId: turn.id,
         toolCallId: randomUUID(),
         kind: "JOB",
         action,
-        jobId,
         network,
       },
-    });
+      network === "mainnet" ? jobId : undefined,
+    );
+    return row;
+  };
   await jobReceipt(legacyJob.id, null);
+  await jobReceipt(legacyJob.id, "mainnet");
   await jobReceipt(paid.id, "mainnet");
   await jobReceipt(paid.id, "mainnet", "read_job");
   const taskReceipt = (taskId: string, action: string) =>
@@ -330,7 +375,33 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     },
   );
 
-  it("keeps today's Prisma loads and isolates equal IDs on the split layout", async () => {
+  it("counts each linked hire's net debit and refund parts from the same Job", async () => {
+    const f = await moneyFixture();
+    const a = await f.job(f.main, 11, 0);
+    const b = await f.job(f.main, 9, 3);
+    await f.refundPart(b.id);
+    const spent = async () =>
+      (await sokoBotUsageTotals(f.bot.id)).delegatedCredits;
+    const baseline = await spent();
+    const row = await f.jobReceipt(a.id, "mainnet");
+    await useHistoricalColumn!();
+    await setHistoricalDelegationJob(row.id, a.id);
+    const key = {
+      delegationId_network: { delegationId: row.id, network: "mainnet" },
+    };
+    await f.main.sokoBotDelegationJob.update({
+      where: key,
+      data: { jobId: b.id },
+    });
+    expect(await spent()).toBe(baseline + 4);
+    await setHistoricalDelegationJob(row.id, null);
+    expect(await spent()).toBe(baseline + 4);
+    await f.jobReceipt(b.id, "mainnet");
+    expect(await spent()).toBe(baseline + 8);
+    await f.main.job.delete({ where: { id: b.id } });
+    expect(await spent()).toBe(baseline);
+  });
+  it("qualifies money reads and isolates equal IDs on the split layout", async () => {
     const f = await moneyFixture();
     const { bot, main, assigned, unassigned } = f;
     const ids = [assigned.id, unassigned.id];
@@ -341,7 +412,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
         credits: 7,
         totalCredits: 23,
       });
-      expect(usage.log).toHaveLength(onSplitLayout ? 5 : 10);
+      await inspectQueries(usage.log);
       if (excludedRefund)
         expect(usage.log.flatMap((row) => row.values)).not.toContain(
           excludedRefund + "#",
@@ -353,7 +424,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           [unassigned.id, 2],
         ]),
       );
-      expect(tasks.log).toHaveLength(onSplitLayout ? 1 : 3);
+      await inspectQueries(tasks.log);
       const stats = await observing(() => activityStats(bot, since, until));
       expect(stats.outcome).toMatchObject({
         botCredits: 7,
@@ -362,7 +433,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           { name: "Unassigned", credits: 2 },
         ],
       });
-      expect(stats.log).toHaveLength(onSplitLayout ? 15 : 18);
+      await inspectQueries(stats.log);
       return {
         usage: usage.outcome,
         tasks: tasks.outcome,
@@ -373,7 +444,9 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
     expect(await taskCreditsCharged([assigned.id])).toEqual(
       new Map([[assigned.id, 3]]),
     );
-    expect((await sokoBotUsageTotals(randomUUID())).delegatedCredits).toBe(0);
+    const empty = await observing(() => sokoBotUsageTotals(randomUUID()));
+    expect(empty.outcome).toMatchObject({ delegatedCredits: 0 });
+    await inspectQueries(empty.log);
     for (const [scope, start, end] of [
       [{ ...bot, workspaceId: randomUUID() }, since, until],
       [bot, new Date("1990-01-01"), since],

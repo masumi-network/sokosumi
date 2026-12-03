@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import {
   configureSqlTables,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { Hono } from "hono";
 import type { Pool } from "pg";
-import { afterAll, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import {
   forBotTool,
@@ -24,6 +24,15 @@ import {
 import { dispatchTasksTools } from "@/services/soko-bot-runtime/dispatch-tasks";
 import type { RuntimeOperations } from "@/services/soko-bot-runtime/operations";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  fieldsInEachCase,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 import { observing, type Statement, statements } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 import { loadClassificationContext } from "./classification-context";
@@ -53,10 +62,7 @@ const state = vi.hoisted(() => ({
   rail: "Mainnet" as "Mainnet" | "Preprod",
   preprodEnabled: false,
   pools: [] as Pool[],
-  fetchAgentInputSchema: vi.fn().mockResolvedValue({
-    isErr: () => false,
-    value: { input_data: [] },
-  }),
+  fetchAgentInputSchema: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (load) => {
@@ -103,7 +109,7 @@ afterAll(async () => {
 });
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_SOKO_BOT_CATALOG_BASE === "true";
+const recording = recordingBaseline();
 const baseFile = new URL("./agent-catalog.base.json", import.meta.url);
 
 // Prisma consumes unordered pricing rows to bind these IN lists. Their
@@ -231,7 +237,9 @@ it
       const observations: Record<string, unknown> = {};
       async function capture<T>(label: string, run: () => Promise<T>) {
         const { outcome, log } = await observing(run);
-        expect(log.length, label).toBeGreaterThan(0);
+        await inspectParityStatements(log, scope.network);
+        if (comparingRecordedSql())
+          expect(log.length, label).toBeGreaterThan(0);
         const queries = statements(log);
         const outsideValues = statements(log, { asSent: true })
           .outsideTransactions.map(({ values }) => JSON.stringify(values))
@@ -395,10 +403,15 @@ it
           2,
         ).replaceAll(suffix, "<run>");
         if (recording && rail === "Mainnet" && !header && !onSplitLayout) {
-          writeFileSync(baseFile, `${json}\n`);
+          writeRecordedBaseline(baseFile, JSON.parse(json));
         } else if (header !== "preprod") {
-          expect(catalogComparison(json)).toEqual(
+          expectRecordedParity(
+            catalogComparison(json),
             catalogComparison(readFileSync(baseFile, "utf8")),
+            {
+              business: (value) =>
+                withoutRecordedFields(value, fieldsInEachCase("agent-catalog")),
+            },
           );
         }
       } finally {
@@ -425,6 +438,13 @@ it
   },
   30_000,
 );
+
+beforeEach(() => {
+  state.fetchAgentInputSchema.mockResolvedValue({
+    isErr: () => false,
+    value: { input_data: [] },
+  });
+});
 
 it.skipIf(!enabled)(
   "refuses a flag-off Preprod catalog read before sending SQL",

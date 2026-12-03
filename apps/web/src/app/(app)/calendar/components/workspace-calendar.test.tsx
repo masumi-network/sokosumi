@@ -1,51 +1,32 @@
-import type {
-  WorkspaceCalendarItem,
-  WorkspaceCalendarSource,
-} from "@sokosumi/core-client";
+import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import {
-  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { Activity, StrictMode } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
-import { Temporal } from "temporal-polyfill";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDefaultTimezone } from "@/lib/schedules/timezones";
-import CalendarError from "../error";
-import CalendarLoading from "../loading";
-import {
-  getCalendarItemDateKey,
-  WorkspaceCalendar,
-} from "./workspace-calendar";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
+import { WorkspaceCalendar } from "./workspace-calendar";
 
 const {
-  calendarRealtimeBridgeMock,
-  filterDropdownMenuMock,
-  getProjectCalendarMock,
-  getWorkspaceCalendarMock,
-  pushMock,
+  isMobileMock,
+  urlUpdates,
   refreshMock,
+  patchConnectionMock,
+  postEventMock,
+  deleteEventMock,
+  patchEventMock,
 } = vi.hoisted(() => ({
-  calendarRealtimeBridgeMock: vi.fn(),
-  filterDropdownMenuMock: vi.fn(),
-  getProjectCalendarMock: vi.fn(),
-  getWorkspaceCalendarMock: vi.fn(),
-  pushMock: vi.fn(),
+  isMobileMock: vi.fn(() => false),
+  urlUpdates: [] as URLSearchParams[],
   refreshMock: vi.fn(),
-}));
-
-vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
-  CalendarRealtimeBridge: (props: unknown) => {
-    calendarRealtimeBridgeMock(props);
-    return null;
-  },
+  patchConnectionMock: vi.fn(),
+  postEventMock: vi.fn(),
+  deleteEventMock: vi.fn(),
+  patchEventMock: vi.fn(),
 }));
 
 vi.mock("next-intl", async () => {
@@ -56,1442 +37,767 @@ vi.mock("next-intl", async () => {
     useLocale: () => "en",
     useTranslations: () =>
       Object.assign(
-        (key: string, values?: Record<string, string>) =>
-          key === "event.accessibleName"
-            ? `${values?.task}, ${values?.source}`
-            : key,
-        {
-          rich: (
-            key: string,
-            values?: Record<string, (chunks: string) => React.ReactNode>,
-          ) => (
-            <>
-              {key}
-              {values?.plus?.("+")}
-            </>
-          ),
-        },
+        (key: string, values?: Record<string, string | number>) =>
+          values ? `${key} ${JSON.stringify(values)}` : key,
+        { rich: (key: string) => key },
       ),
   };
 });
-
-vi.mock("@sentry/nextjs", () => ({
-  captureException: vi.fn(),
-}));
-
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock, refresh: refreshMock }),
+  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
-
+vi.mock("@/hooks/effects/use-mobile", () => ({
+  useIsMobile: () => isMobileMock(),
+}));
+vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
+  CalendarRealtimeBridge: () => null,
+}));
+vi.mock("@/app/tasks/components/create-task-modal", () => ({
+  useCreateTaskModal: () => ({ handleOpenWithDefaults: vi.fn() }),
+}));
 vi.mock("@/lib/clients/core.browser.client", () => ({
-  coreClient: {
-    getProjectsByIdCalendar: getProjectCalendarMock,
-    getWorkspaceCalendar: getWorkspaceCalendarMock,
-  },
+  getBrowserCoreClient: () => ({}),
 }));
-
-vi.mock("@/components/common/filter-dropdown-menu", () => ({
-  FilterDropdownMenu: (props: unknown) => {
-    filterDropdownMenuMock(props);
-    return <div data-testid="calendar-filters" />;
-  },
+vi.mock("@sokosumi/core-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/core-client")>()),
+  patchWorkspacesCalendarConnectionsById: (args: unknown) =>
+    patchConnectionMock(args),
+  postWorkspacesCalendarConnectionsByIdHide: vi.fn(),
+  postWorkspacesCalendarEvents: (args: unknown) => postEventMock(args),
+  patchWorkspacesCalendarEventsById: (args: unknown) => patchEventMock(args),
+  deleteWorkspacesCalendarEventsById: (args: unknown) => deleteEventMock(args),
 }));
+vi.mock("@/lib/actions/task-schedule/action", () => ({
+  createTaskSchedule: vi.fn(),
+  changeTaskScheduleRun: vi.fn(),
+}));
+vi.mock("@/lib/actions/project/action", () => ({
+  createProjectSocialPost: vi.fn(),
+  scheduleProjectSocialPost: vi.fn(),
+}));
+vi.mock("@/lib/actions/soko-bot/action", () => ({
+  changeSokoBotScheduleRunAction: vi.fn(),
+}));
+vi.mock("@/lib/services/company.client", () => ({ companyService: {} }));
+vi.mock("@/lib/services/contacts.client", () => ({ contactsService: {} }));
 
-const ITEMS: WorkspaceCalendarItem[] = [
+const SOURCE = {
+  sourceId: "workspace:11111111-1111-7111-8111-111111111111",
+  sourceWorkspaceId: "11111111-1111-7111-8111-111111111111",
+  sourceType: "WORKSPACE" as const,
+  sourceProjectId: null,
+};
+const PATRICK = {
+  id: "user-1",
+  name: "Patrick Tobler",
+  image: null,
+  email: "patrick@example.com",
+};
+const ALBINA = {
+  id: "user-2",
+  name: "Albina",
+  image: null,
+  email: "albina@example.com",
+};
+const prefs = (layers: string[] = [], people: string[] = []) => ({
+  layers: layers as never[],
+  people,
+  hidden: [],
+  hideMe: false,
+});
+const CONNECTION = "44444444-4444-7444-8444-444444444444";
+
+function run(
+  id: string,
+  at: string,
+  scheduleId: string,
+): WorkspaceCalendarEntry {
+  return {
+    id,
+    kind: "RUN",
+    automation: true,
+    scheduleId,
+    scheduleRevision: 1,
+    canChangeRun: true,
+    taskId: null,
+    taskName: "Daily loop hygiene",
+    taskStatus: null,
+    taskAssigneeId: null,
+    taskAssigneeUserId: null,
+    taskOwnerId: PATRICK.id,
+    scheduledAt: new Date(at),
+    originalScheduledAt: new Date(at),
+    state: "PLANNED",
+    person: PATRICK,
+    ...SOURCE,
+  };
+}
+
+const ITEMS: WorkspaceCalendarEntry[] = [
   {
     id: "run-1",
     kind: "RUN",
-    scheduleId: "schedule-1",
-    scheduleRevision: 3,
+    scheduleId: "33333333-3333-7333-8333-333333333333",
+    scheduleRevision: 1,
     canChangeRun: true,
     taskId: null,
-    taskName: "Prepare release notes",
+    taskName: "Competitor report",
     taskStatus: null,
-    taskAssigneeId: "coworker-1",
-    taskOwnerId: "user-1",
-    scheduledAt: new Date("2026-08-18T09:00:00.000Z"),
-    originalScheduledAt: new Date("2026-08-18T09:00:00.000Z"),
+    taskAssigneeId: null,
+    taskAssigneeUserId: null,
+    taskOwnerId: PATRICK.id,
+    scheduledAt: new Date("2026-12-01T09:00:00.000Z"),
+    originalScheduledAt: new Date("2026-12-01T09:00:00.000Z"),
     state: "PLANNED",
-    sourceId: "project:project-1",
-    sourceWorkspaceId: "workspace-1",
-    sourceType: "PROJECT",
-    sourceProjectId: "project-1",
+    person: PATRICK,
+    ...SOURCE,
+  },
+  {
+    id: "meeting:c1:e1",
+    kind: "meeting",
+    scheduledAt: new Date("2026-12-01T09:10:00.000Z"),
+    endsAt: new Date("2026-12-01T10:10:00.000Z"),
+    allDay: false,
+    connectionId: "55555555-4444-7444-8444-444444444444",
+    provider: "googlecalendar",
+    eventId: "e1",
+    busy: true,
+    eventType: "meeting",
+    workingLocation: null,
+    title: null,
+    own: false,
+    visibility: null,
+    location: null,
+    guests: [],
+    description: null,
+    link: null,
+    joinUrl: null,
+    person: ALBINA,
+    ...SOURCE,
+  },
+  {
+    id: "meeting:c0:e2",
+    kind: "meeting",
+    scheduledAt: new Date("2026-12-01T14:00:00.000Z"),
+    endsAt: new Date("2026-12-01T15:00:00.000Z"),
+    allDay: false,
+    connectionId: CONNECTION,
+    provider: "googlecalendar",
+    eventId: "e2",
+    busy: false,
+    eventType: "meeting",
+    workingLocation: null,
+    title: "Board call",
+    own: true,
+    visibility: "BUSY",
+    location: "Google Meet",
+    guests: ["sascha@example.com"],
+    description: "Q4 numbers",
+    link: "https://calendar.google.com/e/2",
+    joinUrl: "https://meet.google.com/abc",
+    person: PATRICK,
+    ...SOURCE,
+  },
+  {
+    id: "meeting:c0:wl",
+    kind: "meeting",
+    scheduledAt: new Date("2026-12-01T00:00:00.000Z"),
+    endsAt: new Date("2026-12-02T00:00:00.000Z"),
+    allDay: true,
+    connectionId: CONNECTION,
+    provider: "googlecalendar",
+    eventId: "wl",
+    busy: false,
+    eventType: "workingLocation",
+    workingLocation: "home",
+    title: "Home",
+    own: true,
+    visibility: "BUSY",
+    location: null,
+    guests: [],
+    description: null,
+    link: null,
+    joinUrl: null,
+    person: PATRICK,
+    ...SOURCE,
+  },
+  run("loop-1", "2026-12-01T07:00:00.000Z", "loop"),
+  run("loop-2", "2026-12-01T12:00:00.000Z", "loop"),
+  run("loop-3", "2026-12-01T18:00:00.000Z", "loop"),
+  {
+    id: "leave:1:2026-12-02",
+    kind: "companyLeave",
+    scheduledAt: new Date("2026-12-02T00:00:00.000Z"),
+    leaveId: "55555555-5555-7555-8555-555555555555",
+    personId: "66666666-6666-7666-8666-666666666666",
+    personName: "Albina",
+    userId: ALBINA.id,
+    leaveKind: "HOLIDAY",
+    date: "2026-12-02",
+    from: "2026-12-02",
+    to: "2026-12-04",
+    allDay: true,
+    person: ALBINA,
+    ...SOURCE,
   },
 ];
 
-const WORKSPACE_ITEM: WorkspaceCalendarItem = {
-  ...ITEMS[0],
-  id: "run-workspace-1",
-  taskName: "Review workspace plan",
-  sourceId: "workspace:workspace-1",
-  sourceProjectId: null,
-  sourceType: "WORKSPACE",
-};
-
-const CALENDAR_PAGE = {
-  pagination: {
-    cursor: null,
-    limit: 100,
-    total: 101,
-    nextCursor: "cursor-2",
-  },
-  range: {
-    from: new Date("2026-08-01T00:00:00.000Z"),
-    to: new Date("2026-09-01T00:00:00.000Z"),
-  },
-};
-
-const SOURCES: WorkspaceCalendarSource[] = [
-  {
-    sourceId: "workspace:workspace-1",
-    sourceType: "WORKSPACE",
-    displayName: "Ada's workspace",
-    logoUrl: null,
-    paletteToken: "blue",
-    isSchedulable: true,
-  },
-  {
-    sourceId: "project:project-1",
-    sourceType: "PROJECT",
-    displayName: "Release planning",
-    logoUrl: "https://example.com/release-planning.png",
-    paletteToken: "violet",
-    isSchedulable: true,
-  },
-];
+function renderCalendar(
+  search = "",
+  props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
+) {
+  urlUpdates.length = 0;
+  return render(
+    <NuqsTestingAdapter
+      onUrlUpdate={({ searchParams }) => urlUpdates.push(searchParams)}
+      searchParams={search}
+    >
+      <CalendarSidebarSlot />
+      <WorkspaceCalendar
+        activeOrganizationId="org"
+        canViewAs
+        connections={[
+          {
+            id: CONNECTION,
+            provider: "googlecalendar",
+            name: "Google Calendar",
+            calendarVisibility: "BUSY",
+            hiddenEventCount: 0,
+            status: "CONNECTED",
+            connectedAt: null,
+          },
+        ]}
+        currentUserId={PATRICK.id}
+        initialDate="2026-12-01"
+        items={ITEMS}
+        latestDate="2027-02-28"
+        loadedView="week"
+        newsletterEnabled
+        people={[PATRICK, ALBINA]}
+        renderedTimezone="UTC"
+        sources={[]}
+        todayKey="2026-11-30"
+        workspaceId="ws"
+        {...props}
+      />
+    </NuqsTestingAdapter>,
+  );
+}
 
 describe("WorkspaceCalendar", () => {
   beforeEach(() => {
-    vi.spyOn(Temporal.Now, "plainDateISO").mockReturnValue(
-      Temporal.PlainDate.from("2026-08-18"),
-    );
+    document.cookie = "sokosumi.calendar=; path=/; max-age=0";
+    isMobileMock.mockReturnValue(false);
+    vi.stubGlobal("Intl", Intl);
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+
+  it("opens on Me: only the viewer's own calendar, nothing of Sokosumi's, the working location beside the day", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const week = screen.getByTestId("calendar-week");
+    const entries = within(week).getAllByTestId("calendar-entry");
+    // Albina's busy block, the plan, the runs and her days away are all opt-in.
+    expect(entries.map((entry) => entry.getAttribute("data-kind"))).toEqual([
+      "meeting",
+    ]);
+    expect(entries[0]).toHaveTextContent("Board call");
+    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
+    expect(
+      within(week).getByTestId("calendar-working-location"),
+    ).toHaveTextContent("header.home");
+    expect(screen.queryByTestId("calendar-away")).toBeNull();
+    expect(within(week).queryByText("week.allDay")).toBeNull();
   });
-  it("clears Calendar details and pagination immediately when access is revoked", () => {
-    // The next page never answers, so the drain stays in flight for the test.
-    getWorkspaceCalendarMock.mockReturnValue(new Promise(() => {}));
-    render(
-      <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC">
-        <WorkspaceCalendar
-          currentUserId="user-1"
-          initialDate="2026-08-18"
-          items={ITEMS}
-          pagination={CALENDAR_PAGE.pagination}
-          range={CALENDAR_PAGE.range}
-          sources={SOURCES}
-          workspaceId="workspace-1"
-        />
-      </NuqsTestingAdapter>,
-    );
 
-    expect(screen.getAllByTestId("calendar-event")).toHaveLength(1);
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ cursor: "cursor-2" }),
-    );
-
-    const bridgeProps = calendarRealtimeBridgeMock.mock.calls.at(-1)?.[0] as {
-      onAccessRevoked: () => void;
-    };
-    act(() => {
-      bridgeProps.onAccessRevoked();
+  it("adds a teammate and a layer: her busy block hatched, runs folded to a pill, the plan on the grid", () => {
+    renderCalendar("?view=week&timezone=UTC", {
+      prefs: prefs(["tasks"], ["user-2"]),
     });
-
-    expect(screen.queryByTestId("calendar-event")).not.toBeInTheDocument();
-    // Revoking dropped the cursor, so the drain asks for nothing more.
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
-  });
-
-  function renderHalfLoaded(view: "week" | "agenda") {
-    // The next page never answers, so the period stays half loaded.
-    getWorkspaceCalendarMock.mockReturnValue(new Promise(() => {}));
-    return render(
-      <NuqsTestingAdapter
-        searchParams={`?view=${view}&date=2026-08-18&timezone=UTC`}
-      >
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={[]}
-          pagination={CALENDAR_PAGE.pagination}
-          range={CALENDAR_PAGE.range}
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
+    const week = screen.getByTestId("calendar-week");
+    const entries = within(week).getAllByTestId("calendar-entry");
+    const busy = entries.find(
+      (entry) =>
+        entry.getAttribute("data-kind") === "meeting" &&
+        entry.textContent?.includes("meeting.busy"),
     );
-  }
-
-  it("says the week is loading, not empty, while it drains later pages", () => {
-    renderHalfLoaded("week");
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalled();
-    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
-    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent(
-      "agenda.loading",
+    expect(busy).toHaveClass("calendar-block-busy");
+    expect(within(week).getByTestId("calendar-away")).toHaveTextContent(
+      "Albina",
     );
-  });
-
-  it("offers Load more, not empty or loading, while the agenda waits for the user", () => {
-    renderHalfLoaded("agenda");
-
-    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
-    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
-    expect(screen.queryByText("agenda.loading")).not.toBeInTheDocument();
+    expect(within(week).getByTestId("calendar-fold-pill")).toHaveTextContent(
+      'fold.runs {"count":3}',
+    );
     expect(
-      screen.getByRole("button", { name: "agenda.loadMore" }),
-    ).toBeEnabled();
-    // Registered before any loading starts, so its first update is read.
-    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent("");
-  });
-
-  it("says the agenda is loading once its next page is requested", async () => {
-    const user = userEvent.setup();
-    renderHalfLoaded("agenda");
-    const status = screen.getByTestId("calendar-load-status");
-
-    await user.click(screen.getByRole("button", { name: "agenda.loadMore" }));
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ cursor: "cursor-2" }),
-    );
-    expect(screen.getByTestId("calendar-load-status")).toBe(status);
-    expect(status).toHaveTextContent("agenda.loading");
-    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
-  });
-
-  it("renders Calendar items received after the initial client render", async () => {
-    const { rerender } = render(
-      <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18&timezone=UTC">
-        <WorkspaceCalendar
-          items={[]}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(
-      screen.queryByRole("button", { name: /Prepare release notes/ }),
-    ).not.toBeInTheDocument();
-
-    rerender(
-      <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18&timezone=UTC">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(
-      await screen.findAllByRole("button", { name: /Prepare release notes/ }),
+      entries.filter((entry) => entry.getAttribute("data-kind") === "RUN"),
     ).toHaveLength(1);
   });
 
-  it("never commits a stale/clickable item for a frame when a fresh server page arrives", async () => {
-    // Bypasses RTL's act()-wrapped render/rerender on purpose: act() flushes
-    // passive effects synchronously, so a useEffect-based prop sync would
-    // always look correct through it, masking exactly the transient commit
-    // this test exists to catch. `flushSync` forces a synchronous commit
-    // without flushing passive effects (verified empirically against a
-    // minimal repro in this repo's test environment), so it can observe
-    // whatever DOM React actually paints before any effect runs.
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    function Tree({ items }: { items: WorkspaceCalendarItem[] }) {
-      return (
-        <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18&timezone=UTC">
-          <WorkspaceCalendar
-            items={items}
-            initialDate="2026-08-18"
-            sources={SOURCES}
-          />
-        </NuqsTestingAdapter>
-      );
-    }
-
-    try {
-      await act(async () => {
-        flushSync(() => {
-          root.render(<Tree items={ITEMS} />);
-        });
-
-        expect(
-          within(container).getAllByRole("button", {
-            name: /Prepare release notes/,
-          }).length,
-        ).toBeGreaterThan(0);
-
-        // Simulate `router.refresh()` delivering a fresh server page where the
-        // task was cleared/rescheduled out of view — a brand-new `items` array.
-        flushSync(() => {
-          root.render(<Tree items={[]} />);
-        });
-
-        // Assert immediately after the synchronous commit, before any passive
-        // effect can run: the cleared item must already be gone, not still
-        // rendered (and clickable) for one commit.
-        expect(
-          within(container).queryAllByRole("button", {
-            name: /Prepare release notes/,
-          }),
-        ).toHaveLength(0);
-      });
-    } finally {
-      act(() => root.unmount());
-      container.remove();
-    }
+  it("spreads a layer's automation on the grid when the URL says so", () => {
+    renderCalendar("?view=week&timezone=UTC&fold=sokoBot,social", {
+      prefs: prefs(["tasks"]),
+    });
+    const week = screen.getByTestId("calendar-week");
+    expect(within(week).queryByTestId("calendar-fold-pill")).toBeNull();
+    expect(
+      within(week)
+        .getAllByTestId("calendar-entry")
+        .filter((entry) => entry.getAttribute("data-kind") === "RUN"),
+    ).toHaveLength(4);
   });
 
-  it("recreates the Calendar view when a cached Activity route is reactivated", async () => {
-    refreshMock.mockClear();
-
-    function ActivityHarness({ mode }: { mode: "hidden" | "visible" }) {
-      return (
-        <StrictMode>
-          <Activity mode={mode}>
-            <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18&timezone=UTC">
-              <WorkspaceCalendar
-                items={ITEMS}
-                initialDate="2026-08-18"
-                sources={SOURCES}
-              />
-            </NuqsTestingAdapter>
-          </Activity>
-        </StrictMode>
-      );
-    }
-
-    const { rerender } = render(<ActivityHarness mode="visible" />);
-    const initialCalendar = screen.getByTestId("calendar-agenda");
-
-    // Let StrictMode's synchronous setup -> cleanup -> setup cycle settle
-    // (its dangling microtask, if any) before asserting on initial mount.
-    await Promise.resolve();
-
-    expect(refreshMock).not.toHaveBeenCalled();
-    expect(screen.getByTestId("calendar-agenda")).toBe(initialCalendar);
-
-    rerender(<ActivityHarness mode="hidden" />);
-    rerender(<ActivityHarness mode="visible" />);
-
+  it("opens the fold popover from a pill and spreads the layer from there", async () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
+    fireEvent.click(screen.getByTestId("calendar-fold-pill"));
+    const panel = screen.getByTestId("calendar-fold-panel");
+    expect(panel).toHaveTextContent("Daily loop hygiene");
+    fireEvent.click(within(panel).getByRole("button", { name: "fold.spread" }));
     await waitFor(() =>
-      expect(screen.getByTestId("calendar-agenda")).not.toBe(initialCalendar),
+      expect(urlUpdates.at(-1)?.get("fold")).toBe("sokoBot,social"),
     );
-    expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it("does not show a schedule task toolbar button", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
+  it("switches a Sokosumi layer on from Show, and remembers it in a cookie", async () => {
+    renderCalendar("?view=week&timezone=UTC");
     expect(
-      screen.queryByRole("button", { name: "create.title" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("does not render a page heading", () => {
-    render(
-      <NuqsTestingAdapter>
-        <WorkspaceCalendar items={ITEMS} initialDate="2040-01-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
-  });
-
-  it("uses the server-provided date when the URL has no date", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=month">
-        <WorkspaceCalendar items={ITEMS} initialDate="2040-01-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText("January 2040")).toBeInTheDocument();
-  });
-
-  it("uses semantic theme tokens for FullCalendar", () => {
-    render(
-      <NuqsTestingAdapter>
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByTestId("calendar-week")).toHaveClass(
-      "workspace-calendar-theme",
-      "bg-card-background",
-      "overflow-x-auto",
-      "rounded-xl",
-    );
-    expect(screen.getByTestId("calendar-week")).not.toHaveClass(
-      "border",
-      "bg-background",
-    );
-  });
-
-  it("disables forward navigation beyond the supplied calendar horizon", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=month">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          latestDate="2026-08-18"
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByRole("button", { name: "next" })).toBeDisabled();
-  });
-
-  it("groups offset-boundary timestamps by the calendar timezone", () => {
-    expect(getCalendarItemDateKey(new Date("2026-08-18T00:30:00.000Z"))).toBe(
-      "2026-08-18",
-    );
-    expect(
-      getCalendarItemDateKey(
-        new Date("2026-08-18T00:30:00.000Z"),
-        "America/New_York",
+      within(screen.getByTestId("calendar-week")).queryAllByTestId(
+        "calendar-entry",
       ),
-    ).toBe("2026-08-17");
+    ).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("calendar-show"));
+    fireEvent.click(await screen.findByRole("switch", { name: /layer.tasks/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("calendar-week")).queryAllByTestId(
+          "calendar-entry",
+        ).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(decodeURIComponent(document.cookie)).toContain('"layers":["tasks"]');
   });
 
-  it("renders agenda source details without the approximate-time label", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=agenda&date=2026-08-18">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES.map((source) =>
-            source.sourceType === "PROJECT"
-              ? { ...source, isSchedulable: false }
-              : source,
-          )}
-        />
-      </NuqsTestingAdapter>,
+  it("switches views from the toolbar and the keyboard, through the URL", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "k" });
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-08"),
     );
+    fireEvent.keyDown(document, { key: "." });
+    await waitFor(() =>
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-11-30"),
+    );
+    fireEvent.click(screen.getAllByRole("radio", { name: "view.month" })[0]!);
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("month"));
+    fireEvent.keyDown(document, { key: "d" });
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
+  });
 
-    expect(screen.getByTestId("calendar-agenda")).toBeInTheDocument();
-    expect(screen.getByText("Release planning")).toBeInTheDocument();
-    expect(screen.getByTestId("calendar-source-marker")).toBeInTheDocument();
+  it("draws one column in Day view", () => {
+    const { container } = renderCalendar(
+      "?view=day&timezone=UTC&date=2026-12-01",
+    );
+    expect(container.querySelectorAll("[data-grid]")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Tuesday",
+    );
+  });
+
+  it("lists added people in the sidebar; unchecking one takes her off the calendar", async () => {
+    renderCalendar("?view=week&timezone=UTC", {
+      prefs: prefs([], ["user-2"]),
+    });
+    expect(screen.getByTestId("calendar-away")).toHaveTextContent("Albina");
+    const rail = screen.getByTestId("calendar-rail");
+    fireEvent.click(within(rail).getByRole("checkbox", { name: /Albina/ }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-away")).toBeNull(),
+    );
+    expect(decodeURIComponent(document.cookie)).toContain('"people":[]');
+  });
+
+  it("lists every member in the sidebar with what they share; only the viewer is ticked", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const rail = screen.getByTestId("calendar-rail");
     expect(
-      screen.getAllByRole("button", { name: /Prepare release notes/ })[0],
+      within(rail).getByRole("checkbox", { name: /Patrick/ }),
+    ).toBeChecked();
+    const albina = within(rail).getByRole("checkbox", { name: /Albina/ });
+    expect(albina).not.toBeChecked();
+    expect(rail).toHaveTextContent("rail.hint.BUSY");
+    fireEvent.click(albina);
+    expect(decodeURIComponent(document.cookie)).toContain(
+      '"people":["user-2"]',
+    );
+  });
+
+  it("ends the 24-hour grid at midnight with at most 16px of padding, and the calendar above the phone's tab bar", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const week = screen.getByTestId("calendar-week");
+    const grid = week.firstElementChild as HTMLElement;
+    // 24 hours of 44px, then at most the padding class (pb-2 = 8px).
+    expect(grid).toHaveClass("pb-2");
+    expect(week.querySelector("[data-grid]")).toHaveStyle({ height: "1056px" });
+    // The phone's calendar stops above the floating tab bar, not behind it.
+    expect(screen.getByTestId("workspace-calendar").className).toContain(
+      "env(safe-area-inset-bottom)",
+    );
+  });
+
+  it("scrolls the 24-hour grid with no Earlier or Later buttons", () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.queryByTestId("calendar-earlier")).toBeNull();
+    expect(screen.queryByTestId("calendar-later")).toBeNull();
+    expect(
+      screen.getByTestId("calendar-week").querySelectorAll("[data-grid]")[0],
+    ).toHaveStyle({ height: "1056px" });
+  });
+
+  it("opens the details in a popover on a click, closes it on Escape, and walks the keys", () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(detail).toHaveTextContent("Competitor report");
+    expect(
+      within(detail).getByRole("button", { name: "event.moveRun" }),
     ).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    fireEvent.keyDown(document, { key: "?" });
+    expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
   });
 
-  it("puts the zone in a URL without one, with no second server render", async () => {
-    const onUrlUpdate = vi.fn();
-    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
-      ...new Intl.DateTimeFormat().resolvedOptions(),
-      timeZone: "UTC",
-    });
-
-    render(
-      <NuqsTestingAdapter onUrlUpdate={onUrlUpdate} searchParams="">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          renderedTimezone="UTC"
-          sources={SOURCES}
-          workspaceId="workspace-1"
-        />
-      </NuqsTestingAdapter>,
+  it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
+    deleteEventMock.mockResolvedValue({ data: { ok: true } });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
     );
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
-    const [event] = onUrlUpdate.mock.calls[0];
-    expect(event.searchParams.get("timezone")).toBe("UTC");
-    expect(event.options.shallow).toBe(true);
-  });
-
-  it("uses the task-style scope filter", async () => {
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        onUrlUpdate={onUrlUpdate}
-        searchParams="?timezone=UTC"
-      >
-        <WorkspaceCalendar
-          activeOrganizationId="org-1"
-          coworkers={[{ id: "coworker-1", name: "Ada" }]}
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES.map((source) =>
-            source.sourceType === "PROJECT"
-              ? { ...source, isSchedulable: false }
-              : source,
-          )}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{
-        id: string;
-        onChange: (value: string | null) => void;
-        options?: Array<{
-          avatarLabel: string;
-          image: string | null;
-          label: string;
-          value: string;
-        }>;
-      }>;
-    };
-    expect(props.sections.map((section) => section.id)).toEqual([
-      "scope",
-      "coworker",
-      "human",
-      "status",
-      "timezone",
-    ]);
-    await act(async () => {
-      props.sections
-        .find((section) => section.id === "scope")
-        ?.onChange("owned");
-    });
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
-
-    const updates = onUrlUpdate.mock.calls.map(([event]) =>
-      event.searchParams.toString(),
-    );
-    expect(new URLSearchParams(updates.at(-1)).get("scope")).toBe("owned");
-  });
-
-  it("provides profile pictures for coworker and human filter options", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC">
-        <WorkspaceCalendar
-          coworkers={[
-            {
-              id: "coworker-1",
-              name: "Release Coworker",
-              image: "https://example.com/coworker.png",
-              kind: "coworker",
-            },
-            {
-              id: "user-1",
-              name: "Ada Lovelace",
-              image: "https://example.com/ada.png",
-              kind: "user",
-            },
-          ]}
-          items={ITEMS}
-          initialDate="2026-08-18"
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{
-        id: string;
-        options: Array<{
-          avatarLabel?: string;
-          image?: string;
-          label: string;
-          value: string;
-        }>;
-      }>;
-    };
-
+    const detail = screen.getByTestId("calendar-detail");
     expect(
-      props.sections.find((section) => section.id === "coworker")?.options,
-    ).toEqual([
-      {
-        avatarLabel: "Release Coworker",
-        image: "https://example.com/coworker.png",
-        label: "Release Coworker",
-        value: "coworker-1",
-      },
-    ]);
-    expect(
-      props.sections.find((section) => section.id === "human")?.options,
-    ).toEqual([
-      {
-        avatarLabel: "Ada Lovelace",
-        image: "https://example.com/ada.png",
-        label: "Ada Lovelace",
-        value: "user-1",
-      },
-    ]);
-  });
-
-  it("preserves the selected scope when filtering by coworker", async () => {
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams="?timezone=UTC&scope=owned"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar
-          activeOrganizationId="org-1"
-          coworkers={[{ id: "coworker-1", name: "Ada" }]}
-          items={ITEMS}
-          initialDate="2026-08-18"
-        />
-      </NuqsTestingAdapter>,
+      within(detail).getByRole("link", { name: "detail.join" }),
+    ).toHaveAttribute("href", "https://meet.google.com/abc");
+    expect(detail).toHaveTextContent("sascha@example.com");
+    fireEvent.click(
+      within(detail).getByRole("button", { name: "detail.edit" }),
     );
-
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{
-        id: string;
-        onChange: (value: string | null) => void;
-      }>;
-    };
-    await act(async () => {
-      props.sections
-        .find((section) => section.id === "coworker")
-        ?.onChange("coworker-1");
-    });
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
-    const updates = onUrlUpdate.mock.calls.map(([event]) =>
-      event.searchParams.toString(),
+    expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+      "Board call",
     );
-    const updatedSearchParams = new URLSearchParams(updates.at(-1));
-    expect(updatedSearchParams.get("scope")).toBe("owned");
-    expect(updatedSearchParams.get("assigneeId")).toBe("coworker-1");
-  });
-
-  it("persists the selected status in the Calendar URL", async () => {
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        onUrlUpdate={onUrlUpdate}
-        searchParams="?timezone=UTC"
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
     );
-
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{
-        id: string;
-        onChange: (value: string | null) => void;
-      }>;
-    };
-    await act(async () => {
-      props.sections
-        .find((section) => section.id === "status")
-        ?.onChange("READY");
-    });
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
-    const updates = onUrlUpdate.mock.calls.map(([event]) =>
-      event.searchParams.toString(),
-    );
-    expect(updates).toContain("timezone=UTC&status=READY");
-  });
-
-  it("follows the Project in the URL and offers no project filter of its own", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=UTC&view=week&projectId=project-1">
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={[...ITEMS, WORKSPACE_ITEM]}
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText("Prepare release notes")).toBeInTheDocument();
-    expect(screen.queryByText("Review workspace plan")).not.toBeInTheDocument();
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{ id: string }>;
-    };
-    expect(props.sections.map((section) => section.id)).not.toContain("source");
-  });
-
-  it("persists view and date in the URL", async () => {
-    const user = userEvent.setup();
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams="?view=month&date=2026-08-18"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    await user.click(screen.getByRole("radio", { name: "view.week" }));
-    await user.click(screen.getByRole("button", { name: "next" }));
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
-    const updates = onUrlUpdate.mock.calls.map(([event]) =>
-      event.searchParams.toString(),
-    );
-    const updatedQuery = updates.join("&");
-    expect(updatedQuery).toContain("view=week");
-    expect(updatedQuery).toContain("date=2026-");
-  });
-
-  it("browses beyond the default horizon through the latest scheduled month", async () => {
-    const user = userEvent.setup();
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        hasMemory
-        searchParams="?view=month&date=2026-11-18&timezone=UTC"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar
-          initialDate="2026-11-18"
-          items={[]}
-          latestDate="2027-02-01"
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    for (const nextDate of ["2026-12-18", "2027-01-18", "2027-02-18"]) {
-      expect(screen.getByRole("button", { name: "next" })).toBeEnabled();
-      await user.click(screen.getByRole("button", { name: "next" }));
-      await waitFor(() =>
-        expect(
-          onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("date"),
-        ).toBe(nextDate),
-      );
-    }
-
-    expect(screen.getByText("February 2027")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "next" })).toBeDisabled();
-  });
-
-  it("clamps a URL date beyond the latest month before rendering and navigating", async () => {
-    const user = userEvent.setup();
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams="?view=month&date=2027-06-18&timezone=UTC"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar
-          initialDate="2027-02-01"
-          items={[]}
-          latestDate="2027-02-01"
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText("February 2027")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "next" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "previous" }));
-
-    await waitFor(() =>
-      expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("date")).toBe(
-        "2027-01-01",
-      ),
-    );
-  });
-
-  it("preserves a URL date within the latest month for week navigation", async () => {
-    const user = userEvent.setup();
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams="?view=week&date=2027-02-18&timezone=UTC"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar
-          initialDate="2027-02-18"
-          items={[]}
-          latestDate="2027-02-01"
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText(/^Feb 14 - /)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "previous" }));
-
-    await waitFor(() =>
-      expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("date")).toBe(
-        "2027-02-11",
-      ),
-    );
-  });
-
-  // The formatter renders in UTC, as the server does before the browser's
-  // time zone cookie exists; the runtime zone must not shift the labels.
-  it.each([
-    "UTC",
-    "Europe/Berlin",
-    "America/Los_Angeles",
-    "Pacific/Kiritimati",
-  ])(
-    "labels the week and month by calendar day when the runtime zone is %s",
-    (runtimeZone) => {
-      vi.stubEnv("TZ", runtimeZone);
-
-      const { unmount } = render(
-        <NuqsTestingAdapter searchParams="?view=week&date=2027-02-18&timezone=UTC">
-          <WorkspaceCalendar initialDate="2027-02-18" items={[]} />
-        </NuqsTestingAdapter>,
-      );
-      expect(screen.getByText("Feb 14 - Feb 20, 2027")).toBeInTheDocument();
-      unmount();
-
-      render(
-        <NuqsTestingAdapter searchParams="?view=month&date=2027-03-01&timezone=UTC">
-          <WorkspaceCalendar initialDate="2027-03-01" items={[]} />
-        </NuqsTestingAdapter>,
-      );
-      expect(screen.getByText("March 2027")).toBeInTheDocument();
-    },
-  );
-
-  it("leaves URL dates unbounded when no latest date is supplied", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=month&date=2027-06-18&timezone=UTC">
-        <WorkspaceCalendar initialDate="2026-08-18" items={[]} />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText("June 2027")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "next" })).toBeEnabled();
-  });
-
-  it("jumps the date back to today", async () => {
-    const user = userEvent.setup();
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams="?view=week&date=2026-01-15&timezone=UTC"
-        onUrlUpdate={onUrlUpdate}
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-01-15" />
-      </NuqsTestingAdapter>,
-    );
-
-    await user.click(screen.getByRole("button", { name: "today" }));
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
-    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("date")).toBe(
-      "2026-08-18",
-    );
-  });
-
-  it("disables Today when the open period already includes today", () => {
-    const today = Temporal.Now.plainDateISO("UTC").toString();
-
-    render(
-      <NuqsTestingAdapter
-        searchParams={`?view=week&date=${today}&timezone=UTC`}
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate={today} />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByRole("button", { name: "today" })).toBeDisabled();
-  });
-
-  it("uses the timezone from the URL", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?timezone=America%2FNew_York">
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    const props = filterDropdownMenuMock.mock.calls.at(-1)?.[0] as {
-      sections: Array<{ id: string; value: string | null }>;
-    };
-    expect(
-      props.sections.find((section) => section.id === "timezone")?.value,
-    ).toBe("America/New_York");
-  });
-
-  it("persists the detected timezone when the URL has none", async () => {
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
-    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.get("timezone")).toBe(
-      getDefaultTimezone(),
-    );
-  });
-
-  it("replaces an invalid timezone with the detected timezone", async () => {
-    const onUrlUpdate = vi.fn();
-
-    render(
-      <NuqsTestingAdapter
-        onUrlUpdate={onUrlUpdate}
-        searchParams="?timezone=Invalid%2FTimezone"
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
-    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.get("timezone")).toBe(
-      getDefaultTimezone(),
-    );
-  });
-
-  it("defaults the mobile Calendar to the agenda view", async () => {
-    const mediaQuery: MediaQueryList = {
-      matches: true,
-      media: "(max-width: 767px)",
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    };
-    vi.stubGlobal("innerWidth", 767);
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn(() => mediaQuery),
-    );
-
-    try {
-      render(
-        <NuqsTestingAdapter searchParams="?timezone=UTC">
-          <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-        </NuqsTestingAdapter>,
-      );
-
-      await waitFor(() =>
-        expect(screen.getByTestId("calendar-agenda")).toBeInTheDocument(),
-      );
-      expect(screen.queryByTestId("calendar-week")).not.toBeInTheDocument();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("shows upcoming planned tasks from today across months, without date navigation", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=agenda&date=2025-01-01&timezone=UTC">
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={[
-            {
-              ...ITEMS[0],
-              id: "later",
-              taskName: "Next month",
-              scheduledAt: new Date("2026-09-02T09:00:00Z"),
-            },
-            {
-              ...ITEMS[0],
-              id: "past",
-              taskName: "Yesterday",
-              scheduledAt: new Date("2026-08-17T09:00:00Z"),
-            },
-            {
-              ...ITEMS[0],
-              id: "released",
-              state: "RELEASED",
-              taskName: "Already ran",
-            },
-            ITEMS[0],
-          ]}
-        />
-      </NuqsTestingAdapter>,
-    );
-    expect(
-      screen.getByRole("heading", { name: "agenda.upcoming" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getAllByTestId("calendar-event").map((card) => card.textContent),
-    ).toEqual([
-      expect.stringContaining("Prepare release notes"),
-      expect.stringContaining("Next month"),
-    ]);
-    expect(
-      screen.queryByRole("button", { name: "previous" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "next" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("starts on the nearest upcoming day when today is empty", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=agenda&timezone=UTC">
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={[
-            { ...ITEMS[0], scheduledAt: new Date("2026-09-02T09:00:00Z") },
-          ]}
-        />
-      </NuqsTestingAdapter>,
-    );
-    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
-      "September 2, 2026",
-    );
-    expect(screen.queryByText("August 18, 2026")).not.toBeInTheDocument();
-  });
-
-  it("loads ten more Runs only when the agenda boundary becomes visible", async () => {
-    let showBoundary = () => {};
-    vi.stubGlobal(
-      "IntersectionObserver",
-      vi.fn(function (
-        callback: (entries: { isIntersecting: boolean }[]) => void,
-      ) {
-        showBoundary = () => callback([{ isIntersecting: true }]);
-        return { observe: vi.fn(), disconnect: vi.fn() };
+    fireEvent.pointerDown(
+      within(screen.getByTestId("calendar-detail")).getByRole("button", {
+        name: "detail.more",
       }),
+      { button: 0, ctrlKey: false },
     );
-    const firstPage = Array.from({ length: 10 }, (_, index) => ({
-      ...ITEMS[0],
-      id: `item-${index}`,
-      taskName: `Task ${index}`,
-    }));
-    getWorkspaceCalendarMock.mockResolvedValue({
-      data: [
-        firstPage[0],
-        {
-          ...ITEMS[0],
-          id: "later",
-          taskName: "Next month",
-          scheduledAt: new Date("2026-09-02T09:00:00Z"),
-        },
-      ],
-      meta: { pagination: { nextCursor: null } },
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "detail.delete" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "remove" }));
+    await waitFor(() => expect(deleteEventMock).toHaveBeenCalled());
+    expect(deleteEventMock.mock.calls[0]![0]).toMatchObject({
+      path: { id: "e2" },
+      query: { connectionId: CONNECTION },
     });
-    render(
-      <NuqsTestingAdapter searchParams="?view=agenda&timezone=UTC">
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={firstPage}
-          {...CALENDAR_PAGE}
-        />
-      </NuqsTestingAdapter>,
-    );
-    expect(screen.getAllByTestId("calendar-event")).toHaveLength(10);
-    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
-    await act(async () => showBoundary());
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ cursor: "cursor-2", limit: 10 }),
-    );
-    expect(screen.getAllByTestId("calendar-event")).toHaveLength(11);
-    expect(screen.getByText("Next month")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "agenda.loadMore" }),
-    ).not.toBeInTheDocument();
   });
 
-  it("keeps loaded agenda items on failure and retries with the project and filters", async () => {
-    getProjectCalendarMock
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({
-        data: [{ ...ITEMS[0], id: "later", taskName: "Later task" }],
-        meta: { pagination: { nextCursor: null } },
-      });
-    render(
-      <NuqsTestingAdapter searchParams="?view=agenda&timezone=UTC&scope=owned&assigneeId=coworker-1">
-        <WorkspaceCalendar
-          initialDate="2026-08-18"
-          items={ITEMS}
-          lockedProjectId="project-1"
-          {...CALENDAR_PAGE}
-        />
-      </NuqsTestingAdapter>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "agenda.loadMore" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "pagination.error",
-    );
-    expect(screen.getByText("Prepare release notes")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "agenda.loadMore" }));
-    await screen.findByText("Later task");
-    expect(getProjectCalendarMock).toHaveBeenLastCalledWith(
-      "project-1",
-      expect.objectContaining({
-        scope: "owned",
-        assigneeId: "coworker-1",
-        limit: 10,
-      }),
-    );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  it("moves an own meeting by dragging it, 15 minutes at a time, and writes the new time", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.pointerDown(block, { button: 0, clientX: 10, clientY: 100 });
+    // 44px an hour: 55px is an hour and a quarter, snapped to 1h15.
+    fireEvent.pointerMove(document, { clientX: 10, clientY: 155 });
+    fireEvent.pointerUp(document, { clientX: 10, clientY: 155 });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalled());
+    const body = patchEventMock.mock.calls[0]![0].body;
+    expect(patchEventMock.mock.calls[0]![0].path).toEqual({ id: "e2" });
+    expect(body.startsAt.toISOString()).toBe("2026-12-01T15:15:00.000Z");
+    expect(body.endsAt.toISOString()).toBe("2026-12-01T16:15:00.000Z");
+    // A drag is not a click: the panel stays closed.
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
   });
 
-  it("defaults to the week view and offers every view switch", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?date=2026-08-18">
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByTestId("calendar-week")).toBeInTheDocument();
-    expect(screen.queryByTestId("calendar-month")).not.toBeInTheDocument();
-    expect(screen.getByTestId("calendar-views")).toHaveTextContent("view.week");
+  it("moves an own meeting with ⌥ and the arrows, a quarter hour or a day at a time", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(1));
+    const first = patchEventMock.mock.calls[0]![0].body;
+    expect(first.startsAt.toISOString()).toBe("2026-12-01T14:15:00.000Z");
+    fireEvent.keyDown(block, { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(2));
+    const second = patchEventMock.mock.calls[1]![0].body;
+    // The day moves on from where the first nudge left it.
+    expect(second.startsAt.toISOString()).toBe("2026-12-02T14:15:00.000Z");
   });
 
-  it("uses event cards without the all-day row in the week view", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18">
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
+  it("puts a move back on ⌘Z", async () => {
+    patchEventMock.mockResolvedValue({ data: {} });
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(document, { key: "z", metaKey: true });
+    await waitFor(() => expect(patchEventMock).toHaveBeenCalledTimes(2));
+    expect(patchEventMock.mock.calls[1]![0].body.startsAt.toISOString()).toBe(
+      "2026-12-01T14:00:00.000Z",
     );
-
-    expect(screen.getByTestId("calendar-week")).toHaveAttribute(
-      "data-view",
-      "week",
-    );
-    expect(screen.getByTestId("calendar-event")).toHaveClass(
-      "bg-background",
-      "border",
-    );
-    expect(screen.queryByText("all-day")).not.toBeInTheDocument();
   });
 
-  it("fetches the next page when pagination.nextCursor changes on the same items reference", async () => {
-    getWorkspaceCalendarMock.mockResolvedValue({
-      data: [],
-      meta: { pagination: { nextCursor: null } },
-    });
-    const { rerender } = render(
-      <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-          pagination={{ limit: 100, nextCursor: null }}
-          range={CALENDAR_PAGE.range}
-        />
-      </NuqsTestingAdapter>,
+  it("walks to the previous entry with the arrows while a popover is open", () => {
+    renderCalendar("?view=week&timezone=UTC", { prefs: prefs(["tasks"]) });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
     );
-
-    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
-
-    // Same `items` reference, but a fresh `pagination` object reporting more
-    // pages are now available — the render-time guard must react to this
-    // even though `items` itself did not change.
-    rerender(
-      <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC">
-        <WorkspaceCalendar
-          items={ITEMS}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-          pagination={{ limit: 100, nextCursor: "cursor-2" }}
-          range={CALENDAR_PAGE.range}
-        />
-      </NuqsTestingAdapter>,
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
     );
+    fireEvent.keyDown(document, { key: "ArrowLeft" });
+    expect(screen.getByTestId("calendar-detail")).not.toHaveTextContent(
+      "Board call",
+    );
+  });
 
+  it("turns the week on a sideways swipe and ignores a vertical scroll", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    const grid = screen.getByTestId("calendar-week");
+    fireEvent.wheel(grid, { deltaX: 10, deltaY: 200 });
+    expect(urlUpdates).toHaveLength(0);
+    fireEvent.wheel(grid, { deltaX: 200, deltaY: 4 });
     await waitFor(() =>
-      expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-        expect.objectContaining({ cursor: "cursor-2" }),
-      ),
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-08"),
     );
   });
 
-  it("loads the next calendar page for the selected features, in the calendar's zone", async () => {
-    {
-      getWorkspaceCalendarMock.mockResolvedValue({
-        data: [
-          {
-            ...WORKSPACE_ITEM,
-            id: "run-2",
-            taskName: "Publish release notes",
-          },
-        ],
-        meta: {
-          pagination: {
-            cursor: "cursor-2",
-            limit: 100,
-            total: 101,
-            nextCursor: null,
-          },
-        },
-      });
+  it("says when the browser is offline", () => {
+    const online = vi.spyOn(window.navigator, "onLine", "get");
+    online.mockReturnValue(false);
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.getByText("offline")).toBeInTheDocument();
+    online.mockRestore();
+  });
 
-      render(
-        <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC&types=contacts,marketing">
-          <WorkspaceCalendar
-            items={ITEMS}
-            initialDate="2026-08-18"
-            {...CALENDAR_PAGE}
-          />
-        </NuqsTestingAdapter>,
-      );
+  it("cancels a drag on Escape and writes nothing", () => {
+    patchEventMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    const block = screen
+      .getAllByTestId("calendar-entry")
+      .find((entry) => entry.textContent?.includes("Board call"))!;
+    fireEvent.pointerDown(block, { button: 0, clientX: 10, clientY: 100 });
+    fireEvent.pointerMove(document, { clientX: 10, clientY: 160 });
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.pointerUp(document, { clientX: 10, clientY: 160 });
+    expect(patchEventMock).not.toHaveBeenCalled();
+  });
 
-      expect(await screen.findAllByText("Publish release notes")).toHaveLength(
-        1,
-      );
-      expect(getWorkspaceCalendarMock).toHaveBeenCalledWith({
-        from: new Date("2026-08-01T00:00:00.000Z"),
-        to: new Date("2026-09-01T00:00:00.000Z"),
-        types: "contacts,marketing",
+  it("opens the event form on C, fills it from a sentence and writes the event", async () => {
+    postEventMock.mockResolvedValue({
+      data: { data: { eventId: "e9", link: null } },
+    });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "c" });
+    const title = screen.getByTestId("calendar-event-title");
+    fireEvent.change(title, {
+      target: { value: "Call with Albina Tue 10:00" },
+    });
+    expect(screen.getByTestId("calendar-event-destination")).toHaveTextContent(
+      'form.destEvent {"provider":"Google"}',
+    );
+    expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("form.start")).toHaveValue("10:00");
+    expect(screen.getByLabelText("form.end")).toHaveValue("11:00");
+    expect(screen.getByTestId("calendar-event-guests")).toHaveTextContent(
+      "Albina",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+    await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+    expect(postEventMock.mock.calls[0]![0]).toMatchObject({
+      body: {
+        connectionId: CONNECTION,
+        title: "Call with Albina",
+        guests: ["albina@example.com"],
         timeZone: "UTC",
-        agendaOnly: undefined,
-        cursor: "cursor-2",
-        limit: 100,
-        scope: "workspace",
-        assigneeId: undefined,
-        status: undefined,
-      });
-    }
+        conference: true,
+      },
+    });
+    expect(postEventMock.mock.calls[0]![0].body.startsAt.toISOString()).toBe(
+      "2026-12-01T10:00:00.000Z",
+    );
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
   });
 
-  it.each(["onAccessRevoked", "onResync", "onInvalidated"] as const)(
-    "rejects pending pages after %s",
-    async (callback) => {
-      let resolvePage: ((value: unknown) => void) | undefined;
-      getWorkspaceCalendarMock.mockReturnValue(
-        new Promise((resolve) => {
-          resolvePage = resolve;
-        }),
-      );
-      render(
-        <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC">
-          <WorkspaceCalendar
-            currentUserId="user-1"
-            initialDate="2026-08-18"
-            items={ITEMS}
-            sources={SOURCES}
-            workspaceId="workspace-1"
-            {...CALENDAR_PAGE}
-          />
-        </NuqsTestingAdapter>,
-      );
-
-      // The drain already asked for the next page; the answer arrives after
-      // access is gone.
-      expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
-      const bridgeProps = calendarRealtimeBridgeMock.mock.calls.at(-1)?.[0] as {
-        onAccessRevoked: () => void;
-        onResync: () => void;
-        onInvalidated: () => void;
-      };
-      act(() => {
-        bridgeProps[callback]();
-      });
-      await act(async () => {
-        resolvePage?.({
-          data: [
-            {
-              ...ITEMS[0],
-              id: "run-after-revoke",
-              taskName: "Secret after revoke",
-            },
-          ],
-          meta: { pagination: { nextCursor: null } },
-        });
-        await Promise.resolve();
-      });
-
-      expect(screen.queryByText(/Secret after revoke/)).not.toBeInTheDocument();
-    },
-  );
-
-  it("rejects a previous snapshot's pending page after a server refresh", async () => {
-    let resolvePage: ((value: unknown) => void) | undefined;
-    getWorkspaceCalendarMock.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePage = resolve;
-      }),
+  it("says to reconnect the calendar when the write is refused for scope", async () => {
+    postEventMock.mockRejectedValue({
+      kind: "calendar_write_scope",
+      message: "read only",
+    });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(screen.getByTestId("calendar-new-event"));
+    fireEvent.change(screen.getByTestId("calendar-event-title"), {
+      target: { value: "Board prep" },
+    });
+    // Whatever the hour the test runs at, the event spans a real hour.
+    fireEvent.change(screen.getByLabelText("form.start"), {
+      target: { value: "09:00" },
+    });
+    fireEvent.change(screen.getByLabelText("form.end"), {
+      target: { value: "10:00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+    const alert = await screen.findByTestId("calendar-event-scope");
+    expect(alert).toHaveTextContent('form.reconnect {"provider":"Google"}');
+    expect(within(alert).getByRole("link")).toHaveAttribute(
+      "href",
+      "/calendar/connections",
     );
-    function calendar(
-      items: WorkspaceCalendarItem[],
-      nextCursor: string | null,
-    ) {
-      return (
-        <NuqsTestingAdapter searchParams="?view=week&date=2026-08-18&timezone=UTC">
-          <WorkspaceCalendar
-            currentUserId="user-1"
-            initialDate="2026-08-18"
-            items={items}
-            sources={SOURCES}
-            workspaceId="workspace-1"
-            range={CALENDAR_PAGE.range}
-            pagination={{ limit: 100, nextCursor }}
-          />
-        </NuqsTestingAdapter>
-      );
-    }
-    const view = render(calendar(ITEMS, "cursor-2"));
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledOnce();
-    view.rerender(calendar([], null));
-    await act(async () => {
-      resolvePage?.({
-        data: [{ ...ITEMS[0], id: "removed-run", taskName: "Removed task" }],
-        meta: { pagination: { nextCursor: null } },
+  });
+
+  it("puts the Team view's people in rows with hour bars and days away hatched", async () => {
+    renderCalendar("?view=team&timezone=UTC&date=2026-12-01", {
+      prefs: prefs([], ["user-2"]),
+    });
+    const team = screen.getByTestId("calendar-team");
+    expect(within(team).getAllByRole("row")).toHaveLength(3); // header, two people
+    const away = within(team).getByRole("button", {
+      name: "leaveKind.HOLIDAY",
+    });
+    expect(away.closest("td")).toHaveClass("calendar-hatched");
+    expect(
+      within(team).getAllByTestId("calendar-team-bar").length,
+    ).toBeGreaterThan(0);
+    fireEvent.click(
+      team.querySelector('[data-day="2026-12-03"][data-person="user-2"]')!,
+    );
+    await waitFor(() => expect(urlUpdates.at(-1)?.get("view")).toBe("day"));
+    expect(urlUpdates.at(-1)?.get("people")).toBe("user-2");
+  });
+
+  it("lists plans and meetings in Agenda, never loops or busy rows, with a Join button", () => {
+    renderCalendar("?view=agenda&timezone=UTC", {
+      prefs: prefs(["tasks"], ["user-2"]),
+    });
+    const agenda = screen.getByTestId("calendar-agenda");
+    const rows = within(agenda).getAllByTestId("calendar-agenda-row");
+    expect(rows.map((row) => row.textContent)).not.toContain(
+      expect.stringContaining("meeting.busy"),
+    );
+    expect(rows.some((row) => row.textContent?.includes("Board call"))).toBe(
+      true,
+    );
+    expect(rows.some((row) => row.textContent?.includes("Daily loop"))).toBe(
+      false,
+    );
+    expect(
+      within(agenda).getByRole("link", { name: "detail.join" }),
+    ).toBeInTheDocument();
+    expect(
+      within(agenda).getByTestId("calendar-agenda-left-out"),
+    ).toHaveTextContent('agenda.leftOut {"count":3}');
+  });
+
+  it("lays the phone out with three days, bars in Month and a sheet for details", () => {
+    isMobileMock.mockReturnValue(true);
+    const { container } = renderCalendar(
+      "?view=week&timezone=UTC&date=2026-12-01",
+    );
+    expect(screen.queryByTestId("calendar-rail")).toBeNull();
+    expect(container.querySelectorAll("[data-grid]")).toHaveLength(3);
+    fireEvent.click(screen.getAllByTestId("calendar-entry")[0]!);
+    expect(screen.getByRole("dialog")).toHaveTextContent("detail.label");
+  });
+
+  it("lists connected calendars in the sidebar, each with a checkbox and a visibility menu", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    const rail = screen.getByTestId("calendar-rail");
+    expect(rail).toHaveTextContent("Google Calendar");
+    expect(
+      within(rail).getByRole("button", { name: "visibility.title" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(rail).getByRole("checkbox", { name: "Google Calendar" }),
+    );
+    await waitFor(() =>
+      expect(decodeURIComponent(document.cookie)).toContain(CONNECTION),
+    );
+    // Switched off, the calendar's meetings leave the grid.
+    expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
+  });
+
+  describe("with no connected calendar", () => {
+    const SOKOSUMI = "00000000-0000-4000-8000-000000000000";
+    const own = {
+      id: SOKOSUMI,
+      provider: "sokosumi" as const,
+      name: "Sokosumi calendar",
+      calendarVisibility: "BUSY" as const,
+      hiddenEventCount: 0,
+      status: "CONNECTED" as const,
+      connectedAt: null,
+    };
+
+    it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      const rail = screen.getByTestId("calendar-rail");
+      expect(
+        within(rail).getByRole("checkbox", { name: "Sokosumi calendar" }),
+      ).toBeChecked();
+      // Its events carry their own visibility: no calendar-wide menu.
+      expect(
+        within(rail).queryByRole("button", { name: "visibility.title" }),
+      ).toBeNull();
+      expect(
+        within(rail).getByRole("link", { name: "rail.connect" }),
+      ).toHaveAttribute("href", "/calendar/connections");
+      // The empty grid is not a gate.
+      expect(screen.queryByRole("link", { name: "empty.connect" })).toBeNull();
+    });
+
+    it("creates an event in the Sokosumi calendar with its own visibility", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e1", link: null } },
+      });
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.change(screen.getByTestId("calendar-event-title"), {
+        target: { value: "Lunch" },
+      });
+      expect(
+        screen.getByTestId("calendar-event-destination"),
+      ).toHaveTextContent("form.destOwn");
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        connectionId: SOKOSUMI,
+        title: "Lunch",
+        visibility: "BUSY",
       });
     });
-    expect(screen.queryByText(/Removed task/)).not.toBeInTheDocument();
-  });
-
-  it("loads the next Project Calendar page for the selected features", async () => {
-    {
-      getProjectCalendarMock.mockResolvedValue({
-        data: [],
-        meta: { pagination: { nextCursor: null } },
-      });
-
-      render(
-        <NuqsTestingAdapter searchParams="?assigneeId=coworker-1&scope=owned&status=QUEUED&timezone=UTC&projectId=project-2">
-          <WorkspaceCalendar
-            initialDate="2026-08-18"
-            items={ITEMS}
-            lockedProjectId="project-1"
-            newsletterEnabled
-            {...CALENDAR_PAGE}
-          />
-        </NuqsTestingAdapter>,
-      );
-
-      await waitFor(() =>
-        expect(getProjectCalendarMock).toHaveBeenCalledWith("project-1", {
-          from: new Date("2026-08-01T00:00:00.000Z"),
-          to: new Date("2026-09-01T00:00:00.000Z"),
-          // Project drops Follow-ups; owned drops Marketing.
-          types: "tasks,social,newsletter,sokoBot",
-          timeZone: "UTC",
-          agendaOnly: undefined,
-          cursor: "cursor-2",
-          limit: 100,
-          scope: "owned",
-          assigneeId: "coworker-1",
-          assigneeUserId: undefined,
-          status: "QUEUED",
-        }),
-      );
-    }
-  });
-
-  it("shows an empty state after filters exclude all calendar items", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?assigneeId=coworker-2">
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(screen.getByText("empty.filtered")).toBeInTheDocument();
-  });
-
-  it("names the filters that empty the week and clears them, keeping week, view and zone", async () => {
-    const onUrlUpdate = vi.fn();
-    render(
-      <NuqsTestingAdapter
-        onUrlUpdate={onUrlUpdate}
-        searchParams="?view=week&date=2026-08-18&timezone=UTC&assigneeId=coworker-2&status=READY&types=tasks"
-      >
-        <WorkspaceCalendar items={ITEMS} initialDate="2026-08-18" />
-      </NuqsTestingAdapter>,
-    );
-
-    const chips = within(screen.getByRole("list", { name: "activeFilters" }));
-    expect(chips.getByText("statusLabel")).toBeInTheDocument();
-    expect(chips.getByText("statusOptions.READY")).toBeInTheDocument();
-    expect(chips.getByText("coworker-2")).toBeInTheDocument();
-    expect(chips.getByText("show.label")).toBeInTheDocument();
-    expect(chips.queryByText("timezone.label")).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "clear" }));
-
-    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
-    const params = onUrlUpdate.mock.lastCall?.[0].searchParams;
-    for (const key of ["assigneeId", "status", "types", "scope"]) {
-      expect(params.get(key)).toBeNull();
-    }
-    expect(params.get("view")).toBe("week");
-    expect(params.get("date")).toBe("2026-08-18");
-    expect(params.get("timezone")).toBe("UTC");
-  });
-
-  it("points a phone at the + button when nothing is scheduled", () => {
-    vi.stubGlobal("innerWidth", 767);
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn(() => ({
-        matches: true,
-        media: "(max-width: 767px)",
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    );
-
-    try {
-      render(
-        <NuqsTestingAdapter searchParams="?timezone=UTC">
-          <WorkspaceCalendar
-            items={[]}
-            initialDate="2026-08-18"
-            sources={SOURCES}
-          />
-        </NuqsTestingAdapter>,
-      );
-
-      expect(screen.getByText("empty.createHintMobile")).toBeInTheDocument();
-      expect(screen.queryByText("empty.createHint")).not.toBeInTheDocument();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("links a Project Calendar to that Project's schedules", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=week&timezone=UTC">
-        <WorkspaceCalendar
-          items={[]}
-          initialDate="2026-08-18"
-          lockedProjectId="project-1"
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(
-      screen.getByRole("link", { name: "schedules.link" }),
-    ).toHaveAttribute("href", "/schedules?projectId=project-1");
-  });
-
-  it("leaves the schedules link off the workspace Calendar", () => {
-    render(
-      <NuqsTestingAdapter searchParams="?view=week&timezone=UTC">
-        <WorkspaceCalendar
-          items={[]}
-          initialDate="2026-08-18"
-          sources={SOURCES}
-        />
-      </NuqsTestingAdapter>,
-    );
-
-    expect(
-      screen.queryByRole("link", { name: "schedules.link" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders loading and retry states", async () => {
-    const user = userEvent.setup();
-    const reset = vi.fn();
-    const { unmount } = render(<CalendarLoading />);
-
-    expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument();
-
-    unmount();
-    render(
-      <CalendarError error={new Error("Core unavailable")} reset={reset} />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "tryAgain" }));
-    expect(reset).toHaveBeenCalledOnce();
   });
 });

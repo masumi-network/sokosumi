@@ -36,6 +36,8 @@ const EXCLUDED_PATHS = [
   "/share/",
   "/n/",
   "/health",
+  // The crawler info page: site owners and Cloudflare read it with no session.
+  "/bots/",
   "/robots.txt",
   "/sitemap.xml",
   "/manifest.json",
@@ -166,6 +168,16 @@ export async function proxy(request: NextRequest) {
     );
     applyDocumentSecurityHeaders(signInRedirect, securityHeaderOptions);
     return signInRedirect;
+  }
+
+  // Home lives at /chat. Redirecting here sends a bodiless 307; a page-level
+  // redirect() under PPR streamed a 200 with the whole app shell first.
+  if (pathname === "/") {
+    const chatRedirect = NextResponse.redirect(
+      new URL(`/chat${searchParams}`, request.url),
+    );
+    applyDocumentSecurityHeaders(chatRedirect, securityHeaderOptions);
+    return chatRedirect;
   }
 
   // Workspace gate (not ready → /setup) is enforced server-side in

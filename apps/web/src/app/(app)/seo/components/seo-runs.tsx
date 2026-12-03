@@ -1,8 +1,10 @@
 "use client";
 
-import { CalendarRange, Loader2 } from "lucide-react";
+import { CalendarRange, CircleAlert, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { useScrollToEnd } from "@/hooks/effects/use-scroll-to-end";
@@ -12,11 +14,15 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoReportFiles } from "./seo-report-files";
+import { SEO_TASK_LINK_CLASS, SeoRunBatchSummary } from "./seo-run-batch";
 import { SeoRunCalendar } from "./seo-run-calendar";
 import { SeoRunDayDialog, SeoRunDayHover } from "./seo-run-day";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
 import {
   seoNextScheduledCheck,
+  seoRunBatches,
+  seoRunBatchesInView,
+  seoRunBatchPartialDays,
   seoRunCountDays,
   seoRunDays,
   seoStopRuleCheck,
@@ -127,11 +133,22 @@ export function SeoRuns({
     (model.updating &&
       (model.data.observations.some((row) => row.sourceTaskId) ||
         model.data.analyses.some((row) => row.taskId)));
-  if (!shown && !runButton && !showReports) return null;
+  const inView = days.find((entry) => entry.selected);
+  const batches = seoRunBatches(model.data, now);
+  // A request of focus pages is one entry: its day says so where one of its checks failed.
+  const partialDays = seoRunBatchPartialDays(batches);
+  // A batch whose checks all failed saved no run: the card still shows it, also before the first run.
+  const batchesInView = seoRunBatchesInView(batches, {
+    day: inView?.day,
+    latest: !model.filters.from && !model.filters.to,
+    from: model.filters.from,
+    to: model.filters.to,
+  });
+  if (!shown && !runButton && !showReports && !batchesInView.length)
+    return null;
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
-  const inView = days.find((entry) => entry.selected);
   const stops = days.toReversed();
   const countDays = seoRunCountDays(days);
   const { from, to } = model.filters;
@@ -225,7 +242,9 @@ export function SeoRuns({
           <div
             // A fill without an outline: the checks card around it is the one frame. More room over the dots than
             // under the dates, so the line does not sit on the top edge.
-            className="bg-background basis-full rounded-lg px-2 pt-5 pb-3 max-sm:pt-2 max-sm:pb-1"
+            // min-w-0: a flex item is at least as wide as its content, so without it the stops widen the page on a
+            // phone instead of scrolling inside the line.
+            className="bg-background min-w-0 basis-full rounded-lg px-2 pt-5 pb-3 max-sm:pt-2 max-sm:pb-1"
           >
             <ol
               ref={line}
@@ -324,6 +343,11 @@ export function SeoRuns({
                           {t("runs.scheduled")}
                         </span>
                       ) : null}
+                      {partialDays.has(entry.day) ? (
+                        <span className="text-muted-foreground text-xs font-normal">
+                          {t("runs.batch.partial")}
+                        </span>
+                      ) : null}
                     </button>
                   </SeoRunDayHover>
                 </li>
@@ -355,7 +379,14 @@ export function SeoRuns({
                       progress.queued && "text-muted-foreground",
                     )}
                   >
-                    {progress.queued ? (
+                    {progress.needsAttention ? (
+                      // The Task waits for its owner: no spinner, because nothing moves until the owner answers.
+                      // Yellow is a fill under a dark glyph: as text on white it does not show.
+                      <CircleAlert
+                        aria-hidden
+                        className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[3px] size-4 rounded-full"
+                      />
+                    ) : progress.queued ? (
                       // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
                       <span
                         aria-hidden
@@ -367,7 +398,23 @@ export function SeoRuns({
                         className="bg-background -mt-[3px] mb-[3px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
                       />
                     )}
-                    {progress.queued ? t("runs.queued") : t("runs.running")}
+                    {progress.needsAttention
+                      ? t("setup.checkAttentionBadge")
+                      : progress.queued
+                        ? t("runs.queued")
+                        : t("runs.running")}
+                    {progress.needsAttention && progress.taskId ? (
+                      <Link
+                        href={taskHref({
+                          id: progress.taskId,
+                          identifier: null,
+                          name: "",
+                        })}
+                        className={cn(SEO_TASK_LINK_CLASS, "text-xs")}
+                      >
+                        {t("openTask")}
+                      </Link>
+                    ) : null}
                     {progress.minutesLeft || progress.late ? (
                       <span className="text-muted-foreground text-xs">
                         {progress.minutesLeft
@@ -469,6 +516,14 @@ export function SeoRuns({
           </footer>
         ) : null}
       </div>
+      {/* The checks one request of focus pages started: outside the date controls, under them. */}
+      {batchesInView.map((batch) => (
+        <SeoRunBatchSummary
+          key={`${model.viewerKey}:${batch.id}`}
+          batch={batch}
+          model={model}
+        />
+      ))}
       <SeoRunDayDialog
         workspace={model.data}
         open={detailsOpen}

@@ -14,13 +14,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 import { AuthManager } from "../../src/auth/auth-manager.js";
+import { refreshInstalledSkills } from "../../src/cli/commands/skills.js";
 import {
   afterCommand,
   backgroundCheck,
   compareVersions,
   detectInstallMethod,
   getCliUpdate,
-  refreshInstalledSkills,
   runConfigCommand,
   runUpdateCommand,
   runVersionCommand,
@@ -393,7 +393,7 @@ test("update lists each Skill it updated, with its path", async () => {
   const installed = join(ctx.homeDir, ".agents", "skills", "sokosumi");
   writeSkill(installed, "sokosumi", "Sokosumi v1");
   ctx.run = (command, args) =>
-    args.includes("path")
+    args.includes("skills")
       ? { status: 0, stdout: JSON.stringify({ skillsDir: bundled }) }
       : { status: 0, stdout: "" };
   const stdout = output();

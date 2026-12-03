@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 
 type SignInErrorMessageKey =
   | "accountNotLinked"
+  | "xAccountExists"
   | "cancelled"
   | "expired"
   | "clientMisconfigured";
@@ -15,6 +16,7 @@ type SignInErrorMessageKey =
 const SIGN_IN_ERROR_MESSAGE_KEYS = new Map<string, SignInErrorMessageKey>([
   // The email belongs to an account whose address is not verified yet.
   ["account_not_linked", "accountNotLinked"],
+  ["x_account_exists", "xAccountExists"],
   // The person cancelled at Google or Microsoft.
   ["access_denied", "cancelled"],
   // The social sign-in's state is gone: it took over ten minutes, or the

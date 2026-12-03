@@ -24,6 +24,7 @@ process.env.PGOPTIONS ??= "-c TimeZone=UTC";
  * exclude; the filter then narrows the run. Directory filters do not.
  */
 const optInPostgresFiles = [
+  "src/services/admin-seo-alert-handled.postgres.test.ts",
   "src/services/admin-seo-alerts.postgres.test.ts",
   "src/services/project-seo.postgres.test.ts",
   "src/services/project-seo-page-changes.postgres.test.ts",
@@ -146,6 +147,19 @@ const optInDbRun = cliSelectsOptInDbFile(process.argv);
  */
 const integrationFiles = ["src/**/*.integration.test.ts"];
 
+// Run TypeScript inventories in fresh workers so their syntax trees and
+// type graphs stay off the shared unit heap.
+const isolatedFiles = [
+  ...integrationFiles,
+  "src/lib/db/__tests__/credits-network-branch.test.ts",
+  "src/lib/db/__tests__/delegation-job-sites.test.ts",
+  "src/lib/db/__tests__/network-old-path.test.ts",
+  "src/lib/db/__tests__/prepare-raw-sql.test.ts",
+  "src/lib/hono-openapi-headers.test.ts",
+  "src/test/owner-filter-guard.test.ts",
+  "src/types/job-network-contract.test.ts",
+];
+
 /**
  * File order is shuffled across projects or not at all (Vitest has no
  * per-project file shuffle), so a run that selects an integration file
@@ -193,6 +207,8 @@ export default defineConfig({
     },
   },
   test: {
+    mockReset: true,
+    restoreMocks: true,
     environment: "node",
     exclude: [
       ...configDefaults.exclude,
@@ -210,7 +226,12 @@ export default defineConfig({
         ? ["src/test/postgres-worker-databases.ts"]
         : [],
     // The log prints the seed; `--sequence.seed=<seed>` replays the order.
-    sequence: { shuffle: { files: shuffleFiles, tests: false } },
+    sequence: {
+      shuffle: {
+        files: shuffleFiles,
+        tests: process.env.VITEST_SHUFFLE_TESTS === "true",
+      },
+    },
     /** Same cap as web, for the same reason — see `apps/web/vitest.config.mts`. */
     maxWorkers: process.env.CI ? undefined : "50%",
     projects: [
@@ -220,11 +241,19 @@ export default defineConfig({
           name: "unit",
           include:
             splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
-          exclude: integrationFiles,
+          exclude: [
+            ...isolatedFiles,
+            // The guard exercises the shared-worker setup installed below.
+            ...(optInDbRun ? ["src/test/reset-per-file.test.ts"] : []),
+          ],
           // Reuses workers across files, so each file must clean up after
           // itself: `src/test/reset-per-file.ts`. Shuffled file order makes
           // a file that leans on another's leftovers fail.
           isolate: optInDbRun,
+          // Measured, not padding: of 4,199 PostgreSQL cases, the slowest on the
+          // default limit took 24.8 s with +10 ms added per statement; 2x that.
+          // CI is about +2 ms. Explicit per-case limits stay as they are.
+          ...(optInDbRun ? { testTimeout: 50_000 } : {}),
           setupFiles: [
             ...(optInDbRun ? [] : ["src/test/reset-per-file.ts"]),
             "src/test/setup.ts",
@@ -235,7 +264,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "integration",
-          include: integrationFiles,
+          include: isolatedFiles,
           setupFiles: ["src/test/setup.ts"],
         },
       },

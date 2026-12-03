@@ -1,12 +1,22 @@
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
@@ -14,6 +24,10 @@ import {
   seoTestWorkspace,
 } from "./components/seo-test-fixture";
 import SeoPage from "./page";
+
+// The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(nextDynamicLoaded);
 
 const m = vi.hoisted(() => ({
   listAudits: vi.fn(),
@@ -179,6 +193,8 @@ describe("native SEO audit entry", () => {
     });
     expect(screen.getByRole("heading", { name: "Launch pages" })).toBeVisible();
     expect(screen.queryByText("Unrelated report")).toBeNull();
+    // Every match fits: no note says some were left out.
+    expect(screen.queryByText(/Refine your search/)).toBeNull();
     expect(
       m.listAudits.mock.calls.map(([input]) => [
         input.cursor,
@@ -189,6 +205,49 @@ describe("native SEO audit entry", () => {
       [undefined, SEO_TEST_PROJECT, "archived"],
       ["second", SEO_TEST_PROJECT, "archived"],
     ]);
+  });
+
+  it("shows a search's best matches up to one list page", async () => {
+    m.listAudits.mockResolvedValueOnce({
+      audits: Array.from(
+        { length: SEO_AUDIT_LIST_PAGE_MAX + 1 },
+        (_, index) => ({
+          id: `audit-${index}`,
+          name: `Launch ${index}`,
+          projectId: null,
+          pageCount: 1,
+          createdAt: new Date("2026-01-02T12:00:00Z"),
+        }),
+      ),
+      pagination: { nextCursor: null },
+    });
+    await show({ q: "Launch" });
+    expect(screen.getByRole("heading", { name: "Launch 0" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX - 1}`,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", {
+        name: `Launch ${SEO_AUDIT_LIST_PAGE_MAX}`,
+      }),
+    ).toBeNull();
+    // The match it leaves out is not dropped in silence.
+    const note = screen.getByText(
+      messages.App.Seo.audits.searchTruncated.replace(
+        "{count}",
+        String(SEO_AUDIT_LIST_PAGE_MAX),
+      ),
+    );
+    expect(note).toBeVisible();
+    expect(note).toHaveAttribute("role", "status");
+    // Above the list, where the reader refines the search.
+    expect(
+      note.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Launch 0" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("reads archived reports in the chosen project and keeps the cursor in the archive", async () => {

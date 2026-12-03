@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  seoCheckBlocking,
   seoRunAction,
   seoRunningCheck,
   seoRunProgress,
   seoSetup,
+  seoWorkspacePolls,
 } from "./seo-setup-model";
 import { seoTestWorkspace } from "./seo-test-fixture";
 
 describe("SEO header run action", () => {
-  it("opens on a full audit only where Core accepts one: paid data and pages on one host", () => {
+  it("opens on a full audit where paid data allows one, also for pages on several hosts", () => {
     const workspace = seoTestWorkspace();
     expect(seoRunAction(workspace)).toMatchObject({
       kind: "audit_full",
@@ -25,10 +25,10 @@ describe("SEO header run action", () => {
     // A page outside the selection does not count.
     expect(seoRunAction(workspace)?.kind).toBe("audit_full");
     workspace.scope.pageIds.push(other);
-    // Pages on several hosts with paid data: the Light audit is the run.
+    // Pages on several hosts with paid data: one full audit per focus page is the run.
     expect(seoRunAction(workspace)).toMatchObject({
-      kind: "audit_light",
-      label: "runLightAudit",
+      kind: "audit_full",
+      label: "runFullAudit",
     });
     workspace.availableActions.canUsePaidSearchData = false;
     expect(seoRunAction(workspace)).toMatchObject({
@@ -45,7 +45,7 @@ describe("SEO header run action", () => {
       "audit_light",
       "audit_lite",
     ]);
-    // Pages on several hosts: the run is the Light audit itself, so the menu holds the custom check.
+    // Pages on several hosts: the run is still the full audit, so the menu holds both other checks.
     const hosts = seoTestWorkspace();
     const other = "0c9c0f5e-2f0b-4d0e-9a57-3a4b1f6d2c11";
     hosts.pages.push({
@@ -55,8 +55,8 @@ describe("SEO header run action", () => {
     });
     hosts.scope.pageIds.push(other);
     expect(seoRunAction(hosts)).toMatchObject({
-      kind: "audit_light",
-      kinds: ["audit_lite"],
+      kind: "audit_full",
+      kinds: ["audit_light", "audit_lite"],
     });
     // Without paid search data the custom check has no keyword or backlink to choose: it would repeat the run.
     const free = seoTestWorkspace();
@@ -219,6 +219,8 @@ describe("SEO first-run setup", () => {
     workspace.runs = [run("audit_full", 3000), run("page_check", null)];
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: false,
+      needsAttention: false,
+      taskId: null,
       share: null,
       minutesLeft: null,
       late: false,
@@ -231,6 +233,8 @@ describe("SEO first-run setup", () => {
     );
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: false,
+      needsAttention: false,
+      taskId: null,
       share: 0.5,
       minutesLeft: 10,
       late: false,
@@ -243,10 +247,50 @@ describe("SEO first-run setup", () => {
     workspace.analyses[0].status = "requested";
     expect(seoRunProgress(workspace, now)).toEqual({
       queued: true,
+      needsAttention: false,
+      taskId: null,
       share: null,
       minutesLeft: null,
       late: false,
     });
+    // A check whose Task waits for its owner goes on only when the owner answers: it has no estimate either.
+    workspace.activeCheck = {
+      analysisId: "a1",
+      kind: "page_check",
+      status: "running",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    expect(seoRunProgress(workspace, now)).toEqual({
+      queued: false,
+      needsAttention: true,
+      taskId: "task-1",
+      share: null,
+      minutesLeft: null,
+      late: false,
+    });
+    expect(seoRunAction(workspace)).toMatchObject({
+      // The run names the check a press starts; the status says the other one waits.
+      label: "runFullAudit",
+      needsAttention: true,
+      running: true,
+    });
+    // A Task that waits for its owner before it started is not queued: the card offers its Task at full strength.
+    workspace.activeCheck.status = "requested";
+    expect(seoRunProgress(workspace, now)).toMatchObject({
+      queued: false,
+      needsAttention: true,
+    });
+    expect(seoRunAction(workspace)).toMatchObject({
+      queued: false,
+      needsAttention: true,
+    });
+    // Nor is it late: it waits for the owner, so "longer than usual" would blame the agent.
+    expect(
+      seoRunProgress(workspace, new Date("2026-01-02T16:00:00Z")),
+    ).toMatchObject({ needsAttention: true, late: false });
   });
 
   it("estimates a full audit from its selected pages and the pages it adds, also after shorter earlier audits", () => {
@@ -271,7 +315,14 @@ describe("SEO first-run setup", () => {
       seconds,
     });
     // One selected page and four added pages: 50 minutes. 10 minutes are gone.
-    const first = { queued: false, share: 0.2, minutesLeft: 40, late: false };
+    const first = {
+      queued: false,
+      needsAttention: false,
+      taskId: null,
+      share: 0.2,
+      minutesLeft: 40,
+      late: false,
+    };
     expect(seoRunProgress(workspace, now)).toEqual(first);
     // An audit from before the added pages was shorter. It does not shorten the estimate.
     workspace.runs = [run(300), run(400), run(2900)];
@@ -288,34 +339,177 @@ describe("SEO first-run setup", () => {
     expect(seoRunProgress(workspace, now)).toMatchObject({ minutesLeft: 58 });
   });
 
-  it("ends a check in flight after three hours: Core has no end for a check whose Task ended without a result", () => {
+  it.each(["requested", "running"] as const)(
+    "keeps polling a %s check after three hours and lets a new check start, without estimating progress",
+    (status) => {
+      const workspace = seoTestWorkspace();
+      const started = new Date("2026-01-02T12:00:00Z");
+      const check = {
+        kind: "audit_full" as const,
+        status,
+        pageIds: workspace.scope.pageIds,
+        createdAt: started,
+      };
+      workspace.analyses = [
+        { ...check, id: "a1", taskId: null, scopeVersion: 2 },
+      ];
+      workspace.activeCheck = {
+        ...check,
+        analysisId: "a1",
+        taskId: null,
+        needsAttention: false,
+      };
+      const now = new Date(started.getTime() + 180 * 60_000);
+      vi.setSystemTime(now);
+
+      expect(seoRunningCheck(workspace) !== null).toBe(true);
+      // A check in flight does not hold back a check the reader starts.
+      expect(seoRunAction(workspace)?.ready).toBe(true);
+      expect(seoRunProgress(workspace, now)).toEqual({
+        queued: status === "requested",
+        needsAttention: false,
+        taskId: null,
+        share: null,
+        minutesLeft: null,
+        late: true,
+      });
+      // An authoritative open slot overrides a stale projected analysis.
+      workspace.activeCheck = null;
+      expect(seoRunningCheck(workspace) !== null).toBe(false);
+      expect(seoRunAction(workspace)?.ready).toBe(true);
+    },
+  );
+
+  it("keeps reading while a completed Task's report is still on its way", () => {
     const workspace = seoTestWorkspace();
     const started = new Date("2026-01-02T12:00:00Z");
+    const now = new Date(started.getTime() + 30 * 60_000);
+    // Core frees the slot when the Task completes; the check runs until its report is imported.
+    workspace.activeCheck = null;
     workspace.analyses = [
       {
         id: "a1",
         kind: "audit_full",
         status: "running",
-        taskId: null,
+        taskId: "task-1",
         pageIds: workspace.scope.pageIds,
         scopeVersion: 2,
         createdAt: started,
       },
     ];
-    const after = (minutes: number) =>
-      seoCheckBlocking(
-        workspace,
-        new Date(started.getTime() + minutes * 60_000),
-      );
-    expect(after(179)).toBe(true);
-    expect(after(180)).toBe(false);
-    // The page says the same: no check runs, and the first check can start again.
-    vi.setSystemTime(new Date(started.getTime() + 180 * 60_000));
-    expect(seoSetup(workspace, undefined, true)).toMatchObject({
-      check: "next",
-    });
+    expect(seoRunningCheck(workspace) !== null).toBe(false);
+    expect(seoWorkspacePolls(workspace, now)).toBe(true);
+
     workspace.analyses = [];
-    expect(after(0)).toBe(false);
+    workspace.analysisBatches = [
+      {
+        id: "batch-1",
+        state: "running",
+        startedAt: started,
+        checks: [
+          {
+            analysisId: "b1",
+            kind: "audit_full",
+            status: "running",
+            taskId: "task-2",
+            needsAttention: false,
+            pageIds: ["page-b"],
+            focusPageId: "page-b",
+            savedAt: null,
+            issues: null,
+          },
+        ],
+      },
+    ];
+    expect(seoWorkspacePolls(workspace, now)).toBe(true);
+    // A report that never arrives stops the reads after three hours.
+    expect(
+      seoWorkspacePolls(workspace, new Date(started.getTime() + 180 * 60_000)),
+    ).toBe(false);
+    workspace.analysisBatches[0].checks[0].status = "completed";
+    expect(seoWorkspacePolls(workspace, now)).toBe(false);
+  });
+
+  it("waits for the owner's check when the filter hides the entire batch", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "page_check",
+      status: "running",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: null,
+      needsAttention: false,
+    };
+
+    expect(seoRunningCheck(workspace) !== null).toBe(true);
+    // A check in flight does not hold back a check the reader starts.
+    expect(seoRunAction(workspace)?.ready).toBe(true);
+    expect(seoRunningCheck(workspace)).toMatchObject({
+      id: "b",
+      status: "running",
+      pageIds: ["page-b"],
+    });
+  });
+
+  it("keeps a check whose Task waits for the reader in the slot, with its Task", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "audit_full",
+      status: "requested",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-b",
+      needsAttention: true,
+    };
+    // A check in flight does not hold back a check the reader starts.
+    expect(seoRunAction(workspace)?.ready).toBe(true);
+    expect(seoRunningCheck(workspace)).toMatchObject({
+      id: "b",
+      taskId: "task-b",
+      needsAttention: true,
+    });
+    // An older response without Core's check knows no Task status: no attention.
+    workspace.activeCheck = undefined;
+    workspace.analyses = [
+      {
+        id: "a1",
+        kind: "page_check",
+        status: "requested",
+        taskId: "task-a",
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: 2,
+        createdAt: new Date("2026-01-02T12:00:00Z"),
+      },
+    ];
+    expect(seoRunningCheck(workspace)).toMatchObject({
+      id: "a1",
+      taskId: null,
+      needsAttention: false,
+    });
+  });
+
+  it("never shows a failed check that holds the slot as running", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "b",
+      kind: "page_check",
+      status: "failed",
+      pageIds: ["page-b"],
+      createdAt: new Date("2026-01-02T12:00:00Z"),
+      taskId: "task-b",
+      needsAttention: false,
+    };
+    expect(seoRunningCheck(workspace)).toMatchObject({ needsAttention: true });
+    expect(seoRunAction(workspace)).toMatchObject({
+      label: "runFullAudit",
+      needsAttention: true,
+      ready: true,
+    });
+    expect(
+      seoRunProgress(workspace, new Date("2026-01-02T12:05:00Z")),
+    ).toMatchObject({ needsAttention: true, queued: false, share: null });
   });
 
   it("speaks for the whole Audit, so a page, date or channel filter ends it", () => {
@@ -365,6 +559,40 @@ describe("SEO first-run setup", () => {
       { ...analysis, id: "a3", createdAt: new Date("2026-01-04T12:00:00Z") },
     ];
     expect(seoRunningCheck(workspace)?.id).toBe("a3");
+    // A batch starts several checks: a running full audit leads a newer waiting page check, then the id decides.
+    const inBatch = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      status: "requested" | "running",
+    ) => ({ ...analysis, id, kind, status });
+    const ids = (...analyses: ReturnType<typeof inBatch>[]) => {
+      workspace.analyses = analyses;
+      const forward = seoRunningCheck(workspace)?.id;
+      workspace.analyses = analyses.toReversed();
+      expect(seoRunningCheck(workspace)?.id).toBe(forward);
+      return forward;
+    };
+    expect(
+      ids(
+        {
+          ...inBatch("check", "page_check", "requested"),
+          createdAt: new Date("2026-01-04T13:00:00Z"),
+        },
+        inBatch("audit", "audit_full", "running"),
+      ),
+    ).toBe("audit");
+    expect(
+      ids(
+        inBatch("check", "page_check", "running"),
+        inBatch("audit", "audit_full", "running"),
+      ),
+    ).toBe("audit");
+    expect(
+      ids(
+        inBatch("audit-b", "audit_full", "requested"),
+        inBatch("audit-a", "audit_full", "requested"),
+      ),
+    ).toBe("audit-a");
     // A newer failed check is no news while another check runs.
     workspace.analyses = [failedAt("2026-01-03T12:00:00Z"), analysis];
     expect(seoSetup(workspace, undefined, true)).toMatchObject({

@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
-import { seoCheckBlocking } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** Starts a crawl of the next pages after the person confirms its price. Core decides where it goes on from. */
@@ -27,7 +26,6 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
   } | null>(null);
   const continues = model.data.availableActions.continueCrawlFrom;
   if (!continues) return null;
-  const busy = seoCheckBlocking(model.data, new Date());
   return (
     <AlertDialog
       open={confirming !== null}
@@ -40,8 +38,7 @@ export function SeoCrawlNextButton({ model }: { model: SeoWorkspaceModel }) {
           size="sm"
           variant="outline"
           // While other dates load, the offer on screen is the old read's: those dates may hide the crawl it buys.
-          disabled={model.pending || model.updating || busy}
-          title={busy ? t("busy") : undefined}
+          disabled={model.pending || model.updating}
         >
           {t("button")}
         </Button>

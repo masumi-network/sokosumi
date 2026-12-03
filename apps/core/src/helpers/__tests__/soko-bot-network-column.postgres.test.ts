@@ -6,8 +6,8 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { describe, expect, it } from "vitest";
-
 import { onSplitLayout, withFixtureSchemas } from "@/test/split-layout";
+import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -40,6 +40,8 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
       // Recreate the old layout on the disposable worker database. Rollback
       // restores the original columns, rows and catalog after the test.
       // The later Job link references the delegation's (id, network) pair.
+      for (const ddl of historicalDelegationJob)
+        await tx.$executeRawUnsafe(ddl);
       const physical = createSqlTables({ ...layout, preprodOn: onSplitLayout });
       for (const network of ["mainnet", "preprod"] as const) {
         if (network === "preprod" && !onSplitLayout) continue;
@@ -109,22 +111,27 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
         });
       const { id: turnId } = await turn();
 
-      const delegation = (
+      const delegation = async (
         link: { jobId?: string; taskId?: string } = {},
         network?: string,
-      ) =>
-        tx.sokoBotDelegation.create({
+      ) => {
+        const row = await tx.sokoBotDelegation.create({
           data: {
             turnId,
             updatedAt,
             toolCallId: randomUUID(),
             kind: link.taskId ? "TASK" : "JOB",
             action: "fixture",
-            ...link,
+            taskId: link.taskId ?? null,
             ...(network === undefined ? {} : { network }),
           },
           select: { id: true },
         });
+        if (link.jobId) {
+          await tx.$executeRaw`UPDATE ${sharedTable("soko_bot_delegation")} SET "jobId" = ${link.jobId} WHERE id = ${row.id}::uuid`;
+        }
+        return row;
+      };
       // The schedule is a Mainnet table, which this transaction reaches by raw SQL.
       const schedule = async (
         link: { jobId?: string; taskId?: string } = {},
@@ -233,8 +240,8 @@ describe.skipIf(!enabled)("Soko Bot network migration", () => {
 
       await tx.$executeRaw`DELETE FROM ${netTable("mainnet", "Job")} WHERE "id" = ${jobId}`;
       await expect(
-        tx.sokoBotDelegation.findUnique({ where: { id: delegates[0].id } }),
-      ).resolves.toMatchObject({ jobId: null, network: "mainnet" });
+        tx.$queryRaw`SELECT "jobId", network FROM ${sharedTable("soko_bot_delegation")} WHERE id = ${delegates[0].id}::uuid`,
+      ).resolves.toEqual([{ jobId: null, network: "mainnet" }]);
       await expect(scheduleRows(schedules[0].id)).resolves.toEqual([]);
 
       await tx.task.delete({ where: { id: taskId } });

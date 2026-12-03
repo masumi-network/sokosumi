@@ -164,6 +164,7 @@ vi.mock("@/lib/db/prisma", () => {
     creditCost: { findMany: async () => [] },
     syncMetadata: { findUnique: async () => null },
     $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    $queryRaw: async () => [],
     // An empty Task list: the board test needs a successful tasks_list.
     // No Task by id: tasks_get answers 404 (the Task detail test).
     task: {
@@ -173,6 +174,7 @@ vi.mock("@/lib/db/prisma", () => {
     },
     // One completed Job: the Job status test needs a successful jobs_get.
     job: { findFirst: async () => JOB },
+    taskEvent: { groupBy: async () => [] },
     taskEventMention: { findMany: async () => [] },
   };
   // The list reads its Network's rows through its scope's client.
@@ -298,9 +300,10 @@ describe("Sokosumi MCP server", () => {
     ]);
     // SOKD-410: feature toolsets keep the default small. Growing it is a
     // deliberate edit here; the ceiling is 45 (docs/agents/agent-surface.md).
-    // UI tools count: 34 data tools, plus tasks_show_board, tasks_show and
+    // UI tools count: 38 data tools (four of them the Calendar's: connections
+    // and event write-back), plus tasks_show_board, tasks_show and
     // workspaces_show_social_posts (its twin is in workspaces).
-    expect(defaults).toHaveLength(34 + 3);
+    expect(defaults).toHaveLength(38 + 3);
     expect(defaults).toContain("tasks_show_board");
     expect(defaults).toContain("tasks_show");
     expect(defaults).toContain("workspaces_show_social_posts");
@@ -946,7 +949,6 @@ function listedTask(description: string): Record<string, unknown> {
     priority: "NONE",
     archivedAt: null,
     number: null,
-    _count: { events: 0, jobs: 0 },
     events: [],
     workspace: {
       id: "0196a000-0000-7000-8000-00000000a001",

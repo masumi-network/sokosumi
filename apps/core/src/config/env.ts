@@ -167,7 +167,7 @@ const baseEnvSchema = z.object({
   // Better Auth
   BETTER_AUTH_SECRET: z.string().min(1),
   // Shared by Production and Preview so production can hand a preview its
-  // Google or Microsoft sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
+  // Google, Microsoft or X sign-in. Unset, the proxy uses BETTER_AUTH_SECRET,
   // which the two environments no longer share.
   OAUTH_PROXY_SECRET: z.string().min(32).optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
@@ -186,6 +186,8 @@ const baseEnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().min(1),
   MICROSOFT_CLIENT_ID: z.string().min(1),
   MICROSOFT_CLIENT_SECRET: z.string().min(1),
+  X_CLIENT_ID: z.string().trim().optional(),
+  X_CLIENT_SECRET: z.string().trim().optional(),
   RESEND_API_KEY: z.string().min(1),
   RESEND_FROM_EMAIL: z.email().default("noreply@sokosumi.com"),
 
@@ -195,6 +197,14 @@ const baseEnvSchema = z.object({
   // Testers who may continue a Cuso without a CMO subscription (ADR 0068),
   // in the same form. Unset or empty means nobody.
   CMO_SUBSCRIPTION_SKIP_ALLOWLIST: emailAllowlistSchema,
+
+  // Sokosumi Drive DataTable storing CMO.XYZ waitlist signups, referrals, and VIP invites.
+  CMO_WAITLIST_TABLE_ID: z
+    .uuid()
+    .default("01a111e2-9c09-7180-9552-44161a45e89d"),
+  CMO_WEBSITE_BASE_URL: z.url().default("https://www.cmo.xyz"),
+  // Polar discount ID applied automatically on monthly plan checkouts for VIP-invited users (100% off first month).
+  CMO_VIP_FREE_MONTH_DISCOUNT_ID: z.string().trim().min(1).optional(),
 
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
@@ -840,14 +850,6 @@ export function validateEnv(): EnvConfig {
   }
 
   return config;
-}
-
-/**
- * True only when NETWORK is set to Preprod in the process environment.
- * The schema default does not count, so a deploy that omits NETWORK fails closed.
- */
-export function isExplicitPreprod(env: Pick<EnvConfig, "NETWORK">): boolean {
-  return env.NETWORK === "Preprod" && process.env.NETWORK === "Preprod";
 }
 
 export function getEnv(): EnvConfig {

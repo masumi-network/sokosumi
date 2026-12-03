@@ -95,7 +95,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -159,6 +159,8 @@ import type { EnvVariables } from "@/lib/hono";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 import app from "./index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function createApp() {
   const parent = new Hono<{
@@ -232,6 +234,10 @@ function post(path: string, body?: unknown) {
   });
 }
 
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
+
 describe("shared Soko Bot routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -269,10 +275,15 @@ describe("shared Soko Bot routes", () => {
         userId: null,
         viewerCanManage: false,
       });
-      expect(getStateMock).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, {
-        kind: "id",
-        sokoBotId: BOT_ID,
-      });
+      expect(getStateMock).toHaveBeenCalledWith(
+        USER_ID,
+        WORKSPACE_ID,
+        {
+          kind: "id",
+          sokoBotId: BOT_ID,
+        },
+        { userId: USER_ID },
+      );
     });
 
     it("hides a bot the caller cannot reach", async () => {

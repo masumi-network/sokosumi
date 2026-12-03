@@ -59,11 +59,12 @@ weekly -> improves. Forever.
    brand in the logo and nav. This supersedes the DESIGN.md "never hardcode
    an agent name" rule, since Cuso is the brand's agent name, not a
    per-user instance name.
-2. **The app is live (updated 2026-11-17).** The product is launched at
-   https://app.cmo.xyz. The site's primary action is **sign up**: main CTAs
-   ("Start free", "Meet your CMO") go to https://app.cmo.xyz/signup and
-   "Log in" goes to https://app.cmo.xyz/login. The pre-launch waitlist
-   (decided 2026-10-01) is retired and its form and API route are removed.
+2. **Pre-launch waitlist active (updated 2026-12-01).** All public primary CTAs
+   on `/` ("Join the waitlist") scroll/submit to the waitlist
+   (`POST /api/waitlist`, backed by Sokosumi table `"CMO.xyz Waiting List"` via
+   server-only `SOKOSUMI_API_KEY`). The navbar "Log in" button and all
+   `app.cmo.xyz/signup` links are removed during pre-launch (while
+   https://app.cmo.xyz/login itself remains live for existing testers).
 3. **Newsletter.** Per the brief, Cuso manages Newsletter as a capability.
    DESIGN.md's "roadmap only" note predates this brief; show Newsletter as
    a real capability on the site.

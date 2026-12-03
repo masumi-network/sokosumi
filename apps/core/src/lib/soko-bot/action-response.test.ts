@@ -1102,7 +1102,7 @@ describe("authoritative action responses", () => {
       );
       expect(result.appliedReceiptIds).toHaveLength(1);
       expect(result.answerText).not.toContain("emailed");
-      expect(result.answerText).toContain("/drive/tables/table-one");
+      expect(result.answerText).toContain("/tables/table-one");
       db.sokoBotToolCall.findMany.mockResolvedValue([
         receipt({ capability, targetId: "table-one", verification: "NONE" }),
       ]);
@@ -1411,6 +1411,220 @@ describe("authoritative action responses", () => {
     expect(cuso.answerText).toContain("Updated social post (3×).");
     expect(cuso.answerText).not.toContain(",,");
     expect(cuso.answerText).not.toContain(":.");
+    expect(cuso.answerText).not.toContain("/social?");
+  });
+
+  it("enriches stripped CMO update_social_post receipts with provider and formatted scheduled date", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000002";
+    const xDraft = receipt({
+      id: "receipt-x",
+      toolCallId: "call-x",
+      capability: "update_social_post",
+      targetId: "post-x",
+      result: {
+        projectId,
+        id: "post-x",
+        provider: "x",
+        status: "DRAFT",
+        scheduledAt: "2026-12-20T15:00:00Z",
+        timezone: "UTC",
+      },
+    });
+    const linkedinDraft = receipt({
+      id: "receipt-li",
+      toolCallId: "call-li",
+      capability: "update_social_post",
+      targetId: "post-li",
+      result: {
+        projectId,
+        id: "post-li",
+        provider: "linkedin",
+        status: "NEEDS_APPROVAL",
+      },
+    });
+    const scheduledIg = receipt({
+      id: "receipt-ig",
+      toolCallId: "call-ig",
+      capability: "update_social_post",
+      targetId: "post-ig",
+      result: {
+        projectId,
+        id: "post-ig",
+        provider: "instagram",
+        status: "SCHEDULED",
+        scheduledAt: "2026-12-20T03:00:00Z",
+        timezone: "America/New_York",
+      },
+    });
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([xDraft, linkedinDraft, scheduledIg])
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated the three posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated X draft (Dec 20).");
+    expect(cuso.answerText).toContain("Updated LinkedIn draft.");
+    expect(cuso.answerText).toContain("Updated Instagram post (Dec 19).");
+    expect(cuso.answerText).not.toContain("/social?");
+    expect(cuso.answerText).not.toContain("Sokosumi");
+  });
+
+  it("collapses multiple CMO update_social_post receipts sharing the same provider with their dates", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000003";
+    const updates = [
+      receipt({
+        id: "receipt-x1",
+        toolCallId: "call-x1",
+        capability: "update_social_post",
+        targetId: "post-x1",
+        result: {
+          projectId,
+          id: "post-x1",
+          provider: "x",
+          status: "DRAFT",
+          scheduledAt: "2026-12-20T12:00:00Z",
+          timezone: "UTC",
+        },
+      }),
+      receipt({
+        id: "receipt-x2",
+        toolCallId: "call-x2",
+        capability: "update_social_post",
+        targetId: "post-x2",
+        result: {
+          projectId,
+          id: "post-x2",
+          provider: "x",
+          status: "DRAFT",
+          scheduledAt: "2026-12-22T12:00:00Z",
+          timezone: "UTC",
+        },
+      }),
+    ];
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce(updates)
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Updated both X drafts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain(
+      "Updated X draft (2×): (Dec 20), (Dec 22).",
+    );
+    expect(cuso.answerText).not.toContain("/social?");
+  });
+
+  it("handles nullable/empty result fallback to input, omitted status noun, ALREADY_SATISFIED, and distinct targetId counts on stripped receipts", async () => {
+    const projectId = "01a0f400-0000-7000-8000-000000000004";
+    // Two distinct posts without /social links (e.g. non-URL rawTarget or distinct targetId),
+    // nullable/empty result fields falling back to input, and omitted status -> "post".
+    const postOne = receipt({
+      id: "receipt-e1",
+      toolCallId: "call-e1",
+      capability: "update_social_post",
+      targetId: "post-e1",
+      input: {
+        provider: "x",
+        scheduledAt: "2026-12-20T03:00:00Z",
+        timezone: "America/New_York",
+      },
+      result: {
+        projectId,
+        id: "post-e1",
+        provider: null,
+        status: null,
+        scheduledAt: "   ",
+        timezone: "",
+      },
+    });
+    const postTwo = receipt({
+      id: "receipt-e2",
+      toolCallId: "call-e2",
+      capability: "update_social_post",
+      targetId: "post-e2",
+      input: {
+        provider: "  x ",
+        status: "UNKNOWN_CUSTOM",
+      },
+      result: {
+        projectId,
+        id: "post-e2",
+        provider: "",
+        scheduledAt: null,
+      },
+    });
+    // Also check undated rows sharing identical rawTarget (missing id/projectId) still collapse by targetId.
+    const undatedA = receipt({
+      id: "receipt-u1",
+      toolCallId: "call-u1",
+      capability: "update_social_post",
+      targetId: "undated-1",
+      result: { provider: "linkedin" },
+    });
+    const undatedB = receipt({
+      id: "receipt-u2",
+      toolCallId: "call-u2",
+      capability: "update_social_post",
+      targetId: "undated-2",
+      result: { provider: "linkedin" },
+    });
+    const satisfied = receipt({
+      id: "receipt-sat",
+      toolCallId: "call-sat",
+      capability: "update_social_post",
+      targetId: "post-sat",
+      disposition: "ALREADY_SATISFIED",
+      result: {
+        projectId,
+        id: "post-sat",
+        provider: "x",
+        status: "DRAFT",
+        scheduledAt: "2026-12-24T12:00:00Z",
+        timezone: "UTC",
+      },
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValue({
+      source: "CHAT",
+      versionId: "cmo-v28-apply",
+    });
+    db.sokoBotToolCall.count.mockResolvedValue(0);
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([postOne, postTwo, undatedA, undatedB, satisfied])
+      .mockResolvedValueOnce([]);
+
+    const cuso = await buildActionResponse(prisma, "turn-current", "", true, {
+      kind: "REPORT",
+      message: "Checked all posts.",
+      question: null,
+      observationToolCallIds: [],
+      replyCheck: "cut",
+    });
+
+    expect(cuso.answerText).toContain("Updated X post (2×): (Dec 19).");
+    expect(cuso.answerText).toContain("Updated LinkedIn post (2×).");
+    expect(cuso.answerText).toContain("Already satisfied X draft (Dec 24).");
     expect(cuso.answerText).not.toContain("/social?");
   });
 

@@ -5,6 +5,11 @@ import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountGetAgentReviews from "../reviews/get";
 import mountGetAgentJobs from "./get";
 
+const { requireAvailableAgentMock, getWorkspaceGrantMock } = vi.hoisted(() => ({
+  requireAvailableAgentMock: vi.fn(),
+  getWorkspaceGrantMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -32,7 +37,7 @@ vi.mock("@/helpers/organization-assigned-seat", () => ({
 // Sibling route (GET /{id}/reviews) dependencies, used by the
 // "gate does not spread" test.
 vi.mock("@/lib/agent-catalog/availability", () => ({
-  requireAvailableAgent: vi.fn().mockResolvedValue(undefined),
+  requireAvailableAgent: requireAvailableAgentMock,
 }));
 
 const { agentRatingMock, prismaMock } = vi.hoisted(() => ({
@@ -68,11 +73,7 @@ vi.mock("@/helpers/vendor-grants", async (importOriginal) => {
     await importOriginal<typeof import("@/helpers/vendor-grants")>();
   return {
     ...actual,
-    getWorkspaceGrant: vi.fn().mockResolvedValue({
-      id: "grant_123",
-      status: "GRANTED",
-      permission: "WORKSPACE",
-    }),
+    getWorkspaceGrant: getWorkspaceGrantMock,
   };
 });
 
@@ -100,6 +101,15 @@ function createApp() {
   mountGetAgentJobs(app);
   return app;
 }
+
+beforeEach(() => {
+  requireAvailableAgentMock.mockResolvedValue(undefined);
+  getWorkspaceGrantMock.mockResolvedValue({
+    id: "grant_123",
+    status: "GRANTED",
+    permission: "WORKSPACE",
+  });
+});
 
 describe("GET /agents/{id}/jobs", () => {
   beforeEach(() => {

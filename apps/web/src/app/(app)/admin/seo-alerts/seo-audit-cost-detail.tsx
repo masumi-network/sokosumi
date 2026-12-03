@@ -23,7 +23,12 @@ function DetailTable({
   children: ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label={title}
+      tabIndex={0}
+      className="overflow-x-auto rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
       <table className="w-full whitespace-nowrap text-left text-xs">
         <caption className="text-muted-foreground caption-top pb-1 text-left">
           {title}
@@ -33,6 +38,7 @@ function DetailTable({
             {head.map(({ label, numeric }) => (
               <th
                 key={label}
+                scope="col"
                 className={cn(numeric ? NUMBER_CELL : CELL, "font-medium")}
               >
                 {label}
@@ -124,6 +130,39 @@ export function SeoAuditCostDetail({
             </tr>
           )}
         </DetailTable>
+        {view.otherApi &&
+          (view.otherApi.length > 0 || view.otherApiGapMicroUsd !== 0) && (
+            <DetailTable
+              title={t("costByOtherApi")}
+              head={[
+                { label: t("detailProvider") },
+                { label: t("detailReads"), numeric: true },
+                { label: t("detailCost"), numeric: true },
+              ]}
+            >
+              {view.otherApi.map((row) => (
+                <tr key={row.provider}>
+                  <td className={CELL}>{row.provider}</td>
+                  <td className={NUMBER_CELL}>{format.number(row.reads)}</td>
+                  <td className={NUMBER_CELL}>
+                    {row.microUsd === null
+                      ? t("unpriced")
+                      : dollars(row.microUsd)}
+                  </td>
+                </tr>
+              ))}
+              {view.otherApiGapMicroUsd !== 0 && (
+                <tr>
+                  <td className={CELL} colSpan={2}>
+                    {unattributed}
+                  </td>
+                  <td className={NUMBER_CELL}>
+                    {dollars(view.otherApiGapMicroUsd)}
+                  </td>
+                </tr>
+              )}
+            </DetailTable>
+          )}
         <DetailTable
           title={t("costByStep")}
           head={[

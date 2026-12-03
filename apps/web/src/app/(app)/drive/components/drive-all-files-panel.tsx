@@ -52,6 +52,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChipRemoveButton } from "@/components/ui/chip-remove-button";
+import { isDocumentFile } from "@/lib/documents/is-document";
 import type { FilesViewMode } from "@/lib/ui-preferences/files-view-mode";
 import { cn } from "@/lib/utils";
 import {
@@ -1183,14 +1184,19 @@ export function DriveAllFilesPanel({
                 viewMode={viewMode}
                 selected={activeSelectedIds.includes(item.id)}
                 onToggle={(shiftKey) => toggleRow(index, item.id, shiftKey)}
-                onOpen={() =>
-                  setOpenFile({
-                    id: item.id,
-                    displayName: item.displayName,
-                    mimeType: item.mimeType,
-                    sizeBytes: item.sizeBytes,
-                    pathname: item.pathname,
-                  })
+                onOpen={
+                  // A Markdown or text file opens as a Document: the row's own
+                  // link goes there, so no sheet.
+                  isDocumentFile(item)
+                    ? undefined
+                    : () =>
+                        setOpenFile({
+                          id: item.id,
+                          displayName: item.displayName,
+                          mimeType: item.mimeType,
+                          sizeBytes: item.sizeBytes,
+                          pathname: item.pathname,
+                        })
                 }
                 onDismissLabel={(label) => void dismissLabel(item, label.id)}
               />

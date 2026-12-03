@@ -23,7 +23,7 @@ import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { mutateSeo } from "@/lib/actions/seo/action";
+import { mutateSeo, type SeoActionError } from "@/lib/actions/seo/action";
 import { type SeoCommand, seoReviewIdentity } from "@/lib/actions/seo/types";
 import { useSession } from "@/lib/auth/auth.client";
 import {
@@ -39,7 +39,11 @@ import {
   seoReviewDismissals,
   seoReviewView,
 } from "./seo-review-dismissals";
-import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
+import {
+  seoCheckRunning,
+  seoSetup,
+  seoWorkspacePolls,
+} from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
@@ -148,10 +152,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     refetchInterval: (state) =>
       !seoLoadRecovery({ status: seoLoadErrorStatus(state.state.error) })
         .contextual &&
-      state.state.data?.analyses.some(
-        (analysis) =>
-          analysis.status === "requested" || analysis.status === "running",
-      )
+      state.state.data &&
+      seoWorkspacePolls(state.state.data, new Date())
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
@@ -169,7 +171,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
   // A page/date filter can hide a previous check. Reuse the whole-Audit cache before deciding it is first-run.
   const needsSetupChoice =
-    data.availableActions.canEdit && !seoCheckBlocking(data, new Date());
+    data.availableActions.canEdit && !seoCheckRunning(data);
   const needsSetupHistory =
     needsSetupChoice &&
     Boolean(query.toString()) &&
@@ -240,18 +242,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     if (dialog === "analysis") setDialogState(null);
   }
-  /**
-   * One check at a time. Every way to the check form goes through here, so a press while a check runs opens
-   * nothing and says why: the buttons, the steps of the Agent tab and the replies in the chat.
-   */
-  function checkInFlight() {
-    if (!seoCheckBlocking(data, new Date())) return false;
-    toast.info(t("analysis.alreadyRunning"));
-    return true;
-  }
   function setDialog(value: SeoDialog) {
-    if (value === "analysis" && (requireGoogleSetup() || checkInFlight()))
-      return;
+    if (value === "analysis" && requireGoogleSetup()) return;
     setStatisticsSource(undefined);
     setKeywordDraft(null);
     setAnalysisKind(null);
@@ -264,7 +256,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   }
   /** Opens the check form on one check; the form keeps it and refuses it where it cannot run. */
   function openAnalysis(kind: SeoCheckKind, choice?: SeoSetupGoalChoice) {
-    if (requireGoogleSetup() || checkInFlight()) return;
+    if (requireGoogleSetup()) return;
     setReviewGoal(choice ? { ...choice, scopeKey: setupScopeKey } : null);
     setAnalysisKind(kind);
     setDialogState("analysis");
@@ -298,7 +290,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   async function execute(
     command: SeoCommand,
     success = t("saved"),
-    handleRefusal?: (kind: string | undefined) => boolean,
+    handleRefusal?: (error: SeoActionError) => boolean,
     onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
@@ -372,7 +364,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         unconfirmed.current = null;
       }
       if (!response.ok) {
-        if (handleRefusal?.(response.error.kind)) return false;
+        if (handleRefusal?.(response.error)) return false;
         const reason = seoSearchConsoleWarning(response.error.kind);
         if (reason) {
           toast.error(t(`analysis.coverage.${reason}`));
@@ -692,7 +684,6 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     analysisKind,
     openAnalysis,
     openMonitor,
-    checkInFlight,
     trackFixCheck,
     filteredCompetitors,
     toggleKeyword,

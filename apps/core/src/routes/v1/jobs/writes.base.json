@@ -1,14 +1,14 @@
 {
   "patch_owner_standalone:implicit": {
     "status": 200,
-    "body": "b066440acb4896f2c7660827a1f721cfc2127935f45e8b5943b7dab0eafa7052",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "body": "1e3edd9f70590a84fd7e17b043ad9a31802c768a112cbe800b627f8c481f6ad9",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "f14c0fdb7e2b32a05078056dd5f5e829bfee64221281bd1012a4948626366154",
+    "statementsOrdered": "61603d7bf1d98b2adbadb92a192405ae481475a8d56d5f855afac9ed62aec30e",
     "txBoundaries": [
       {
         "index": 12,
@@ -18,42 +18,66 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "492af0960f62dd1c7d250645b2ba8ba798b14700b8407ecb3f3601eb433d499a",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_member_other_owned:implicit": {
     "status": 403,
     "body": "91ef82afd287f7f0f438635a8b264678120af8e2f8150be74b7d071b1fb63a3b",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "00912015dd23f18a23fa4bb3d1ce030059187ef17b3b530146c01e06765c6af9",
-    "txBoundaries": []
+    "statementsOrdered": "f46db43201a6fb05bc420c864e017c9241c441b9b2ec1101c0faf5f7faf963ae",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "patch_missing_job:implicit": {
     "status": 403,
     "body": "7401eb5f1222e7dd16775a7a6b279c53657a35ff9ddb9223a767eabe5c7f40bd",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "ffa78954f69fbae6a71764029d8ee68cf3ad7653877a43254a26d96448cb4c15",
-    "txBoundaries": []
+    "statementsOrdered": "afaac7f8bd912e28502a26ba9ac3418bab43d4eb8badf97077ebaf365859321c",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_no_owner_member_seated:implicit": {
     "status": 200,
-    "body": "95865eadbbb0366afc15edaf6d22ea3320f8c22f4d0089c542f94be51d34c4a5",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "body": "66e9086b8020b9ca0f7889d9cfb5065630fc0db0fba20c85d2e5da86f7192377",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 38,
-    "statementsOrdered": "c5505932c061812d77657b4fa8688afa7ad2d3393a22cbe3226bbcdc8e7a813f",
+    "statementsOrdered": "e1af1f3526136705d9e827169358c2d8bfbc27d595728df38fce38b3a95ac618",
     "txBoundaries": [
       {
         "index": 16,
@@ -63,66 +87,102 @@
         "index": 37,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "2d97aa2b88cd2d33c0813801ade2c1d3d769fabd27a85855d94b491c833bfac5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_no_owner_unseated_personal_ctx:implicit": {
     "status": 403,
     "body": "776bb54f8b3dcaabf520be415e5f756c7be5541c471727760d9fe65fc214e373",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "7131095ceb2dd9da12ad2dd64ae0fab4a16799d4ddef4adf3174ebcc737d593d",
-    "txBoundaries": []
+    "statementsOrdered": "b4d570b1596483756103062153a5083f8ab89735f993fb8c1eb2802036f4c339",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ]
+    ]
   },
   "patch_no_owner_outsider:implicit": {
     "status": 403,
     "body": "776bb54f8b3dcaabf520be415e5f756c7be5541c471727760d9fe65fc214e373",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "28f1804e2ceea19eaafb3594c1f1adbecd2e8336d47ac3832ad6f940ade9c1a5",
-    "txBoundaries": []
+    "statementsOrdered": "cd04dffd3720d876202a035662cf8d260b228046756a8826ba7f3a32d037b615",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "fa97e1282941b0faad429baae79c770e4f8b64fbe58022fe40fd136a18a63500",
+        "1159c46e987199d7a27da653303726ff0926706e99ab544c6c780f19fd468250"
+      ]
+    ]
   },
   "patch_parked_task:implicit": {
     "status": 403,
     "body": "f03fb60971e0cfbed793294bc350044f295fac7187f4598d82925bd8790c1bda",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "06d015c764f02b63facb4c746a33295e06d399cf551f4bc79de2140df5f8d092",
-    "txBoundaries": []
+    "statementsOrdered": "bb9e8c09185ce243138435b08762e6266fc95e58deec970ec116f0d0c83833ac",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_archived_task:implicit": {
     "status": 404,
     "body": "f568cce79e46523a2747ae9454cd1d850293b84917f63d364d5f7a9a4acd8d29",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "6537a1d9b6b463a817c1455b768ba97e3cd2c58cc2fae51b25647cc0593ea024",
-    "txBoundaries": []
+    "statementsOrdered": "7686d9d28bf6f5b9f7541ad4f8991d35d95403b9ff26197cc9c0cfdfa68dbc2f",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_cw_assigned:implicit": {
     "status": 200,
-    "body": "9879a63990dc999f338d873ed9ed48bac93cf7f8f3f01b27f60aa6f0848c962b",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "body": "76342066b1df6192fecbee1437ef8d548e0cb875828ba96b9b2ce90543f8bc67",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "39428375cd2312059ae660b18d8a6be585105f81fcb80bff147196d8e6233b1c",
+    "statementsOrdered": "9ee55f6c999825db626000ce11437e3f59e3ed8dd4ee3da0441fe9bb62ad3086",
     "txBoundaries": [
       {
         "index": 12,
@@ -132,66 +192,83 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["edf8d32b6c352846e71e9a058fd7fe3e7e0226be2594cb8802c9b239b0a7d02d"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "b60eac690e070eae13cc16c8b892068e40d4ec1e67e13929d777fd45630f33fd",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_cw_unassigned:implicit": {
     "status": 403,
     "body": "0cc1043821176a8b42a0a2698085271d1ec0c49ec78b6f82b748c67c895f10a6",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "0b6aecbe019d2c36ead097b71b78bcb01ae13cc81ddaf6b1807acc0340b69305",
-    "txBoundaries": []
+    "statementsOrdered": "9a885b0d39d88a3331c77bc358102cf14f4b4305d0671838e561378f6b0ad431",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["4067006af35cec9e946759871edef365b04b7bdc931af8e8b87b742fb26ed43d"]
+    ]
   },
   "patch_cw_standalone:implicit": {
     "status": 403,
     "body": "e7c83414243137240a2d0f7b31d27ed8d69a78f867c28695cf1747fa0f1b2fc8",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 9,
-    "statementsOrdered": "228dfcdd8eb1e55a0d9f0e1ebded1663d9b1fb6f71e6a543d7d451d3a0bae02f",
-    "txBoundaries": []
+    "statementsOrdered": "0e6200f273095e820cc7269d9177d378fc027f957a6f3d7e3ed711da354bab5f",
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_cw_nocap:implicit": {
     "status": 403,
     "body": "25e1fa6e66e862fc4b267da375404ff1dbfe10977c54ba7fda37e8708a334a63",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "60cf37251d8135a16e15cbb9c9ddac9b774399d0dd0888272f638fa204f2bd12",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["aca3496538b24586c3dae32b14ea0c96ce2f124184f4da9259042187fe959e59"]
+    ]
   },
   "patch_cw_bare:implicit": {
     "status": 403,
     "body": "daac2b329509746147946dc3559fca87802fa962b5bbf443152ac052df86dcf9",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 4,
     "statementsOrdered": "d90a5611d8f68233d4431c3425a8b50e185fabba9e6c0fb7491d5a3282ba76b9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_bot_assigned:implicit": {
     "status": 200,
-    "body": "2a06647709e3e49b3eba10c97b3ea2a2bd5ebc31fae745ad6300bd16748858d3",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "body": "e5d1beb540af6a0a1f96939eda7850c4b6f99c50df3f3f0c6c0600486182913b",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "f6209b40560490d0e6752591aebfcf383167c50295a00e9cc401d4804fcb27dc",
+    "rows": "7f303123caba0adeaa991db021aacd546ac9cc1a1032ad05c07256e27c2cb129",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 33,
-    "statementsOrdered": "e4f9124fd392fb66ccd04a7e612eeb18b93c5ccdd833c2a88e625191d074ff50",
+    "statementsOrdered": "2b17972f230c296455eca9b5d1d9542d2385dce5828c724305cc6fbafbb2d743",
     "txBoundaries": [
       {
         "index": 11,
@@ -201,26 +278,36 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["fd14890bfd8e7da333778e980417dafb9edbcf9e1f536ad6cc1fc894dbd20087"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "614b22749a9bada90a2727285a6bb112753482cad011cc73437d5c8e2aed418f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_bot_other_ws:implicit": {
     "status": 404,
     "body": "707b46a0d8f8727ebbdb96fbbf2b9d67888bbe990fac867434ff369435392d6e",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "f6209b40560490d0e6752591aebfcf383167c50295a00e9cc401d4804fcb27dc",
+    "rows": "7f303123caba0adeaa991db021aacd546ac9cc1a1032ad05c07256e27c2cb129",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 7,
-    "statementsOrdered": "20ab286d42bf466a3645178ce27b9ca5e766f7b17abf0248f295e7ebc7005d5c",
-    "txBoundaries": []
+    "statementsOrdered": "fb59fc7db3f59dd3017b3172bd14f2f52ffef6f4f5d7a1a18eb98425e8f20a29",
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_owner_ok:implicit": {
     "status": 201,
     "body": "d19e6c16f488c0c48dfbb8d2c2f47fa8459ae76cf8a03b56e064e4bb94f570be",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [
       {
         "agent": {
@@ -239,7 +326,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 24,
-    "statementsOrdered": "d97ab05ecdcf817070468f47ce965f3683b9a124e08fb7b7bfec378c8cea4bae",
+    "statementsOrdered": "6f2769a929980225f7dd630b1e0a24184d4ba335ea3dff53e221707c1cafd46a",
     "txBoundaries": [
       {
         "index": 10,
@@ -257,18 +344,35 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f801f85bcd1b4888f1e8c7c0710540008cee29006255af4c573b109c3ba6104f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_already_provided:implicit": {
     "status": 409,
     "body": "883b9896e50d40595bfd97030595f9cb8a7560110b8f1fbb1b1d038c1d018ed0",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "e0b80ccfb848df5b2e0ebda63d4e0c5c1648443f6102443ca227ca14675ac316",
+    "statementsOrdered": "7a1ebb9445dcf041a7ee1bfbec134c7b84a1ef6f67dd9723807e4e834a9eb00f",
     "txBoundaries": [
       {
         "index": 10,
@@ -278,18 +382,29 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_schema:implicit": {
     "status": 422,
     "body": "b42c1d266bd8a3f72be81e9f4d8c4d50e97adba9d347ab156496a887e766d665",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "1ffef9accd863f5a98038d5784a54907860f0373c0a991088904c75923ee4cb7",
+    "statementsOrdered": "3fca9b22d71d0aa2c2c9413d97b0a3eb968b6934004171597ed7b5f76b4c5935",
     "txBoundaries": [
       {
         "index": 10,
@@ -299,30 +414,47 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_empty_data:implicit": {
     "status": 400,
     "body": "273eb309cd56fcd2065a3b37fc591870e2e7c9d932af5a8e2017ec5ec7924dba",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "input_event_not_found:implicit": {
     "status": 404,
     "body": "909c3eb62d8505ad3bf28e03acc7bf1f2fdda69381ff9769eca592fa126d1ab4",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "0edb1bdee8c47eaa351bed2703302dc2cf244f9fc6ce8d2dc3eab9368ae72609",
+    "statementsOrdered": "a705e2714a72efc520bfd2a8605e7e6c8ad4d11cfc43434a7f130c51d9b0eb54",
     "txBoundaries": [
       {
         "index": 10,
@@ -332,14 +464,25 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_owner_member_ok:implicit": {
     "status": 201,
     "body": "b29325e40dff023c78a97ca1bc24cdc85fe35792ad527dfab5d3fc848d25c9e7",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [
       {
         "agent": {
@@ -358,7 +501,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 29,
-    "statementsOrdered": "93a0eaf501df14de4cc131f0304de555ba9eadec42b3e5c5aa50034ff72fe1bc",
+    "statementsOrdered": "4b884fa4af0b95ca363bab2ef4a77161c8f08686a83619617f338399dbec4287",
     "txBoundaries": [
       {
         "index": 10,
@@ -376,18 +519,35 @@
         "index": 28,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "fe5342dee979718804559a8c345b9cfefded6e24643d28958c370d4232c31eea",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_no_owner_unseated_403:implicit": {
     "status": 403,
     "body": "025c3ff71a4c5ffbb6d69de72d787e1f88c3fc291e01f8aee4c386cd660578d7",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "a1fc12add90f73c010db19712f214683608239cdd9f00d74678fe36f882cc4a2",
+    "statementsOrdered": "6811d60cb1d8c6f404eceb265d3f77c20b6a5fa5e8fd1d93f8e5c324609be997",
     "txBoundaries": [
       {
         "index": 5,
@@ -397,18 +557,29 @@
         "index": 12,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_parked_task_403:implicit": {
     "status": 403,
     "body": "c3f2935a3fbcdce8d57c13c068fbda067c5faa44a7d80853e941e281756907fb",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "ea96cab27fddd9546d0167c10089dd96fc2cccba07f84fe435e5a149ebba06e1",
+    "statementsOrdered": "7167149df01518d50cb7058da01524f28349a814f2cf1c05a475bf6518148e5c",
     "txBoundaries": [
       {
         "index": 10,
@@ -418,18 +589,29 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_archived_task_404:implicit": {
     "status": 404,
     "body": "e2985217b5da5d63df4b22e7c7daec8436046acaad43e0043f09804d9c74828f",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "f7970cbfa6bcce81de48b1bc1990756ea2ffd168fc48bf26ae48b0788bbce231",
+    "statementsOrdered": "80814e741231ccc08ce2fe1b72b4c9c992d750ed04a91c92519cad5098971c62",
     "txBoundaries": [
       {
         "index": 10,
@@ -439,14 +621,25 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_cw_assigned_ok:implicit": {
     "status": 201,
     "body": "fbbda2dd234e0ec2a5e3253f783b2716b4079b7ad084d8b7254682858489e048",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "ea6c688c79599f173b4a0d162e5be09ef48d9c00d6483499b4c4aa284cac35af",
-    "rows": "91cc8ce6234d733144e17be64def3010126535fdf264ddd484271f884d422e04",
+    "rows": "359c91cf979f31de295b7a08573b752366c0d37570c3b98501bbb139946ef9f5",
     "sellerCalls": [
       {
         "agent": {
@@ -465,7 +658,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 24,
-    "statementsOrdered": "90fd4068c8502266d532ca640018de29d8e711ad9cddbaaadb558dafb2ca9f0c",
+    "statementsOrdered": "c07e9cabcee808a636b2988a635f047a35f238224a7762c7194f1a7adbf8f790",
     "txBoundaries": [
       {
         "index": 7,
@@ -483,18 +676,32 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "3a0610b53ce005c446b8b66815b00c12f640627f442c3ad1e57262bc38eb2c4e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_cw_other_403:implicit": {
     "status": 403,
     "body": "841d830e5da4d4fa50792cc89fec5884e9898f9021132ebba20c3b7b7491bef1",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "ea6c688c79599f173b4a0d162e5be09ef48d9c00d6483499b4c4aa284cac35af",
-    "rows": "91cc8ce6234d733144e17be64def3010126535fdf264ddd484271f884d422e04",
+    "rows": "359c91cf979f31de295b7a08573b752366c0d37570c3b98501bbb139946ef9f5",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "4c2bcc089858e1b2bcec95c2942c3fce4850b64322369877c56d460e287022ee",
+    "statementsOrdered": "5c01085138ba2c83f24a89bd64a6830310e957a92898faeba0f452071b5ba1b7",
     "txBoundaries": [
       {
         "index": 7,
@@ -504,14 +711,22 @@
         "index": 11,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_bot_ok:implicit": {
     "status": 201,
     "body": "5f72599e7bbd385147192a05c362c943d2a699b16a30747114d0b5c10c4a41ea",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "9de8b713389bbe331ddc1127766b35643ef7fc5750c3ea81ad65aed73caf486d",
+    "rows": "2dfb46ab069bfe70a0bbdfe89e6ca9d0cb2fe2c72e6267be0198eca43210a225",
     "sellerCalls": [
       {
         "agent": {
@@ -530,7 +745,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 22,
-    "statementsOrdered": "6f1472da6a018c29c0e77a502d83f6365db49a413f284b781056822a5ee32989",
+    "statementsOrdered": "ad83df445d3b596909367c801ebe5620e1bfa88575ebfd80dad5ab492dcda58d",
     "txBoundaries": [
       {
         "index": 6,
@@ -548,174 +763,273 @@
         "index": 21,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "14e28598e6bf1845ab105b74a0b84d2bb6c5a7a7542753e6a71495f28eed3ad5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "link_standalone_ok:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "ea5f9b7c7163b6a30d92fb896cd8710d7efe9fd79d1ca96309bac25cc8697cd8",
-    "txBoundaries": []
+    "statementsOrdered": "b42213bf753eb377463d00a107b3bcc903a1429a511d00cfa75ac4cf73430dba",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "860a1d4d6facee2eaaf23285247c18bf7a6cd70d62f8d0f7ad4c81d9fae10dcd"
+      ]
+    ]
   },
   "link_standalone_idempotent:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8c44069d54a84265dfd03feb26daec39e481f6f1f2bf1656e717781275c766dc",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_conflict_other_proj:implicit": {
     "status": 409,
     "body": "fc9ae7196017f7157d0cdbe553ce710a5979d45bfe0985127e60e26eab52b311",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "6bf4c663464585eb0a6170272aaf1a5edd9648e637a0ebc2c8ce49e02ba8bbc5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_private_task_other_member_404:implicit": {
     "status": 404,
     "body": "b6ddbdd7a3799edad3a4bddcf31ce00b4ea6a570a9fc23b84afe7fa3c047d64c",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "a00479469f5fdc27e4ed60009f46766402d9beeaac5ebe026954b13bf8ccf6a0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "link_private_task_owner_ok:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "c1642bfdd64251a8b26590420b7a9a245dc66c415f205d7775c6bdf5c5375a12",
+    "jobRowsExact": "68c1c68a3911e665de6f3bf62724b810d8d02cf5e43a04c2562a9e6b656f21ad",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "b378718e27914a21799bf616260985214518b0506eb7c254e7decf056a77b7e8",
+    "rows": "bf1a1ec88c3ecb084f9e8cb821c6ae7a6f10782600e1d2563c628db9cdd6b5b4",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "d836c248ccc44194486f5e79e36d04e0879ba645f70580c3e2de9047c92dd307",
-    "txBoundaries": []
+    "statementsOrdered": "94b6cbc7c83fe91ef6f16551bfd8f94b6e4c99c032cf69c5a8e12da42748867e",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "e01ff2a1f0e2c34e3dea7a77af5964833e15496f3065456116138d48deaa6c08"
+      ]
+    ]
   },
   "link_public_task_member_ok:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "c167ca080b6ef99f28e0d33586f5f0b9cfc30b2f0036d235f6008ae4e4fe9667",
-    "txBoundaries": []
+    "statementsOrdered": "1324990e86a72db630cdae3b262ad1a87fe42a53b2115fe992898a156c855024",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "cd42dd2f000537e5b65618a477cdc690f197dd00cf62f61835d60db85630fd53"
+      ]
+    ]
   },
   "link_missing_project_404:implicit": {
     "status": 404,
     "body": "3caa95c91cd391bc1bffe6b24f8d618f5f27ba0816543fc00cc6fe005a5badba",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_missing_job_404:implicit": {
     "status": 404,
     "body": "b6ddbdd7a3799edad3a4bddcf31ce00b4ea6a570a9fc23b84afe7fa3c047d64c",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f221cf89fc1bf09535f736d4c8b0933aef63995d0c5a4a6556701dba27d21355",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "unlink_private_task_other_member_404:implicit": {
     "status": 404,
     "body": "633c61b6f0fb76bb26b6beda97089cc12a2e28bd8753e0b54bac226b33fda627",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb136121496383828ca30b9c05bfac3f8a1dd8877efcb020c73209b44102282d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "f29c361cc0f30e97e9a4520a42810ab6648a714f62d24a4a2bbf33d4bf50f0e4"
+      ]
+    ]
   },
   "unlink_private_task_owner_ok:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "997764c863cb4147728ff520b58a13c6b09dc423170cd119620d325cf77249c5",
+    "jobRowsExact": "cad1e4f244faf37e6bea8e044fccb8366af2cfb664ff8c182fdf930a6d8ffaca",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "59a9ad17e5f575189f10249c1f7a9bde464cc756fbb83633bc12d98421532bcf",
+    "rows": "0c3d47b53a9bb6a79c5bbb7ab84b16a5602650c1d02ac22efeeeca3b1ac466df",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb1eda363ab2ce3f7edcc7f8bd1a1659d7ecb4ceb80e6052fd1ff83c3225aba0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a356d2c5762392085d2111601a84a2a9c1c7083a23268c0b739da5191929bea1"
+      ]
+    ]
   },
   "unlink_standalone_ok:implicit": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_already_unlinked_404:implicit": {
     "status": 404,
     "body": "6063a937e65e3a25d427e0b8b6cd364c0207c148e1c66351de1ff168bc1fc307",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_missing_project_404:implicit": {
     "status": 404,
     "body": "fdd56ce569592423653d4653638880d05e48bde674a482bab325871fd8039d4d",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "move_job_noop:implicit": {
     "status": 200,
-    "body": "317d9a92424bf92dcd148b1ca63eabfbf0a2865c4082d00e0090de34353ec04c",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "body": "70e991ab02fbc72858a1a2e7c0e5a16449ff56c4444cb9fdb8e2b7b52c10db85",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "f5ee8834531fa9f63083734802009020ccfa383fa6b470cb31800efb700a58fd",
+    "statementsOrdered": "7f20e325cd87ddb5f0ad1cc4225f0e4ba0f61955306923688e6b67edab4c15c2",
     "txBoundaries": [
       {
         "index": 10,
@@ -729,18 +1043,30 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_task_attached_409:implicit": {
     "status": 409,
     "body": "ff5b2879c08edcffe70f96f05eb1b6f67f2121e72972fc1da4633de4bc69e60c",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 15,
-    "statementsOrdered": "ec62954ec3e9fc9a8991208f842db948a0bea9ce86ca36cdcd1a02983d917de2",
+    "statementsOrdered": "357542ffad20309e6ef8e83e17630ab87931b76aa8b681a7d49d64051d2ecdbc",
     "txBoundaries": [
       {
         "index": 10,
@@ -754,18 +1080,30 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_cmo_project_409:implicit": {
     "status": 409,
     "body": "4ee4bf9c8fae168b813a938fde8448ae0b316eed29a5c112a281e7be60406597",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "78daa43b7d6dcdefb1636edddad04e401958bfd29def7d705f6283491e733f60",
+    "statementsOrdered": "b1caf91e44e11c31893429997784aa83580d5c87888edf21698d1c2dc2f25d18",
     "txBoundaries": [
       {
         "index": 10,
@@ -779,18 +1117,30 @@
         "index": 19,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_member_403:implicit": {
     "status": 403,
     "body": "b188f8f2074730e12333ed8692b865052609382c9fc00462eacac80a39f36f25",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 21,
-    "statementsOrdered": "42116ab50276e621d25caec2a9d537a67fd958779694d9c07784792735dd561a",
+    "statementsOrdered": "fc682feac15fedc473278005427867bc46eeb6d10a740aa9b335840fdd800f09",
     "txBoundaries": [
       {
         "index": 10,
@@ -804,18 +1154,30 @@
         "index": 20,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_to_personal_400:implicit": {
     "status": 400,
     "body": "9cd27bea2fdc7c87f262feba1b407bdef3a404ee38c90b22a0fb365f21050585",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 22,
-    "statementsOrdered": "a0bba87548137784641f1b7929c3c58a1f618572a657f691c4585d838b15e66f",
+    "statementsOrdered": "9620ef19c211b284a45037a36c74ea25334c6e77753253fb672f5cc0ac8c5902",
     "txBoundaries": [
       {
         "index": 10,
@@ -829,18 +1191,30 @@
         "index": 21,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_admin_to_org_b:implicit": {
     "status": 200,
-    "body": "71a9caa16ce3f7b7f48045d2e83484b1eb754209a48af5bf7d6c9ae205554725",
-    "jobRowsExact": "c4047a0e1a93dc114ee82bfae5ad25ccda5f1bcf53d1b6129ec5466ca5414b36",
+    "body": "28b5ee15d30f55e83b7d3d7aba6b7de532c8861956ebdfa13ed7bd7eface5ae2",
+    "jobRowsExact": "b6a8bd7364b45e53886c1f87de1d62f13983f8287d7f9caad71bfc044f675f6d",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "48817d7c192c875c7fd10e5c2db2e30436a2190705f760c48eb05ccbeef21e15",
+    "rows": "54c5709d5c433fcb556de7b5ff7d32c721c0e89273643f83b794878da3dbc08d",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 45,
-    "statementsOrdered": "991c9c3c2efc525e4d84451c682c9bf6f1bc1be2297efdacff8425c2de007fff",
+    "statementsOrdered": "eadfc2496e32d1b4779302f93aebb99cc45d19106cbae5ffe36f7f3c3526a4dd",
     "txBoundaries": [
       {
         "index": 10,
@@ -854,18 +1228,31 @@
         "index": 44,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "4cd594245bf65049f86cbc41c68c7e8e90b5273aa4ddecb30a0ff3d5d17beef2",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_with_project_to_org_b:implicit": {
     "status": 200,
-    "body": "51099fa77839a8d09e5520164e206dc20dcaed409ef20bf9aca849e22f2ed845",
-    "jobRowsExact": "74801a28730a15fcf637000de7e42eb6f9b4149f6eee553c8379bb7c50f5128e",
+    "body": "c345f61989b8b5d76e7392691d13324465fd26a8c01cac30cdd1d019b61faae5",
+    "jobRowsExact": "7e592e9c2fb2e4849d02999c14cd80b14c0de657b5d3a9d668ddc45d2cdcfa16",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7af9c70bdf65160030e6be83208794528673e3221b91f85ce109ff8547ae3bc3",
+    "rows": "5c95650d691355bd07827f2792072b9569fa85615ccc034168f4d50c34e3297e",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 39,
-    "statementsOrdered": "d70bf61d7131667f2d16b4b8b9d11cc894ee1c91e0ded07def3a8933f2603370",
+    "statementsOrdered": "12ed123e7e9ee685aac0cee14e58b736a186b76f4c8c802a6a9c082591bf923c",
     "txBoundaries": [
       {
         "index": 10,
@@ -879,18 +1266,31 @@
         "index": 38,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "905f8470a2207d848a8679678602bf8fa210bd3077dd5da41e47405aad399b73",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_personal_to_org_b:implicit": {
     "status": 200,
-    "body": "0379fd2bfed3ab11baba0b4daa48d3be2b1287006f9e79f1c830239de2cbc1de",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "body": "7c6b9212ae384c228ae9c4e9d3c11ef9d2f57ee3fe2008580af9fde60347f563",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 33,
-    "statementsOrdered": "dbc1c10dcf7118a6fdf7205ca07e8074a2a505b43116f88b12356730f79d4400",
+    "statementsOrdered": "37464d12bdfc254a5865f606c2338dd4cda76d62e4b22900e03759b6759dd408",
     "txBoundaries": [
       {
         "index": 5,
@@ -904,18 +1304,31 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "74e81519a23cc304f97606ee5c5a88bb0bb6c43afa17eca3902ca4f556929c03",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_noop:implicit": {
     "status": 200,
-    "body": "55352b0f135a360e2122383f8b4078232e316d712023cc6f3a8762e5d5337e82",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "body": "f15541a77aa6501e34f2f726187c790e8a1197f088e9faae8c04aec6c785e6a8",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
-    "statementCount": 73,
-    "statementsOrdered": "f7d783902b1a0a1f7fed0401095e191f843e4f1f9ffda6e7a954bec6322260a5",
+    "statementCount": 74,
+    "statementsOrdered": "d216fcbdff003900c03148adb693bdb2d2f5523c664634ac5e8d614fcdff1405",
     "txBoundaries": [
       {
         "index": 10,
@@ -926,17 +1339,29 @@
         "text": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
       },
       {
-        "index": 72,
+        "index": 73,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_parked_403:implicit": {
     "status": 403,
     "body": "05208549d6c5179f8b4912743bf01c42d479405073ce250a111000930b0e5b0c",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
@@ -954,14 +1379,26 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_private_to_personal_400:implicit": {
     "status": 400,
     "body": "67b1cb7407b22746806fc19dff4b82f4ea0cdd70eedb236b6d3509428911312e",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 15,
@@ -979,14 +1416,26 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_linked_409:implicit": {
     "status": 409,
     "body": "c6034d8e660fcb262ffd48a97b2991ad62ea0fabac1fbbdf13a96fb09e060e3e",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 26,
@@ -1004,21 +1453,38 @@
         "index": 25,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "2000c0edca840131ad3bec128fde80f0039c6988ab3ff3e4ce7082c4312ac4c1",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_with_job_to_org_b:implicit": {
     "status": 200,
-    "body": "555b4839b21e1287f9001b98dc964a8ca2cf76510ea6d374a875ad557506fa94",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "body": "0e7d12a724a09201904b5a5579bd15fc6cdda4b5133fa51dbf9b8859aa1c8437",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [
       "25300000-0000-4000-8000-000000000001",
       "25300000-0000-4000-8000-000000000002"
     ],
-    "statementCount": 88,
-    "statementsOrdered": "b6364d6e27c905bee201e9afa0c664238630f846d784ca6379599e2092f9f0e1",
+    "statementCount": 89,
+    "statementsOrdered": "3802c3a433ed9b9f1111f067a083b4c1b3337d8abb2f42377e662f7be87deb1a",
     "txBoundaries": [
       {
         "index": 10,
@@ -1029,21 +1495,41 @@
         "text": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
       },
       {
-        "index": 87,
+        "index": 88,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "00bd04efe95c09c60dded12fe30e7d4fb5256e3a0c8c47ee21c67aa03791706b",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "5c1546079ba7eb5cd6efb9e9be0e6087efd3317fa8080186c860bbfc7c8c4567",
+        "10075138c62d4f36ebd1cd1f1469ad9cfa37fa25867935b7f7781f448062abfb",
+        "cfc466b77ba9c36173e0fb949a38c4e50f77f4c53c172ef224dcef09edbec972",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_owner_ok:implicit": {
     "status": 200,
     "body": "899157266490cb4f34827ff7113d78d4226457ab2071ff55408475c578b5bd7b",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "476abed579a32491e21d7944e4a09588adc2b2782af57b15f6dcb1fd97ebf03b",
+    "rows": "7e0d260ed08d0414a4769256790a8a51ae65f1d04c8bae7d102d0821faf19949",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "a0182cf3d1e12b8372cd53d23366df693ccb9fa8903cc7bb95d99c0f744b70fc",
+    "statementsOrdered": "4b165c1973f73f8edcdc25db77ff3b20632e5c66801771e9dab8654bc0d278a7",
     "txBoundaries": [
       {
         "index": 11,
@@ -1053,86 +1539,125 @@
         "index": 19,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65f02708ccec39d42688ef4bcbd4e622f1eae4659822f0ffb5f376b187bb36ab",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_private_task_400:implicit": {
     "status": 400,
     "body": "64c9029f3c655183439bc4ad39ac0b5671de6d2037db667952395ba4d3283fb1",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "476abed579a32491e21d7944e4a09588adc2b2782af57b15f6dcb1fd97ebf03b",
+    "rows": "7e0d260ed08d0414a4769256790a8a51ae65f1d04c8bae7d102d0821faf19949",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "8ce11af378f2167b482b23ea6334547def9920b24b1663f5ed5781efed39963c",
-    "txBoundaries": []
+    "statementsOrdered": "d17ead772396826627664a260bd9accf3bcef3d5a5a5b7841c84cf87faa9a8bd",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_delete_owner_ok:implicit": {
     "status": 200,
     "body": "e4fe6556606ea926b6ab281c3efd7f9e4f96dd1d11b364003917dcff7d65eb6f",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "7e690c6541c2c50b3d597e32226f71c74b87db771a767f99e2d3797bb2c4d6d3",
-    "txBoundaries": []
+    "statementsOrdered": "8e5be61b895f019f55f833828021d2670b77cbad56e725e3e8514a1b740bed04",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "b281e9a4626e3ff8eb2d2e5d8193819d6f9f2c59dfed9364f8dc667bbd4006f3"
+      ]
+    ]
   },
   "jobs_options_share:implicit": {
     "status": 204,
     "body": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "jobs_wrong_method_share:implicit": {
     "status": 404,
     "body": "31b6273306ce2832626bd4e1debbf04d7e45e7ead3c83d79a7e74d933ec90c49",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "jobs_unserved_path:implicit": {
     "status": 404,
     "body": "31b6273306ce2832626bd4e1debbf04d7e45e7ead3c83d79a7e74d933ec90c49",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_put_invalid_header:implicit": {
     "status": 400,
     "body": "d83fbd8f001882511c4c5c8463cf9ed6a1d0d1909975b1f597ebe8943c0417cf",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_seller_fail_422:implicit": {
     "status": 422,
     "body": "b09fab1376a664a921cdc627c7f347c3809d6f5c81bb8f4640e4643220832a9c",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [
       {
         "agent": {
@@ -1151,7 +1676,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "42b193018765a0d6c790743f68d523cdb68afdb98d60c951eb89a27673eee7c0",
+    "statementsOrdered": "79e73e61a269be7046a73fa13992ee17d4858852e1e444883c9f2799d3a4bd85",
     "txBoundaries": [
       {
         "index": 10,
@@ -1161,18 +1686,29 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_owner_standalone:mainnet": {
     "status": 200,
-    "body": "b066440acb4896f2c7660827a1f721cfc2127935f45e8b5943b7dab0eafa7052",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "body": "1e3edd9f70590a84fd7e17b043ad9a31802c768a112cbe800b627f8c481f6ad9",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "f14c0fdb7e2b32a05078056dd5f5e829bfee64221281bd1012a4948626366154",
+    "statementsOrdered": "61603d7bf1d98b2adbadb92a192405ae481475a8d56d5f855afac9ed62aec30e",
     "txBoundaries": [
       {
         "index": 12,
@@ -1182,42 +1718,66 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "492af0960f62dd1c7d250645b2ba8ba798b14700b8407ecb3f3601eb433d499a",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_member_other_owned:mainnet": {
     "status": 403,
     "body": "91ef82afd287f7f0f438635a8b264678120af8e2f8150be74b7d071b1fb63a3b",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "00912015dd23f18a23fa4bb3d1ce030059187ef17b3b530146c01e06765c6af9",
-    "txBoundaries": []
+    "statementsOrdered": "f46db43201a6fb05bc420c864e017c9241c441b9b2ec1101c0faf5f7faf963ae",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "patch_missing_job:mainnet": {
     "status": 403,
     "body": "7401eb5f1222e7dd16775a7a6b279c53657a35ff9ddb9223a767eabe5c7f40bd",
-    "jobRowsExact": "91c4d672f77f8d6bde1d011f5174fa5b703a6c83bc69c36f91d4fbffd2e6ed28",
+    "jobRowsExact": "388a0984e09487f9ab6766d19da31e58aaade5f421235c1fb878c18a7aeb5f98",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "8bc385ebb8089e42bec2ca7d197e32783fbe3c706ff324fc8aecefeb528c1d94",
+    "rows": "137f4721849943ee9af0fc3d1327b01f25645ff53a26799d22856b459c53b20b",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "ffa78954f69fbae6a71764029d8ee68cf3ad7653877a43254a26d96448cb4c15",
-    "txBoundaries": []
+    "statementsOrdered": "afaac7f8bd912e28502a26ba9ac3418bab43d4eb8badf97077ebaf365859321c",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_no_owner_member_seated:mainnet": {
     "status": 200,
-    "body": "95865eadbbb0366afc15edaf6d22ea3320f8c22f4d0089c542f94be51d34c4a5",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "body": "66e9086b8020b9ca0f7889d9cfb5065630fc0db0fba20c85d2e5da86f7192377",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 38,
-    "statementsOrdered": "c5505932c061812d77657b4fa8688afa7ad2d3393a22cbe3226bbcdc8e7a813f",
+    "statementsOrdered": "e1af1f3526136705d9e827169358c2d8bfbc27d595728df38fce38b3a95ac618",
     "txBoundaries": [
       {
         "index": 16,
@@ -1227,66 +1787,102 @@
         "index": 37,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "2d97aa2b88cd2d33c0813801ade2c1d3d769fabd27a85855d94b491c833bfac5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_no_owner_unseated_personal_ctx:mainnet": {
     "status": 403,
     "body": "776bb54f8b3dcaabf520be415e5f756c7be5541c471727760d9fe65fc214e373",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "7131095ceb2dd9da12ad2dd64ae0fab4a16799d4ddef4adf3174ebcc737d593d",
-    "txBoundaries": []
+    "statementsOrdered": "b4d570b1596483756103062153a5083f8ab89735f993fb8c1eb2802036f4c339",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ]
+    ]
   },
   "patch_no_owner_outsider:mainnet": {
     "status": 403,
     "body": "776bb54f8b3dcaabf520be415e5f756c7be5541c471727760d9fe65fc214e373",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "28f1804e2ceea19eaafb3594c1f1adbecd2e8336d47ac3832ad6f940ade9c1a5",
-    "txBoundaries": []
+    "statementsOrdered": "cd04dffd3720d876202a035662cf8d260b228046756a8826ba7f3a32d037b615",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "fa97e1282941b0faad429baae79c770e4f8b64fbe58022fe40fd136a18a63500",
+        "1159c46e987199d7a27da653303726ff0926706e99ab544c6c780f19fd468250"
+      ]
+    ]
   },
   "patch_parked_task:mainnet": {
     "status": 403,
     "body": "f03fb60971e0cfbed793294bc350044f295fac7187f4598d82925bd8790c1bda",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "06d015c764f02b63facb4c746a33295e06d399cf551f4bc79de2140df5f8d092",
-    "txBoundaries": []
+    "statementsOrdered": "bb9e8c09185ce243138435b08762e6266fc95e58deec970ec116f0d0c83833ac",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_archived_task:mainnet": {
     "status": 404,
     "body": "f568cce79e46523a2747ae9454cd1d850293b84917f63d364d5f7a9a4acd8d29",
-    "jobRowsExact": "3915b421289ce767174b7df53318ac736ac02b3e5462dabab8a1a7528d5ad2f5",
+    "jobRowsExact": "59a94596ac2a049dafbdfc77d9f8df8fd1c047e28404a187d4b2b0b2e830d868",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "dd1319fa2fcaf5cdae89f2e2c9b7cbaa683e6d0e5d21767ea9f34bd2ea6f17df",
+    "rows": "7cc476d3167bede38f86b4629be53a57e5f229d05f5cceefe8eccb1869241fb6",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "6537a1d9b6b463a817c1455b768ba97e3cd2c58cc2fae51b25647cc0593ea024",
-    "txBoundaries": []
+    "statementsOrdered": "7686d9d28bf6f5b9f7541ad4f8991d35d95403b9ff26197cc9c0cfdfa68dbc2f",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "patch_cw_assigned:mainnet": {
     "status": 200,
-    "body": "9879a63990dc999f338d873ed9ed48bac93cf7f8f3f01b27f60aa6f0848c962b",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "body": "76342066b1df6192fecbee1437ef8d548e0cb875828ba96b9b2ce90543f8bc67",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "39428375cd2312059ae660b18d8a6be585105f81fcb80bff147196d8e6233b1c",
+    "statementsOrdered": "9ee55f6c999825db626000ce11437e3f59e3ed8dd4ee3da0441fe9bb62ad3086",
     "txBoundaries": [
       {
         "index": 12,
@@ -1296,66 +1892,83 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["edf8d32b6c352846e71e9a058fd7fe3e7e0226be2594cb8802c9b239b0a7d02d"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "b60eac690e070eae13cc16c8b892068e40d4ec1e67e13929d777fd45630f33fd",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_cw_unassigned:mainnet": {
     "status": 403,
     "body": "0cc1043821176a8b42a0a2698085271d1ec0c49ec78b6f82b748c67c895f10a6",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 11,
-    "statementsOrdered": "0b6aecbe019d2c36ead097b71b78bcb01ae13cc81ddaf6b1807acc0340b69305",
-    "txBoundaries": []
+    "statementsOrdered": "9a885b0d39d88a3331c77bc358102cf14f4b4305d0671838e561378f6b0ad431",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["4067006af35cec9e946759871edef365b04b7bdc931af8e8b87b742fb26ed43d"]
+    ]
   },
   "patch_cw_standalone:mainnet": {
     "status": 403,
     "body": "e7c83414243137240a2d0f7b31d27ed8d69a78f867c28695cf1747fa0f1b2fc8",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 9,
-    "statementsOrdered": "228dfcdd8eb1e55a0d9f0e1ebded1663d9b1fb6f71e6a543d7d451d3a0bae02f",
-    "txBoundaries": []
+    "statementsOrdered": "0e6200f273095e820cc7269d9177d378fc027f957a6f3d7e3ed711da354bab5f",
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_cw_nocap:mainnet": {
     "status": 403,
     "body": "25e1fa6e66e862fc4b267da375404ff1dbfe10977c54ba7fda37e8708a334a63",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 9,
     "statementsOrdered": "60cf37251d8135a16e15cbb9c9ddac9b774399d0dd0888272f638fa204f2bd12",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      ["aca3496538b24586c3dae32b14ea0c96ce2f124184f4da9259042187fe959e59"]
+    ]
   },
   "patch_cw_bare:mainnet": {
     "status": 403,
     "body": "daac2b329509746147946dc3559fca87802fa962b5bbf443152ac052df86dcf9",
-    "jobRowsExact": "31b2e0fcfa7cc3296a0127a7330fcdbfa3601bea58bed86714783d5050ec9b3f",
+    "jobRowsExact": "1bdf3adbe2c8c4cd347936a1105d2930fc27650dcb23c2be0c06cdde8549e74a",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "4c0012aae2eff515723d88a65b94ec0007532b5c4379e39a40513e0982471209",
+    "rows": "567f6c5f89b1a02aaec4cd956a50465d13cb23642d15a3366008c83afc23361c",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 4,
     "statementsOrdered": "d90a5611d8f68233d4431c3425a8b50e185fabba9e6c0fb7491d5a3282ba76b9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "patch_bot_assigned:mainnet": {
     "status": 200,
-    "body": "2a06647709e3e49b3eba10c97b3ea2a2bd5ebc31fae745ad6300bd16748858d3",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "body": "e5d1beb540af6a0a1f96939eda7850c4b6f99c50df3f3f0c6c0600486182913b",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "f6209b40560490d0e6752591aebfcf383167c50295a00e9cc401d4804fcb27dc",
+    "rows": "7f303123caba0adeaa991db021aacd546ac9cc1a1032ad05c07256e27c2cb129",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 33,
-    "statementsOrdered": "e4f9124fd392fb66ccd04a7e612eeb18b93c5ccdd833c2a88e625191d074ff50",
+    "statementsOrdered": "2b17972f230c296455eca9b5d1d9542d2385dce5828c724305cc6fbafbb2d743",
     "txBoundaries": [
       {
         "index": 11,
@@ -1365,26 +1978,36 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      ["fd14890bfd8e7da333778e980417dafb9edbcf9e1f536ad6cc1fc894dbd20087"],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "614b22749a9bada90a2727285a6bb112753482cad011cc73437d5c8e2aed418f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "patch_bot_other_ws:mainnet": {
     "status": 404,
     "body": "707b46a0d8f8727ebbdb96fbbf2b9d67888bbe990fac867434ff369435392d6e",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "01d38bf895a3792dbc34780908224b8eae3d05f90f164618fce1be3248958997",
-    "rows": "f6209b40560490d0e6752591aebfcf383167c50295a00e9cc401d4804fcb27dc",
+    "rows": "7f303123caba0adeaa991db021aacd546ac9cc1a1032ad05c07256e27c2cb129",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 7,
-    "statementsOrdered": "20ab286d42bf466a3645178ce27b9ca5e766f7b17abf0248f295e7ebc7005d5c",
-    "txBoundaries": []
+    "statementsOrdered": "fb59fc7db3f59dd3017b3172bd14f2f52ffef6f4f5d7a1a18eb98425e8f20a29",
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_owner_ok:mainnet": {
     "status": 201,
     "body": "d19e6c16f488c0c48dfbb8d2c2f47fa8459ae76cf8a03b56e064e4bb94f570be",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [
       {
         "agent": {
@@ -1403,7 +2026,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 24,
-    "statementsOrdered": "d97ab05ecdcf817070468f47ce965f3683b9a124e08fb7b7bfec378c8cea4bae",
+    "statementsOrdered": "6f2769a929980225f7dd630b1e0a24184d4ba335ea3dff53e221707c1cafd46a",
     "txBoundaries": [
       {
         "index": 10,
@@ -1421,18 +2044,35 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f801f85bcd1b4888f1e8c7c0710540008cee29006255af4c573b109c3ba6104f",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_already_provided:mainnet": {
     "status": 409,
     "body": "883b9896e50d40595bfd97030595f9cb8a7560110b8f1fbb1b1d038c1d018ed0",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "e0b80ccfb848df5b2e0ebda63d4e0c5c1648443f6102443ca227ca14675ac316",
+    "statementsOrdered": "7a1ebb9445dcf041a7ee1bfbec134c7b84a1ef6f67dd9723807e4e834a9eb00f",
     "txBoundaries": [
       {
         "index": 10,
@@ -1442,18 +2082,29 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_schema:mainnet": {
     "status": 422,
     "body": "b42c1d266bd8a3f72be81e9f4d8c4d50e97adba9d347ab156496a887e766d665",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "1ffef9accd863f5a98038d5784a54907860f0373c0a991088904c75923ee4cb7",
+    "statementsOrdered": "3fca9b22d71d0aa2c2c9413d97b0a3eb968b6934004171597ed7b5f76b4c5935",
     "txBoundaries": [
       {
         "index": 10,
@@ -1463,30 +2114,47 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_empty_data:mainnet": {
     "status": 400,
     "body": "273eb309cd56fcd2065a3b37fc591870e2e7c9d932af5a8e2017ec5ec7924dba",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "input_event_not_found:mainnet": {
     "status": 404,
     "body": "909c3eb62d8505ad3bf28e03acc7bf1f2fdda69381ff9769eca592fa126d1ab4",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "b903695c2a18bf81498554b935a4d83f8dc9f0e70386c9b0c50fe391f83d544c",
-    "rows": "279bc01a072e7c55aa77de2fa8340238e29374d522ec3963e9589d8cd08421c8",
+    "rows": "b2993032313723164c42de6e5b32c65f8a90f5d3247a5ea7cbe7ed5d37eb08a1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "0edb1bdee8c47eaa351bed2703302dc2cf244f9fc6ce8d2dc3eab9368ae72609",
+    "statementsOrdered": "a705e2714a72efc520bfd2a8605e7e6c8ad4d11cfc43434a7f130c51d9b0eb54",
     "txBoundaries": [
       {
         "index": 10,
@@ -1496,14 +2164,25 @@
         "index": 17,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_no_owner_member_ok:mainnet": {
     "status": 201,
     "body": "b29325e40dff023c78a97ca1bc24cdc85fe35792ad527dfab5d3fc848d25c9e7",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [
       {
         "agent": {
@@ -1522,7 +2201,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 29,
-    "statementsOrdered": "93a0eaf501df14de4cc131f0304de555ba9eadec42b3e5c5aa50034ff72fe1bc",
+    "statementsOrdered": "4b884fa4af0b95ca363bab2ef4a77161c8f08686a83619617f338399dbec4287",
     "txBoundaries": [
       {
         "index": 10,
@@ -1540,18 +2219,35 @@
         "index": 28,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "fe5342dee979718804559a8c345b9cfefded6e24643d28958c370d4232c31eea",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_no_owner_unseated_403:mainnet": {
     "status": 403,
     "body": "025c3ff71a4c5ffbb6d69de72d787e1f88c3fc291e01f8aee4c386cd660578d7",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "a1fc12add90f73c010db19712f214683608239cdd9f00d74678fe36f882cc4a2",
+    "statementsOrdered": "6811d60cb1d8c6f404eceb265d3f77c20b6a5fa5e8fd1d93f8e5c324609be997",
     "txBoundaries": [
       {
         "index": 5,
@@ -1561,18 +2257,29 @@
         "index": 12,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "e5aaa68bf04001a28a32d9637a3d1c0d56dc1d6564af5a07c78553daccdff69c",
+        "88d99728c90cd8eec194cc1bb5f610ff4a9daec4352cf18414985546bdd9008d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_parked_task_403:mainnet": {
     "status": 403,
     "body": "c3f2935a3fbcdce8d57c13c068fbda067c5faa44a7d80853e941e281756907fb",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "ea96cab27fddd9546d0167c10089dd96fc2cccba07f84fe435e5a149ebba06e1",
+    "statementsOrdered": "7167149df01518d50cb7058da01524f28349a814f2cf1c05a475bf6518148e5c",
     "txBoundaries": [
       {
         "index": 10,
@@ -1582,18 +2289,29 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_archived_task_404:mainnet": {
     "status": 404,
     "body": "e2985217b5da5d63df4b22e7c7daec8436046acaad43e0043f09804d9c74828f",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "f3e64b883f82210844b6108ddadf222885ff1409f9c20a5401e6774751370390",
-    "rows": "99b38e399cb4009af16d3a0cde68a448d0a2749419ecf52916370baf6f8b72d4",
+    "rows": "549977e807f4b9d43959de54f2010ea1895b11c57f85e9b2ae07ac76b4829038",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "f7970cbfa6bcce81de48b1bc1990756ea2ffd168fc48bf26ae48b0788bbce231",
+    "statementsOrdered": "80814e741231ccc08ce2fe1b72b4c9c992d750ed04a91c92519cad5098971c62",
     "txBoundaries": [
       {
         "index": 10,
@@ -1603,14 +2321,25 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_cw_assigned_ok:mainnet": {
     "status": 201,
     "body": "fbbda2dd234e0ec2a5e3253f783b2716b4079b7ad084d8b7254682858489e048",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "ea6c688c79599f173b4a0d162e5be09ef48d9c00d6483499b4c4aa284cac35af",
-    "rows": "91cc8ce6234d733144e17be64def3010126535fdf264ddd484271f884d422e04",
+    "rows": "359c91cf979f31de295b7a08573b752366c0d37570c3b98501bbb139946ef9f5",
     "sellerCalls": [
       {
         "agent": {
@@ -1629,7 +2358,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 24,
-    "statementsOrdered": "90fd4068c8502266d532ca640018de29d8e711ad9cddbaaadb558dafb2ca9f0c",
+    "statementsOrdered": "c07e9cabcee808a636b2988a635f047a35f238224a7762c7194f1a7adbf8f790",
     "txBoundaries": [
       {
         "index": 7,
@@ -1647,18 +2376,32 @@
         "index": 23,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "3a0610b53ce005c446b8b66815b00c12f640627f442c3ad1e57262bc38eb2c4e",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "input_cw_other_403:mainnet": {
     "status": 403,
     "body": "841d830e5da4d4fa50792cc89fec5884e9898f9021132ebba20c3b7b7491bef1",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "ea6c688c79599f173b4a0d162e5be09ef48d9c00d6483499b4c4aa284cac35af",
-    "rows": "91cc8ce6234d733144e17be64def3010126535fdf264ddd484271f884d422e04",
+    "rows": "359c91cf979f31de295b7a08573b752366c0d37570c3b98501bbb139946ef9f5",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "4c2bcc089858e1b2bcec95c2942c3fce4850b64322369877c56d460e287022ee",
+    "statementsOrdered": "5c01085138ba2c83f24a89bd64a6830310e957a92898faeba0f452071b5ba1b7",
     "txBoundaries": [
       {
         "index": 7,
@@ -1668,14 +2411,22 @@
         "index": 11,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "input_bot_ok:mainnet": {
     "status": 201,
     "body": "5f72599e7bbd385147192a05c362c943d2a699b16a30747114d0b5c10c4a41ea",
-    "jobRowsExact": "dfd9649723e5c876ac88668b45945f1a8312fe8daa2cceac69d0827a46775e82",
+    "jobRowsExact": "209974f3ce9cdc21a5a89e8791000309c5ef5703cd73c38f198d5fd455eaa1c1",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "9de8b713389bbe331ddc1127766b35643ef7fc5750c3ea81ad65aed73caf486d",
+    "rows": "2dfb46ab069bfe70a0bbdfe89e6ca9d0cb2fe2c72e6267be0198eca43210a225",
     "sellerCalls": [
       {
         "agent": {
@@ -1694,7 +2445,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 22,
-    "statementsOrdered": "6f1472da6a018c29c0e77a502d83f6365db49a413f284b781056822a5ee32989",
+    "statementsOrdered": "ad83df445d3b596909367c801ebe5620e1bfa88575ebfd80dad5ab492dcda58d",
     "txBoundaries": [
       {
         "index": 6,
@@ -1712,174 +2463,273 @@
         "index": 21,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      [],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "14e28598e6bf1845ab105b74a0b84d2bb6c5a7a7542753e6a71495f28eed3ad5",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "link_standalone_ok:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "ea5f9b7c7163b6a30d92fb896cd8710d7efe9fd79d1ca96309bac25cc8697cd8",
-    "txBoundaries": []
+    "statementsOrdered": "b42213bf753eb377463d00a107b3bcc903a1429a511d00cfa75ac4cf73430dba",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "860a1d4d6facee2eaaf23285247c18bf7a6cd70d62f8d0f7ad4c81d9fae10dcd"
+      ]
+    ]
   },
   "link_standalone_idempotent:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "8c44069d54a84265dfd03feb26daec39e481f6f1f2bf1656e717781275c766dc",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_conflict_other_proj:mainnet": {
     "status": 409,
     "body": "fc9ae7196017f7157d0cdbe553ce710a5979d45bfe0985127e60e26eab52b311",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "6bf4c663464585eb0a6170272aaf1a5edd9648e637a0ebc2c8ce49e02ba8bbc5",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_private_task_other_member_404:mainnet": {
     "status": 404,
     "body": "b6ddbdd7a3799edad3a4bddcf31ce00b4ea6a570a9fc23b84afe7fa3c047d64c",
-    "jobRowsExact": "0c4c5a9566678041241b6996c90c9f29b6e6da144da8c571201677d394541763",
+    "jobRowsExact": "a55e96630a8b360feb1c4fb1f1acd49f64558f5f7175f2107849b7d53581c0cc",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7f12842f3880b86de891dece83e841a78ab93f3da7f1f998a57282ef41c9e80e",
+    "rows": "8d45c7de9902c0130d094c94b1e90dfeeebe7dc1d921bd72b3c6bf59c045d844",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "a00479469f5fdc27e4ed60009f46766402d9beeaac5ebe026954b13bf8ccf6a0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ]
+    ]
   },
   "link_private_task_owner_ok:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "c1642bfdd64251a8b26590420b7a9a245dc66c415f205d7775c6bdf5c5375a12",
+    "jobRowsExact": "68c1c68a3911e665de6f3bf62724b810d8d02cf5e43a04c2562a9e6b656f21ad",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "b378718e27914a21799bf616260985214518b0506eb7c254e7decf056a77b7e8",
+    "rows": "bf1a1ec88c3ecb084f9e8cb821c6ae7a6f10782600e1d2563c628db9cdd6b5b4",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "d836c248ccc44194486f5e79e36d04e0879ba645f70580c3e2de9047c92dd307",
-    "txBoundaries": []
+    "statementsOrdered": "94b6cbc7c83fe91ef6f16551bfd8f94b6e4c99c032cf69c5a8e12da42748867e",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "e01ff2a1f0e2c34e3dea7a77af5964833e15496f3065456116138d48deaa6c08"
+      ]
+    ]
   },
   "link_public_task_member_ok:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
-    "statementsOrdered": "c167ca080b6ef99f28e0d33586f5f0b9cfc30b2f0036d235f6008ae4e4fe9667",
-    "txBoundaries": []
+    "statementsOrdered": "1324990e86a72db630cdae3b262ad1a87fe42a53b2115fe992898a156c855024",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "cd42dd2f000537e5b65618a477cdc690f197dd00cf62f61835d60db85630fd53"
+      ]
+    ]
   },
   "link_missing_project_404:mainnet": {
     "status": 404,
     "body": "3caa95c91cd391bc1bffe6b24f8d618f5f27ba0816543fc00cc6fe005a5badba",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "link_missing_job_404:mainnet": {
     "status": 404,
     "body": "b6ddbdd7a3799edad3a4bddcf31ce00b4ea6a570a9fc23b84afe7fa3c047d64c",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f221cf89fc1bf09535f736d4c8b0933aef63995d0c5a4a6556701dba27d21355",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "unlink_private_task_other_member_404:mainnet": {
     "status": 404,
     "body": "633c61b6f0fb76bb26b6beda97089cc12a2e28bd8753e0b54bac226b33fda627",
-    "jobRowsExact": "0e3047b3b71f6fcf71e497a7e704026813e03f5ca74c9a10b98fbf5fea54b99f",
+    "jobRowsExact": "8cc0195fd24fba6de22c9cb45876a1355d4f1efe50fa0f900ff776bf8486cda3",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "8d5981425930e131b4747ad8639fc77d953d5758ce8f4c68d67f8a8f4371e019",
+    "rows": "2ba8555becd38a9ea25822f3871b66267de2cf06931dcfa3b28d9222d5cb54c1",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb136121496383828ca30b9c05bfac3f8a1dd8877efcb020c73209b44102282d",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a",
+        "f29c361cc0f30e97e9a4520a42810ab6648a714f62d24a4a2bbf33d4bf50f0e4"
+      ]
+    ]
   },
   "unlink_private_task_owner_ok:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "997764c863cb4147728ff520b58a13c6b09dc423170cd119620d325cf77249c5",
+    "jobRowsExact": "cad1e4f244faf37e6bea8e044fccb8366af2cfb664ff8c182fdf930a6d8ffaca",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "59a9ad17e5f575189f10249c1f7a9bde464cc756fbb83633bc12d98421532bcf",
+    "rows": "0c3d47b53a9bb6a79c5bbb7ab84b16a5602650c1d02ac22efeeeca3b1ac466df",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "eb1eda363ab2ce3f7edcc7f8bd1a1659d7ecb4ceb80e6052fd1ff83c3225aba0",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "a356d2c5762392085d2111601a84a2a9c1c7083a23268c0b739da5191929bea1"
+      ]
+    ]
   },
   "unlink_standalone_ok:mainnet": {
     "status": 200,
     "body": "324b076b84f58ef90d2c8443f5c1e98a88b3ed68f4e8a871ca9494215cc9ef15",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_already_unlinked_404:mainnet": {
     "status": 404,
     "body": "6063a937e65e3a25d427e0b8b6cd364c0207c148e1c66351de1ff168bc1fc307",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
     "statementsOrdered": "f3d16f8e01f88de2c1306a6e9ade2a19a42c8b1a4c436f7c122f81588b5e47f9",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "afbd94100c8442b779c47807fc81cca93f80b916f02b6cfa1719da89b73a975b"
+      ]
+    ]
   },
   "unlink_missing_project_404:mainnet": {
     "status": 404,
     "body": "fdd56ce569592423653d4653638880d05e48bde674a482bab325871fd8039d4d",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
     "statementsOrdered": "ed63d6777df7680858b736cf83eb8247754809492fefedd977858d128400939a",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "move_job_noop:mainnet": {
     "status": 200,
-    "body": "317d9a92424bf92dcd148b1ca63eabfbf0a2865c4082d00e0090de34353ec04c",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "body": "70e991ab02fbc72858a1a2e7c0e5a16449ff56c4444cb9fdb8e2b7b52c10db85",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 34,
-    "statementsOrdered": "f5ee8834531fa9f63083734802009020ccfa383fa6b470cb31800efb700a58fd",
+    "statementsOrdered": "7f20e325cd87ddb5f0ad1cc4225f0e4ba0f61955306923688e6b67edab4c15c2",
     "txBoundaries": [
       {
         "index": 10,
@@ -1893,18 +2743,30 @@
         "index": 33,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_task_attached_409:mainnet": {
     "status": 409,
     "body": "ff5b2879c08edcffe70f96f05eb1b6f67f2121e72972fc1da4633de4bc69e60c",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 15,
-    "statementsOrdered": "ec62954ec3e9fc9a8991208f842db948a0bea9ce86ca36cdcd1a02983d917de2",
+    "statementsOrdered": "357542ffad20309e6ef8e83e17630ab87931b76aa8b681a7d49d64051d2ecdbc",
     "txBoundaries": [
       {
         "index": 10,
@@ -1918,18 +2780,30 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_cmo_project_409:mainnet": {
     "status": 409,
     "body": "4ee4bf9c8fae168b813a938fde8448ae0b316eed29a5c112a281e7be60406597",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "78daa43b7d6dcdefb1636edddad04e401958bfd29def7d705f6283491e733f60",
+    "statementsOrdered": "b1caf91e44e11c31893429997784aa83580d5c87888edf21698d1c2dc2f25d18",
     "txBoundaries": [
       {
         "index": 10,
@@ -1943,18 +2817,30 @@
         "index": 19,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_member_403:mainnet": {
     "status": 403,
     "body": "b188f8f2074730e12333ed8692b865052609382c9fc00462eacac80a39f36f25",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 21,
-    "statementsOrdered": "42116ab50276e621d25caec2a9d537a67fd958779694d9c07784792735dd561a",
+    "statementsOrdered": "fc682feac15fedc473278005427867bc46eeb6d10a740aa9b335840fdd800f09",
     "txBoundaries": [
       {
         "index": 10,
@@ -1968,18 +2854,30 @@
         "index": 20,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "0fa30af476f7e3313d4050bee40f88b6e3c90a628957b8b7ebc305c92d3a57bd",
+        "fe605723d92829eb3f3b92d986f8b8877249e69ef36744f6f1c3fe11cab7792a"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_to_personal_400:mainnet": {
     "status": 400,
     "body": "9cd27bea2fdc7c87f262feba1b407bdef3a404ee38c90b22a0fb365f21050585",
-    "jobRowsExact": "d96f270f9b27ff40741422dea09b416b4a4c024b85da1efc1c0c9b1ae7e87d10",
+    "jobRowsExact": "bdc3f48f5f753fbfae6cd2a044edd4fa1e48989b37098bc1a515e0f091e36590",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "e20d000d07fad78f8eebaabbb2651d83b5a96ecc3e1a3b849465d6b5e80e137b",
+    "rows": "684173ce7df7c7e5e7605d4ace06aba03d078b892b08e5e46e1bd702e04872d7",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 22,
-    "statementsOrdered": "a0bba87548137784641f1b7929c3c58a1f618572a657f691c4585d838b15e66f",
+    "statementsOrdered": "9620ef19c211b284a45037a36c74ea25334c6e77753253fb672f5cc0ac8c5902",
     "txBoundaries": [
       {
         "index": 10,
@@ -1993,18 +2891,30 @@
         "index": 21,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_job_no_owner_admin_to_org_b:mainnet": {
     "status": 200,
-    "body": "71a9caa16ce3f7b7f48045d2e83484b1eb754209a48af5bf7d6c9ae205554725",
-    "jobRowsExact": "c4047a0e1a93dc114ee82bfae5ad25ccda5f1bcf53d1b6129ec5466ca5414b36",
+    "body": "28b5ee15d30f55e83b7d3d7aba6b7de532c8861956ebdfa13ed7bd7eface5ae2",
+    "jobRowsExact": "b6a8bd7364b45e53886c1f87de1d62f13983f8287d7f9caad71bfc044f675f6d",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "48817d7c192c875c7fd10e5c2db2e30436a2190705f760c48eb05ccbeef21e15",
+    "rows": "54c5709d5c433fcb556de7b5ff7d32c721c0e89273643f83b794878da3dbc08d",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 45,
-    "statementsOrdered": "991c9c3c2efc525e4d84451c682c9bf6f1bc1be2297efdacff8425c2de007fff",
+    "statementsOrdered": "eadfc2496e32d1b4779302f93aebb99cc45d19106cbae5ffe36f7f3c3526a4dd",
     "txBoundaries": [
       {
         "index": 10,
@@ -2018,18 +2928,31 @@
         "index": 44,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "1264487daa94c11c1b944fd1bbc7024c814c31f15850e151bbd6c6055553a3c4",
+        "614350ed82b5e49882203c0b4bf9e2042baf7363e5a48b7e4cbdab47b0409d4d"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "4cd594245bf65049f86cbc41c68c7e8e90b5273aa4ddecb30a0ff3d5d17beef2",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_with_project_to_org_b:mainnet": {
     "status": 200,
-    "body": "51099fa77839a8d09e5520164e206dc20dcaed409ef20bf9aca849e22f2ed845",
-    "jobRowsExact": "74801a28730a15fcf637000de7e42eb6f9b4149f6eee553c8379bb7c50f5128e",
+    "body": "c345f61989b8b5d76e7392691d13324465fd26a8c01cac30cdd1d019b61faae5",
+    "jobRowsExact": "7e592e9c2fb2e4849d02999c14cd80b14c0de657b5d3a9d668ddc45d2cdcfa16",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "7af9c70bdf65160030e6be83208794528673e3221b91f85ce109ff8547ae3bc3",
+    "rows": "5c95650d691355bd07827f2792072b9569fa85615ccc034168f4d50c34e3297e",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 39,
-    "statementsOrdered": "d70bf61d7131667f2d16b4b8b9d11cc894ee1c91e0ded07def3a8933f2603370",
+    "statementsOrdered": "12ed123e7e9ee685aac0cee14e58b736a186b76f4c8c802a6a9c082591bf923c",
     "txBoundaries": [
       {
         "index": 10,
@@ -2043,18 +2966,31 @@
         "index": 38,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "905f8470a2207d848a8679678602bf8fa210bd3077dd5da41e47405aad399b73",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_job_personal_to_org_b:mainnet": {
     "status": 200,
-    "body": "0379fd2bfed3ab11baba0b4daa48d3be2b1287006f9e79f1c830239de2cbc1de",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "body": "7c6b9212ae384c228ae9c4e9d3c11ef9d2f57ee3fe2008580af9fde60347f563",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 33,
-    "statementsOrdered": "dbc1c10dcf7118a6fdf7205ca07e8074a2a505b43116f88b12356730f79d4400",
+    "statementsOrdered": "37464d12bdfc254a5865f606c2338dd4cda76d62e4b22900e03759b6759dd408",
     "txBoundaries": [
       {
         "index": 5,
@@ -2068,18 +3004,31 @@
         "index": 32,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "74e81519a23cc304f97606ee5c5a88bb0bb6c43afa17eca3902ca4f556929c03",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_noop:mainnet": {
     "status": 200,
-    "body": "55352b0f135a360e2122383f8b4078232e316d712023cc6f3a8762e5d5337e82",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "body": "f15541a77aa6501e34f2f726187c790e8a1197f088e9faae8c04aec6c785e6a8",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
-    "statementCount": 73,
-    "statementsOrdered": "f7d783902b1a0a1f7fed0401095e191f843e4f1f9ffda6e7a954bec6322260a5",
+    "statementCount": 74,
+    "statementsOrdered": "d216fcbdff003900c03148adb693bdb2d2f5523c664634ac5e8d614fcdff1405",
     "txBoundaries": [
       {
         "index": 10,
@@ -2090,17 +3039,29 @@
         "text": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
       },
       {
-        "index": 72,
+        "index": 73,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "move_task_parked_403:mainnet": {
     "status": 403,
     "body": "05208549d6c5179f8b4912743bf01c42d479405073ce250a111000930b0e5b0c",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 14,
@@ -2118,14 +3079,26 @@
         "index": 13,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_private_to_personal_400:mainnet": {
     "status": 400,
     "body": "67b1cb7407b22746806fc19dff4b82f4ea0cdd70eedb236b6d3509428911312e",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 15,
@@ -2143,14 +3116,26 @@
         "index": 14,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_linked_409:mainnet": {
     "status": 409,
     "body": "c6034d8e660fcb262ffd48a97b2991ad62ea0fabac1fbbdf13a96fb09e060e3e",
-    "jobRowsExact": "cdc64661d53c3e2145bdedd6ac02bdea77e75521f6681ff1663c4f4eed713ea2",
+    "jobRowsExact": "69ab853d6500f61114167de9e9292a159ae6414355786dede81d8fee5f6449c5",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96cfc7becf3aafe1c28abfa5599e8e2773cc26bc0e7c8c5b346e00558923860b",
+    "rows": "732439272922c7fcf5b94fbbcc550861bf1cb96fe4334d8e3b6dc0a15b6619d3",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 26,
@@ -2168,21 +3153,38 @@
         "index": 25,
         "text": "ROLLBACK"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "2000c0edca840131ad3bec128fde80f0039c6988ab3ff3e4ce7082c4312ac4c1",
+        "65b8a251a956909ad4caabeac2860f8a8a4f10af32953ced9e5fb60a45ac3a44"
+      ],
+      []
     ]
   },
   "move_task_with_job_to_org_b:mainnet": {
     "status": 200,
-    "body": "555b4839b21e1287f9001b98dc964a8ca2cf76510ea6d374a875ad557506fa94",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "body": "0e7d12a724a09201904b5a5579bd15fc6cdda4b5133fa51dbf9b8859aa1c8437",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [
       "25300000-0000-4000-8000-000000000001",
       "25300000-0000-4000-8000-000000000002"
     ],
-    "statementCount": 88,
-    "statementsOrdered": "b6364d6e27c905bee201e9afa0c664238630f846d784ca6379599e2092f9f0e1",
+    "statementCount": 89,
+    "statementsOrdered": "3802c3a433ed9b9f1111f067a083b4c1b3337d8abb2f42377e662f7be87deb1a",
     "txBoundaries": [
       {
         "index": 10,
@@ -2193,21 +3195,41 @@
         "text": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
       },
       {
-        "index": 87,
+        "index": 88,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "f072e81a24b0214ce5dccd8e5c85510685c975408cf9c450babe6e008486c532",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "8437d037ab61a43b7d3e713b747e79543b63b5c758449938d21eea5c4443ad32",
+        "00bd04efe95c09c60dded12fe30e7d4fb5256e3a0c8c47ee21c67aa03791706b",
+        "f46cb0aa83a134821c51af2972a6b134aeb8d6bcecec052c58db911721f1bfb4",
+        "e84b1324cc48c93c1c8fd9b30334f6184dff56f40f6e91ccfa377767255e415f",
+        "5c1546079ba7eb5cd6efb9e9be0e6087efd3317fa8080186c860bbfc7c8c4567",
+        "10075138c62d4f36ebd1cd1f1469ad9cfa37fa25867935b7f7781f448062abfb",
+        "cfc466b77ba9c36173e0fb949a38c4e50f77f4c53c172ef224dcef09edbec972",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_owner_ok:mainnet": {
     "status": 200,
     "body": "899157266490cb4f34827ff7113d78d4226457ab2071ff55408475c578b5bd7b",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "476abed579a32491e21d7944e4a09588adc2b2782af57b15f6dcb1fd97ebf03b",
+    "rows": "7e0d260ed08d0414a4769256790a8a51ae65f1d04c8bae7d102d0821faf19949",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 20,
-    "statementsOrdered": "a0182cf3d1e12b8372cd53d23366df693ccb9fa8903cc7bb95d99c0f744b70fc",
+    "statementsOrdered": "4b165c1973f73f8edcdc25db77ff3b20632e5c66801771e9dab8654bc0d278a7",
     "txBoundaries": [
       {
         "index": 11,
@@ -2217,86 +3239,125 @@
         "index": 19,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "65f02708ccec39d42688ef4bcbd4e622f1eae4659822f0ffb5f376b187bb36ab",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
   },
   "share_put_private_task_400:mainnet": {
     "status": 400,
     "body": "64c9029f3c655183439bc4ad39ac0b5671de6d2037db667952395ba4d3283fb1",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "476abed579a32491e21d7944e4a09588adc2b2782af57b15f6dcb1fd97ebf03b",
+    "rows": "7e0d260ed08d0414a4769256790a8a51ae65f1d04c8bae7d102d0821faf19949",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 13,
-    "statementsOrdered": "8ce11af378f2167b482b23ea6334547def9920b24b1663f5ed5781efed39963c",
-    "txBoundaries": []
+    "statementsOrdered": "d17ead772396826627664a260bd9accf3bcef3d5a5a5b7841c84cf87faa9a8bd",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_delete_owner_ok:mainnet": {
     "status": 200,
     "body": "e4fe6556606ea926b6ab281c3efd7f9e4f96dd1d11b364003917dcff7d65eb6f",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 12,
-    "statementsOrdered": "7e690c6541c2c50b3d597e32226f71c74b87db771a767f99e2d3797bb2c4d6d3",
-    "txBoundaries": []
+    "statementsOrdered": "8e5be61b895f019f55f833828021d2670b77cbad56e725e3e8514a1b740bed04",
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20",
+        "b281e9a4626e3ff8eb2d2e5d8193819d6f9f2c59dfed9364f8dc667bbd4006f3"
+      ]
+    ]
   },
   "jobs_options_share:mainnet": {
     "status": 204,
     "body": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "jobs_wrong_method_share:mainnet": {
     "status": 404,
     "body": "31b6273306ce2832626bd4e1debbf04d7e45e7ead3c83d79a7e74d933ec90c49",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "jobs_unserved_path:mainnet": {
     "status": 404,
     "body": "31b6273306ce2832626bd4e1debbf04d7e45e7ead3c83d79a7e74d933ec90c49",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 10,
     "statementsOrdered": "9538f9f285f83654f004922f52cc96918d247131cb84ad5d8fbba65999bd9d49",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ]
+    ]
   },
   "share_put_invalid_header:mainnet": {
     "status": 400,
     "body": "d83fbd8f001882511c4c5c8463cf9ed6a1d0d1909975b1f597ebe8943c0417cf",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [],
     "publishedInvalidations": [],
     "statementCount": 0,
     "statementsOrdered": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "txBoundaries": []
+    "txBoundaries": [],
+    "writeSkeleton": [[]]
   },
   "input_seller_fail_422:mainnet": {
     "status": 422,
     "body": "b09fab1376a664a921cdc627c7f347c3809d6f5c81bb8f4640e4643220832a9c",
-    "jobRowsExact": "1480d33be79639978a076ed381fdbce00a9b4172e815030e960e3482a3957faa",
+    "jobRowsExact": "e5adb3bb48e7b55a9279e596d9e4c8cd0a12d27934e6ba5a5bfaef498bb59b22",
     "jobInputRowsExact": "3c4335aaf92949795ec377b676e38059a7e28d684df04308ea43ff3b6bf73a20",
-    "rows": "96e01dfa4d4745c6ae53a0956ea6e12391b35fb2a6d45a7408599cb6304a0992",
+    "rows": "aff6d906156a7b6da33ae0f6c1913e65ee5b0bf01a495e420f9e413cd4ef1984",
     "sellerCalls": [
       {
         "agent": {
@@ -2315,7 +3376,7 @@
     ],
     "publishedInvalidations": [],
     "statementCount": 18,
-    "statementsOrdered": "42b193018765a0d6c790743f68d523cdb68afdb98d60c951eb89a27673eee7c0",
+    "statementsOrdered": "79e73e61a269be7046a73fa13992ee17d4858852e1e444883c9f2799d3a4bd85",
     "txBoundaries": [
       {
         "index": 10,
@@ -2325,6 +3386,18 @@
         "index": 17,
         "text": "COMMIT"
       }
+    ],
+    "writeSkeleton": [
+      [
+        "ffa753feacfbf56bf15159bbb89f9d29764d85d66255463041386fa5ff8a47f3",
+        "a145eb325325810495b8dbae583b26f9a1c5468c23f75cfa2a53257fc56fab20"
+      ],
+      [
+        "b8f4871e33a29fd25aab20f8ae18d4dc24caa1390b0b7d96cc8a207331d68380",
+        "6815a8be36f65db98f48bae92852714dec72226c5cf4c48facd327e55be02a14"
+      ],
+      []
     ]
-  }
+  },
+  "__recordedOnHead": true
 }

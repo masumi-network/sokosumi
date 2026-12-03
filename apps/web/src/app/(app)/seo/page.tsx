@@ -15,8 +15,9 @@ import { seoService } from "@/lib/services/seo.service";
 import { rankPageItems } from "@/lib/utils/page-search";
 import english from "../../../../messages/en.json";
 import { SeoAuditIndex } from "./components/seo-audit-index";
+import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import { SeoPageError } from "./components/seo-page-error";
-import { SeoWorkspace } from "./components/seo-workspace";
+import { LazySeoWorkspace } from "./components/seo-workspace-entry";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
 import { seoHrefWithout, seoIndexHref } from "./seo-href";
 import { seoLoadErrorStatus } from "./seo-load-error-model";
@@ -73,13 +74,15 @@ export default async function SeoPage({
         ...(archived && { status: "archived" as const }),
       };
       const term = q?.trim();
-      const index = term
+      // A search shows its best matches up to one list page, so a poll reads them again in one request.
+      const matches =
+        term &&
+        rankPageItems(await loadSeoAuditSearch(filters), term, (audit) => ({
+          primary: [audit.name],
+        }));
+      const index = matches
         ? {
-            audits: rankPageItems(
-              await loadSeoAuditSearch(filters),
-              term,
-              (audit) => ({ primary: [audit.name] }),
-            ),
+            audits: matches.slice(0, SEO_AUDIT_LIST_PAGE_MAX),
             pagination: null,
           }
         : await loadSeoAuditIndex({ ...filters, cursor });
@@ -93,6 +96,9 @@ export default async function SeoPage({
             }
             archived={archived}
             searching={Boolean(term)}
+            truncated={Boolean(
+              matches && matches.length > SEO_AUDIT_LIST_PAGE_MAX,
+            )}
             cursor={term ? null : (cursor ?? null)}
             audits={index.audits}
             projectId={projectId ?? null}
@@ -106,7 +112,10 @@ export default async function SeoPage({
     // The audit ID selects its data. Navigation keeps the project the reader selected.
     const results = (
       <SearchablePageContent key={workspace.auditId ?? workspace.projectId}>
-        <SeoWorkspace workspace={workspace} listProjectId={projectId ?? null} />
+        <LazySeoWorkspace
+          workspace={workspace}
+          listProjectId={projectId ?? null}
+        />
       </SearchablePageContent>
     );
     return (

@@ -12,6 +12,7 @@ import { EmergencyDialog } from "@/components/emergency-dialog/emergency-dialog"
 import { ImpersonationBanner } from "@/components/impersonation/impersonation-banner";
 import { WarmLikelyPages } from "@/components/warm-likely-pages.client";
 import { AccountNoticeProvider } from "@/contexts/account-notice-provider";
+import { CoreNetworkProvider } from "@/contexts/core-network-context";
 import { NotificationProvider } from "@/contexts/notification-provider";
 import { OrgPresenceProvider } from "@/contexts/org-presence-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
@@ -47,8 +48,12 @@ import {
 } from "./sidebar/components/feature-badges";
 import { SidebarNewTaskButton } from "./sidebar/components/sidebar-new-task-button.client";
 import { SidebarSearchButton } from "./sidebar/components/sidebar-search-button.client";
+import SidebarDeferredAccount, {
+  SidebarAccountChipFallback,
+} from "./sidebar-deferred-account";
 import {
   RailWorkspaceCell,
+  SidebarAccountRow,
   SidebarWorkspaceRow,
 } from "./workspace-switcher/sidebar-workspace-row";
 import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.client";
@@ -128,7 +133,7 @@ export default async function AuthenticatedAppFrame({
   // AuthSessionHydrator must be an earlier sibling, not a wrapper.
   // Wrapping chrome would flush Header/Drive layout effects first.
   return (
-    <>
+    <CoreNetworkProvider network={requestNetwork.network}>
       <AuthSessionHydrator session={session} />
       {requestNetwork.workspaceId ? (
         <CoreNetworkHydrator workspaceId={requestNetwork.workspaceId} />
@@ -189,6 +194,17 @@ export default async function AuthenticatedAppFrame({
                             <RailWorkspaceCell>
                               <WorkspaceSwitcherMenu placement="rail" />
                             </RailWorkspaceCell>
+                            <SidebarAccountRow>
+                              <Suspense
+                                fallback={<SidebarAccountChipFallback />}
+                              >
+                                <SidebarDeferredAccount
+                                  sessionUser={session.user}
+                                  activeOrganizationId={activeOrganizationId}
+                                  adminMenuEnabled={adminMenuEnabled}
+                                />
+                              </Suspense>
+                            </SidebarAccountRow>
                             <GlobalRail />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
@@ -272,6 +288,6 @@ export default async function AuthenticatedAppFrame({
           </NotificationProvider>
         </OrganizationSeatContext>
       </LiveChatRoomsProvider>
-    </>
+    </CoreNetworkProvider>
   );
 }

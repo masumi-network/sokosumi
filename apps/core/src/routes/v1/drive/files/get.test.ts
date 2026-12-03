@@ -27,7 +27,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/helpers/drive-file-access", () => ({
-  requireDriveFileAccess: vi.fn().mockResolvedValue(undefined),
+  requireDriveFileAccess: async () => undefined,
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {

@@ -20,6 +20,16 @@ import { taskEventApiInclude } from "@/types/task";
 
 import mountPatchTask, { patchTaskRequestSchema } from "./patch";
 
+const {
+  lockCalendarScopeMock,
+  lockTaskRowsMock,
+  requireAssignedOrganizationSeatMock,
+} = vi.hoisted(() => ({
+  lockCalendarScopeMock: vi.fn(),
+  lockTaskRowsMock: vi.fn(),
+  requireAssignedOrganizationSeatMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -58,7 +68,7 @@ const {
   requireTaskAssignableUserMock: vi.fn(),
   publishTaskEventDataMock: vi.fn(),
   requireTaskWriteAccessMock: vi.fn(),
-  resolveEffectiveDesignMdMock: vi.fn().mockResolvedValue(null),
+  resolveEffectiveDesignMdMock: vi.fn(),
   taskUpdateMock: vi.fn(),
 }));
 
@@ -100,12 +110,12 @@ vi.mock("@/helpers/task-notifications", () => ({
 }));
 
 vi.mock("@/helpers/calendar-locks", () => ({
-  lockCalendarScope: vi.fn().mockResolvedValue(true),
-  lockTaskRows: vi.fn().mockResolvedValue(true),
+  lockCalendarScope: lockCalendarScopeMock,
+  lockTaskRows: lockTaskRowsMock,
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: requireAssignedOrganizationSeatMock,
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -228,6 +238,13 @@ function createApp(
 
   return app;
 }
+
+beforeEach(() => {
+  resolveEffectiveDesignMdMock.mockResolvedValue(null);
+  lockCalendarScopeMock.mockResolvedValue(true);
+  lockTaskRowsMock.mockResolvedValue(true);
+  requireAssignedOrganizationSeatMock.mockResolvedValue(undefined);
+});
 
 describe("patchTaskRequestSchema", () => {
   it("accepts projectId as the only patch field", () => {

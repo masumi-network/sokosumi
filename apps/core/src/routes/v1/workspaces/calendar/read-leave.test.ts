@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CalendarReadContext } from "./read-shared";
 
 const findMany = vi.fn();
-const memberCount = vi.fn().mockResolvedValue(1);
+const memberCount = vi.fn();
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     companyLeave: { findMany: (...args: unknown[]) => findMany(...args) },
@@ -25,7 +25,7 @@ function row(userId: string | null) {
     person: {
       name: "Anna Record",
       userId,
-      user: userId ? { name: "Anna" } : null,
+      user: userId ? { id: userId, name: "Anna", image: null } : null,
     },
   };
 }
@@ -46,6 +46,10 @@ function read() {
   };
   return readLeave(ctx);
 }
+
+beforeEach(() => {
+  memberCount.mockResolvedValue(1);
+});
 
 describe("readLeave", () => {
   it("names the member account a day of leave belongs to", async () => {

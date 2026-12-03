@@ -28,6 +28,13 @@ import {
 import {
   CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   SHORT_VIDEO_TEXT_FORMATS,
+  SOCIAL_POST_FIRST_COMMENT_MAX,
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostFirstCommentLimit,
+  socialPostProviderLabel,
+  socialPostTextLength,
+  socialPostTextLimit,
   TALKING_VIDEO_SCRIPT_MAX_LENGTH,
   TALKING_VIDEO_SCRIPT_MIN_LENGTH,
 } from "@sokosumi/utils";
@@ -37,9 +44,16 @@ import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { sokoBotTurnPurpose } from "@/lib/ai-gateway-purpose";
 import prisma from "@/lib/db/prisma";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
-import { emitCoreError, emitCoreWarning } from "@/lib/evlog";
+import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
-import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import {
+  messageSafeErrorFields,
+  type SafeErrorFields,
+} from "@/lib/safe-error-fields";
+import {
+  socialPostFormattingError,
+  stackedCaveatsProblem,
+} from "@/lib/social-post-writing";
 import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
@@ -84,6 +98,7 @@ import {
   cmoConnectedChannels,
   cmoMixLedger,
   cmoPieceLine,
+  cmoPieceNeedsProductionRun,
   cmoPraiseOnly,
   cmoProofPoints,
   cmoWriterPieces,
@@ -129,13 +144,18 @@ import { type RuntimeOperations } from "./operations";
  * time to answer; what it did not save stays pending for the next call.
  */
 /**
- * Three pieces a chunk, ten chunks at once. A piece takes about 1,700 output
- * tokens, and the gateway answered 3-piece chunks in 10 to 63 s. A 10-piece
- * chunk (about 17,000 tokens) ran past its 75 s limit every time: on
- * 2026-11-25 a 24-piece month wrote nothing, and NMKR's wrote 3 of 20 a call.
+ * Three pieces a chunk, up to eight chunks at once (24 pieces per call).
+ * A piece takes about 1,700 output tokens, and the gateway answered 3-piece
+ * chunks in 10 to 63 s. A 10-piece chunk (about 17,000 tokens) ran past its
+ * 75 s limit every time: on 2026-11-25 a 24-piece month wrote nothing, and
+ * NMKR's wrote 3 of 20 a call. Keeping calls capped at 24 pieces (down from
+ * 30) shrinks gateway burst and post-LLM save tail so paid chunks finish
+ * saving well inside the 100 s call deadline.
  */
-const PIECES_PER_CALL = 30;
+const PIECES_PER_CALL = 24;
 const PIECES_PER_CHUNK = 3;
+const STYLE_PREFETCH_CONCURRENCY = 6;
+const POST_PREFETCH_CONCURRENCY = 6;
 const MODEL_TIMEOUT_MS = 75_000;
 /**
  * Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling.
@@ -310,6 +330,74 @@ export function cmoWriterChunks(
   );
 }
 
+function isSocialPostProvider(value: string): value is SocialPostProvider {
+  return value in SOCIAL_POST_TEXT_LIMITS;
+}
+
+/**
+ * Pure deterministic copy checks run before calling `child("update_social_post")`
+ * so internal writer draft issues route straight into the in-writer repair round
+ * without recording `FAILED` child tool-call rows.
+ */
+function cmoWriterDraftPreflightProblems(input: {
+  provider: string;
+  format: string | null | undefined;
+  draft: string;
+  firstComment: string | null;
+  threadTexts?: readonly string[];
+  subscriptionType?: string | null;
+  offerLineRequired: boolean;
+}): string[] {
+  const problems: string[] = [];
+  if (input.offerLineRequired) {
+    const offerMissing = cmoOfferLinkProblem(input.provider, {
+      draft: input.draft,
+      firstComment: input.firstComment,
+    });
+    if (offerMissing) problems.push(offerMissing);
+  }
+  const normalizedProvider = input.provider.toLowerCase();
+  if (isSocialPostProvider(normalizedProvider)) {
+    const textLimit = socialPostTextLimit(
+      normalizedProvider,
+      input.subscriptionType,
+    );
+    if (socialPostTextLength(normalizedProvider, input.draft) > textLimit) {
+      problems.push(
+        `Text must be at most ${textLimit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(normalizedProvider)}`,
+      );
+    }
+    if (input.firstComment) {
+      const firstCommentLimit = socialPostFirstCommentLimit(
+        normalizedProvider,
+        input.subscriptionType,
+      );
+      const firstCommentCap =
+        firstCommentLimit ?? SOCIAL_POST_FIRST_COMMENT_MAX;
+      if (
+        socialPostTextLength(normalizedProvider, input.firstComment) >
+        firstCommentCap
+      ) {
+        problems.push(
+          firstCommentLimit === null
+            ? `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters`
+            : `First comment must be at most ${firstCommentCap.toLocaleString("en-US")} characters for ${normalizedProvider}`,
+        );
+      }
+    }
+    const formatting = socialPostFormattingError(normalizedProvider, {
+      texts: [input.draft, input.firstComment, ...(input.threadTexts ?? [])],
+      body: input.draft,
+      firstComment: input.firstComment,
+      format: input.format,
+    });
+    if (formatting) problems.push(formatting);
+  }
+  const caveats = stackedCaveatsProblem(input.draft);
+  if (caveats) problems.push(`Rewrite the post: it ${caveats}.`);
+  return problems;
+}
+
 /**
  * The brief every chunk shares, word for word, so the provider reads it
  * from its prompt cache after the first call: how pieces are written, the
@@ -379,6 +467,7 @@ export function cmoWriterSystem(input: {
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
     `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
+    "Customer-story grounding: When writing about a named customer or case study from a source document, state only the workflow steps, problems, results, and quotes explicitly described in that source. Never extrapolate general product mechanics, features, or outcomes onto a named customer's story.",
     input.picked
       ? CMO_PICKED_PIECE_WRITING_GUIDE
       : input.scenes
@@ -527,14 +616,42 @@ export function cmoSaidLines(
     .slice(-SAID_LINES);
 }
 
+/** Bounded-concurrency mapper preserving input order. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const index = cursor;
+        cursor += 1;
+        if (index >= items.length) return;
+        results[index] = await worker(items[index]!, index);
+      }
+    }),
+  );
+  return results;
+}
+
 /** A chunk that failed writes nothing; the next call retries it. */
-function chunkFailed(turnId: string) {
+function chunkFailed(
+  turnId: string,
+  onFailure?: (fields: SafeErrorFields) => void,
+) {
   return (error: unknown): WrittenPiece[] => {
+    const failure = messageSafeErrorFields(error);
+    onFailure?.(failure);
     emitCoreWarning(
       {
         operation: "cmo_month_writer",
         turn: { id: turnId },
-        failure: messageSafeErrorFields(error),
+        failure,
       },
       {
         message: "A chunk of the month wrote nothing",
@@ -665,9 +782,24 @@ function errorReason(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 400) : "refused";
 }
 
+function buildRefusedNextHint(
+  hasBlockedCopies: boolean,
+  includeBriefPieces: boolean,
+  prefix = "",
+): string {
+  if (hasBlockedCopies) {
+    return includeBriefPieces
+      ? `${prefix}${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
+      : `${prefix}${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, then report.`;
+  }
+  return includeBriefPieces
+    ? `${prefix}${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
+    : `${prefix}${FIX_REFUSED} Then report.`;
+}
+
 /** The month's next pieces, written at once and saved through Cuso's own tools. */
 export async function writeCmoMonthPieces(
-  runtime: RuntimeOperations,
+  runtime: Pick<RuntimeOperations, "executeTool">,
   input: ExecuteSokoBotToolInput,
   authorized: AuthorizedSokoBotRuntime,
 ): Promise<{
@@ -678,7 +810,8 @@ export async function writeCmoMonthPieces(
   left: number;
   next: string;
 }> {
-  const deadline = Date.now() + cmoMonthWriterBudgetMs();
+  const startedAt = Date.now();
+  const deadline = startedAt + cmoMonthWriterBudgetMs();
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: authorized.turn.id },
     select: { clientTurnId: true },
@@ -694,1126 +827,1459 @@ export async function writeCmoMonthPieces(
   const turnSnapshot = await loadCmoProductionTurnSnapshot(authorized.turn.id);
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   if (!cuso) throw new SokoBotRuntimeValidationError("This bot is no Cuso.");
-  const connected = await cmoConnectedChannels(cuso.projectId);
-  const read = () =>
-    readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
-  const readResult = await read();
-  const {
-    version,
-    approvedAt,
-    strategy,
-    failedMedia,
-    postRevisions,
-    unpublishedCopyIdsByParent,
-  } = readResult;
-  if (!strategy)
-    throw new SokoBotRuntimeValidationError(
-      "No strategy is approved: there is no month to write.",
-    );
-  if (
-    turnApprovedAtMs !== undefined &&
-    (!version || approvedAt?.getTime() !== turnApprovedAtMs)
-  ) {
-    throw new SokoBotRuntimeConflictError(
-      "The approved strategy changed before production ran; wait for the new approval's production run.",
-    );
-  }
-  if (turnSnapshot && (!version || version.id !== turnSnapshot.versionId)) {
-    throw new SokoBotRuntimeConflictError(
-      "The approved strategy changed before production ran; wait for the new approval's production run.",
-    );
-  }
-  const sourceVersionId = version?.id;
-  // Revisions come strictly from the same Social rows that built `strategy`
-  // and `pending`, never from a second Social read that could adopt a later
-  // owner caption edit.
-  const expectedPostRevisions = new Map<string, number>(postRevisions ?? []);
-  const copyIdsOf = new Map<string, string[]>();
-  if (unpublishedCopyIdsByParent) {
-    for (const [parentId, ids] of unpublishedCopyIdsByParent) {
-      copyIdsOf.set(parentId, [...ids]);
-    }
-  } else {
-    for (const entry of strategy.calendar) {
-      if (
-        !entry.videoOf ||
-        entry.status === "published" ||
-        entry.status === "skipped"
-      ) {
-        continue;
-      }
-      copyIdsOf.set(entry.videoOf, [
-        ...(copyIdsOf.get(entry.videoOf) ?? []),
-        entry.id,
-      ]);
-    }
-  }
-  const saveGuardsFor = (
-    entries: readonly CmoCalendarEntry[],
-  ): Pick<
-    ExecuteSokoBotToolInput,
-    "cmoBaseVersionId" | "cmoExpectedPostRevisions"
-  > => {
-    const revisions: Record<string, number> = {};
-    for (const entry of entries) {
-      const revision = expectedPostRevisions.get(entry.id);
-      if (revision !== undefined) revisions[entry.id] = revision;
-      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
-        const copyRevision = expectedPostRevisions.get(copyId);
-        if (copyRevision !== undefined) revisions[copyId] = copyRevision;
-      }
-    }
-    return {
-      ...(sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : {}),
-      ...(Object.keys(revisions).length > 0
-        ? { cmoExpectedPostRevisions: revisions }
-        : {}),
-    };
+  let summaryEmitted = false;
+  let summaryBatch = 0;
+  let summaryWritten = 0;
+  let summaryLeft = 0;
+  let getRefusedCount = () => 0;
+  let chunksLaunched = 0;
+  let chunkErrors = 0;
+  const chunkErrorDetails: SafeErrorFields[] = [];
+  let droppedOnDeadline = 0;
+  let repairedCount = 0;
+  const recordChunkFailure = (fields: SafeErrorFields) => {
+    chunkErrors += 1;
+    chunkErrorDetails.push(fields);
   };
-  const advanceSavedRevisions = (
-    entries: readonly CmoCalendarEntry[],
-  ): void => {
-    for (const entry of entries) {
-      const revision = expectedPostRevisions.get(entry.id);
-      if (revision !== undefined) {
-        expectedPostRevisions.set(entry.id, revision + 1);
+  const writerSummaryFields = (counts: {
+    batch: number;
+    written: number;
+    refused: number;
+    left: number;
+  }) => ({
+    batch: counts.batch,
+    chunks: chunksLaunched,
+    chunkErrors,
+    ...(chunkErrorDetails.length > 0 ? { chunkErrorDetails } : {}),
+    written: counts.written,
+    refused: counts.refused,
+    droppedOnDeadline,
+    left: counts.left,
+    repaired: repairedCount,
+    durationMs: Math.max(0, Date.now() - startedAt),
+  });
+  const emitWriterSummary = (
+    counts: {
+      batch: number;
+      written: number;
+      refused: number;
+      left: number;
+    },
+    extra?: { failure?: SafeErrorFields },
+  ) => {
+    summaryEmitted = true;
+    const log = createCoreLogger({
+      operation: "cmo_month_writer",
+      project: { id: cuso.projectId },
+      turn: { id: authorized.turn.id },
+    });
+    log.set({
+      ...writerSummaryFields(counts),
+      ...(extra?.failure ? { failure: extra.failure } : {}),
+    });
+    log.emit();
+  };
+  try {
+    const connected = await cmoConnectedChannels(cuso.projectId);
+    const read = () =>
+      readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
+    const readResult = await read();
+    const {
+      version,
+      approvedAt,
+      strategy,
+      failedMedia,
+      postRevisions,
+      unpublishedCopyIdsByParent,
+    } = readResult;
+    if (!strategy)
+      throw new SokoBotRuntimeValidationError(
+        "No strategy is approved: there is no month to write.",
+      );
+    if (
+      turnApprovedAtMs !== undefined &&
+      (!version || approvedAt?.getTime() !== turnApprovedAtMs)
+    ) {
+      throw new SokoBotRuntimeConflictError(
+        "The approved strategy changed before production ran; wait for the new approval's production run.",
+      );
+    }
+    if (turnSnapshot && (!version || version.id !== turnSnapshot.versionId)) {
+      throw new SokoBotRuntimeConflictError(
+        "The approved strategy changed before production ran; wait for the new approval's production run.",
+      );
+    }
+    const sourceVersionId = version?.id;
+    // Revisions come strictly from the same Social rows that built `strategy`
+    // and `pending`, never from a second Social read that could adopt a later
+    // owner caption edit.
+    const expectedPostRevisions = new Map<string, number>(postRevisions ?? []);
+    const copyIdsOf = new Map<string, string[]>();
+    if (unpublishedCopyIdsByParent) {
+      for (const [parentId, ids] of unpublishedCopyIdsByParent) {
+        copyIdsOf.set(parentId, [...ids]);
       }
-      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
-        const copyRevision = expectedPostRevisions.get(copyId);
-        if (copyRevision !== undefined) {
-          expectedPostRevisions.set(copyId, copyRevision + 1);
+    } else {
+      for (const entry of strategy.calendar) {
+        if (
+          !entry.videoOf ||
+          entry.status === "published" ||
+          entry.status === "skipped"
+        ) {
+          continue;
+        }
+        copyIdsOf.set(entry.videoOf, [
+          ...(copyIdsOf.get(entry.videoOf) ?? []),
+          entry.id,
+        ]);
+      }
+    }
+    const saveGuardsFor = (
+      entries: readonly CmoCalendarEntry[],
+    ): Pick<
+      ExecuteSokoBotToolInput,
+      "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+    > => {
+      const revisions: Record<string, number> = {};
+      for (const entry of entries) {
+        const revision = expectedPostRevisions.get(entry.id);
+        if (revision !== undefined) revisions[entry.id] = revision;
+        for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+          const copyRevision = expectedPostRevisions.get(copyId);
+          if (copyRevision !== undefined) revisions[copyId] = copyRevision;
+        }
+      }
+      return {
+        ...(sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : {}),
+        ...(Object.keys(revisions).length > 0
+          ? { cmoExpectedPostRevisions: revisions }
+          : {}),
+      };
+    };
+    const advanceSavedRevisions = (
+      entries: readonly CmoCalendarEntry[],
+    ): void => {
+      for (const entry of entries) {
+        const revision = expectedPostRevisions.get(entry.id);
+        if (revision !== undefined) {
+          expectedPostRevisions.set(entry.id, revision + 1);
+        }
+        for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+          const copyRevision = expectedPostRevisions.get(copyId);
+          if (copyRevision !== undefined) {
+            expectedPostRevisions.set(copyId, copyRevision + 1);
+          }
+        }
+      }
+    };
+    // Write parent video pieces before their videoOf child copies so child
+    // captions always see the parent's finished script and visual.
+    const failedVisualParents = new Set(
+      strategy.calendar
+        .filter(
+          (entry) =>
+            failedMedia.has(entry.id) &&
+            cmoPieceNeedsMedia(entry) &&
+            !cmoPieceIsTalking(entry),
+        )
+        .map((entry) => entry.id),
+    );
+    const shorts = cmoWritesShorts(authorized.turn.versionId);
+    const parentVideoReady = (
+      entry: Pick<
+        CmoCalendarEntry,
+        "format" | "channel" | "shortFormat" | "script" | "visual"
+      >,
+    ): boolean => {
+      if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
+      if (shorts && cmoPieceIsVideo(entry))
+        return Boolean(
+          entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
+        );
+      return Boolean(entry.script?.trim() || entry.visual?.trim());
+    };
+    const readyParentIds = new Set(
+      strategy.calendar
+        .filter(
+          (entry) =>
+            !failedVisualParents.has(entry.id) && parentVideoReady(entry),
+        )
+        .map((entry) => entry.id),
+    );
+    // Pieces an earlier call of this turn handed back are Cuso's to fix: taking
+    // them again would write the same first page forever.
+    const handedBack = await handedBackThisTurn(authorized.turn.id);
+    const scopeIds = turnSnapshot?.entryIds
+      ? new Set(turnSnapshot.entryIds)
+      : null;
+    const scopePending = (readValue: Awaited<ReturnType<typeof read>>) =>
+      scopeIds
+        ? readValue.pending.filter((piece) =>
+            matchesCmoProductionEntryScope(
+              piece,
+              scopeIds,
+              readValue.pieceEntryIds,
+            ),
+          )
+        : readValue.pending;
+    const hasRemainingCusoPieces = (
+      readValue: Awaited<ReturnType<typeof read>>,
+      scoped: readonly CmoPiece[],
+      writerIds: ReadonlySet<string>,
+    ) =>
+      scoped.some(
+        (piece) =>
+          !writerIds.has(piece.id) &&
+          cmoPieceNeedsProductionRun(piece, {
+            connected,
+            failedMedia: readValue.failedMedia,
+            schedulesEveryPost: true,
+          }),
+      );
+    const scopedPending = scopePending(readResult);
+    const allWriterPieces = cmoWriterPieces(scopedPending);
+    const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+    const hasCusoPiecesBeforeWrite = hasRemainingCusoPieces(
+      readResult,
+      scopedPending,
+      pendingIds,
+    );
+    const waitingOnHandedBackParent = (piece: CmoPiece) =>
+      Boolean(
+        piece.videoOf &&
+          handedBack.has(piece.videoOf) &&
+          !readyParentIds.has(piece.videoOf),
+      );
+    const waitingOnParent = (piece: CmoPiece) =>
+      Boolean(
+        piece.videoOf &&
+          (pendingIds.has(piece.videoOf) ||
+            failedVisualParents.has(piece.videoOf)),
+      );
+    const eligiblePending = allWriterPieces.filter(
+      (piece) => !handedBack.has(piece.id) && !waitingOnHandedBackParent(piece),
+    );
+    const orderedPending = [
+      ...eligiblePending.filter((piece) => !waitingOnParent(piece)),
+      ...eligiblePending.filter((piece) => waitingOnParent(piece)),
+    ];
+    const batch = orderedPending.slice(0, PIECES_PER_CALL);
+    summaryBatch = batch.length;
+    summaryLeft = orderedPending.length;
+    if (batch.length === 0) {
+      const stillHandedBack = allWriterPieces.some((piece) =>
+        handedBack.has(piece.id),
+      );
+      const earlyBlocked = allWriterPieces.filter(
+        (piece) =>
+          !handedBack.has(piece.id) && waitingOnHandedBackParent(piece),
+      );
+      emitWriterSummary({ batch: 0, written: 0, refused: 0, left: 0 });
+      return {
+        written: 0,
+        refused: [],
+        ...(earlyBlocked.length > 0
+          ? {
+              blocked: earlyBlocked.map((piece) => ({
+                id: piece.id,
+                title: piece.title,
+                waitingOn: piece.videoOf!,
+              })),
+            }
+          : {}),
+        left: 0,
+        next: stillHandedBack
+          ? buildRefusedNextHint(
+              earlyBlocked.length > 0,
+              scopeIds === null || hasCusoPiecesBeforeWrite,
+              "Nothing new is left for Core to write. ",
+            )
+          : earlyBlocked.length > 0
+            ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
+            : scopeIds !== null && !hasCusoPiecesBeforeWrite
+              ? "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched."
+              : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
+      };
+    }
+
+    const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
+    const varied = cmoMakesVariedMonth(authorized.turn.versionId);
+    const picksPictures = cmoPicksPictures(authorized.turn.versionId);
+    const praise = await cmoPraiseOnly(cmoProofPoints(brain));
+    await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
+    const proof = praise.points;
+    const styles = referenceLibraryAvailable();
+    const writerConfig = cmoWriterModelConfig(
+      getSokoBotVersion(authorized.turn.versionId),
+    );
+    const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
+    const request = sokoBotModelRequest({
+      role: "agent",
+      model: modelId,
+      purpose: sokoBotTurnPurpose({
+        clientTurnId: turn.clientTurnId,
+        versionId: authorized.turn.versionId,
+      }),
+    });
+    // cmo-v20: each piece's point and the offer pieces, before any chunk runs.
+    const points = cmoMarksPoints(authorized.turn.versionId);
+    const scopedOfferOnlyIds =
+      scopeIds !== null
+        ? new Set([
+            ...pendingIds,
+            ...[...pendingIds].flatMap((id) => {
+              const entryId = readResult.pieceEntryIds?.get(id);
+              return entryId ? [entryId] : [];
+            }),
+          ])
+        : undefined;
+    const offers = new Map(
+      points
+        ? [
+            ...cmoOfferPieceIds(
+              strategy,
+              scopeIds !== null
+                ? { scoped: true, onlyIds: scopedOfferOnlyIds }
+                : undefined,
+            ),
+          ].flatMap((id) => {
+            const entry = strategy.calendar.find((piece) => piece.id === id);
+            return entry
+              ? [
+                  [
+                    id,
+                    cmoOfferLine(
+                      entry.channel,
+                      strategy.offer,
+                      cuso.websiteUrl,
+                    ),
+                  ] as const,
+                ]
+              : [];
+          })
+        : [],
+    );
+    // cmo-v21: the buyer's industry, which most helpful pieces rest on.
+    const industry = cmoReadsIndustry(authorized.turn.versionId)
+      ? await readCmoIndustry(cuso.projectId).catch(
+          writerInputFailed(null, authorized.turn.id, "industry"),
+        )
+      : null;
+    const botVersion = getSokoBotVersion(authorized.turn.versionId);
+    const versionSkills = botVersion.skills;
+    const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
+    const channelRoleOf = new Map(
+      (strategy.channels ?? []).map((channel) => [
+        normalizeCmoChannelKey(channel.channel),
+        channel.role,
+      ]),
+    );
+    const system = cmoWriterSystem({
+      businessName: cuso.businessName,
+      strategy,
+      brain,
+      proof,
+      brandPictures: (await listCmoBrandPictures(cuso.projectId)).filter(
+        (picture) => !picture.fromSite,
+      ),
+      styles,
+      varied,
+      scenes: cmoWritesSceneVisuals(authorized.turn.versionId),
+      picked: picksPictures,
+      chunkSkills: points,
+      versionSkills,
+      ...(shorts ? { shorts: { website: Boolean(cuso.websiteUrl) } } : {}),
+      sitePages: cmoReadsSitePages(authorized.turn.versionId)
+        ? cmoWriterSitePages(
+            (
+              await readCmoSitePages(cuso.projectId).catch(
+                writerInputFailed(null, authorized.turn.id, "site_pages"),
+              )
+            )?.pages ?? [],
+          )
+        : undefined,
+      industry: industry?.items.map(cmoIndustryLine),
+      ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
+    });
+    const skillOf = (channel: string) =>
+      points
+        ? writingSkillsBrief(
+            [channel],
+            cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
+          )
+        : undefined;
+    const gtmGuidanceOf = (channel: string) =>
+      gtmChannelWeighting
+        ? cmoGtmChannelTierGuidance({
+            gtmModel: brain?.gtmModel ?? null,
+            channel,
+            role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
+          }) || undefined
+        : undefined;
+    const byId = new Map(batch.map((piece) => [piece.id, piece]));
+    // Every style reference the month already uses: each piece gets its own.
+    const usedStyles = new Set(
+      strategy.calendar.flatMap((entry) => entry.styleReferenceId ?? []),
+    );
+    // cmo-v8: each styled piece's kind of print, so a pick keeps the kind rules.
+    const kindOf = new Map(
+      varied
+        ? (
+            await prisma.referenceImage.findMany({
+              where: { id: { in: [...usedStyles] } },
+              select: { id: true, kind: true },
+            })
+          ).map((row) => [row.id, row.kind])
+        : [],
+    );
+    const kinded: CmoKindedPiece[] = strategy.calendar.flatMap((entry) => {
+      const kind = entry.styleReferenceId
+        ? kindOf.get(entry.styleReferenceId)
+        : undefined;
+      return kind
+        ? [
+            {
+              id: entry.id,
+              channel: entry.channel,
+              date: entry.date,
+              time: entry.time,
+              kind,
+            },
+          ]
+        : [];
+    });
+    // The picture kinds this call gave, beside those the calendar already holds.
+    const pictureKinds = new Map<string, PictureKind>();
+    const planned = strategy.calendar.filter(
+      (entry) => entry.status !== "skipped" && cmoPieceTakesStyle(entry),
+    ).length;
+    let saveCall = 0;
+    const child = (
+      capability: "save_strategy" | "update_social_post",
+      body: unknown,
+      extra?: Pick<
+        ExecuteSokoBotToolInput,
+        "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+      >,
+    ) =>
+      runtime.executeTool({
+        ...input,
+        ...extra,
+        capability,
+        toolCallId: `${input.toolCallId}:${(saveCall += 1)}`,
+        input: body,
+      });
+
+    // cmo-v20: the batch's points first, in a call of their own (60 pieces
+    // took about a minute), saved as each entry's claim; the next call writes.
+    if (points) {
+      const open = cmoUnclaimed(strategy.calendar).filter((entry) =>
+        byId.has(entry.id),
+      );
+      const assigned =
+        open.length === 0
+          ? new Map<string, string>()
+          : await assignCmoPoints({
+              request,
+              strategy,
+              brain,
+              proof,
+              only: new Set(open.map((entry) => entry.id)),
+              timeoutMs: cmoWriterModelTimeoutMs(
+                deadline,
+                Date.now(),
+                chunkTimeoutMs,
+              ),
+              industry: industry?.items ?? [],
+              ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
+            })
+              .then(async ({ claims, call }) => {
+                if (call) await chargeWriterCall(input, modelId, call);
+                return claims;
+              })
+              .catch(
+                writerInputFailed(
+                  new Map<string, string>(),
+                  authorized.turn.id,
+                  "points",
+                ),
+              );
+      const pointEntries = open.flatMap((entry) => {
+        const claim = assigned.get(entry.id);
+        return claim ? [{ ...pieceEntry(entry), claim }] : [];
+      });
+      const saved =
+        pointEntries.length > 0 &&
+        (await child(
+          "save_strategy",
+          {
+            part: "pieces",
+            strategy: { calendar: pointEntries },
+          },
+          saveGuardsFor(pointEntries),
+        ).then(
+          () => true,
+          writerInputFailed(false, authorized.turn.id, "points_save"),
+        ));
+      if (saved) {
+        emitWriterSummary({
+          batch: batch.length,
+          written: 0,
+          refused: 0,
+          left: batch.length,
+        });
+        return {
+          written: 0,
+          refused: [],
+          left: batch.length,
+          next: "Core gave each piece its point. Call write_month_pieces again to write them.",
+        };
+      }
+    }
+
+    const batchIds = new Set(batch.map((piece) => piece.id));
+    const primaryIds = new Set(
+      batch
+        .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
+        .map((piece) => piece.id),
+    );
+    const parentVideos = new Map<
+      string,
+      {
+        format: string;
+        channel: string;
+        shortFormat?: CmoCalendarEntry["shortFormat"];
+        script?: string;
+        visual?: string;
+      }
+    >();
+    const savedShorts = new Set<string>();
+    for (const entry of strategy.calendar) {
+      if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
+      // Do not pre-seed any parent whose previous media failed or whose
+      // script/visual is incomplete (whether in this batch or waiting outside
+      // it): dependent videoOf children must wait until a replacement visual is
+      // saved.
+      const needsReplacementVisual = failedVisualParents.has(entry.id);
+      const inBatchRewrite =
+        primaryIds.has(entry.id) &&
+        (failedMedia.has(entry.id) || !parentVideoReady(entry));
+      if (
+        !needsReplacementVisual &&
+        !inBatchRewrite &&
+        parentVideoReady(entry)
+      ) {
+        parentVideos.set(entry.id, {
+          format: entry.format,
+          channel: entry.channel,
+          ...(entry.shortFormat ? { shortFormat: entry.shortFormat } : {}),
+          ...(entry.script?.trim() ? { script: entry.script } : {}),
+          ...(entry.visual?.trim() ? { visual: entry.visual } : {}),
+        });
+      }
+    }
+    const recordParentVideo = (entry: CmoCalendarEntry) => {
+      if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
+      if (!entry.script?.trim() && !entry.visual?.trim()) return;
+      const existing = byId.get(entry.id);
+      const prev = parentVideos.get(entry.id);
+      const next = {
+        format: entry.format,
+        channel: entry.channel,
+        ...(existing?.shortFormat ? { shortFormat: existing.shortFormat } : {}),
+        ...(existing?.script?.trim() ? { script: existing.script } : {}),
+        ...(prev?.shortFormat ? { shortFormat: prev.shortFormat } : {}),
+        ...(prev?.script ? { script: prev.script } : {}),
+        ...(prev?.visual ? { visual: prev.visual } : {}),
+        ...(entry.shortFormat ? { shortFormat: entry.shortFormat } : {}),
+        ...(entry.script?.trim() ? { script: entry.script } : {}),
+        ...(entry.visual?.trim() ? { visual: entry.visual } : {}),
+      };
+      if (parentVideoReady(next)) parentVideos.set(entry.id, next);
+    };
+    const hydrateVideoChild = (piece: CmoPiece): CmoPiece => {
+      if (!piece.videoOf) return piece;
+      const parent = parentVideos.get(piece.videoOf);
+      if (!parent) return piece;
+      return {
+        ...piece,
+        ...(parent.script ? { script: parent.script } : {}),
+        ...(parent.visual ? { visual: parent.visual } : {}),
+      };
+    };
+
+    type PreparedEntryWork =
+      | { kind: "refused"; reason: string }
+      | { kind: "direct"; entry: CmoCalendarEntry | null }
+      | {
+          kind: "media";
+          visual: string;
+          short: ReturnType<typeof cmoShortOf>;
+          needsStyle: boolean;
+          purpose: WrittenPiece["purpose"];
+        };
+
+    interface WriterRefusal {
+      draft: string | null;
+      reason: string;
+      needsEntry: boolean;
+      needsDraft: boolean;
+      mustChangeDraft?: boolean;
+    }
+
+    interface SaveOutcome {
+      refused: Map<string, WriterRefusal>;
+      savedEntries: Set<string>;
+      savedDrafts: Map<string, string>;
+    }
+
+    const savedDraftById = new Map<string, string>();
+
+    const allowedKindsFor = (
+      piece: CmoPiece,
+      purpose: WrittenPiece["purpose"],
+    ) => {
+      const resolvedPurpose = purpose ?? undefined;
+      return cmoAllowedKinds({
+        piece,
+        month: kinded,
+        infographicSuits: infographicSuits(resolvedPurpose),
+        planned,
+      }).filter((kind) => !picksPictures || LAYOUT_KINDS.has(kind));
+    };
+
+    const prepareEntryWork = (
+      piece: CmoPiece,
+      written: WrittenPiece,
+    ): PreparedEntryWork => {
+      const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
+      if (talking)
+        return {
+          kind: "direct",
+          entry: written.script
+            ? {
+                ...pieceEntry(piece),
+                script: written.script,
+                ...(written.presenter ? { presenter: written.presenter } : {}),
+                ...(written.voice ? { voice: written.voice } : {}),
+                ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
+                  ? { languageCode: written.languageCode as string }
+                  : {}),
+              }
+            : null,
+        };
+      const needsShortScript =
+        shorts && cmoPieceIsVideo(piece) && !piece.videoOf;
+      const hasSavedShort = Boolean(
+        (piece.shortFormat && piece.script) || savedShorts.has(piece.id),
+      );
+      const short = needsShortScript
+        ? cmoShortOf(written, Boolean(cuso.websiteUrl))
+        : null;
+      if (
+        needsShortScript &&
+        !short &&
+        (!hasSavedShort ||
+          written.shortFormat !== null ||
+          written.script !== null)
+      ) {
+        return { kind: "refused", reason: shortVideoRefusalReason(written) };
+      }
+      const normalizeVisual = (value: string | null | undefined) =>
+        (value ?? "").trim().replace(/\s+/g, " ");
+      const needsReplacementVisual =
+        failedMedia.has(piece.id) &&
+        cmoPieceNeedsMedia(piece) &&
+        !cmoPieceIsTalking(piece);
+      const writtenVisual = written.visual?.trim() || null;
+      if (
+        needsReplacementVisual &&
+        (!writtenVisual ||
+          (piece.visual?.trim() &&
+            normalizeVisual(writtenVisual) === normalizeVisual(piece.visual)))
+      ) {
+        return {
+          kind: "refused",
+          reason:
+            "Its previous visual failed: write a different visual description.",
+        };
+      }
+      const visual = writtenVisual
+        ? writtenVisual
+        : short && piece.visual?.trim() && !needsReplacementVisual
+          ? piece.visual
+          : null;
+      if (needsShortScript && short && !visual) {
+        return {
+          kind: "refused",
+          reason:
+            "Short video needs a visual description alongside its shortFormat and spoken script.",
+        };
+      }
+      if (!cmoPieceNeedsMedia(piece) || cmoPieceIsTalking(piece) || !visual)
+        return { kind: "direct", entry: null };
+      return {
+        kind: "media",
+        visual,
+        short,
+        needsStyle: styles && cmoPieceTakesStyle(piece),
+        purpose: varied ? written.purpose : null,
+      };
+    };
+
+    /** Saves a chunk's results; returns what each piece's check refused. */
+    const save = async (
+      results: readonly WrittenPiece[],
+      allowedIds: ReadonlySet<string>,
+      repairRefusals?: ReadonlyMap<string, WriterRefusal>,
+    ): Promise<SaveOutcome> => {
+      const refused = new Map<string, WriterRefusal>();
+      const savedEntries = new Set<string>();
+      const savedDrafts = new Map<string, string>();
+      const droppedOnDeadlineIds = new Set<string>();
+      const seen = new Set<string>();
+      const mine: WrittenPiece[] = [];
+      for (const written of results) {
+        if (
+          !allowedIds.has(written.id) ||
+          !byId.has(written.id) ||
+          seen.has(written.id)
+        )
+          continue;
+        seen.add(written.id);
+        mine.push(written);
+      }
+      const prepared = mine.map((written) => {
+        const piece = byId.get(written.id)!;
+        return { piece, written, plan: prepareEntryWork(piece, written) };
+      });
+      // Pre-fetch style candidates in parallel without mutating `usedStyles` or
+      // `kinded`; selection still runs one at a time in date order below so
+      // neighbor kind and style-uniqueness rules stay deterministic.
+      type PrefetchedStyleResult =
+        | {
+            ok: true;
+            references: Awaited<ReturnType<typeof findStyleReferences>>;
+          }
+        | { ok: false; error: unknown };
+      const prefetchedStyles = new Map<string, PrefetchedStyleResult>();
+      const entriesBeforeDeadline = Date.now() < deadline;
+      if (entriesBeforeDeadline) {
+        const excludeSnapshot = [...usedStyles];
+        const styleTargets = prepared.filter(
+          (
+            item,
+          ): item is {
+            piece: CmoPiece;
+            written: WrittenPiece;
+            plan: Extract<PreparedEntryWork, { kind: "media" }>;
+          } => item.plan.kind === "media" && item.plan.needsStyle,
+        );
+        const fetched = await mapWithConcurrency(
+          styleTargets,
+          STYLE_PREFETCH_CONCURRENCY,
+          async ({ piece, written, plan }): Promise<PrefetchedStyleResult> => {
+            try {
+              const references = await findStyleReferences({
+                about: written.styleLook || plan.visual,
+                limit: 8,
+                exclude: excludeSnapshot,
+                ...(varied
+                  ? {
+                      purpose: plan.purpose ?? undefined,
+                      kinds: allowedKindsFor(piece, plan.purpose),
+                    }
+                  : {}),
+              });
+              return { ok: true, references };
+            } catch (error) {
+              return { ok: false, error };
+            }
+          },
+        );
+        styleTargets.forEach((target, index) => {
+          const result = fetched[index];
+          if (result) prefetchedStyles.set(target.piece.id, result);
+        });
+      }
+      // One at a time, in date order: each pick sees the kind its neighbour took.
+      const entries: CmoCalendarEntry[] = [];
+      for (const { piece, written, plan } of prepared) {
+        if (plan.kind === "refused") {
+          refused.set(piece.id, {
+            draft: written.draft,
+            reason: plan.reason,
+            needsEntry: true,
+            needsDraft: !savedDraftById.has(piece.id) && !piece.draft?.trim(),
+          });
+          continue;
+        }
+        if (plan.kind === "direct") {
+          if (plan.entry) entries.push(plan.entry);
+          continue;
+        }
+        let styleReferenceId: string | undefined;
+        if (plan.needsStyle && entriesBeforeDeadline && Date.now() < deadline) {
+          const prefetched = prefetchedStyles.get(piece.id);
+          if (prefetched && !prefetched.ok) throw prefetched.error;
+          const liveAllowedKinds = varied
+            ? allowedKindsFor(piece, plan.purpose)
+            : null;
+          const liveAllowedSet: ReadonlySet<string> | null = liveAllowedKinds
+            ? new Set<string>(liveAllowedKinds)
+            : null;
+          const candidates = prefetched?.references ?? [];
+          let picked = candidates.find(
+            (reference) =>
+              !usedStyles.has(reference.id) &&
+              (!liveAllowedSet ||
+                !reference.kind ||
+                liveAllowedSet.has(reference.kind)),
+          );
+          if (!picked && candidates.length > 0) {
+            const fallback = await findStyleReferences({
+              about: written.styleLook || plan.visual,
+              limit: 8,
+              exclude: [...usedStyles],
+              ...(varied
+                ? {
+                    purpose: plan.purpose ?? undefined,
+                    kinds: liveAllowedKinds ?? [],
+                  }
+                : {}),
+            });
+            picked = fallback.find(
+              (reference) => !usedStyles.has(reference.id),
+            );
+          }
+          if (picked) {
+            styleReferenceId = picked.id;
+            usedStyles.add(picked.id);
+            const at = kinded.findIndex((entry) => entry.id === piece.id);
+            if (at !== -1) kinded.splice(at, 1);
+            kinded.push({
+              id: piece.id,
+              channel: piece.channel,
+              date: piece.date,
+              time: piece.time,
+              kind: picked.kind,
+            });
+          }
+        }
+        const pictureKind =
+          picksPictures && styleReferenceId
+            ? cmoNeighbourlyKind(
+                written.pictureKind,
+                piece,
+                strategy.calendar,
+                pictureKinds,
+              )
+            : undefined;
+        if (pictureKind) pictureKinds.set(piece.id, pictureKind);
+        entries.push({
+          ...pieceEntry(piece),
+          visual: plan.visual,
+          visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
+          ...(plan.short ?? {}),
+          ...(pictureKind ? { pictureKind } : {}),
+          ...(written.slides?.length
+            ? { slides: written.slides.slice(0, 10) }
+            : {}),
+          ...(styleReferenceId ? { styleReferenceId } : {}),
+          ...(styleReferenceId && written.headline
+            ? { headline: written.headline.slice(0, 60) }
+            : {}),
+          ...(styleReferenceId && written.slideHeadlines?.length
+            ? {
+                slideHeadlines: written.slideHeadlines
+                  .slice(0, 10)
+                  .map((line) => line.slice(0, 60)),
+              }
+            : {}),
+        });
+      }
+      if (entries.length > 0) {
+        if (Date.now() < deadline) {
+          // One save for the chunk; a refusal there is retried piece by piece,
+          // so one piece's problem never holds back the rest.
+          try {
+            await child(
+              "save_strategy",
+              {
+                part: "pieces",
+                strategy: { calendar: entries },
+              },
+              saveGuardsFor(entries),
+            );
+            advanceSavedRevisions(entries);
+            for (const entry of entries) {
+              recordParentVideo(entry);
+              savedEntries.add(entry.id);
+            }
+          } catch {
+            for (const entry of entries) {
+              try {
+                await child(
+                  "save_strategy",
+                  {
+                    part: "pieces",
+                    strategy: { calendar: [entry] },
+                  },
+                  saveGuardsFor([entry]),
+                );
+                advanceSavedRevisions([entry]);
+                recordParentVideo(entry);
+                savedEntries.add(entry.id);
+              } catch (error) {
+                refused.set(entry.id, {
+                  draft: null,
+                  reason: errorReason(error),
+                  needsEntry: true,
+                  needsDraft:
+                    !savedDraftById.has(entry.id) &&
+                    !byId.get(entry.id)?.draft?.trim(),
+                });
+              }
+            }
+          }
+        } else {
+          for (const entry of entries) droppedOnDeadlineIds.add(entry.id);
+        }
+      }
+      const draftTargets = mine.flatMap((written) => {
+        const piece = byId.get(written.id)!;
+        if (refused.has(piece.id)) return [];
+        const prior = repairRefusals?.get(piece.id);
+        const draft = written.draft?.trim();
+        if (!draft || (!prior?.needsDraft && piece.draft?.trim())) return [];
+        if (
+          prior?.mustChangeDraft &&
+          prior.draft &&
+          draft === prior.draft.trim()
+        ) {
+          return [];
+        }
+        return [{ piece, written, draft }];
+      });
+      if (draftTargets.length > 0) {
+        if (Date.now() >= deadline) {
+          for (const target of draftTargets) {
+            droppedOnDeadlineIds.add(target.piece.id);
+          }
+        } else {
+          // Pre-fetch SocialPost rows in parallel; `update_social_post` writes
+          // stay sequential because `social.ts` verifies `monthSiblingsStamp`
+          // inside a serializable transaction across sibling posts of the month.
+          const prefetchedPosts = await mapWithConcurrency(
+            draftTargets,
+            POST_PREFETCH_CONCURRENCY,
+            async ({ piece }) => {
+              try {
+                const post = await getSocialPost({
+                  projectId: cuso.projectId,
+                  postId: piece.id,
+                  workspaceId: authorized.turn.workspaceId,
+                });
+                return { ok: true as const, post };
+              } catch (error) {
+                return { ok: false as const, error };
+              }
+            },
+          );
+          for (let index = 0; index < draftTargets.length; index += 1) {
+            if (Date.now() >= deadline) {
+              for (
+                let remaining = index;
+                remaining < draftTargets.length;
+                remaining += 1
+              ) {
+                droppedOnDeadlineIds.add(draftTargets[remaining]!.piece.id);
+              }
+              break;
+            }
+            const { piece, written, draft } = draftTargets[index]!;
+            const writtenFirstComment = written.firstComment?.trim() || null;
+            try {
+              const fetchedPost = prefetchedPosts[index]!;
+              if (!fetchedPost.ok) throw fetchedPost.error;
+              const post = fetchedPost.post;
+              const expectedRev = expectedPostRevisions.get(piece.id);
+              if (
+                (sourceVersionId &&
+                  post.marketingStrategyId !== sourceVersionId) ||
+                (expectedRev !== undefined && post.revision !== expectedRev)
+              ) {
+                throw new SokoBotRuntimeConflictError(
+                  `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
+                );
+              }
+              const postProvider =
+                typeof post.provider === "string"
+                  ? post.provider
+                  : piece.channel;
+              const effectiveFirstComment =
+                writtenFirstComment ??
+                (typeof post.firstComment === "string" &&
+                post.firstComment.trim()
+                  ? post.firstComment.trim()
+                  : null);
+              const postThreadTexts = Array.isArray(post.threadParts)
+                ? post.threadParts.map((part) => part.text)
+                : [];
+              const postFormat =
+                typeof post.planning?.format === "string"
+                  ? post.planning.format
+                  : piece.format;
+              const preflight = cmoWriterDraftPreflightProblems({
+                provider: postProvider,
+                format: postFormat,
+                draft,
+                firstComment: effectiveFirstComment,
+                threadTexts: postThreadTexts,
+                subscriptionType:
+                  post.socialConnection?.subscriptionType ?? null,
+                offerLineRequired: offers.has(piece.id),
+              });
+              if (preflight.length > 0) {
+                refused.set(piece.id, {
+                  draft: written.draft,
+                  reason: preflight.join("\n"),
+                  needsEntry: false,
+                  needsDraft: true,
+                });
+                continue;
+              }
+              const draftRevision = expectedRev ?? post.revision;
+              await child(
+                "update_social_post",
+                {
+                  projectId: cuso.projectId,
+                  postId: piece.id,
+                  revision: draftRevision,
+                  text: written.draft,
+                  ...(written.firstComment?.trim()
+                    ? { firstComment: written.firstComment }
+                    : {}),
+                },
+                sourceVersionId
+                  ? { cmoBaseVersionId: sourceVersionId }
+                  : undefined,
+              );
+              if (expectedRev !== undefined) {
+                expectedPostRevisions.set(piece.id, draftRevision + 1);
+              }
+              savedDrafts.set(piece.id, written.draft!);
+              savedDraftById.set(piece.id, written.draft!);
+            } catch (error) {
+              refused.set(piece.id, {
+                draft: written.draft,
+                reason: errorReason(error),
+                needsEntry: false,
+                needsDraft: true,
+              });
+            }
+          }
+        }
+      }
+      droppedOnDeadline += droppedOnDeadlineIds.size;
+      return { refused, savedEntries, savedDrafts };
+    };
+
+    const none = new Map<string, { draft: string | null; reason: string }>();
+    const said = cmoSaidLines(strategy.calendar);
+    const refused = new Map<string, WriterRefusal>();
+    getRefusedCount = () => refused.size;
+    // Each chunk is saved as soon as it is written, one save at a time, so
+    // the checks compare it with every piece saved before it.
+    let saving = Promise.resolve();
+    const saveInTurn = (
+      results: readonly WrittenPiece[],
+      allowedIds: ReadonlySet<string>,
+    ) =>
+      (saving = saving.then(async () => {
+        const outcome = await save(results, allowedIds);
+        for (const [id, why] of outcome.refused) refused.set(id, why);
+      }));
+    const primaryPieces = batch
+      .filter((piece) => !piece.videoOf || parentVideos.has(piece.videoOf))
+      .map(hydrateVideoChild);
+    const childPieces = batch.filter((piece) =>
+      Boolean(piece.videoOf && !parentVideos.has(piece.videoOf)),
+    );
+    const primaryChunks = cmoWriterChunks(primaryPieces);
+    const totalChunks =
+      primaryChunks.length +
+      (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
+    const pieceChunkKey = new Map<string, number>();
+    const chunkProofByKey = new Map<number, string[]>();
+    chunksLaunched += primaryChunks.length;
+    await Promise.all(
+      primaryChunks.map((chunk, index) => {
+        const chunkIds = new Set(chunk.map((piece) => piece.id));
+        const chunkLead = cmoChunkProof(proof, index, totalChunks);
+        chunkProofByKey.set(index, chunkLead);
+        for (const piece of chunk) pieceChunkKey.set(piece.id, index);
+        return writeChunkWithRetry(
+          input,
+          request,
+          modelId,
+          system,
+          cmoChunkPrompt(chunk, failedMedia, none, chunkLead, said, {
+            skill: skillOf(chunk[0]!.channel),
+            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+            offers,
+          }),
+          deadline,
+          { reasoningEffort, chunkTimeoutMs },
+        )
+          .catch(chunkFailed(input.turnId, recordChunkFailure))
+          .then((results) => saveInTurn(results, chunkIds));
+      }),
+    );
+    await saving;
+    const readyChildPieces = childPieces.filter(
+      (piece) => piece.videoOf && parentVideos.has(piece.videoOf),
+    );
+    if (readyChildPieces.length > 0 && Date.now() < deadline) {
+      const childChunks = cmoWriterChunks(
+        readyChildPieces.map(hydrateVideoChild),
+      );
+      chunksLaunched += childChunks.length;
+      const phase2Said =
+        savedDraftById.size > 0
+          ? cmoSaidLines([
+              ...strategy.calendar,
+              ...[...savedDraftById.values()].map((draft) => ({ draft })),
+            ])
+          : said;
+      await Promise.all(
+        childChunks.map((chunk, index) => {
+          const chunkIds = new Set(chunk.map((piece) => piece.id));
+          const chunkKey = primaryChunks.length + index;
+          const chunkLead = cmoChunkProof(proof, chunkKey, totalChunks);
+          chunkProofByKey.set(chunkKey, chunkLead);
+          for (const piece of chunk) pieceChunkKey.set(piece.id, chunkKey);
+          return writeChunkWithRetry(
+            input,
+            request,
+            modelId,
+            system,
+            cmoChunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
+              skill: skillOf(chunk[0]!.channel),
+              gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+              offers,
+            }),
+            deadline,
+            { reasoningEffort, chunkTimeoutMs },
+          )
+            .catch(chunkFailed(input.turnId, recordChunkFailure))
+            .then((results) => saveInTurn(results, chunkIds));
+        }),
+      );
+      await saving;
+    }
+
+    // The month's own checks over every draft, as save_strategy answers them
+    // to Cuso: a repeated opening or phrase, a banned line, the same message
+    // in other words. Scoped to this batch so earlier leftover problems cannot
+    // starve later batches under MAX_DRAFT_PROBLEMS.
+    const month = await read();
+    const drafts =
+      deadline - Date.now() > CHECKS_RESERVE_MS
+        ? await cmoDraftProblems(month.strategy?.calendar ?? [], undefined, {
+            only: batchIds,
+          })
+        : { problems: [], problemById: new Map<string, string>(), costUsd: 0 };
+    await chargeCheck(input, EMBEDDING_MODEL, drafts.costUsd);
+    const draftProblemsById = new Map<string, string>();
+    if (drafts.problemById) {
+      for (const [id, problem] of drafts.problemById) {
+        if (batchIds.has(id) && !draftProblemsById.has(id)) {
+          draftProblemsById.set(id, problem);
         }
       }
     }
-  };
-  // Write parent video pieces before their videoOf child copies so child
-  // captions always see the parent's finished script and visual.
-  const failedVisualParents = new Set(
-    strategy.calendar
-      .filter(
-        (entry) =>
-          failedMedia.has(entry.id) &&
-          cmoPieceNeedsMedia(entry) &&
-          !cmoPieceIsTalking(entry),
-      )
-      .map((entry) => entry.id),
-  );
-  const shorts = cmoWritesShorts(authorized.turn.versionId);
-  const parentVideoReady = (
-    entry: Pick<
-      CmoCalendarEntry,
-      "format" | "channel" | "shortFormat" | "script" | "visual"
-    >,
-  ): boolean => {
-    if (cmoPieceIsTalking(entry)) return Boolean(entry.script?.trim());
-    if (shorts && cmoPieceIsVideo(entry))
-      return Boolean(
-        entry.shortFormat && entry.script?.trim() && entry.visual?.trim(),
+    for (const problem of drafts.problems) {
+      const id = cmoProblemPiece(problem, batchIds);
+      if (id && !draftProblemsById.has(id)) draftProblemsById.set(id, problem);
+    }
+    for (const [id, problem] of draftProblemsById) {
+      if (refused.has(id)) continue;
+      const draft =
+        month.strategy?.calendar.find((entry) => entry.id === id)?.draft ??
+        null;
+      refused.set(id, {
+        draft,
+        reason: problem,
+        needsEntry: false,
+        needsDraft: true,
+        mustChangeDraft: true,
+      });
+    }
+
+    // One repair round: the refused pieces again, each with its reason,
+    // preserving original chunk proof lead and written openings while enough
+    // deadline remains.
+    if (refused.size > 0 && deadline - Date.now() > REPAIR_START_MS) {
+      const again = batch
+        .filter((piece) => refused.has(piece.id))
+        .map(hydrateVideoChild);
+      const repairSaid = cmoSaidLines(
+        month.strategy?.calendar ?? strategy.calendar,
       );
-    return Boolean(entry.script?.trim() || entry.visual?.trim());
-  };
-  const readyParentIds = new Set(
-    strategy.calendar
-      .filter(
-        (entry) =>
-          !failedVisualParents.has(entry.id) && parentVideoReady(entry),
-      )
-      .map((entry) => entry.id),
-  );
-  // Pieces an earlier call of this turn handed back are Cuso's to fix: taking
-  // them again would write the same first page forever.
-  const handedBack = await handedBackThisTurn(authorized.turn.id);
-  const scopeIds = turnSnapshot?.entryIds
-    ? new Set(turnSnapshot.entryIds)
-    : null;
-  const scopePending = (readValue: Awaited<ReturnType<typeof read>>) =>
-    scopeIds
-      ? readValue.pending.filter((piece) =>
-          matchesCmoProductionEntryScope(
-            piece,
-            scopeIds,
-            readValue.pieceEntryIds,
-          ),
-        )
-      : readValue.pending;
-  const allWriterPieces = cmoWriterPieces(scopePending(readResult));
-  const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
-  const waitingOnHandedBackParent = (piece: CmoPiece) =>
-    Boolean(
-      piece.videoOf &&
-        handedBack.has(piece.videoOf) &&
-        !readyParentIds.has(piece.videoOf),
+      const repairGroups = new Map<number, CmoPiece[]>();
+      const ungrouped: CmoPiece[] = [];
+      for (const piece of again) {
+        const key = pieceChunkKey.get(piece.id);
+        if (key === undefined) {
+          ungrouped.push(piece);
+        } else {
+          repairGroups.set(key, [...(repairGroups.get(key) ?? []), piece]);
+        }
+      }
+      const repairSpecs: { chunk: CmoPiece[]; lead: string[] }[] = [
+        ...[...repairGroups.entries()]
+          .sort(([a], [b]) => a - b)
+          .map(([key, chunk]) => ({
+            chunk,
+            lead: chunkProofByKey.get(key) ?? [],
+          })),
+        ...cmoWriterChunks(ungrouped).map((chunk, index, list) => ({
+          chunk,
+          lead: cmoChunkProof(proof, index, list.length),
+        })),
+      ];
+      chunksLaunched += repairSpecs.length;
+      const repaired = await Promise.all(
+        repairSpecs.map(({ chunk, lead }) =>
+          writeChunk(
+            input,
+            request,
+            modelId,
+            system,
+            cmoChunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
+              skill: skillOf(chunk[0]!.channel),
+              gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
+              offers,
+            }),
+            deadline,
+            { reasoningEffort, chunkTimeoutMs },
+          )
+            .catch(chunkFailed(input.turnId, recordChunkFailure))
+            .then((results) => ({
+              chunkIds: new Set(chunk.map((piece) => piece.id)),
+              results,
+            })),
+        ),
+      );
+      const repairedDraftIds = new Set<string>();
+      for (const { chunkIds, results } of repaired) {
+        const still = await save(results, chunkIds, refused);
+        for (const id of chunkIds) {
+          const failed = still.refused.get(id);
+          if (failed) {
+            refused.set(id, failed);
+            continue;
+          }
+          const prior = refused.get(id);
+          if (!prior) continue;
+          const entryOk = !prior.needsEntry || still.savedEntries.has(id);
+          const draftOk = !prior.needsDraft || still.savedDrafts.has(id);
+          if (entryOk && draftOk) {
+            if (prior.mustChangeDraft) {
+              repairedDraftIds.add(id);
+            } else {
+              refused.delete(id);
+              repairedCount += 1;
+            }
+          }
+        }
+      }
+      if (repairedDraftIds.size > 0) {
+        if (deadline - Date.now() > CHECKS_RESERVE_MS) {
+          const afterRepair = await read();
+          const recheck = await cmoDraftProblems(
+            afterRepair.strategy?.calendar ?? [],
+            undefined,
+            { only: repairedDraftIds },
+          );
+          await chargeCheck(input, EMBEDDING_MODEL, recheck.costUsd);
+          const stillBroken = new Map<string, string>();
+          if (recheck.problemById) {
+            for (const [id, problem] of recheck.problemById) {
+              if (repairedDraftIds.has(id) && !stillBroken.has(id)) {
+                stillBroken.set(id, problem);
+              }
+            }
+          }
+          for (const problem of recheck.problems) {
+            const id = cmoProblemPiece(problem, repairedDraftIds);
+            if (id && !stillBroken.has(id)) stillBroken.set(id, problem);
+          }
+          for (const id of repairedDraftIds) {
+            const problem = stillBroken.get(id);
+            if (problem) {
+              const draft =
+                afterRepair.strategy?.calendar.find((entry) => entry.id === id)
+                  ?.draft ?? null;
+              refused.set(id, {
+                draft,
+                reason: problem,
+                needsEntry: false,
+                needsDraft: true,
+                mustChangeDraft: true,
+              });
+            } else {
+              refused.delete(id);
+              repairedCount += 1;
+            }
+          }
+        } else {
+          for (const id of repairedDraftIds) {
+            const prior = refused.get(id);
+            const draft = savedDraftById.get(id) ?? prior?.draft ?? null;
+            refused.set(id, {
+              draft,
+              reason: prior?.reason
+                ? `${prior.reason} (repaired draft could not be rechecked before the call deadline; verify or rewrite it)`
+                : "Repaired draft could not be rechecked before the call deadline; verify or rewrite it.",
+              needsEntry: false,
+              needsDraft: true,
+              mustChangeDraft: true,
+            });
+          }
+        }
+      }
+    }
+
+    // Core schedules what was saved and starts the pictures now, not at the
+    // next sync.
+    if (turnSnapshot?.entryIds) {
+      await startCmoProduction(cuso.sokoBotId, {
+        onlyForEntryIds: turnSnapshot.entryIds,
+      });
+    } else {
+      await startCmoProduction(cuso.sokoBotId);
+    }
+    const afterReadResult = await read();
+    const afterScopedPending = scopePending(afterReadResult);
+    const after = cmoWriterPieces(afterScopedPending);
+    const afterWriterIds = new Set(after.map((piece) => piece.id));
+    const hasCusoPiecesAfterWrite = hasRemainingCusoPieces(
+      afterReadResult,
+      afterScopedPending,
+      afterWriterIds,
     );
-  const waitingOnParent = (piece: CmoPiece) =>
-    Boolean(
-      piece.videoOf &&
-        (pendingIds.has(piece.videoOf) ||
-          failedVisualParents.has(piece.videoOf)),
+    const written = batch.filter(
+      (piece) => !after.some((left) => left.id === piece.id),
+    ).length;
+    const blockedByParent = (piece: CmoPiece) =>
+      Boolean(
+        piece.videoOf &&
+          (refused.has(piece.videoOf) ||
+            (handedBack.has(piece.videoOf) &&
+              !parentVideos.has(piece.videoOf)) ||
+            (failedVisualParents.has(piece.videoOf) &&
+              !parentVideos.has(piece.videoOf))),
+      );
+    const blocked = after.filter(
+      (piece) =>
+        !refused.has(piece.id) &&
+        !handedBack.has(piece.id) &&
+        blockedByParent(piece),
     );
-  const eligiblePending = allWriterPieces.filter(
-    (piece) => !handedBack.has(piece.id) && !waitingOnHandedBackParent(piece),
-  );
-  const orderedPending = [
-    ...eligiblePending.filter((piece) => !waitingOnParent(piece)),
-    ...eligiblePending.filter((piece) => waitingOnParent(piece)),
-  ];
-  const batch = orderedPending.slice(0, PIECES_PER_CALL);
-  if (batch.length === 0) {
-    const stillHandedBack = allWriterPieces.some((piece) =>
-      handedBack.has(piece.id),
-    );
-    const earlyBlocked = allWriterPieces.filter(
-      (piece) => !handedBack.has(piece.id) && waitingOnHandedBackParent(piece),
-    );
+    const left = after.filter(
+      (piece) =>
+        !refused.has(piece.id) &&
+        !handedBack.has(piece.id) &&
+        !blockedByParent(piece),
+    ).length;
+    summaryWritten = written;
+    summaryLeft = left;
+    // Nothing written and nothing refused: every chunk failed, which is ours.
+    if (written === 0 && refused.size === 0 && left > 0) {
+      summaryEmitted = true;
+      emitCoreError(
+        {
+          operation: "cmo_month_writer",
+          turn: { id: authorized.turn.id },
+          project: { id: cuso.projectId },
+        },
+        {
+          message: "Core's month writer wrote nothing",
+          why: "Every chunk of a write_month_pieces call failed; no piece was refused",
+          fix: "Look up the chunk warnings of this turn (failure) and fix the writer; the month waits until then.",
+        },
+        {
+          alert: "cmo_month_writer_failed",
+          ...writerSummaryFields({
+            batch: batch.length,
+            written,
+            refused: 0,
+            left,
+          }),
+        },
+      );
+      return {
+        written,
+        refused: [],
+        left,
+        next: "Core's writer failed on our side and wrote nothing; we are alerted. Do not call write_month_pieces again in this run. End the run with one sentence: the month is paused by a fault on our side.",
+      };
+    }
+    emitWriterSummary({
+      batch: batch.length,
+      written,
+      refused: refused.size,
+      left,
+    });
     return {
-      written: 0,
-      refused: [],
-      ...(earlyBlocked.length > 0
+      written,
+      // Ids first: a stored receipt over 16 KB keeps only this list whole.
+      handedBack: [...refused.keys()],
+      refused: [...refused].map(([id, why]) => ({
+        id,
+        title: byId.get(id)?.title ?? id,
+        reason: why.reason,
+      })),
+      ...(blocked.length > 0
         ? {
-            blocked: earlyBlocked.map((piece) => ({
+            blocked: blocked.map((piece) => ({
               id: piece.id,
               title: piece.title,
               waitingOn: piece.videoOf!,
             })),
           }
         : {}),
-      left: 0,
-      next: stillHandedBack
-        ? earlyBlocked.length > 0
-          ? `Nothing new is left for Core to write. ${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
-          : `Nothing new is left for Core to write. ${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
-        : earlyBlocked.length > 0
-          ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
-          : "Nothing is left for Core to write. Write the pieces your brief lists as yours, then report.",
-    };
-  }
-
-  const brain = parseBrandBrain((await getBrandBrain(cuso.projectId))?.body);
-  const varied = cmoMakesVariedMonth(authorized.turn.versionId);
-  const picksPictures = cmoPicksPictures(authorized.turn.versionId);
-  const praise = await cmoPraiseOnly(cmoProofPoints(brain));
-  await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
-  const proof = praise.points;
-  const styles = referenceLibraryAvailable();
-  const writerConfig = cmoWriterModelConfig(
-    getSokoBotVersion(authorized.turn.versionId),
-  );
-  const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
-  const request = sokoBotModelRequest({
-    role: "agent",
-    model: modelId,
-    purpose: sokoBotTurnPurpose({
-      clientTurnId: turn.clientTurnId,
-      versionId: authorized.turn.versionId,
-    }),
-  });
-  // cmo-v20: each piece's point and the offer pieces, before any chunk runs.
-  const points = cmoMarksPoints(authorized.turn.versionId);
-  const offers = new Map(
-    points
-      ? [...cmoOfferPieceIds(strategy)].flatMap((id) => {
-          const entry = strategy.calendar.find((piece) => piece.id === id);
-          return entry
-            ? [
-                [
-                  id,
-                  cmoOfferLine(entry.channel, strategy.offer, cuso.websiteUrl),
-                ] as const,
-              ]
-            : [];
-        })
-      : [],
-  );
-  // cmo-v21: the buyer's industry, which most helpful pieces rest on.
-  const industry = cmoReadsIndustry(authorized.turn.versionId)
-    ? await readCmoIndustry(cuso.projectId).catch(
-        writerInputFailed(null, authorized.turn.id, "industry"),
-      )
-    : null;
-  const botVersion = getSokoBotVersion(authorized.turn.versionId);
-  const versionSkills = botVersion.skills;
-  const gtmChannelWeighting = cmoUsesGtmChannelWeighting(botVersion);
-  const channelRoleOf = new Map(
-    (strategy.channels ?? []).map((channel) => [
-      normalizeCmoChannelKey(channel.channel),
-      channel.role,
-    ]),
-  );
-  const system = cmoWriterSystem({
-    businessName: cuso.businessName,
-    strategy,
-    brain,
-    proof,
-    brandPictures: (await listCmoBrandPictures(cuso.projectId)).filter(
-      (picture) => !picture.fromSite,
-    ),
-    styles,
-    varied,
-    scenes: cmoWritesSceneVisuals(authorized.turn.versionId),
-    picked: picksPictures,
-    chunkSkills: points,
-    versionSkills,
-    ...(shorts ? { shorts: { website: Boolean(cuso.websiteUrl) } } : {}),
-    sitePages: cmoReadsSitePages(authorized.turn.versionId)
-      ? cmoWriterSitePages(
-          (
-            await readCmoSitePages(cuso.projectId).catch(
-              writerInputFailed(null, authorized.turn.id, "site_pages"),
-            )
-          )?.pages ?? [],
-        )
-      : undefined,
-    industry: industry?.items.map(cmoIndustryLine),
-    ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
-  });
-  const skillOf = (channel: string) =>
-    points
-      ? writingSkillsBrief(
-          [channel],
-          cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS),
-        )
-      : undefined;
-  const gtmGuidanceOf = (channel: string) =>
-    gtmChannelWeighting
-      ? cmoGtmChannelTierGuidance({
-          gtmModel: brain?.gtmModel ?? null,
-          channel,
-          role: channelRoleOf.get(normalizeCmoChannelKey(channel)),
-        }) || undefined
-      : undefined;
-  const byId = new Map(batch.map((piece) => [piece.id, piece]));
-  // Every style reference the month already uses: each piece gets its own.
-  const usedStyles = new Set(
-    strategy.calendar.flatMap((entry) => entry.styleReferenceId ?? []),
-  );
-  // cmo-v8: each styled piece's kind of print, so a pick keeps the kind rules.
-  const kindOf = new Map(
-    varied
-      ? (
-          await prisma.referenceImage.findMany({
-            where: { id: { in: [...usedStyles] } },
-            select: { id: true, kind: true },
-          })
-        ).map((row) => [row.id, row.kind])
-      : [],
-  );
-  const kinded: CmoKindedPiece[] = strategy.calendar.flatMap((entry) => {
-    const kind = entry.styleReferenceId
-      ? kindOf.get(entry.styleReferenceId)
-      : undefined;
-    return kind
-      ? [
-          {
-            id: entry.id,
-            channel: entry.channel,
-            date: entry.date,
-            time: entry.time,
-            kind,
-          },
-        ]
-      : [];
-  });
-  // The picture kinds this call gave, beside those the calendar already holds.
-  const pictureKinds = new Map<string, PictureKind>();
-  const planned = strategy.calendar.filter(
-    (entry) => entry.status !== "skipped" && cmoPieceTakesStyle(entry),
-  ).length;
-  let saveCall = 0;
-  const child = (
-    capability: "save_strategy" | "update_social_post",
-    body: unknown,
-    extra?: Pick<
-      ExecuteSokoBotToolInput,
-      "cmoBaseVersionId" | "cmoExpectedPostRevisions"
-    >,
-  ) =>
-    runtime.executeTool({
-      ...input,
-      ...extra,
-      capability,
-      toolCallId: `${input.toolCallId}:${(saveCall += 1)}`,
-      input: body,
-    });
-
-  // cmo-v20: the batch's points first, in a call of their own (60 pieces
-  // took about a minute), saved as each entry's claim; the next call writes.
-  if (points) {
-    const open = cmoUnclaimed(strategy.calendar).filter((entry) =>
-      byId.has(entry.id),
-    );
-    const assigned =
-      open.length === 0
-        ? new Map<string, string>()
-        : await assignCmoPoints({
-            request,
-            strategy,
-            brain,
-            proof,
-            only: new Set(open.map((entry) => entry.id)),
-            timeoutMs: cmoWriterModelTimeoutMs(
-              deadline,
-              Date.now(),
-              chunkTimeoutMs,
-            ),
-            industry: industry?.items ?? [],
-            ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
-          })
-            .then(async ({ claims, call }) => {
-              if (call) await chargeWriterCall(input, modelId, call);
-              return claims;
-            })
-            .catch(
-              writerInputFailed(
-                new Map<string, string>(),
-                authorized.turn.id,
-                "points",
-              ),
-            );
-    const pointEntries = open.flatMap((entry) => {
-      const claim = assigned.get(entry.id);
-      return claim ? [{ ...pieceEntry(entry), claim }] : [];
-    });
-    const saved =
-      pointEntries.length > 0 &&
-      (await child(
-        "save_strategy",
-        {
-          part: "pieces",
-          strategy: { calendar: pointEntries },
-        },
-        saveGuardsFor(pointEntries),
-      ).then(
-        () => true,
-        writerInputFailed(false, authorized.turn.id, "points_save"),
-      ));
-    if (saved)
-      return {
-        written: 0,
-        refused: [],
-        left: batch.length,
-        next: "Core gave each piece its point. Call write_month_pieces again to write them.",
-      };
-  }
-
-  const batchIds = new Set(batch.map((piece) => piece.id));
-  const primaryIds = new Set(
-    batch
-      .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
-      .map((piece) => piece.id),
-  );
-  const parentVideos = new Map<
-    string,
-    {
-      format: string;
-      channel: string;
-      shortFormat?: CmoCalendarEntry["shortFormat"];
-      script?: string;
-      visual?: string;
-    }
-  >();
-  const savedShorts = new Set<string>();
-  for (const entry of strategy.calendar) {
-    if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
-    // Do not pre-seed any parent whose previous media failed or whose
-    // script/visual is incomplete (whether in this batch or waiting outside
-    // it): dependent videoOf children must wait until a replacement visual is
-    // saved.
-    const needsReplacementVisual = failedVisualParents.has(entry.id);
-    const inBatchRewrite =
-      primaryIds.has(entry.id) &&
-      (failedMedia.has(entry.id) || !parentVideoReady(entry));
-    if (!needsReplacementVisual && !inBatchRewrite && parentVideoReady(entry)) {
-      parentVideos.set(entry.id, {
-        format: entry.format,
-        channel: entry.channel,
-        ...(entry.shortFormat ? { shortFormat: entry.shortFormat } : {}),
-        ...(entry.script?.trim() ? { script: entry.script } : {}),
-        ...(entry.visual?.trim() ? { visual: entry.visual } : {}),
-      });
-    }
-  }
-  const recordParentVideo = (entry: CmoCalendarEntry) => {
-    if (entry.shortFormat && entry.script?.trim()) savedShorts.add(entry.id);
-    if (!entry.script?.trim() && !entry.visual?.trim()) return;
-    const existing = byId.get(entry.id);
-    const prev = parentVideos.get(entry.id);
-    const next = {
-      format: entry.format,
-      channel: entry.channel,
-      ...(existing?.shortFormat ? { shortFormat: existing.shortFormat } : {}),
-      ...(existing?.script?.trim() ? { script: existing.script } : {}),
-      ...(prev?.shortFormat ? { shortFormat: prev.shortFormat } : {}),
-      ...(prev?.script ? { script: prev.script } : {}),
-      ...(prev?.visual ? { visual: prev.visual } : {}),
-      ...(entry.shortFormat ? { shortFormat: entry.shortFormat } : {}),
-      ...(entry.script?.trim() ? { script: entry.script } : {}),
-      ...(entry.visual?.trim() ? { visual: entry.visual } : {}),
-    };
-    if (parentVideoReady(next)) parentVideos.set(entry.id, next);
-  };
-  const hydrateVideoChild = (piece: CmoPiece): CmoPiece => {
-    if (!piece.videoOf) return piece;
-    const parent = parentVideos.get(piece.videoOf);
-    if (!parent) return piece;
-    return {
-      ...piece,
-      ...(parent.script ? { script: parent.script } : {}),
-      ...(parent.visual ? { visual: parent.visual } : {}),
-    };
-  };
-
-  type EntryResult =
-    | { ok: true; entry: CmoCalendarEntry | null }
-    | { ok: false; reason: string };
-
-  interface WriterRefusal {
-    draft: string | null;
-    reason: string;
-    needsEntry: boolean;
-    needsDraft: boolean;
-    mustChangeDraft?: boolean;
-  }
-
-  interface SaveOutcome {
-    refused: Map<string, WriterRefusal>;
-    savedEntries: Set<string>;
-    savedDrafts: Map<string, string>;
-  }
-
-  const savedDraftById = new Map<string, string>();
-
-  const entryOf = async (
-    piece: CmoPiece,
-    written: WrittenPiece,
-  ): Promise<EntryResult> => {
-    const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
-    if (talking)
-      return {
-        ok: true,
-        entry: written.script
-          ? {
-              ...pieceEntry(piece),
-              script: written.script,
-              ...(written.presenter ? { presenter: written.presenter } : {}),
-              ...(written.voice ? { voice: written.voice } : {}),
-              ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
-                ? { languageCode: written.languageCode as string }
-                : {}),
-            }
-          : null,
-      };
-    const needsShortScript = shorts && cmoPieceIsVideo(piece) && !piece.videoOf;
-    const hasSavedShort = Boolean(
-      (piece.shortFormat && piece.script) || savedShorts.has(piece.id),
-    );
-    const short = needsShortScript
-      ? cmoShortOf(written, Boolean(cuso.websiteUrl))
-      : null;
-    if (
-      needsShortScript &&
-      !short &&
-      (!hasSavedShort ||
-        written.shortFormat !== null ||
-        written.script !== null)
-    ) {
-      return { ok: false, reason: shortVideoRefusalReason(written) };
-    }
-    const normalizeVisual = (value: string | null | undefined) =>
-      (value ?? "").trim().replace(/\s+/g, " ");
-    const needsReplacementVisual =
-      failedMedia.has(piece.id) &&
-      cmoPieceNeedsMedia(piece) &&
-      !cmoPieceIsTalking(piece);
-    const writtenVisual = written.visual?.trim() || null;
-    if (
-      needsReplacementVisual &&
-      (!writtenVisual ||
-        (piece.visual?.trim() &&
-          normalizeVisual(writtenVisual) === normalizeVisual(piece.visual)))
-    ) {
-      return {
-        ok: false,
-        reason:
-          "Its previous visual failed: write a different visual description.",
-      };
-    }
-    const visual = writtenVisual
-      ? writtenVisual
-      : short && piece.visual?.trim() && !needsReplacementVisual
-        ? piece.visual
-        : null;
-    if (needsShortScript && short && !visual) {
-      return {
-        ok: false,
-        reason:
-          "Short video needs a visual description alongside its shortFormat and spoken script.",
-      };
-    }
-    if (!cmoPieceNeedsMedia(piece) || cmoPieceIsTalking(piece) || !visual)
-      return { ok: true, entry: null };
-    let styleReferenceId: string | undefined;
-    if (styles && cmoPieceTakesStyle(piece)) {
-      const purpose = varied ? (written.purpose ?? undefined) : undefined;
-      const found = await findStyleReferences({
-        about: written.styleLook || visual,
-        limit: 8,
-        exclude: [...usedStyles],
-        ...(varied
-          ? {
-              purpose,
-              kinds: cmoAllowedKinds({
-                piece,
-                month: kinded,
-                infographicSuits: infographicSuits(purpose),
-                planned,
-              }).filter((kind) => !picksPictures || LAYOUT_KINDS.has(kind)),
-            }
-          : {}),
-      });
-      const picked = found.find((reference) => !usedStyles.has(reference.id));
-      if (picked) {
-        styleReferenceId = picked.id;
-        usedStyles.add(picked.id);
-        const at = kinded.findIndex((entry) => entry.id === piece.id);
-        if (at !== -1) kinded.splice(at, 1);
-        kinded.push({
-          id: piece.id,
-          channel: piece.channel,
-          date: piece.date,
-          time: piece.time,
-          kind: picked.kind,
-        });
-      }
-    }
-    const pictureKind =
-      picksPictures && styleReferenceId
-        ? cmoNeighbourlyKind(
-            written.pictureKind,
-            piece,
-            strategy.calendar,
-            pictureKinds,
-          )
-        : undefined;
-    if (pictureKind) pictureKinds.set(piece.id, pictureKind);
-    return {
-      ok: true,
-      entry: {
-        ...pieceEntry(piece),
-        visual,
-        visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
-        ...(short ?? {}),
-        ...(pictureKind ? { pictureKind } : {}),
-        ...(written.slides?.length
-          ? { slides: written.slides.slice(0, 10) }
-          : {}),
-        ...(styleReferenceId ? { styleReferenceId } : {}),
-        ...(styleReferenceId && written.headline
-          ? { headline: written.headline.slice(0, 60) }
-          : {}),
-        ...(styleReferenceId && written.slideHeadlines?.length
-          ? {
-              slideHeadlines: written.slideHeadlines
-                .slice(0, 10)
-                .map((line) => line.slice(0, 60)),
-            }
-          : {}),
-      },
-    };
-  };
-
-  /** Saves a chunk's results; returns what each piece's check refused. */
-  const save = async (
-    results: readonly WrittenPiece[],
-    allowedIds: ReadonlySet<string>,
-    repairRefusals?: ReadonlyMap<string, WriterRefusal>,
-  ): Promise<SaveOutcome> => {
-    const refused = new Map<string, WriterRefusal>();
-    const savedEntries = new Set<string>();
-    const savedDrafts = new Map<string, string>();
-    const seen = new Set<string>();
-    const mine: WrittenPiece[] = [];
-    for (const written of results) {
-      if (
-        !allowedIds.has(written.id) ||
-        !byId.has(written.id) ||
-        seen.has(written.id)
-      )
-        continue;
-      seen.add(written.id);
-      mine.push(written);
-    }
-    // One at a time, in date order: each pick sees the kind its neighbour took.
-    const entries: CmoCalendarEntry[] = [];
-    for (const written of mine) {
-      const piece = byId.get(written.id)!;
-      const result = await entryOf(piece, written);
-      if (!result.ok) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: result.reason,
-          needsEntry: true,
-          needsDraft: !savedDraftById.has(piece.id) && !piece.draft?.trim(),
-        });
-        continue;
-      }
-      if (result.entry) entries.push(result.entry);
-    }
-    if (entries.length > 0 && Date.now() < deadline) {
-      // One save for the chunk; a refusal there is retried piece by piece,
-      // so one piece's problem never holds back the rest.
-      try {
-        await child(
-          "save_strategy",
-          {
-            part: "pieces",
-            strategy: { calendar: entries },
-          },
-          saveGuardsFor(entries),
-        );
-        advanceSavedRevisions(entries);
-        for (const entry of entries) {
-          recordParentVideo(entry);
-          savedEntries.add(entry.id);
-        }
-      } catch {
-        for (const entry of entries) {
-          try {
-            await child(
-              "save_strategy",
-              {
-                part: "pieces",
-                strategy: { calendar: [entry] },
-              },
-              saveGuardsFor([entry]),
-            );
-            advanceSavedRevisions([entry]);
-            recordParentVideo(entry);
-            savedEntries.add(entry.id);
-          } catch (error) {
-            refused.set(entry.id, {
-              draft: null,
-              reason: errorReason(error),
-              needsEntry: true,
-              needsDraft:
-                !savedDraftById.has(entry.id) &&
-                !byId.get(entry.id)?.draft?.trim(),
-            });
-          }
-        }
-      }
-    }
-    for (const written of mine) {
-      if (Date.now() > deadline) break;
-      const piece = byId.get(written.id)!;
-      if (refused.has(piece.id)) continue;
-      const prior = repairRefusals?.get(piece.id);
-      const draft = written.draft?.trim();
-      if (!draft || (!prior?.needsDraft && piece.draft?.trim())) continue;
-      if (prior?.mustChangeDraft && prior.draft && draft === prior.draft.trim())
-        continue;
-      const offerMissing = offers.has(piece.id)
-        ? cmoOfferLinkProblem(piece.channel, written)
-        : null;
-      if (offerMissing) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: offerMissing,
-          needsEntry: false,
-          needsDraft: true,
-        });
-        continue;
-      }
-      try {
-        const expectedRev = expectedPostRevisions.get(piece.id);
-        const post = await getSocialPost({
-          projectId: cuso.projectId,
-          postId: piece.id,
-          workspaceId: authorized.turn.workspaceId,
-        });
-        if (
-          (sourceVersionId && post.marketingStrategyId !== sourceVersionId) ||
-          (expectedRev !== undefined && post.revision !== expectedRev)
-        ) {
-          throw new SokoBotRuntimeConflictError(
-            `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
-          );
-        }
-        const draftRevision = expectedRev ?? post.revision;
-        await child(
-          "update_social_post",
-          {
-            projectId: cuso.projectId,
-            postId: piece.id,
-            revision: draftRevision,
-            text: written.draft,
-            ...(written.firstComment?.trim()
-              ? { firstComment: written.firstComment }
-              : {}),
-          },
-          sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : undefined,
-        );
-        if (expectedRev !== undefined) {
-          expectedPostRevisions.set(piece.id, draftRevision + 1);
-        }
-        savedDrafts.set(piece.id, written.draft!);
-        savedDraftById.set(piece.id, written.draft!);
-      } catch (error) {
-        refused.set(piece.id, {
-          draft: written.draft,
-          reason: errorReason(error),
-          needsEntry: false,
-          needsDraft: true,
-        });
-      }
-    }
-    return { refused, savedEntries, savedDrafts };
-  };
-
-  const none = new Map<string, { draft: string | null; reason: string }>();
-  const said = cmoSaidLines(strategy.calendar);
-  const refused = new Map<string, WriterRefusal>();
-  // Each chunk is saved as soon as it is written, one save at a time, so
-  // the checks compare it with every piece saved before it.
-  let saving = Promise.resolve();
-  const saveInTurn = (
-    results: readonly WrittenPiece[],
-    allowedIds: ReadonlySet<string>,
-  ) =>
-    (saving = saving.then(async () => {
-      const outcome = await save(results, allowedIds);
-      for (const [id, why] of outcome.refused) refused.set(id, why);
-    }));
-  const primaryPieces = batch
-    .filter((piece) => !piece.videoOf || parentVideos.has(piece.videoOf))
-    .map(hydrateVideoChild);
-  const childPieces = batch.filter((piece) =>
-    Boolean(piece.videoOf && !parentVideos.has(piece.videoOf)),
-  );
-  const primaryChunks = cmoWriterChunks(primaryPieces);
-  const totalChunks =
-    primaryChunks.length +
-    (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
-  const pieceChunkKey = new Map<string, number>();
-  const chunkProofByKey = new Map<number, string[]>();
-  await Promise.all(
-    primaryChunks.map((chunk, index) => {
-      const chunkIds = new Set(chunk.map((piece) => piece.id));
-      const chunkLead = cmoChunkProof(proof, index, totalChunks);
-      chunkProofByKey.set(index, chunkLead);
-      for (const piece of chunk) pieceChunkKey.set(piece.id, index);
-      return writeChunkWithRetry(
-        input,
-        request,
-        modelId,
-        system,
-        cmoChunkPrompt(chunk, failedMedia, none, chunkLead, said, {
-          skill: skillOf(chunk[0]!.channel),
-          gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
-          offers,
-        }),
-        deadline,
-        { reasoningEffort, chunkTimeoutMs },
-      )
-        .catch(chunkFailed(input.turnId))
-        .then((results) => saveInTurn(results, chunkIds));
-    }),
-  );
-  await saving;
-  const readyChildPieces = childPieces.filter(
-    (piece) => piece.videoOf && parentVideos.has(piece.videoOf),
-  );
-  if (readyChildPieces.length > 0 && Date.now() < deadline) {
-    const childChunks = cmoWriterChunks(
-      readyChildPieces.map(hydrateVideoChild),
-    );
-    const phase2Said =
-      savedDraftById.size > 0
-        ? cmoSaidLines([
-            ...strategy.calendar,
-            ...[...savedDraftById.values()].map((draft) => ({ draft })),
-          ])
-        : said;
-    await Promise.all(
-      childChunks.map((chunk, index) => {
-        const chunkIds = new Set(chunk.map((piece) => piece.id));
-        const chunkKey = primaryChunks.length + index;
-        const chunkLead = cmoChunkProof(proof, chunkKey, totalChunks);
-        chunkProofByKey.set(chunkKey, chunkLead);
-        for (const piece of chunk) pieceChunkKey.set(piece.id, chunkKey);
-        return writeChunkWithRetry(
-          input,
-          request,
-          modelId,
-          system,
-          cmoChunkPrompt(chunk, failedMedia, none, chunkLead, phase2Said, {
-            skill: skillOf(chunk[0]!.channel),
-            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
-            offers,
-          }),
-          deadline,
-          { reasoningEffort, chunkTimeoutMs },
-        )
-          .catch(chunkFailed(input.turnId))
-          .then((results) => saveInTurn(results, chunkIds));
-      }),
-    );
-    await saving;
-  }
-
-  // The month's own checks over every draft, as save_strategy answers them
-  // to Cuso: a repeated opening or phrase, a banned line, the same message
-  // in other words. Scoped to this batch so earlier leftover problems cannot
-  // starve later batches under MAX_DRAFT_PROBLEMS.
-  const month = await read();
-  const drafts =
-    deadline - Date.now() > CHECKS_RESERVE_MS
-      ? await cmoDraftProblems(month.strategy?.calendar ?? [], undefined, {
-          only: batchIds,
-        })
-      : { problems: [], problemById: new Map<string, string>(), costUsd: 0 };
-  await chargeCheck(input, EMBEDDING_MODEL, drafts.costUsd);
-  const draftProblemsById = new Map<string, string>();
-  if (drafts.problemById) {
-    for (const [id, problem] of drafts.problemById) {
-      if (batchIds.has(id) && !draftProblemsById.has(id)) {
-        draftProblemsById.set(id, problem);
-      }
-    }
-  }
-  for (const problem of drafts.problems) {
-    const id = cmoProblemPiece(problem, batchIds);
-    if (id && !draftProblemsById.has(id)) draftProblemsById.set(id, problem);
-  }
-  for (const [id, problem] of draftProblemsById) {
-    if (refused.has(id)) continue;
-    const draft =
-      month.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null;
-    refused.set(id, {
-      draft,
-      reason: problem,
-      needsEntry: false,
-      needsDraft: true,
-      mustChangeDraft: true,
-    });
-  }
-
-  // One repair round: the refused pieces again, each with its reason,
-  // preserving original chunk proof lead and written openings while enough
-  // deadline remains.
-  if (refused.size > 0 && deadline - Date.now() > REPAIR_START_MS) {
-    const again = batch
-      .filter((piece) => refused.has(piece.id))
-      .map(hydrateVideoChild);
-    const repairSaid = cmoSaidLines(
-      month.strategy?.calendar ?? strategy.calendar,
-    );
-    const repairGroups = new Map<number, CmoPiece[]>();
-    const ungrouped: CmoPiece[] = [];
-    for (const piece of again) {
-      const key = pieceChunkKey.get(piece.id);
-      if (key === undefined) {
-        ungrouped.push(piece);
-      } else {
-        repairGroups.set(key, [...(repairGroups.get(key) ?? []), piece]);
-      }
-    }
-    const repairSpecs: { chunk: CmoPiece[]; lead: string[] }[] = [
-      ...[...repairGroups.entries()]
-        .sort(([a], [b]) => a - b)
-        .map(([key, chunk]) => ({
-          chunk,
-          lead: chunkProofByKey.get(key) ?? [],
-        })),
-      ...cmoWriterChunks(ungrouped).map((chunk, index, list) => ({
-        chunk,
-        lead: cmoChunkProof(proof, index, list.length),
-      })),
-    ];
-    const repaired = await Promise.all(
-      repairSpecs.map(({ chunk, lead }) =>
-        writeChunk(
-          input,
-          request,
-          modelId,
-          system,
-          cmoChunkPrompt(chunk, failedMedia, refused, lead, repairSaid, {
-            skill: skillOf(chunk[0]!.channel),
-            gtmGuidance: gtmGuidanceOf(chunk[0]!.channel),
-            offers,
-          }),
-          deadline,
-          { reasoningEffort, chunkTimeoutMs },
-        )
-          .catch(chunkFailed(input.turnId))
-          .then((results) => ({
-            chunkIds: new Set(chunk.map((piece) => piece.id)),
-            results,
-          })),
-      ),
-    );
-    const repairedDraftIds = new Set<string>();
-    for (const { chunkIds, results } of repaired) {
-      const still = await save(results, chunkIds, refused);
-      for (const id of chunkIds) {
-        const failed = still.refused.get(id);
-        if (failed) {
-          refused.set(id, failed);
-          continue;
-        }
-        const prior = refused.get(id);
-        if (!prior) continue;
-        const entryOk = !prior.needsEntry || still.savedEntries.has(id);
-        const draftOk = !prior.needsDraft || still.savedDrafts.has(id);
-        if (entryOk && draftOk) {
-          if (prior.mustChangeDraft) {
-            repairedDraftIds.add(id);
-          } else {
-            refused.delete(id);
-          }
-        }
-      }
-    }
-    if (repairedDraftIds.size > 0) {
-      if (deadline - Date.now() > CHECKS_RESERVE_MS) {
-        const afterRepair = await read();
-        const recheck = await cmoDraftProblems(
-          afterRepair.strategy?.calendar ?? [],
-          undefined,
-          { only: repairedDraftIds },
-        );
-        await chargeCheck(input, EMBEDDING_MODEL, recheck.costUsd);
-        const stillBroken = new Map<string, string>();
-        if (recheck.problemById) {
-          for (const [id, problem] of recheck.problemById) {
-            if (repairedDraftIds.has(id) && !stillBroken.has(id)) {
-              stillBroken.set(id, problem);
-            }
-          }
-        }
-        for (const problem of recheck.problems) {
-          const id = cmoProblemPiece(problem, repairedDraftIds);
-          if (id && !stillBroken.has(id)) stillBroken.set(id, problem);
-        }
-        for (const id of repairedDraftIds) {
-          const problem = stillBroken.get(id);
-          if (problem) {
-            const draft =
-              afterRepair.strategy?.calendar.find((entry) => entry.id === id)
-                ?.draft ?? null;
-            refused.set(id, {
-              draft,
-              reason: problem,
-              needsEntry: false,
-              needsDraft: true,
-              mustChangeDraft: true,
-            });
-          } else {
-            refused.delete(id);
-          }
-        }
-      } else {
-        for (const id of repairedDraftIds) {
-          const prior = refused.get(id);
-          const draft = savedDraftById.get(id) ?? prior?.draft ?? null;
-          refused.set(id, {
-            draft,
-            reason: prior?.reason
-              ? `${prior.reason} (repaired draft could not be rechecked before the call deadline; verify or rewrite it)`
-              : "Repaired draft could not be rechecked before the call deadline; verify or rewrite it.",
-            needsEntry: false,
-            needsDraft: true,
-            mustChangeDraft: true,
-          });
-        }
-      }
-    }
-  }
-
-  // Core schedules what was saved and starts the pictures now, not at the
-  // next sync.
-  if (turnSnapshot?.entryIds) {
-    await startCmoProduction(cuso.sokoBotId, {
-      onlyForEntryIds: turnSnapshot.entryIds,
-    });
-  } else {
-    await startCmoProduction(cuso.sokoBotId);
-  }
-  const after = cmoWriterPieces(scopePending(await read()));
-  const written = batch.filter(
-    (piece) => !after.some((left) => left.id === piece.id),
-  ).length;
-  const blockedByParent = (piece: CmoPiece) =>
-    Boolean(
-      piece.videoOf &&
-        (refused.has(piece.videoOf) ||
-          (handedBack.has(piece.videoOf) && !parentVideos.has(piece.videoOf)) ||
-          (failedVisualParents.has(piece.videoOf) &&
-            !parentVideos.has(piece.videoOf))),
-    );
-  const blocked = after.filter(
-    (piece) =>
-      !refused.has(piece.id) &&
-      !handedBack.has(piece.id) &&
-      blockedByParent(piece),
-  );
-  const left = after.filter(
-    (piece) =>
-      !refused.has(piece.id) &&
-      !handedBack.has(piece.id) &&
-      !blockedByParent(piece),
-  ).length;
-  // Nothing written and nothing refused: every chunk failed, which is ours.
-  if (written === 0 && refused.size === 0 && left > 0) {
-    emitCoreError(
-      {
-        operation: "cmo_month_writer",
-        turn: { id: input.turnId },
-        project: { id: cuso.projectId },
-      },
-      {
-        message: "Core's month writer wrote nothing",
-        why: "Every chunk of a write_month_pieces call failed; no piece was refused",
-        fix: "Look up the chunk warnings of this turn (failure) and fix the writer; the month waits until then.",
-      },
-      { alert: "cmo_month_writer_failed", left },
-    );
-    return {
-      written,
-      refused: [],
       left,
-      next: "Core's writer failed on our side and wrote nothing; we are alerted. Do not call write_month_pieces again in this run. End the run with one sentence: the month is paused by a fault on our side.",
+      next:
+        left > 0
+          ? "Call write_month_pieces again for the rest; it skips the pieces it handed back."
+          : refused.size > 0 || after.some((piece) => handedBack.has(piece.id))
+            ? buildRefusedNextHint(
+                blocked.length > 0,
+                scopeIds === null || hasCusoPiecesAfterWrite,
+              )
+            : blocked.length > 0
+              ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
+              : scopeIds !== null && !hasCusoPiecesAfterWrite
+                ? "All scoped pieces are written. Report with report_update kind production and end with DONE:. Leave all other calendar entries untouched."
+                : "Write the pieces your brief lists as yours, then report.",
     };
+  } catch (error) {
+    if (!summaryEmitted) {
+      emitWriterSummary(
+        {
+          batch: summaryBatch,
+          written: summaryWritten,
+          refused: getRefusedCount(),
+          left: summaryLeft,
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+    }
+    throw error;
   }
-  return {
-    written,
-    // Ids first: a stored receipt over 16 KB keeps only this list whole.
-    handedBack: [...refused.keys()],
-    refused: [...refused].map(([id, why]) => ({
-      id,
-      title: byId.get(id)?.title ?? id,
-      reason: why.reason,
-    })),
-    ...(blocked.length > 0
-      ? {
-          blocked: blocked.map((piece) => ({
-            id: piece.id,
-            title: piece.title,
-            waitingOn: piece.videoOf!,
-          })),
-        }
-      : {}),
-    left,
-    next:
-      left > 0
-        ? "Call write_month_pieces again for the rest; it skips the pieces it handed back."
-        : refused.size > 0 || after.some((piece) => handedBack.has(piece.id))
-          ? blocked.length > 0
-            ? `${FIX_REFUSED} Then call write_month_pieces again for the dependent video copies waiting on them, write the pieces your brief lists as yours and report.`
-            : `${FIX_REFUSED} Then write the pieces your brief lists as yours and report.`
-          : blocked.length > 0
-            ? "Write the replacement visual for the parent video pieces listed in your brief (save_strategy part pieces), then call write_month_pieces again for the dependent video copies waiting on them, then report."
-            : "Write the pieces your brief lists as yours, then report.",
-  };
 }
 
 const FIX_REFUSED = `Fix each refused piece yourself: the refused Social posts' words with update_social_posts, at most ${SOCIAL_POSTS_PER_BATCH} a call (revisions from get_social_post), and save_strategy part pieces for a visual or script.`;

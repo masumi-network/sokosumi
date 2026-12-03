@@ -9,18 +9,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/server", () => ({
-  connection: vi.fn().mockResolvedValue(undefined),
+  connection: connectionMock,
 }));
 
 vi.mock("@/lib/auth/auth.server", () => ({
-  getSession: vi.fn().mockResolvedValue(null),
+  getSession: getSessionMock,
 }));
 
 vi.mock("@/app/components/private-sidebar-cache", () => ({
-  loadSidebarChatList: vi.fn().mockResolvedValue({
-    rooms: [],
-    deferred: Promise.resolve({ archivedRooms: [], isOrgOwnerOrAdmin: false }),
-  }),
+  loadSidebarChatList: loadSidebarChatListMock,
 }));
 
 vi.mock(
@@ -47,6 +44,23 @@ vi.mock("@/app/chat/catch-up/components/catch-up-view", () => ({
 }));
 
 import ChatPage from "@/app/chat/rooms/page";
+
+const { connectionMock, getSessionMock, loadSidebarChatListMock } = vi.hoisted(
+  () => ({
+    connectionMock: vi.fn(),
+    getSessionMock: vi.fn(),
+    loadSidebarChatListMock: vi.fn(),
+  }),
+);
+
+beforeEach(() => {
+  connectionMock.mockResolvedValue(undefined);
+  getSessionMock.mockResolvedValue(null);
+  loadSidebarChatListMock.mockResolvedValue({
+    rooms: [],
+    deferred: Promise.resolve({ archivedRooms: [], isOrgOwnerOrAdmin: false }),
+  });
+});
 
 describe("SOK-795 chat redirect matrix", () => {
   beforeEach(() => {

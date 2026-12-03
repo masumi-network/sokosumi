@@ -90,15 +90,17 @@ vi.mock("@/lib/auth/auth.client", () => ({
 vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/lib/clients/core.browser.client")>();
+  const coreClient = {
+    ...actual.coreClient,
+    getTasks: (...args: unknown[]) => getTasksMock(...args),
+    getTasksSummary: (...args: unknown[]) => getTasksSummaryMock(...args),
+    getWorkspaceOrganizationId: (...args: unknown[]) =>
+      getWorkspaceOrganizationIdMock(...args),
+  };
   return {
     ...actual,
-    coreClient: {
-      ...actual.coreClient,
-      getTasks: (...args: unknown[]) => getTasksMock(...args),
-      getTasksSummary: (...args: unknown[]) => getTasksSummaryMock(...args),
-      getWorkspaceOrganizationId: (...args: unknown[]) =>
-        getWorkspaceOrganizationIdMock(...args),
-    },
+    coreClient,
+    getNetworkCoreClient: () => coreClient,
   };
 });
 vi.mock("@/lib/utils/data-room.client", () => ({

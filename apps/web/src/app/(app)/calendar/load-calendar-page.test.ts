@@ -1,9 +1,9 @@
-import { err, ok, type Result } from "neverthrow";
-import { redirect } from "next/navigation";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ok, type Result } from "neverthrow";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getWorkspaceCalendarMock = vi.fn();
 const getWorkspaceCalendarSourcesMock = vi.fn();
+const getWorkspaceCalendarConnectionsMock = vi.fn();
 const listTaskAssigneeOptionsMock = vi.fn();
 const getProjectByIdMock = vi.fn();
 const getProjectCalendarMock = vi.fn();
@@ -20,33 +20,22 @@ const getTimeZoneMock = vi.fn();
 vi.mock("server-only", () => ({}));
 // Node 26's native Temporal ignores faked Date; the pure polyfill reads Date.now().
 vi.mock("temporal-polyfill", () => import("temporal-polyfill/implementation"));
-
 vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: () => isNewsletterEnabledMock(),
 }));
-
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
-
-vi.mock("next/server", () => ({
-  connection: () => connectionMock(),
-}));
-
+vi.mock("next/server", () => ({ connection: () => connectionMock() }));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
-
-vi.mock("next-intl/server", () => ({
-  getTimeZone: () => getTimeZoneMock(),
-}));
-
+vi.mock("next-intl/server", () => ({ getTimeZone: () => getTimeZoneMock() }));
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSessionMock(),
   getSessionResult: () => getSessionResultMock(),
 }));
-
 vi.mock("@/lib/services/task.service", () => ({
   taskService: {
     getWorkspaceCalendar: (query: unknown) => getWorkspaceCalendarMock(query),
@@ -54,12 +43,16 @@ vi.mock("@/lib/services/task.service", () => ({
       getWorkspaceCalendarSourcesMock(query),
   },
 }));
-
+vi.mock("@/lib/clients/core.client", () => ({
+  coreClient: {
+    getWorkspaceCalendarConnections: () =>
+      getWorkspaceCalendarConnectionsMock(),
+  },
+}));
 vi.mock("@/app/tasks/utils/task-assignee-options", () => ({
   listTaskAssigneeOptions: (organizationId: string | null) =>
     listTaskAssigneeOptionsMock(organizationId),
 }));
-
 vi.mock("@/lib/services/project.service", () => ({
   projectService: {
     getProjectById: (projectId: string) => getProjectByIdMock(projectId),
@@ -67,114 +60,65 @@ vi.mock("@/lib/services/project.service", () => ({
       getProjectCalendarMock(projectId, query),
   },
 }));
-
 vi.mock("@/lib/helpers/project-filter-options", () => ({
   getProjectFilterOptions: (projectId?: string) =>
     getProjectFilterOptionsMock(projectId),
 }));
 
 import {
-  loadCalendarPageContext,
+  calendarRangeDays,
   loadWorkspaceCalendarPage,
-  resolveCalendarPageQuery,
 } from "./load-calendar-page";
 
-const PROJECT = {
-  id: "project-1",
-  name: "Launch plan",
-  logo: null,
-  designMd: null,
-  briefingUrl: null,
-  contextMd: null,
-};
+const PEOPLE = [
+  { id: "user-1", name: "Patrick", image: null, email: "p@example.com" },
+];
 
-describe("resolveCalendarPageQuery", () => {
-  it("parses a known Task status and a calendar date", () => {
-    const result = resolveCalendarPageQuery("2026-06-18", "READY");
+function run(id: string, at: string, scheduleId = "s1", count?: number) {
+  return {
+    id,
+    kind: "RUN",
+    scheduleId,
+    scheduledAt: new Date(at),
+    ...(count === undefined ? {} : { count }),
+  };
+}
 
-    expect(result.calendarStatus).toBe("READY");
-    expect(result.initialDate).toBe("2026-06-18");
-    expect(result.range.from).toBeInstanceOf(Date);
-    expect(result.range.to).toBeInstanceOf(Date);
-  });
-
-  it("starts Agenda at today in the selected timezone and spans the supported horizon", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-09-23T01:00:00Z"));
-    try {
-      const result = resolveCalendarPageQuery(
-        "2025-01-01",
-        undefined,
-        "agenda",
-        "America/Los_Angeles",
-      );
-      expect(result.initialDate).toBe("2026-09-22");
-      expect(result.range.from.toISOString()).toBe("2026-09-22T07:00:00.000Z");
-      expect(result.range.to.getTime() - result.range.from.getTime()).toBe(
-        90 * 24 * 60 * 60 * 1000,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("opens the week on today in the selected timezone, not in UTC", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    // Saturday 11 PM in Los Angeles is already Sunday in UTC.
-    vi.setSystemTime(new Date("2026-11-29T07:00:00Z"));
-    try {
-      const result = resolveCalendarPageQuery(
-        undefined,
-        undefined,
-        "week",
-        "America/Los_Angeles",
-      );
-      expect(result.initialDate).toBe("2026-11-28");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("drops an unknown status filter", () => {
-    const result = resolveCalendarPageQuery(undefined, "not-a-status");
-
-    expect(result.calendarStatus).toBeUndefined();
-  });
-});
-
-describe("loadCalendarPageContext", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getWorkspaceCalendarSourcesMock.mockResolvedValue([
-      { sourceId: "project:1" },
-    ]);
-    listTaskAssigneeOptionsMock.mockResolvedValue([
-      { id: "user-1", kind: "user" },
-      { id: "coworker-1", kind: "coworker" },
-    ]);
-  });
-
-  it("loads Core-backed task assignee options with sources", async () => {
-    const result = await loadCalendarPageContext("org-1");
-
-    expect(listTaskAssigneeOptionsMock).toHaveBeenCalledWith("org-1");
-    expect(result.sources).toEqual([{ sourceId: "project:1" }]);
-    expect(result.coworkerOptions).toEqual([
-      { id: "user-1", kind: "user" },
-      { id: "coworker-1", kind: "coworker" },
-    ]);
-  });
-
-  it("propagates failures to load authoritative calendar sources", async () => {
-    getWorkspaceCalendarSourcesMock.mockRejectedValue(new Error("offline"));
-
-    await expect(loadCalendarPageContext(null)).rejects.toThrow("offline");
+describe("calendarRangeDays", () => {
+  // 2026-12-02 is a Wednesday.
+  it("gives each view its own days", () => {
+    expect(calendarRangeDays("week", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-07",
+    });
+    expect(calendarRangeDays(null, "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-07",
+    });
+    expect(calendarRangeDays("month", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2027-01-11",
+    });
+    expect(calendarRangeDays("team", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-14",
+    });
+    expect(calendarRangeDays("day", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-12-02",
+      toDay: "2026-12-03",
+    });
+    expect(calendarRangeDays("agenda", "2026-12-02", "2026-11-30")).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-14",
+    });
   });
 });
 
 describe("loadWorkspaceCalendarPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
     isNewsletterEnabledMock.mockResolvedValue(true);
     getTimeZoneMock.mockResolvedValue("UTC");
     getSessionMock.mockResolvedValue({
@@ -182,544 +126,236 @@ describe("loadWorkspaceCalendarPage", () => {
       user: { id: "user-1" },
     });
     getWorkspaceCalendarMock.mockResolvedValue({
-      items: [{ id: "occurrence-1" }],
+      items: [run("r1", "2026-12-01T09:00:00Z")],
       pagination: null,
     });
-    getWorkspaceCalendarSourcesMock.mockResolvedValue([
-      {
-        sourceId: "workspace:workspace-1",
-        sourceType: "WORKSPACE",
-        isSchedulable: true,
-      },
-      {
-        sourceId: "project:project-1",
-        sourceType: "PROJECT",
-        isSchedulable: true,
-      },
-      {
-        sourceId: "project:project-2",
-        sourceType: "PROJECT",
-        isSchedulable: false,
-      },
-    ]);
+    getWorkspaceCalendarSourcesMock.mockResolvedValue({
+      sources: [
+        {
+          sourceId: "workspace:workspace-1",
+          sourceType: "WORKSPACE",
+          isSchedulable: true,
+        },
+        {
+          sourceId: "project:project-1",
+          sourceType: "PROJECT",
+          isSchedulable: true,
+        },
+        {
+          sourceId: "project:project-2",
+          sourceType: "PROJECT",
+          isSchedulable: false,
+        },
+      ],
+      features: [],
+      people: PEOPLE,
+      canViewAs: true,
+    });
+    getWorkspaceCalendarConnectionsMock.mockResolvedValue({
+      data: [
+        {
+          id: "c1",
+          provider: "googlecalendar",
+          name: "Google Calendar",
+          calendarVisibility: "BUSY",
+          hiddenEventCount: 0,
+        },
+      ],
+    });
     listTaskAssigneeOptionsMock.mockResolvedValue([]);
     getProjectFilterOptionsMock.mockResolvedValue([
       { id: "project-1", name: "Open" },
       { id: "project-2", name: "Closed" },
     ]);
-    getProjectByIdMock.mockResolvedValue(PROJECT);
-    getProjectCalendarMock.mockResolvedValue({
-      items: [{ id: "project-occurrence-1" }],
-      pagination: null,
-    });
+    getProjectByIdMock.mockResolvedValue(null);
+    getProjectCalendarMock.mockResolvedValue({ items: [], pagination: null });
   });
 
-  it("loads every page of the selected calendar range for search with the original filters", async () => {
-    getWorkspaceCalendarMock
-      .mockResolvedValueOnce({
-        items: [{ id: "unrelated" }],
-        pagination: { nextCursor: "second" },
-      })
-      .mockResolvedValueOnce({ items: [{ id: "matching" }], pagination: null });
-    const result = await loadWorkspaceCalendarPage({
-      complete: true,
+  it("reads the week raw, with every layer, and hands over the team and connections", async () => {
+    const page = await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({
-        projectId: "project-1",
-        scope: "owned",
-        types: "tasks",
-        view: "agenda",
+        view: "week",
+        date: "2026-12-02",
+        types: "social",
       }),
     });
-    expect(result.items.map((item) => item.id)).toEqual([
-      "unrelated",
-      "matching",
-    ]);
-    expect(result.pagination).toBeNull();
-    expect(getWorkspaceCalendarMock.mock.calls[1]?.[0]).toEqual({
-      ...getWorkspaceCalendarMock.mock.calls[0]?.[0],
-      cursor: "second",
+    const query = getWorkspaceCalendarMock.mock.calls[0]?.[0];
+    expect(query).toMatchObject({
+      types:
+        "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
+      from: new Date("2026-11-30T00:00:00Z"),
+      to: new Date("2026-12-07T00:00:00Z"),
       limit: 100,
     });
+    expect(query.collapse).toBeUndefined();
+    expect(page.view).toBe("week");
+    expect(page.todayKey).toBe("2026-11-30");
+    expect(page.people).toEqual(PEOPLE);
+    expect(page.canViewAs).toBe(true);
+    expect(page.connections).toHaveLength(1);
+    expect(page.projectOptions.map((option) => option.id)).toEqual([
+      "project-1",
+    ]);
   });
 
-  it("asks Core for every feature, never the deprecated Social flag", async () => {
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ timezone: "Europe/Berlin" }),
+  it("folds runs per day for the Month and stitches a day Core split across pages", async () => {
+    getWorkspaceCalendarMock
+      .mockResolvedValueOnce({
+        items: [run("a", "2026-12-01T01:00:00Z", "s1", 3)],
+        pagination: { nextCursor: "c2" },
+      })
+      .mockResolvedValueOnce({
+        items: [
+          run("b", "2026-12-01T22:00:00Z", "s1", 1),
+          run("c", "2026-12-02T01:00:00Z", "s1", 2),
+        ],
+        pagination: { nextCursor: null },
+      });
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "month", date: "2026-12-15" }),
     });
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        types: "tasks,social,newsletter,contacts,marketing,sokoBot,leave",
-        timeZone: "Europe/Berlin",
-      }),
-    );
-    const [[calendarQuery]] = getWorkspaceCalendarMock.mock.calls;
-    expect(calendarQuery).not.toHaveProperty("includeSocialPosts");
-    // The sources endpoint is unchanged.
-    expect(getWorkspaceCalendarSourcesMock).toHaveBeenCalledWith({
-      includeSocialPosts: "true",
-      scope: "workspace",
+    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
+      collapse: "day",
     });
-    expect(result).not.toHaveProperty("includeSocialPosts");
+    expect(getWorkspaceCalendarMock.mock.calls[1]?.[0]).toMatchObject({
+      cursor: "c2",
+    });
+    expect(
+      page.items.map((item) => [item.id, "count" in item ? item.count : null]),
+    ).toEqual([
+      ["a", 4],
+      ["c", 2],
+    ]);
   });
 
-  it("drops Follow-ups from the Core query under a Project, as Core does", async () => {
+  it("cuts a month grid at Core's 90-day horizon", async () => {
     await loadWorkspaceCalendarPage({
-      projectId: PROJECT.id,
-      searchParams: Promise.resolve({ timezone: "Europe/Berlin" }),
+      searchParams: Promise.resolve({ view: "month", date: "2027-02-15" }),
     });
-    expect(getProjectCalendarMock).toHaveBeenCalledWith(
-      PROJECT.id,
-      expect.objectContaining({
-        types: "tasks,social,newsletter,marketing,sokoBot",
-        timeZone: "Europe/Berlin",
-      }),
-    );
+    const query = getWorkspaceCalendarMock.mock.calls[0]?.[0];
+    expect(query.to.toISOString()).toBe("2027-02-28T10:00:00.000Z");
   });
 
-  it("drops Marketing from the Core query under scope=owned, as Core does", async () => {
-    await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({
-        scope: "owned",
-        timezone: "Europe/Berlin",
-      }),
+  it("lets Find a time read the week it loaded, meetings and leave included", async () => {
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
     });
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        types: "tasks,social,newsletter,contacts,sokoBot,leave",
-        scope: "owned",
-      }),
-    );
+    expect(page.freeTimeRange).toEqual({
+      fromDay: "2026-11-30",
+      toDay: "2026-12-07",
+    });
   });
 
-  it("places all-day items in UTC until the browser reports its zone", async () => {
-    await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ timezone: "Not/AZone" }),
+  it("stops Find a time before the day Core's horizon cuts", async () => {
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "month", date: "2027-02-15" }),
     });
+    expect(page.freeTimeRange).toEqual({
+      fromDay: "2027-02-01",
+      toDay: "2027-02-28",
+    });
+  });
 
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ timeZone: "UTC" }),
-    );
+  it("gives Find a time nothing when the read leaves out meetings or leave, or is someone else's", async () => {
+    for (const searchParams of [
+      { projectId: "project-1" },
+      { viewAs: "user-2" },
+    ]) {
+      const page = await loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve(searchParams),
+      });
+      expect(page.freeTimeRange).toBeNull();
+    }
+    const embed = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({}),
+      types: ["leave"],
+    });
+    expect(embed.freeTimeRange).toBeNull();
+  });
+
+  it("lets an embed's layers and default view win, and skips the connections read", async () => {
+    await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ types: "tasks" }),
+      types: ["leave"],
+      defaultView: "team",
+    });
+    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
+      types: "leave",
+      collapse: "day",
+      to: new Date("2026-12-14T00:00:00Z"),
+    });
+    expect(getWorkspaceCalendarConnectionsMock).not.toHaveBeenCalled();
+  });
+
+  it("passes viewAs only to someone who may use it", async () => {
+    await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ viewAs: "user-2" }),
+    });
+    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
+      viewAs: "user-2",
+    });
+    getWorkspaceCalendarSourcesMock.mockResolvedValue({
+      sources: [
+        {
+          sourceId: "workspace:workspace-1",
+          sourceType: "WORKSPACE",
+          isSchedulable: true,
+        },
+      ],
+      features: [],
+      people: PEOPLE,
+      canViewAs: false,
+    });
+    await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ viewAs: "user-2" }),
+    });
+    expect(getWorkspaceCalendarMock.mock.calls[1]?.[0].viewAs).toBeUndefined();
   });
 
   it("renders a URL without a zone in the zone the browser reported", async () => {
-    getTimeZoneMock.mockResolvedValue("Europe/Oslo");
-
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({}),
+    getTimeZoneMock.mockResolvedValue("Europe/Berlin");
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
     });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ timeZone: "Europe/Oslo" }),
-    );
-    expect(result.renderedTimezone).toBe("Europe/Oslo");
-  });
-
-  it("keeps the URL's zone over the reported one", async () => {
-    getTimeZoneMock.mockResolvedValue("Europe/Oslo");
-
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ timezone: "Asia/Tokyo" }),
+    expect(page.renderedTimezone).toBe("Europe/Berlin");
+    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
+      timeZone: "Europe/Berlin",
+      from: new Date("2026-11-29T23:00:00Z"),
     });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ timeZone: "Asia/Tokyo" }),
-    );
-    expect(result.renderedTimezone).toBe("Asia/Tokyo");
   });
 
-  it("renders a URL with an unknown zone in the reported one", async () => {
-    getTimeZoneMock.mockResolvedValue("Europe/Oslo");
-
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ timezone: "garbage" }),
-    });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ timeZone: "Europe/Oslo" }),
-    );
-    expect(result.renderedTimezone).toBe("Europe/Oslo");
-  });
-
-  it("reports whether the workspace has Newsletter, for the Show filter", async () => {
-    isNewsletterEnabledMock.mockResolvedValue(false);
-
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({}),
-    });
-
-    expect(result.newsletterEnabled).toBe(false);
-  });
-
-  it("reads the Project from the header scope", async () => {
-    await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ projectId: "project-1" }),
-    });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "project-1" }),
-    );
-  });
-
-  it("loads a month, not the agenda, when Social posts are the only feature", async () => {
-    await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({
-        types: "social",
-        view: "agenda",
-        timezone: "UTC",
-      }),
-    });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ agendaOnly: undefined, limit: 100 }),
-    );
-  });
-
-  it.each([
-    ["newsletter,contacts", "newsletter,contacts"],
-    [undefined, "tasks,social,newsletter,contacts,marketing,sokoBot,leave"],
-    ["bogus", "tasks,social,newsletter,contacts,marketing,sokoBot,leave"],
-  ])(
-    "asks Core only for the selected features (types=%s)",
-    async (types, query) => {
-      await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({ types }),
-      });
-
-      expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-        expect.objectContaining({ types: query }),
-      );
-    },
-  );
-
-  it("leaves Newsletter out when the workspace has none", async () => {
-    isNewsletterEnabledMock.mockResolvedValue(false);
-
-    await loadWorkspaceCalendarPage({ searchParams: Promise.resolve({}) });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        types: "tasks,social,contacts,marketing,sokoBot,leave",
-      }),
-    );
-  });
-
-  it("lets an embed's fixed features win over the URL, and keeps Social's month", async () => {
-    await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({
-        types: "tasks,contacts",
-        view: "agenda",
-        timezone: "UTC",
-      }),
-      types: ["social"],
-    });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        types: "social",
-        agendaOnly: undefined,
-        limit: 100,
-      }),
-    );
-  });
-
-  it("keys the page on the selected features so a change remounts it", async () => {
-    const key = async (types: string | undefined) =>
-      (
-        await loadWorkspaceCalendarPage({
-          searchParams: Promise.resolve({ types }),
-        })
-      ).calendarKey;
-
-    expect(await key("contacts")).not.toBe(await key(undefined));
-  });
-
-  it.each([undefined, PROJECT.id])(
-    "loads the first ten Agenda occurrences for project %s",
-    async (projectId) => {
-      await loadWorkspaceCalendarPage({
-        projectId,
-        searchParams: Promise.resolve({ view: "agenda", timezone: "UTC" }),
-      });
-      if (projectId) {
-        expect(getProjectCalendarMock).toHaveBeenCalledWith(
-          projectId,
-          expect.objectContaining({ limit: 10 }),
-        );
-      } else {
-        expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-          expect.objectContaining({ limit: 10 }),
-        );
-      }
-    },
-  );
-
-  it("loads the workspace Calendar and keeps only schedulable Projects", async () => {
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({
-        assigneeId: "coworker-1",
-        date: "2026-06-18",
-        projectId: "project-1",
-        scope: "owned",
-        status: "READY",
-      }),
-    });
-
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        assigneeId: "coworker-1",
-        projectId: "project-1",
-        scope: "owned",
-        status: "READY",
-      }),
-    );
-    expect(getProjectCalendarMock).not.toHaveBeenCalled();
-    expect(result.project).toBeNull();
-    expect(result.items).toEqual([{ id: "occurrence-1" }]);
-    expect(result.projectOptions).toEqual([{ id: "project-1", name: "Open" }]);
-    expect(result.activeOrganizationId).toBe("org-1");
-    expect(result.workspaceId).toBe("workspace-1");
-    expect(result.currentUserId).toBe("user-1");
-  });
-
-  it("loads the route Project Calendar and ignores query project/source filters", async () => {
-    const result = await loadWorkspaceCalendarPage({
-      projectId: PROJECT.id,
-      searchParams: Promise.resolve({
-        assigneeId: "coworker-1",
-        date: "2026-06-18",
-        projectId: "project-2",
-        scope: "owned",
-        status: "READY",
-      }),
-    });
-
-    expect(getProjectByIdMock).toHaveBeenCalledWith(PROJECT.id);
-    expect(getProjectCalendarMock).toHaveBeenCalledWith(
-      PROJECT.id,
-      expect.objectContaining({
-        assigneeId: "coworker-1",
-        scope: "owned",
-        status: "READY",
-      }),
-    );
-    expect(getProjectCalendarMock).toHaveBeenCalledWith(
-      PROJECT.id,
-      expect.not.objectContaining({
-        projectId: expect.anything(),
-      }),
-    );
-    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
-    expect(getProjectFilterOptionsMock).not.toHaveBeenCalled();
-    expect(result.project).toEqual(PROJECT);
-    expect(result.sources).toEqual([
-      expect.objectContaining({ sourceId: "project:project-1" }),
-    ]);
-    expect(result.projectOptions).toEqual([
-      expect.objectContaining({ id: PROJECT.id }),
-    ]);
-  });
-
-  it("does not load Project Calendar data when the route Project is missing", async () => {
-    getProjectByIdMock.mockResolvedValue(null);
-
+  it("answers 404 for a route Project that is not there", async () => {
     await expect(
       loadWorkspaceCalendarPage({
-        projectId: PROJECT.id,
+        projectId: "missing",
         searchParams: Promise.resolve({}),
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
-
     expect(getProjectCalendarMock).not.toHaveBeenCalled();
   });
 
-  // connection() would drop the page from every link prefetch.
-  it("reads the page without deferring to the request", async () => {
-    const result = await loadWorkspaceCalendarPage({
+  it("reads the route Project's Calendar and keeps only its source", async () => {
+    getProjectByIdMock.mockResolvedValue({
+      id: "project-1",
+      name: "Launch plan",
+      workspaceId: "workspace-1",
+      logo: null,
+      designMd: null,
+      briefingUrl: null,
+      contextMd: null,
+    });
+    const page = await loadWorkspaceCalendarPage({
+      projectId: "project-1",
       searchParams: Promise.resolve({}),
     });
-
-    expect(result.activeOrganizationId).toBe("org-1");
-    expect(connectionMock).not.toHaveBeenCalled();
-  });
-
-  // The cached read must not keep an outage as "signed out", so the click
-  // renders fresh and the page degrades as before.
-  it("renders a session outage fresh on the click", async () => {
-    getSessionResultMock.mockResolvedValueOnce(err({ reason: "timeout" }));
-    getSessionMock.mockResolvedValue(null);
-
-    const result = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({}),
-    });
-
-    expect(connectionMock).toHaveBeenCalledOnce();
-    expect(result.activeOrganizationId).toBeNull();
-  });
-
-  // Any redirect thrown inside the cached read, such as a Core 401 from a
-  // service, must reach the prefetch instead of the fresh fallback.
-  it("keeps a sign-in redirect from the cached read", async () => {
-    getSessionResultMock.mockImplementationOnce(async () =>
-      redirect("/signin"),
+    expect(getProjectCalendarMock).toHaveBeenCalledWith(
+      "project-1",
+      expect.objectContaining({
+        types: "tasks,sokoBot,social,newsletter,marketing",
+      }),
     );
-
-    await expect(
-      loadWorkspaceCalendarPage({ searchParams: Promise.resolve({}) }),
-    ).rejects.toThrow("NEXT_REDIRECT");
-
-    expect(connectionMock).not.toHaveBeenCalled();
-  });
-
-  describe("scheduled Social post horizon", () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2026-01-10T12:00:00Z"));
-      getWorkspaceCalendarSourcesMock.mockResolvedValue([
-        { sourceId: "workspace:workspace-1", sourceType: "WORKSPACE" },
-        {
-          sourceId: "project:project-1",
-          sourceType: "PROJECT",
-          latestScheduledSocialPostAt: new Date("2026-12-31T12:00:00Z"),
-        },
-        {
-          sourceId: "project:project-2",
-          sourceType: "PROJECT",
-          latestScheduledSocialPostAt: new Date("2027-02-15T12:00:00Z"),
-        },
-      ]);
-    });
-
-    afterEach(() => vi.useRealTimers());
-
-    it("extends the workspace limit to the latest post across projects and clamps later URLs", async () => {
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({ date: "2027-03-15" }),
-      });
-
-      expect(result.latestDate).toBe("2027-02-01");
-      expect(result.initialDate).toBe("2027-02-01");
-      expect(result.range.to.getTime()).toBeGreaterThan(
-        new Date("2027-02-15T12:00:00Z").getTime(),
-      );
-      expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
-        expect.objectContaining(result.range),
-      );
-    });
-
-    it.each([undefined, PROJECT.id])(
-      "uses only the selected project's posts for route project %s",
-      async (routeProjectId) => {
-        const result = await loadWorkspaceCalendarPage({
-          projectId: routeProjectId,
-          searchParams: Promise.resolve({
-            date: "2026-12-31",
-            projectId: routeProjectId ? "project-2" : PROJECT.id,
-          }),
-        });
-
-        expect(result.latestDate).toBe("2026-12-01");
-        expect(result.initialDate).toBe("2026-12-31");
-        expect(result.range.to.getTime()).toBeGreaterThan(
-          new Date("2026-12-31T12:00:00Z").getTime(),
-        );
-      },
-    );
-
-    it("loads the owned horizon through the existing sources query", async () => {
-      await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({ scope: "owned" }),
-      });
-
-      expect(getWorkspaceCalendarSourcesMock).toHaveBeenCalledWith({
-        includeSocialPosts: "true",
-        scope: "owned",
-      });
-    });
-
-    it("includes the latest post's month in the calendar timezone", async () => {
-      getWorkspaceCalendarSourcesMock.mockResolvedValue([
-        { sourceId: "workspace:workspace-1", sourceType: "WORKSPACE" },
-        {
-          sourceId: "project:project-1",
-          latestScheduledSocialPostAt: new Date("2026-07-31T23:00:00Z"),
-        },
-      ]);
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({
-          date: "2026-08-15",
-          timezone: "Pacific/Kiritimati",
-        }),
-      });
-
-      expect(result.latestDate).toBe("2026-08-01");
-      expect(result.initialDate).toBe("2026-08-15");
-    });
-
-    it.each([
-      { assigneeId: "coworker-1" },
-      { assigneeUserId: "user-1" },
-      { status: "READY" },
-    ])("keeps the default when filters exclude posts: %s", async (filters) => {
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({ ...filters, date: "2027-03-15" }),
-      });
-
-      expect(result.latestDate).toBe("2026-03-01");
-      expect(result.initialDate).toBe("2026-03-01");
-    });
-
-    it("includes the full Social horizon", async () => {
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({ date: "2027-03-15" }),
-      });
-
-      expect(result.latestDate).toBe("2027-02-01");
-      expect(result.initialDate).toBe("2027-02-01");
-    });
-
-    it("ignores Social posts when Social is not selected", async () => {
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({
-          date: "2027-03-15",
-          types: "tasks,newsletter",
-        }),
-      });
-
-      expect(result.latestDate).toBe("2026-03-01");
-      expect(result.initialDate).toBe("2026-03-01");
-    });
-
-    it("extends the limit to the latest Newsletter issue when Newsletter is selected", async () => {
-      getWorkspaceCalendarSourcesMock.mockResolvedValue([
-        { sourceId: "workspace:workspace-1", sourceType: "WORKSPACE" },
-        {
-          sourceId: "project:project-1",
-          sourceType: "PROJECT",
-          latestScheduledSocialPostAt: new Date("2026-12-31T12:00:00Z"),
-          latestScheduledNewsletterIssueAt: new Date("2027-06-15T12:00:00Z"),
-        },
-      ]);
-      const result = await loadWorkspaceCalendarPage({
-        searchParams: Promise.resolve({
-          date: "2027-07-01",
-          types: "newsletter",
-        }),
-      });
-
-      expect(result.latestDate).toBe("2027-06-01");
-      expect(result.initialDate).toBe("2027-06-01");
-    });
-
-    it("propagates a project horizon load failure", async () => {
-      getWorkspaceCalendarSourcesMock.mockRejectedValue(new Error("offline"));
-
-      await expect(
-        loadWorkspaceCalendarPage({
-          projectId: PROJECT.id,
-          searchParams: Promise.resolve({}),
-        }),
-      ).rejects.toThrow("offline");
-      expect(getProjectCalendarMock).not.toHaveBeenCalled();
-    });
+    expect(page.sources.map((source) => source.sourceId)).toEqual([
+      "project:project-1",
+    ]);
   });
 });

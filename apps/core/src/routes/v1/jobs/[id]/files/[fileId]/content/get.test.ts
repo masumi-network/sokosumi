@@ -70,6 +70,19 @@ describe("authorized job output bytes", () => {
     });
     expect(mocks.stream).not.toHaveBeenCalled();
   });
+  it("keeps a missing stored object unavailable after authorizing the selected Job", async () => {
+    mocks.access.mockResolvedValue({ id: "job" });
+    mocks.blob.mockResolvedValue({ id: "file", fileUrl: null });
+    const response = await app().request("/job/files/file/content");
+    expect(response.status).toBe(404);
+    expect(mocks.access).toHaveBeenCalledWith(
+      expect.anything(),
+      "job",
+      expect.objectContaining({ network: "mainnet" }),
+    );
+    expect(mocks.stream).not.toHaveBeenCalled();
+  });
+
   it("streams protected bytes with download and safe response headers", async () => {
     mocks.access.mockResolvedValue({ id: "job" });
     mocks.blob.mockResolvedValue({
@@ -81,6 +94,7 @@ describe("authorized job output bytes", () => {
       updatedAt: new Date(0),
     });
     mocks.stream.mockResolvedValue({
+      kind: "stream",
       stream: new ReadableStream({
         start(c) {
           c.enqueue(new TextEncoder().encode("pdf"));
@@ -92,6 +106,7 @@ describe("authorized job output bytes", () => {
       displayName: "report.pdf",
       entityTag: "file-0",
       inline: false,
+      contentRange: null,
     });
     const response = await app().request(
       "/job/files/file/content?download=true",
@@ -101,6 +116,7 @@ describe("authorized job output bytes", () => {
     expect(mocks.stream).toHaveBeenCalledWith(
       expect.objectContaining({ objectKey: "stored-object", download: true }),
     );
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
     expect(response.headers.get("cache-control")).toBe("private, no-cache");
     expect(response.headers.get("content-disposition")).toContain("attachment");
     expect(response.headers.get("content-security-policy")).toBe(
@@ -109,5 +125,67 @@ describe("authorized job output bytes", () => {
     expect([...response.headers.values()].join(" ")).not.toContain(
       "stored-object",
     );
+  });
+
+  it("redirects large outputs with 302 and private no-store cache control", async () => {
+    mocks.access.mockResolvedValue({ id: "job" });
+    mocks.blob.mockResolvedValue({
+      id: "file",
+      fileUrl: "https://blob.example/jobs/job/output.mp4",
+      name: "output.mp4",
+      mimeType: "video/mp4",
+      size: 74_000_000n,
+      updatedAt: new Date(0),
+    });
+    mocks.stream.mockResolvedValue({
+      kind: "redirect",
+      location: "https://blob.example/jobs/job/output.mp4",
+    });
+
+    const response = await app().request("/job/files/file/content");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://blob.example/jobs/job/output.mp4",
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("forwards byte ranges and answers 206 with content-range and accept-ranges", async () => {
+    mocks.access.mockResolvedValue({ id: "job" });
+    mocks.blob.mockResolvedValue({
+      id: "file",
+      fileUrl: "stored-object",
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      size: 1000n,
+      updatedAt: new Date(0),
+    });
+    mocks.stream.mockResolvedValue({
+      kind: "stream",
+      stream: new ReadableStream({
+        start(c) {
+          c.enqueue(new Uint8Array([1, 2]));
+          c.close();
+        },
+      }),
+      contentType: "video/mp4",
+      size: 2,
+      displayName: "clip.mp4",
+      entityTag: "file-0",
+      inline: false,
+      contentRange: "bytes 0-1/1000",
+    });
+
+    const response = await app().request("/job/files/file/content", {
+      headers: { range: "bytes=0-1" },
+    });
+
+    expect(mocks.stream).toHaveBeenCalledWith(
+      expect.objectContaining({ range: "bytes=0-1" }),
+    );
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-1/1000");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
   });
 });

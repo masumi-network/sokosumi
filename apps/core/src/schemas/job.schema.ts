@@ -5,6 +5,7 @@ import { SokosumiJobStatus } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime.js";
+import { NETWORKS } from "@/lib/network";
 import {
   agentJobStatusSchema,
   jobTypeSchema,
@@ -108,6 +109,7 @@ export const jobSummarySchema = z
       description:
         "True when the job status is settled for UI (FREE: completed; PAID: past external dispute unlock).",
     }),
+    network: z.enum(NETWORKS).optional(),
   })
   .openapi("JobSummary");
 
@@ -256,6 +258,7 @@ export const jobSchema = z
     // named `.openapi(...)` schema leaks `| null` into the generated `JobShare`
     // component itself. Keep the union so the nullability stays on this field.
     share: z.union([jobShareSchema, z.null()]).openapi({ example: null }),
+    network: z.enum(NETWORKS).optional(),
   })
   .openapi("Job");
 

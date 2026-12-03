@@ -148,8 +148,8 @@ Lessons from the Aug 2026 GA4 audit — keep these in mind when adding events.
 
 ### Social sign-ups
 
-A Google or Microsoft sign-up leaves through the provider, so no page that
-started it can count it. Core is the one place that sees every new account:
+A Google, Microsoft or confirmed-email X sign-up leaves through the provider,
+so no page that started it can count it. Core sees the new account:
 
 1. `databaseHooks.user.create.after` records a pending sign-up conversion
    when the account comes from a provider callback (`/callback/:id` or the
@@ -181,16 +181,18 @@ refused consent or a blocked tag still claims it. The hand-back pushes
 This is at-most-once claiming, not exactly-once analytics delivery: a lost
 claim response, a closed page, or a blocked tag can lose the browser event.
 
+When X sign-up needs a Sokosumi email code, Web counts it with `provider: "twitter"` after the code is accepted.
+
 ### Vercel Analytics events
 
 Custom events sent with `track` from `@vercel/analytics`. They record intent
 (the button or form used), not success, and are not consent-gated.
 
-| Event             | Properties                                                                                                                                                 | Fires when…                                                              | Where                                                                                                        |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `Sign In`         | `provider` (`google`, `microsoft`, `passkey`, `credential`, `email-otp`); `direct_signup_link: false` on provider buttons                                  | a sign-in method is chosen on `/signin`                                  | `signin/components/form.tsx`, `components/social-buttons.tsx`                                                |
-| `Sign Up`         | `provider` (`google`, `microsoft`, `credential`, `email-otp`); `direct_signup_link` on provider sign-ups (`true` for `/auth/google` and `/auth/microsoft`) | a sign-up method is chosen on `/signup`, or a direct sign-up link starts | `signup/components/form.tsx`, `components/social-buttons.tsx`, `components/social-signup-auto-initiator.tsx` |
-| `Project created` | `source`, `variant`                                                                                                                                        | a project is created                                                     | `projects/components/create-project-wizard.tsx`, `projects/components/project-form.tsx`                      |
+| Event             | Properties                                                                                                                                                            | Fires when…                                                              | Where                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `Sign In`         | `provider` (`google`, `microsoft`, `twitter`, `passkey`, `credential`, `email-otp`); `direct_signup_link: false` on provider buttons                                  | a sign-in method is chosen on `/signin`                                  | `signin/components/form.tsx`, `components/social-buttons.tsx`                                                |
+| `Sign Up`         | `provider` (`google`, `microsoft`, `twitter`, `credential`, `email-otp`); `direct_signup_link` on provider sign-ups (`true` for `/auth/google` and `/auth/microsoft`) | a sign-up method is chosen on `/signup`, or a direct sign-up link starts | `signup/components/form.tsx`, `components/social-buttons.tsx`, `components/social-signup-auto-initiator.tsx` |
+| `Project created` | `source`, `variant`                                                                                                                                                   | a project is created                                                     | `projects/components/create-project-wizard.tsx`, `projects/components/project-form.tsx`                      |
 
 Before Oct 2026 the provider buttons on `/signup` and the direct sign-up links
 sent `Sign In`, so earlier `Sign Up` counts lack social sign-ups.
@@ -263,14 +265,14 @@ dedupes on `transaction_id`.
 
 ### Event parameters worth registering as GA4 custom dimensions
 
-| Parameter                                      | On event                                                                         | Registered?                                                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
-| `agent_name`, `agent_price`                    | `view_agent`                                                                     | yes                                                                                                         |
-| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                 | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
-| `room_id`                                      | `message_start`                                                                  | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
-| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                       | standard ecommerce — no dimension needed                                                                    |
-| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                 | no GA4 tag; not needed                                                                                      |
+| Parameter                                      | On event                                                                                    | Registered?                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `provider`                                     | `sign_up`, `login` (`google`, `microsoft`, `twitter`, `credential`, `email-otp`, `passkey`) | yes                                                                                                         |
+| `agent_name`, `agent_price`                    | `view_agent`                                                                                | yes                                                                                                         |
+| `plan`, `seats`                                | `begin_checkout` (subscriptions)                                                            | yes — but the GTM `GA4 - begin_checkout` tag must forward them                                              |
+| `room_id`                                      | `message_start`                                                                             | no — high cardinality; only register if you want per-coworker DM reports. GTM tag does not forward it today |
+| `transaction_id`, `value`, `currency`, `items` | `purchase`                                                                                  | standard ecommerce — no dimension needed                                                                    |
+| `consent_analytics`, `consent_marketing`       | `consent_status`                                                                            | no GA4 tag; not needed                                                                                      |
 
 ## Internal traffic
 

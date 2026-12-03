@@ -19,10 +19,15 @@ import {
 import { NAV_DESTINATIONS, NAV_GROUPS } from "./sidebar-sections";
 
 let pathname = "/chat/rooms/test";
+const { pushMock, searchRef } = vi.hoisted(() => ({
+  pushMock: vi.fn(),
+  searchRef: { current: "" },
+}));
 let mobile = false;
 let compact = false;
 
 beforeEach(() => {
+  pushMock.mockClear();
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
@@ -39,7 +44,11 @@ afterEach(() => vi.restoreAllMocks());
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ prefetch: vi.fn() }),
+  useRouter: () => ({ prefetch: vi.fn(), push: pushMock }),
+  useSearchParams: () => new URLSearchParams(searchRef.current),
+}));
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@/hooks/effects/use-mobile", () => ({ useIsMobile: () => mobile }));
@@ -158,7 +167,8 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  expect(within(rail).getAllByRole("button")).toHaveLength(5);
+  // Work, Calendar, Records, Company, Marketing and the close control.
+  expect(within(rail).getAllByRole("button")).toHaveLength(6);
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");
@@ -226,7 +236,7 @@ it("rests Home like the rooms below it when another page is open", () => {
   expect(home).toHaveClass(...SIDEBAR_ROW_LINK_CLASS.split(" "));
 });
 
-it("keeps the approved Work briefcase at 16px and matches the other row glyphs", () => {
+it("gives every group a 16px glyph, Agents the bot", () => {
   render(<Fixture />);
   for (const button of within(screen.getByRole("navigation")).getAllByRole(
     "button",
@@ -234,12 +244,25 @@ it("keeps the approved Work briefcase at 16px and matches the other row glyphs",
     expect(button).toHaveClass("h-12", "w-16");
     const icon = button.querySelector("svg");
     expect(icon).toHaveAttribute("stroke-width", "2");
-    expect(icon).toHaveClass("size-4");
+    expect(icon).toHaveClass("size-4", "md:size-3.5");
     if (button.getAttribute("aria-label") === "groups.work") {
-      expect(icon).toHaveClass("lucide-briefcase");
-      expect(icon).not.toHaveClass("md:size-3.5");
-    } else {
-      expect(icon).toHaveClass("md:size-3.5");
+      expect(icon).toHaveClass("lucide-bot");
     }
   }
+});
+
+it("opens the Calendar at once, on the view last used, when its rail icon is clicked", () => {
+  localStorage.setItem("sokosumi.calendar.view", "month");
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "groups.calendar" }));
+  expect(pushMock).toHaveBeenCalledWith("/calendar?view=month");
+  localStorage.removeItem("sokosumi.calendar.view");
+  fireEvent.click(screen.getByRole("button", { name: "groups.calendar" }));
+  expect(pushMock).toHaveBeenLastCalledWith("/calendar");
+});
+
+it("only opens the list for the other groups", () => {
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "groups.records" }));
+  expect(pushMock).not.toHaveBeenCalled();
 });

@@ -88,7 +88,7 @@ export async function readProjectJobPage(
         ${
           unsettledAt !== undefined
             ? sql`AND (
-          (j."jobType" = 'FREE' AND NOT EXISTS (
+          (j."jobType" IN ('FREE', 'X402') AND NOT EXISTS (
             SELECT 1
             FROM ${scope.networkTable("jobEvent")} e
             WHERE e."jobId" = j.id AND e.status = 'COMPLETED'

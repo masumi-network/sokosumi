@@ -35,6 +35,19 @@ export function isPrismaForeignKeyViolation(error: unknown): boolean {
   );
 }
 
+/** P2028 also covers other failures, including waiting too long to start. */
+export function isPrismaTransactionExpired(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2028" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.includes("cannot be executed on an expired transaction.")
+  );
+}
+
 /**
  * Returns true when Postgres aborted a transaction due to concurrent writes:
  * a serialization failure or a deadlock.
@@ -81,6 +94,25 @@ export function isPrismaTransactionConflict(error: unknown): boolean {
     /could not serialize access/i.test(message) ||
     /\b40P01\b/.test(message) ||
     /deadlock detected/i.test(message)
+  );
+}
+
+/** Returns true when Postgres aborted a statement on `lock_timeout` (SQLSTATE 55P03). */
+export function isPostgresLockTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: {
+      code?: unknown;
+      driverAdapterError?: { cause?: { originalCode?: unknown } };
+    };
+  };
+  return (
+    code === "55P03" ||
+    meta?.code === "55P03" ||
+    meta?.driverAdapterError?.cause?.originalCode === "55P03"
   );
 }
 

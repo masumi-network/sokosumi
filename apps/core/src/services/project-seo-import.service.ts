@@ -35,7 +35,16 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
-import { recheckSeoAuditSafely } from "./project-seo-audit-recheck-run";
+import { SEO_TASK_ENDED_WITHOUT_RESULT } from "./project-seo-analysis-concurrency";
+import { contradicts, readIssues } from "./project-seo-audit-recheck";
+import {
+  newerReadIssues,
+  recheckSeoAuditSafely,
+} from "./project-seo-audit-recheck-run";
+import {
+  BATCH_CHECK_KINDS,
+  seoCheckSummary,
+} from "./project-seo-check-summary";
 import { PAGE_RULE_KINDS } from "./project-seo-fix-results";
 import { notifySeoMonitorClicksDropSafely } from "./project-seo-monitor-clicks";
 import { notifySeoMonitorWorseSafely } from "./project-seo-monitor-notify";
@@ -386,6 +395,20 @@ export async function importProjectSeoAudit(
         : payload;
     const observedAt = new Date(payload.observedAt);
     const owner = seoOwnerData(actor);
+    const checkSummary =
+      analysis && BATCH_CHECK_KINDS.includes(payload.kind)
+        ? seoCheckSummary(
+            jsonInput(reportPayload),
+            new Set(
+              (
+                await tx.projectSeoPage.findMany({
+                  where: { id: { in: analysis.pageIds } },
+                  select: { url: true },
+                })
+              ).map((page) => page.url),
+            ),
+          )
+        : null;
     const canRecheck = PAGE_RULE_KINDS.has(payload.kind);
     if (canRecheck) {
       const ownerTable = sharedTable(
@@ -396,16 +419,21 @@ export async function importProjectSeoAudit(
       await tx.$executeRaw`UPDATE ${ownerTable} SET "updatedAt" = "updatedAt" WHERE id = ${actor.owner.id}::uuid`;
     }
     // Decide with the owner locked. A later commit must not disqualify a pending recheck.
-    const needsAuditRecheck =
+    // A newer read of a rule on a page that found otherwise supersedes this one for that rule only: checks of other
+    // pages or rules run beside it and may import first. The recheck skips the superseded rules.
+    const newer =
       canRecheck &&
-      !(await tx.projectSeoObservation.findFirst({
-        where: {
-          ...owner,
-          kind: { in: [...PAGE_RULE_KINDS] },
-          observedAt: { gt: observedAt },
-        },
-        select: { id: true },
-      }));
+      (await newerReadIssues(
+        tx,
+        { ...owner, pageIds: { hasSome: pageIds } },
+        observedAt,
+      ));
+    const needsAuditRecheck =
+      !!newer &&
+      (!newer.size ||
+        [...readIssues(payload)].some(
+          ([key, read]) => !contradicts(newer, key, read),
+        ));
     const observation = await tx.projectSeoObservation.create({
       omit: omitRecheckState,
       data: {
@@ -419,6 +447,7 @@ export async function importProjectSeoAudit(
         scopeVersion: analysis?.scopeVersion ?? 0,
         artifactHash,
         payload: jsonInput(reportPayload),
+        ...(checkSummary && { checkSummary: jsonInput(checkSummary) }),
         observedAt,
         ...(canRecheck && { createdAt: await databaseNow(tx) }),
         needsAuditRecheck,
@@ -524,9 +553,6 @@ export async function reconcileProjectSeoTaskFile(
   }
 }
 
-export const SEO_TASK_ENDED_WITHOUT_RESULT =
-  "The Task failed or was canceled before a result was imported";
-
 /**
  * An analysis follows its Task: one still requested whose Task failed or was
  * canceled is failed too. Runs every minute, so it also settles rows left
@@ -539,17 +565,22 @@ export async function failSeoAnalysesOfEndedTasks(): Promise<number> {
   });
   const taskIds = open.flatMap((row) => (row.taskId ? [row.taskId] : []));
   if (taskIds.length === 0) return 0;
-  const ended = await prisma.task.findMany({
-    where: { id: { in: taskIds }, status: { in: ["FAILED", "CANCELED"] } },
-    select: { id: true },
-  });
-  if (ended.length === 0) return 0;
-  const { count } = await prisma.projectSeoAnalysis.updateMany({
-    where: {
-      status: "requested",
-      taskId: { in: ended.map((task) => task.id) },
-    },
-    data: { status: "failed", failureReason: SEO_TASK_ENDED_WITHOUT_RESULT },
-  });
-  return count;
+  // The Task row is locked and its status read again at write time: a Task reopened since does not fail its check.
+  // Task and analysis rows another writer holds are skipped until the next run, so this sweep never waits on
+  // them and cannot deadlock with archive, reopen or import, whatever order they lock in. It writes no Task row,
+  // so no Task trigger takes History locks. A reopen locks the analysis row, so an older snapshot retries.
+  return prisma.$executeRaw`
+    WITH ended AS MATERIALIZED (
+      SELECT id FROM ${sharedTable("task")}
+      WHERE id = ANY(${taskIds}::text[]) AND status::text IN ('FAILED', 'CANCELED')
+      FOR UPDATE SKIP LOCKED
+    ), open AS MATERIALIZED (
+      SELECT a.id FROM ${sharedTable("project_seo_analysis")} a
+      WHERE a.status = 'requested' AND a."taskId" IN (SELECT id FROM ended)
+      FOR UPDATE OF a SKIP LOCKED
+    )
+    UPDATE ${sharedTable("project_seo_analysis")}
+    SET status = 'failed', "failureReason" = ${SEO_TASK_ENDED_WITHOUT_RESULT}, "updatedAt" = now() AT TIME ZONE 'UTC'
+    WHERE id IN (SELECT id FROM open)
+  `;
 }

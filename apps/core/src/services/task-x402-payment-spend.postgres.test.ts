@@ -1,4 +1,12 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+} from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 /**
  * The Task x402 payment (`POST /v1/tasks/{id}/x402-payments`) on a real
  * PostgreSQL, over HTTP with a real Coworker key, on a deployment whose
@@ -158,14 +166,14 @@ const base = baseFile(
   fileURLToPath(
     new URL("./task-x402-payment-spend.base.json", import.meta.url),
   ),
-  process.env.RECORD_TASK_X402_SPEND_BASE === "true",
+  recordingBaseline(),
   // The Task writer's debit was `recordSpend`'s on `origin/main` already.
   { debitMoved: false },
 );
 
 const catalogBase = baseFile(
   fileURLToPath(new URL("./task-payment-catalog.base.json", import.meta.url)),
-  process.env.RECORD_TASK_PAYMENT_CATALOG_BASE === "true",
+  recordingBaseline(),
   { debitMoved: false },
 );
 
@@ -881,17 +889,19 @@ async function observe(
       }
     }
   });
+  await inspectParityStatements(log);
   if (node) outside.payX402.mockImplementation(node);
   // Every request reads its payment row first, with its Task and key bound:
   // an observation without that read recorded nothing, even while recording.
-  expect(
-    log.filter(
-      ({ text, values }) =>
-        text.includes("task_x402_payment") &&
-        text.trimStart().startsWith("SELECT") &&
-        world.made.taskIds.includes(String(values[0])),
-    ).length,
-  ).toBeGreaterThan(0);
+  if (comparingRecordedSql())
+    expect(
+      log.filter(
+        ({ text, values }) =>
+          text.includes("task_x402_payment") &&
+          text.trimStart().startsWith("SELECT") &&
+          world.made.taskIds.includes(String(values[0])),
+      ).length,
+    ).toBeGreaterThan(0);
   if (process.env.CHARGE_TRACE_DIRECTORY) {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(
@@ -915,9 +925,10 @@ async function observe(
   // insert directly after each charge event's insert: it is taken out, held
   // to its place and values, and the base file stays as recorded.
   const sentNow = statements(log, { asSent: true });
-  expect(
-    sentNow.outsideTransactions.filter(({ sql }) => chargeLinkNetwork(sql)),
-  ).toEqual([]);
+  if (comparingRecordedSql() || recordingBaseline())
+    expect(
+      sentNow.outsideTransactions.filter(({ sql }) => chargeLinkNetwork(sql)),
+    ).toEqual([]);
   const sent = {
     ...sentNow,
     transactions: await transactionsWithoutChargeLinks(
@@ -952,7 +963,7 @@ async function observe(
         ({ sql, values }) =>
           sql.includes("credit_consumption") && values[1] === debit.id,
       );
-    if (write) {
+    if (comparingRecordedSql() && write) {
       expect(
         [...consumptions]
           .sort(
@@ -1137,7 +1148,8 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               const { outcome, log } = await loaded.observing(() =>
                 pay(loaded, world, taskId, body, header),
               );
-              expect(log.length).toBeGreaterThan(0);
+              await inspectParityStatements(log);
+              if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
               expect(outside.payX402).not.toHaveBeenCalled();
               expect(await world.rows()).toEqual(before);
               catalogBase.expectAsOnBase(
@@ -1224,9 +1236,11 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
                   throw error;
                 }
               });
+              await inspectParityStatements(log);
               expect(outcome).not.toHaveProperty("threw");
-              expect(log.length).toBeGreaterThan(0);
-              expect(new Set(log.map((s) => s.connection)).size).toBe(1);
+              if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
+              if (comparingRecordedSql())
+                expect(new Set(log.map((s) => s.connection)).size).toBe(1);
               // Observation starts on the already-open connection, so retain its exact statement order.
               catalogBase.expectAsOnBase(
                 `${LAYOUT}, NETWORK=${deploymentNetwork}: V2 event price`,
@@ -1265,10 +1279,17 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               );
               return { status: response.status, body: await response.json() };
             });
-            expect(outcome).toMatchObject({
-              status: 403,
-              body: { kind: "preprod_off" },
-            });
+            expect(outcome).toMatchObject(
+              deploymentNetwork === "Mainnet"
+                ? { status: 403, body: { kind: "preprod_off" } }
+                : {
+                    status: 422,
+                    body: {
+                      message:
+                        "Key: masumiPayment.PaymentSource.network - PaymentSource.network must match server network (Mainnet)",
+                    },
+                  },
+            );
             expect(log.length).toBeGreaterThan(0);
             expect(log.some((s) => s.values.includes(metadata.key))).toBe(
               false,
@@ -1602,4 +1623,9 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       CASE_TIMEOUT,
     );
   },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );

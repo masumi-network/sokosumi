@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { deleteSokoBot } from "@/services/soko-bot-deletion.service";
 import { onSplitLayout } from "@/test/split-layout";
@@ -20,16 +21,19 @@ import {
   decisionSellerResponse,
   seedDecisionJob,
 } from "@/test-fixtures/decision-job";
+import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
 import {
-  checkDelegationJobGate,
-  delegation,
-  delegationJobGateSql,
-  link,
-  net,
-  shared,
-} from "@/test-fixtures/delegation-job";
+  delegationRole,
+  grantDelegationRole,
+} from "@/test-fixtures/delegation-job-reader";
 import { deletePersonalWorkspace } from "./personal-workspace";
+import { readDelegationReservation } from "./soko-bot-delegation-job";
 import { prepareTasksForUserDeletion } from "./user-deletion-tasks";
+
+vi.hoisted(() => {
+  if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+});
 
 const state = vi.hoisted(() => ({
   tx: undefined as Prisma.TransactionClient | undefined,
@@ -105,13 +109,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) =>
         decisionSellerResponse(world.ids.agent, url, init.body),
       );
-      return async () => {
-        try {
-          await checkDelegationJobGate(db, world.ids.turn, "deletion");
-        } finally {
-          await world.cleanup();
-        }
-      };
+      return world.cleanup;
     }, 60000);
     it.each(["account", "workspace", "bot", "direct turn delete"] as const)(
       "preserves the answer, counts and all other tables for %s",
@@ -123,6 +121,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           jobId: result.resultingEntityId,
           network: "mainnet",
         });
+        const role = delegationRole();
+        await db.query("BEGIN");
+        try {
+          await grantDelegationRole(db, role);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
         vi.useFakeTimers({ toFake: ["Date"] });
         const txRun = prisma.$transaction.bind(prisma);
         try {
@@ -166,10 +173,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                   world.ids.job,
                 );
                 await tx.$executeRawUnsafe(
-                  `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network,"jobId") VALUES ($1,now(),$2,'peer','JOB','hire_agent','preprod',$3)`,
+                  `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network) VALUES ($1,now(),$2,'peer','JOB','hire_agent','preprod')`,
                   peer.delegation,
                   peer.turn,
-                  current.jobId,
                 );
                 await tx.$executeRawUnsafe(
                   `INSERT INTO ${link("preprod")}("delegationId",network,"jobId") VALUES ($1,'preprod',$2)`,
@@ -203,9 +209,11 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               }
               async function observe() {
                 state.counts = [];
+                await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
                 const answer = await remove().catch((error) => ({
                   refusal: refusal(error),
                 }));
+                await tx.$executeRawUnsafe("RESET ROLE");
                 const tables = (await digests(tx)).filter(
                   ({ name }) => !name.endsWith(".soko_bot_delegation_job"),
                 );
@@ -238,40 +246,22 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 );
                 if (onSplitLayout) {
                   const [peerState] = await tx.$queryRawUnsafe<
-                    { linkJob: string; columnJob: string | null }[]
+                    { linkJob: string }[]
                   >(
-                    `SELECT l."jobId" AS "linkJob",d."jobId" AS "columnJob" FROM ${link("preprod")} l JOIN ${delegation} d ON d.id=l."delegationId" WHERE d.id=$1`,
+                    `SELECT l."jobId" AS "linkJob" FROM ${link("preprod")} l JOIN ${delegation} d ON d.id=l."delegationId" WHERE d.id=$1`,
                     peer.delegation,
                   );
                   expect(peerState.linkJob).toBe(current.jobId);
                   if (path === "account") {
-                    const counts = await tx.$queryRawUnsafe(
-                      delegationJobGateSql("preprod", "id"),
-                      "-infinity",
-                      peer.delegation,
-                    );
-                    expect(counts).toEqual([
-                      {
-                        job_without_link: 0,
-                        link_differs_from_column: 1,
-                        link_differs_from_tag: 0,
-                        column_names_missing_job: 0,
-                      },
-                    ]);
-                    if (process.env.DECISION_GATE_OUT)
-                      appendFileSync(
-                        process.env.DECISION_GATE_OUT,
-                        JSON.stringify({
-                          network: "preprod",
-                          after: "account deletion",
-                          counts,
-                        }) + "\n",
-                      );
+                    expect(
+                      await readDelegationReservation(
+                        createNetworkScope("preprod"),
+                        { turnId: peer.turn, toolCallId: "peer" },
+                        "hireRecovery",
+                      ),
+                    ).toMatchObject({ jobId: current.jobId });
                   }
                   // The old shared FK points to Mainnet until slice 54-13.
-                  expect(peerState.columnJob).toBe(
-                    path === "account" ? null : current.jobId,
-                  );
                 }
                 expect(remaining.n).toBe(path === "workspace" ? 1 : 0);
                 await tx.$executeRawUnsafe(
@@ -286,6 +276,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           state.tx = undefined;
           vi.useRealTimers();
+          await db.query(`DROP OWNED BY ${role}`);
+          await db.query(`DROP ROLE ${role}`);
         }
       },
       120000,

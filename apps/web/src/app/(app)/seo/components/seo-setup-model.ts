@@ -32,33 +32,101 @@ const newestAnalysis = (analyses: SeoAnalysis[]) =>
     null,
   );
 
-/**
- * A check older than this is no check in flight. Core has no end for a check whose Task ended without a result:
- * the page stops saying that it runs, and the reader can start the next. The longest check, a full audit, has a
- * time limit of 90 minutes.
- */
+/** After three hours, show that the check is late and stop estimating its progress. */
 export const SEO_CHECK_STALE_MS = 3 * 60 * 60_000;
 
-/** The newest check that Core accepted and has not finished, if it started less than three hours ago. */
-export function seoRunningCheck(
-  workspace: ProjectSeoWorkspace,
-  now = new Date(),
+type SeoCheck = Omit<
+  NonNullable<ProjectSeoWorkspace["activeCheck"]>,
+  "analysisId"
+> & {
+  id: string;
+};
+
+/** Why a check waits for its owner. A rejected report leaves its Task open: only that Task's end closes the check. */
+export function seoCheckAttentionNote(
+  check: Pick<SeoCheck, "status" | "taskId">,
 ) {
-  const check = newestAnalysis(
-    workspace.analyses.filter(
-      (analysis) =>
-        analysis.status === "requested" || analysis.status === "running",
-    ),
-  );
-  return check &&
-    now.getTime() - new Date(check.createdAt).getTime() < SEO_CHECK_STALE_MS
-    ? check
-    : null;
+  if (check.status !== "failed") return "setup.checkAttention" as const;
+  return check.taskId
+    ? ("setup.checkRejected" as const)
+    : ("setup.checkRejectedHidden" as const);
 }
 
-/** A check in flight that a new one must wait for. */
-export function seoCheckBlocking(workspace: ProjectSeoWorkspace, now: Date) {
-  return seoRunningCheck(workspace, now) !== null;
+/** Core supplies the owner-wide check. Older workspace responses fall back to their visible checks. */
+export function seoRunningCheck(
+  workspace: ProjectSeoWorkspace,
+): SeoCheck | null {
+  if (workspace.activeCheck !== undefined) {
+    if (!workspace.activeCheck) return null;
+    const { analysisId, ...check } = workspace.activeCheck;
+    // A failed check whose Task is open is never running: only its owner moves it on.
+    return {
+      id: analysisId,
+      ...check,
+      needsAttention: check.needsAttention || check.status === "failed",
+    };
+  }
+
+  const shown = new Set(workspace.analyses.map((analysis) => analysis.id));
+  const rank = (check: SeoCheck) =>
+    (check.status === "running" ? 0 : 2) +
+    (check.kind === "audit_full" ? 0 : 1);
+  return (
+    [
+      ...workspace.analyses,
+      ...(workspace.analysisBatches ?? []).flatMap((batch) =>
+        batch.checks
+          .filter((check) => !shown.has(check.analysisId))
+          .map((check) => ({
+            id: check.analysisId,
+            kind: check.kind,
+            status: check.status,
+            pageIds: check.pageIds,
+            createdAt: batch.startedAt,
+          })),
+      ),
+    ]
+      .flatMap((check) => {
+        const { id, kind, status, pageIds, createdAt } = check;
+        // Without Core's check, the Task's status is not known here.
+        return status === "requested" || status === "running"
+          ? [
+              {
+                id,
+                kind,
+                status,
+                pageIds,
+                createdAt,
+                taskId: null,
+                needsAttention: false,
+              },
+            ]
+          : [];
+      })
+      .toSorted(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
+  );
+}
+
+/**
+ * The page reads again while a check is in flight. Core counts the check as open until its Task completes, but the check runs
+ * until Core imports its report: a check in view, also one of a batch, keeps the reads going for three hours.
+ */
+export function seoWorkspacePolls(workspace: ProjectSeoWorkspace, now: Date) {
+  const open = (status: string, createdAt: Date) =>
+    (status === "requested" || status === "running") &&
+    now.getTime() - new Date(createdAt).getTime() < SEO_CHECK_STALE_MS;
+  return (
+    seoCheckRunning(workspace) ||
+    workspace.analyses.some((check) => open(check.status, check.createdAt)) ||
+    (workspace.analysisBatches ?? []).some((batch) =>
+      batch.checks.some((check) => open(check.status, batch.startedAt)),
+    )
+  );
 }
 
 /**
@@ -76,12 +144,28 @@ const MINUTE_MS = 60_000;
  * selected pages and the pages it adds. An earlier full audit can be shorter, because it added no page. A first
  * check of another kind has no usual time: no share and no time left.
  * A check whose Task has not started yet is queued: it has no estimate, because the time until the start is unknown.
+ * A check whose Task waits for its owner has no estimate either: it goes on only when the owner answers.
  */
 export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
-  const check = seoRunningCheck(workspace, now);
+  const check = seoRunningCheck(workspace);
   if (!check) return null;
-  if (check.status === "requested")
-    return { queued: true, share: null, minutesLeft: null, late: false };
+  const { needsAttention, taskId } = check;
+  // A Task that waits for its owner is not queued for the agent, and it is not late: it goes on when the owner answers.
+  const queued = check.status === "requested" && !needsAttention;
+  // A clock that runs behind Core's gives a time before the start.
+  const elapsed = Math.max(
+    0,
+    now.getTime() - new Date(check.createdAt).getTime(),
+  );
+  if (elapsed >= SEO_CHECK_STALE_MS || queued || needsAttention)
+    return {
+      queued,
+      needsAttention,
+      taskId,
+      share: null,
+      minutesLeft: null,
+      late: !needsAttention && elapsed >= SEO_CHECK_STALE_MS,
+    };
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>
       run.kind === check.kind && run.seconds ? [run.seconds] : [],
@@ -98,16 +182,20 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
       : 0;
   const usualSeconds = Math.max(middle, pagesSeconds);
   if (!usualSeconds)
-    return { queued: false, share: null, minutesLeft: null, late: false };
+    return {
+      queued: false,
+      needsAttention,
+      taskId,
+      share: null,
+      minutesLeft: null,
+      late: false,
+    };
   const usual = usualSeconds * 1000;
-  // A clock that runs behind Core's gives a time before the start.
-  const elapsed = Math.max(
-    0,
-    now.getTime() - new Date(check.createdAt).getTime(),
-  );
   const late = elapsed >= usual;
   return {
     queued: false,
+    needsAttention,
+    taskId,
     share: Math.min(SEO_RUN_SHARE_MAX, elapsed / usual),
     // To the nearest minute, like the start time beside it, and never "0 minutes".
     minutesLeft: late
@@ -122,13 +210,6 @@ export function seoCheckRunning(workspace: ProjectSeoWorkspace) {
   return seoRunningCheck(workspace) !== null;
 }
 
-/** A check can start now: the workspace allows one and none runs. */
-function seoRunReady(workspace: ProjectSeoWorkspace) {
-  return (
-    workspace.availableActions.canRequestAnalysis && !seoCheckRunning(workspace)
-  );
-}
-
 /**
  * A full audit is the primary run for eligible pages, else the Light audit where paid search data allows it, else
  * the free HTML page check. After an automatic page check fails, setup also offers a free retry. The menu beside the
@@ -141,8 +222,10 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
     workspace.availableActions;
   const check = seoRunningCheck(workspace);
   const running = check !== null;
-  // Accepted, and its Task has not started.
-  const queued = check?.status === "requested";
+  // Its Task waits for the owner: an input, an approval, credits or a sign-in.
+  const needsAttention = check?.needsAttention === true;
+  // Accepted, and its Task has not started. A Task that waits for its owner is not queued for the agent.
+  const queued = check?.status === "requested" && !needsAttention;
   const pageIds = new Set(workspace.scope.pageIds);
   if (!canEdit || !pageIds.size || (!canRequestAnalysis && !running))
     return null;
@@ -165,18 +248,17 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
   );
   return {
     kind,
-    label: queued
-      ? "runs.queued"
-      : running
-        ? "setup.checkRunningBadge"
-        : full
-          ? "runFullAudit"
-          : kind === SEO_LIGHT_AUDIT_KIND
-            ? "runLightAudit"
-            : "runPageCheck",
+    /** The check a press starts, also while another runs: a check in flight shows in its own status. */
+    label: full
+      ? "runFullAudit"
+      : kind === SEO_LIGHT_AUDIT_KIND
+        ? "runLightAudit"
+        : "runPageCheck",
     running,
     queued,
-    ready: seoRunReady(workspace),
+    needsAttention,
+    /** A check can start now. A check in flight does not hold back another. */
+    ready: canRequestAnalysis,
     /** The other one-off checks for the menu beside the run: the Light audit and the custom check. The first automatic page check and a fix can be retried in context. */
     kinds: menu,
     /** The free first check failed and nothing ran since: its free retry is offered once more. */

@@ -1,10 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { BlobNotFoundError } from "@vercel/blob";
+import { HTTPException } from "hono/http-exception";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { serviceUnavailable } from "@/helpers/error";
+
+const mocks = vi.hoisted(() => ({
+  queryRaw: vi.fn(),
+  driveRead: vi.fn(),
+  driveReadUrl: vi.fn(),
+}));
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: { $queryRaw: mocks.queryRaw },
+}));
+vi.mock("@/lib/drive-blob", () => ({
+  driveRead: mocks.driveRead,
+  driveReadUrl: mocks.driveReadUrl,
+}));
 
 import {
   contentDispositionFor,
   contentSecurityPolicyFor,
   entityTagFor,
+  FILE_PREVIEW_MAX_BYTES,
   isInlineRenderable,
+  openFileContentStream,
+  openStoredFileContentStream,
 } from "./file-content.service";
 
 describe("isInlineRenderable", () => {
@@ -197,5 +218,235 @@ describe("entityTagFor", () => {
 
     expect(tag).not.toContain("drive/");
     expect(tag).not.toContain("/");
+  });
+});
+
+describe("openStoredFileContentStream", () => {
+  const BASE_INPUT = {
+    objectKey: "drive/users/user-1/demo.mp4",
+    displayName: "demo.mp4",
+    mimeType: "video/mp4",
+    entityTag: "res-1-1-b",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("redirects large files above 25 MB using metadata size without opening a stream", async () => {
+    mocks.driveReadUrl.mockResolvedValue("https://blob.example/demo.mp4");
+
+    const result = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: 74_029_465,
+    });
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "https://blob.example/demo.mp4",
+    });
+    expect(mocks.driveRead).not.toHaveBeenCalled();
+    expect(mocks.driveReadUrl).toHaveBeenCalledWith(
+      BASE_INPUT.objectKey,
+      5 * 60 * 1000,
+      { download: undefined },
+    );
+  });
+
+  it("passes the download flag to driveReadUrl when redirecting a large file", async () => {
+    mocks.driveReadUrl.mockResolvedValue(
+      "https://blob.example/demo.mp4?download=1",
+    );
+
+    const result = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: FILE_PREVIEW_MAX_BYTES + 1,
+      download: true,
+    });
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "https://blob.example/demo.mp4?download=1",
+    });
+    expect(mocks.driveReadUrl).toHaveBeenCalledWith(
+      BASE_INPUT.objectKey,
+      5 * 60 * 1000,
+      { download: true },
+    );
+  });
+
+  it("cancels the stream and redirects when storage size exceeds 25 MB with null metadata size", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const stream = new ReadableStream({ cancel });
+    mocks.driveRead.mockResolvedValue({
+      stream,
+      contentType: "video/mp4",
+      size: FILE_PREVIEW_MAX_BYTES + 10,
+      access: "public",
+      contentRange: null,
+    });
+    mocks.driveReadUrl.mockResolvedValue("https://blob.example/demo.mp4");
+
+    const result = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: null,
+    });
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "https://blob.example/demo.mp4",
+    });
+  });
+
+  it("cancels a partial range stream and redirects when Content-Range total exceeds 25 MB", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const stream = new ReadableStream({ cancel });
+    mocks.driveRead.mockResolvedValue({
+      stream,
+      contentType: "video/mp4",
+      size: 2,
+      access: "public",
+      contentRange: "bytes 0-1/74029465",
+    });
+    mocks.driveReadUrl.mockResolvedValue("https://blob.example/demo.mp4");
+
+    const result = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: null,
+      range: "bytes=0-1",
+    });
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "https://blob.example/demo.mp4",
+    });
+  });
+
+  it("maps a missing large blob to 404 and preserves 503 storage outages", async () => {
+    mocks.driveReadUrl.mockRejectedValueOnce(new BlobNotFoundError());
+    await expect(
+      openStoredFileContentStream({
+        ...BASE_INPUT,
+        sizeBytes: FILE_PREVIEW_MAX_BYTES + 1,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    mocks.driveReadUrl.mockRejectedValueOnce(
+      serviceUnavailable("Blob storage is not configured"),
+    );
+    await expect(
+      openStoredFileContentStream({
+        ...BASE_INPUT,
+        sizeBytes: FILE_PREVIEW_MAX_BYTES + 1,
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("reads text past the CDN copy so an edited file is never served stale", async () => {
+    mocks.driveRead.mockResolvedValue({
+      stream: new ReadableStream(),
+      contentType: "text/markdown",
+      size: 5,
+      access: "public",
+      contentRange: null,
+    });
+
+    await openStoredFileContentStream({
+      ...BASE_INPUT,
+      mimeType: "text/markdown",
+      sizeBytes: 5,
+    });
+
+    expect(mocks.driveRead).toHaveBeenCalledWith(BASE_INPUT.objectKey, {
+      range: undefined,
+      useCache: false,
+    });
+  });
+
+  it("forwards byte ranges for files up to 25 MB and returns contentRange", async () => {
+    const stream = new ReadableStream();
+    mocks.driveRead.mockResolvedValue({
+      stream,
+      contentType: "video/mp4",
+      size: 1024,
+      access: "public",
+      contentRange: "bytes 0-1023/5000000",
+    });
+
+    const result = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: 5_000_000,
+      range: "bytes=0-1023",
+    });
+
+    expect(mocks.driveRead).toHaveBeenCalledWith(BASE_INPUT.objectKey, {
+      range: "bytes=0-1023",
+      useCache: true,
+    });
+    expect(result).toEqual({
+      kind: "stream",
+      stream,
+      contentType: "video/mp4",
+      size: 1024,
+      displayName: "demo.mp4",
+      entityTag: "res-1-1-b",
+      inline: false,
+      contentRange: "bytes 0-1023/5000000",
+    });
+  });
+
+  it("answers 416 when storage rejects an unsatisfiable byte range", async () => {
+    mocks.driveRead.mockRejectedValue(
+      new Error("Vercel Blob: Failed to fetch blob: 416 Range Not Satisfiable"),
+    );
+
+    const caught = await openStoredFileContentStream({
+      ...BASE_INPUT,
+      sizeBytes: 5_000_000,
+      range: "bytes=9999999-",
+    }).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(HTTPException);
+    expect((caught as HTTPException).status).toBe(416);
+  });
+
+  it("forwards range through openFileContentStream after authorizing the resource", async () => {
+    const stream = new ReadableStream();
+    mocks.queryRaw.mockResolvedValue([
+      {
+        resourceId: "res-1",
+        displayName: "clip.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 4_000_000,
+        objectKey: "drive/users/user-1/clip.mp4",
+        contentRevision: 2,
+      },
+    ]);
+    mocks.driveRead.mockResolvedValue({
+      stream,
+      contentType: "video/mp4",
+      size: 100,
+      access: "public",
+      contentRange: "bytes 0-99/4000000",
+    });
+
+    const result = await openFileContentStream({
+      workspaceId: "ws-1",
+      actor: { kind: "interactive", userId: "user-1", organizationId: null },
+      resourceId: "res-1",
+      range: "bytes=0-99",
+    });
+
+    expect(mocks.driveRead).toHaveBeenCalledWith(
+      "drive/users/user-1/clip.mp4",
+      { range: "bytes=0-99", useCache: true },
+    );
+    expect(result).toMatchObject({
+      kind: "stream",
+      size: 100,
+      contentRange: "bytes 0-99/4000000",
+    });
   });
 });

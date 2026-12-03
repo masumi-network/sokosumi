@@ -44,7 +44,10 @@ import {
   type RhythmScopeBot,
   rhythmTaskScope,
 } from "@/lib/soko-bot/rhythm-task-scope";
-import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import {
+  admittedTaskPreprodFilter,
+  INVOLVING_DELEGATION,
+} from "@/lib/soko-bot/task-involvement";
 import { listChatOpenLoops } from "@/services/chat-signal-views.service";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import { raiseBlock } from "@/services/fundraising-brief.service";
@@ -332,11 +335,14 @@ export async function findAttentionItems(
   });
   const since = new Date(bot.now.getTime() - 30 * 24 * HOUR_MS);
   const scope = rhythmTaskScope(bot);
+  const { delegationWhere } =
+    await admittedTaskPreprodFilter("soko_bot_proactive");
   const delegated = await prisma.sokoBotDelegation.findMany({
     where: {
       taskId: { not: null },
       createdAt: { gte: since },
       ...INVOLVING_DELEGATION,
+      ...delegationWhere,
       // Work done for a teammate is the teammate's to chase, not the owner's.
       // A shared bot's work is all the team's, whoever asked.
       turn: {

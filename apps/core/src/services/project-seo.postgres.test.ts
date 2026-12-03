@@ -61,6 +61,7 @@ import {
   recordNativeSeoMetrics,
   updateProjectSeoScope,
 } from "./project-seo.service";
+import { seoCheckSummary } from "./project-seo-check-summary";
 import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
@@ -2277,6 +2278,88 @@ describe.skipIf(!enabled)(
           ),
         ).toHaveLength(1);
         expect(reads).toBe(1);
+        // The import stores the runs row facts of the check's own page next to the payload.
+        const imported = await prisma.projectSeoObservation.findFirstOrThrow({
+          where: { sourceTaskId: analysis.taskId },
+        });
+        expect(imported.checkSummary).toMatchObject({
+          scopeUrls: [page.url],
+          skipped: false,
+        });
+        expect(imported.checkSummary).toEqual(
+          seoCheckSummary(imported.payload, new Set([page.url])),
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("imports the results of two checks that were open at the same time", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: SEO_TEST_PAGE,
+        relationship: "primary",
+      });
+      const start = (idempotencyKey: string) =>
+        requestProjectSeoAnalysis(
+          actor,
+          requestSeoAnalysisSchema.parse({
+            kind: "page_check",
+            pageIds: [page.id],
+            countryCode: "US",
+            languageCode: "en",
+            devices: ["desktop"],
+            idempotencyKey,
+            coworkerId,
+          }),
+        );
+      const checks = [
+        await start("open-check-first"),
+        await start("open-check-second"),
+      ];
+      const bodies = new Map<string, string>();
+      vi.stubGlobal(
+        "fetch",
+        async (url: string) => new Response(bodies.get(url)),
+      );
+      try {
+        for (const check of checks) {
+          if (!check.taskId)
+            throw new Error("The Analysis did not create a Task");
+          await prisma.task.update({
+            where: { id: check.taskId },
+            data: { status: "COMPLETED" },
+          });
+          const body = JSON.stringify({
+            ...focusedReport(),
+            requestId: check.id,
+          });
+          const fileUrl = `https://seo-test.public.blob.vercel-storage.com/tasks/${check.taskId}/report.json`;
+          bodies.set(fileUrl, body);
+          const file = await prisma.taskFile.create({
+            data: {
+              taskId: check.taskId,
+              name: `seo-report-${check.taskId}.json`,
+              fileUrl,
+              mimeType: "application/json",
+              size: BigInt(Buffer.byteLength(body)),
+              uploadedByCoworkerId: coworkerId,
+            },
+          });
+          await reconcileProjectSeoTaskFile(check.taskId, file.id);
+        }
+        const workspace = await getProjectSeoWorkspace(actor, {
+          pageId: page.id,
+        });
+        for (const check of checks) {
+          expect(
+            workspace.analyses.find((row) => row.id === check.id)?.status,
+          ).toBe("completed");
+          expect(
+            workspace.observations.filter(
+              (row) => row.sourceTaskId === check.taskId,
+            ),
+          ).toHaveLength(1);
+        }
       } finally {
         vi.unstubAllGlobals();
       }
@@ -3201,6 +3284,228 @@ describe.skipIf(!enabled)(
       expect(
         await prisma.projectSeoAuditActionStatus.findMany({ where }),
       ).toMatchObject([closingStatus]);
+    });
+
+    it("rechecks a late report of one page after a newer report of another page imported first", async () => {
+      const project = await prisma.project.create({
+        data: { workspaceId, name: "Audit recheck late arrival" },
+      });
+      const owner: SeoActor = {
+        ...actor,
+        owner: { kind: "project", id: project.id },
+      };
+      const base = legacyReport();
+      async function report(
+        result: "fired" | "pass",
+        capturedAt: string,
+        url = SEO_TEST_PAGE,
+      ) {
+        const task = await prisma.task.create({
+          data: {
+            name: "Completed audit",
+            ownerId: userId,
+            workspaceId,
+            projectId: project.id,
+            status: "COMPLETED",
+            assigneeId: coworkerId,
+          },
+        });
+        const body = JSON.stringify({
+          ...base,
+          request: { url },
+          header: { ...base.header, capturedAt, finalUrl: { desktop: url } },
+          checklist: base.checklist.map((row) => ({
+            ...row,
+            result,
+            ruleKey: "0123456789abcdef",
+            pageOnly: true,
+          })),
+          findings: result === "fired" ? base.findings : [],
+          actions: result === "fired" ? base.actions : [],
+        });
+        const file = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(body)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        return importProjectSeoAudit(
+          owner,
+          { taskId: task.id, fileId: file.id },
+          { fetchImpl: async () => new Response(body) },
+        );
+      }
+      const earlier = await report("fired", "2026-11-01T12:00:00.000Z");
+      await report(
+        "pass",
+        "2026-11-09T12:00:00.000Z",
+        `${SEO_TEST_PAGE}/other`,
+      );
+      const late = await report("pass", "2026-11-05T12:00:00.000Z");
+      expect(
+        await prisma.projectSeoAuditActionStatus.findMany({
+          where: { observationId: earlier.id },
+        }),
+      ).toMatchObject([{ status: "done", checkedObservationId: late.id }]);
+    });
+
+    /** Imports page-only reports of one rule into a new Project. `checked: false` reads no rule on its pages. */
+    async function recheckProject() {
+      const project = await prisma.project.create({
+        data: { workspaceId, name: "Audit recheck partial overlap" },
+      });
+      const owner: SeoActor = {
+        ...actor,
+        owner: { kind: "project", id: project.id },
+      };
+      const base = legacyReport();
+      return async function report(
+        result: "fired" | "pass",
+        capturedAt: string,
+        urls: string[],
+        checked = true,
+      ) {
+        const task = await prisma.task.create({
+          data: {
+            name: "Completed audit",
+            ownerId: userId,
+            workspaceId,
+            projectId: project.id,
+            status: "COMPLETED",
+            assigneeId: coworkerId,
+          },
+        });
+        const pages = urls.map((url) => ({
+          ...base,
+          request: { url },
+          header: { ...base.header, capturedAt, finalUrl: { desktop: url } },
+          checklist: (checked ? base.checklist : []).map((row) => ({
+            ...row,
+            result,
+            ruleKey: "0123456789abcdef",
+            pageOnly: true,
+          })),
+          findings: result === "fired" ? base.findings : [],
+          actions: result === "fired" ? base.actions : [],
+        }));
+        const body = JSON.stringify(
+          pages.length === 1
+            ? pages[0]
+            : { kind: "site", rulebookVersion: base.rulebookVersion, pages },
+        );
+        const file = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(body)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        return importProjectSeoAudit(
+          owner,
+          { taskId: task.id, fileId: file.id },
+          { fetchImpl: async () => new Response(body) },
+        );
+      };
+    }
+
+    /** The stored status of the action of `audit` on `url`. */
+    async function actionOn(audit: { id: string }, url: string) {
+      const statuses = await prisma.projectSeoAuditActionStatus.findMany({
+        where: { observationId: audit.id },
+        select: { status: true, checkedObservationId: true, pairs: true },
+      });
+      return statuses.find((item) =>
+        (item.pairs as Array<{ pageUrl: string }>).some(
+          (pair) => pair.pageUrl === url,
+        ),
+      );
+    }
+
+    const other = `${SEO_TEST_PAGE}/other`;
+
+    it("rechecks the pages a late report read last and keeps the newer verdict on the others", async () => {
+      const report = await recheckProject();
+      const earlier = await report("fired", "2026-11-01T12:00:00.000Z", [
+        SEO_TEST_PAGE,
+        other,
+      ]);
+      const newer = await report("fired", "2026-11-09T12:00:00.000Z", [other]);
+      const late = await report("pass", "2026-11-05T12:00:00.000Z", [
+        SEO_TEST_PAGE,
+        other,
+      ]);
+      expect(await actionOn(earlier, SEO_TEST_PAGE)).toMatchObject({
+        status: "done",
+        checkedObservationId: late.id,
+      });
+      expect(await actionOn(earlier, other)).toMatchObject({
+        status: "open",
+        checkedObservationId: newer.id,
+      });
+    });
+
+    it("rechecks a late report of a page whose newer report read none of its rules", async () => {
+      const report = await recheckProject();
+      const earlier = await report("fired", "2026-11-01T12:00:00.000Z", [
+        other,
+      ]);
+      await report("pass", "2026-11-09T12:00:00.000Z", [other], false);
+      const late = await report("pass", "2026-11-05T12:00:00.000Z", [other]);
+      expect(await actionOn(earlier, other)).toMatchObject({
+        status: "done",
+        checkedObservationId: late.id,
+      });
+    });
+
+    it("updates the stored verdict on a page from a late report when the newer report read none of its rules", async () => {
+      const report = await recheckProject();
+      const earlier = await report("fired", "2026-11-01T12:00:00.000Z", [
+        SEO_TEST_PAGE,
+        other,
+      ]);
+      const prior = await report("fired", "2026-11-03T12:00:00.000Z", [other]);
+      expect(await actionOn(earlier, other)).toMatchObject({
+        status: "open",
+        checkedObservationId: prior.id,
+      });
+      await report("pass", "2026-11-09T12:00:00.000Z", [other], false);
+      const late = await report("pass", "2026-11-05T12:00:00.000Z", [
+        SEO_TEST_PAGE,
+        other,
+      ]);
+      for (const url of [SEO_TEST_PAGE, other])
+        expect(await actionOn(earlier, url)).toMatchObject({
+          status: "done",
+          checkedObservationId: late.id,
+        });
+    });
+
+    it("rechecks a late report a newer report agrees with while the newer recheck still waits", async () => {
+      const report = await recheckProject();
+      const earlier = await report("fired", "2026-11-01T12:00:00.000Z", [
+        other,
+      ]);
+      const newer = await report("pass", "2026-11-09T12:00:00.000Z", [other]);
+      // The newer report's recheck has not run yet.
+      await prisma.projectSeoAuditActionStatus.deleteMany({
+        where: { observationId: earlier.id },
+      });
+      await prisma.projectSeoObservation.update({
+        where: { id: newer.id },
+        data: { needsAuditRecheck: true },
+      });
+      const late = await report("pass", "2026-11-05T12:00:00.000Z", [other]);
+      expect(await actionOn(earlier, other)).toMatchObject({
+        status: "done",
+        checkedObservationId: late.id,
+      });
     });
 
     it("recovers page speed once from the exact saved report without changing earlier conclusions", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, Suspense, useState } from "react";
 import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
@@ -28,13 +28,18 @@ import {
 } from "@/components/ui/sidebar-section";
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
+import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
+import {
+  documentOpenFromFiles,
+  NAV_DESTINATIONS,
+  type SidebarDestination,
+} from "./sidebar-sections";
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -73,6 +78,7 @@ function ScopedMenuItems({
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const pathname = usePathname();
   const navPathname = useNavPathname();
+  const searchParams = useSearchParams();
   const { isMobile } = useSidebar();
   const markFeatureSeen = useMarkFeatureSeen();
 
@@ -86,18 +92,43 @@ function ScopedMenuItems({
     feature,
     prefetchContent,
     exact,
+    query,
+    defaultForHref,
+    alsoActiveOn,
+    hash,
   }: SidebarDestination) {
     const label = t(labelKey);
-    const isActive = exact
-      ? navPathname === href
-      : isPathActive(navPathname, href);
+    // A query row is one view of its page, so a child path is another row.
+    const onPath =
+      exact || query
+        ? navPathname === href
+        : isPathActive(navPathname, href) ||
+          (href === "/drive" && documentOpenFromFiles(navPathname));
+    const viaOtherPath =
+      alsoActiveOn?.some((path) => isPathActive(navPathname, path)) ?? false;
+    // A row with a query is one view of a shared page: current only for its view.
+    const isActive =
+      viaOtherPath ||
+      (onPath &&
+        (!query ||
+          Object.entries(query).every(
+            ([key, value]) =>
+              searchParams.get(key) === value ||
+              (defaultForHref === true && searchParams.get(key) === null),
+          )));
+    const scoped = hrefFor(href);
+    const target = `${
+      query
+        ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+        : scoped
+    }${hash ? `#${hash}` : ""}`;
 
     return (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton asChild isActive={isActive}>
           <SheetClose asChild>
             <RestingIntentLink
-              href={hrefFor(href)}
+              href={target}
               // The list on screen needs no prefetch of its own content. A
               // task detail page still marks Tasks active, so match exactly.
               prefetchContent={prefetchContent === true && pathname !== href}
@@ -154,6 +185,7 @@ function ScopedMenuItems({
               .map(renderItem)}
           </MenuGroup>
         ) : null}
+        {group === "calendar" && !isMobile ? <CalendarSidebarSlot /> : null}
       </SidebarGroupContent>
     </SidebarGroup>
   );

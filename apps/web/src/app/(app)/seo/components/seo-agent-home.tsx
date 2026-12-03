@@ -137,7 +137,8 @@ function SeoAgentPanel({
   // Before the first check the setup card leads; a filtered view has its own empty state.
   const setup = model.setup;
   const checkRunning = seoCheckRunning(model.data);
-  const checkQueued = seoRunningCheck(model.data)?.status === "requested";
+  const inFlight = seoRunningCheck(model.data);
+  const checkQueued = inFlight?.status === "requested";
   // A check that ran during this visit: its end is news for a screen reader.
   const [checkSeen, setCheckSeen] = useState(checkRunning);
   if (checkRunning && !checkSeen) setCheckSeen(true);
@@ -410,13 +411,15 @@ function SeoAgentPanel({
         </h2>
         {/* Present before a check starts, so its start and end are announced. */}
         <p role="status" className="sr-only">
-          {checkQueued
-            ? t("runs.queued")
-            : checkRunning
-              ? t("setup.checkRunningBadge")
-              : checkSeen
-                ? t("setup.checkEnded")
-                : ""}
+          {inFlight?.needsAttention
+            ? t("setup.checkAttentionBadge")
+            : checkQueued
+              ? t("runs.queued")
+              : checkRunning
+                ? t("setup.checkRunningBadge")
+                : checkSeen
+                  ? t("setup.checkEnded")
+                  : ""}
         </p>
         {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
         {setup || !message ? null : hasPlanFigures ? (
@@ -567,17 +570,11 @@ function SeoAgentPanel({
             />
             {firstCheck ? (
               // A narrowed view has no setup card, so the first check starts
-              // here. The button stays while its check runs, so keyboard
-              // focus stays too.
+              // here. A check in flight does not hold back another.
               <Button
                 size="sm"
                 variant="outline"
-                // Not the disabled attribute: that drops focus from the button.
-                aria-disabled={checkRunning || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                onClick={() => {
-                  if (!checkRunning) model.setDialog("analysis");
-                }}
+                onClick={() => model.setDialog("analysis")}
               >
                 <Play />
                 {t("runAnalysis")}

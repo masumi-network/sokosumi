@@ -9,14 +9,21 @@ import {
   parseCmoStrategySave,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
+import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
+import { ZodError } from "zod";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 import { jsonInput } from "@/helpers/prisma-json";
 import { COMPETITOR_CHECK_MODEL } from "@/lib/competitors/model";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
-import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
+import {
+  emitCoreWarning,
+  recordCoreWarning,
+  runAsBackgroundWork,
+  tryUseLogger,
+} from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
@@ -82,6 +89,7 @@ import {
   type CmoProductionTurnSnapshot,
   cmoPraiseOnly,
   cmoProofPoints,
+  matchesCmoProductionEntryScope,
 } from "@/services/cmo-production.service";
 import { reportCmoUpdate } from "@/services/cmo-reports.service";
 import {
@@ -91,6 +99,7 @@ import {
 import {
   cmoTurnExecutesPlan,
   parseCmoProductionTurnApprovedAtMs,
+  SOCIAL_POST_UUID_RE,
   saveCmoStrategy,
 } from "@/services/cmo-strategy.service";
 import {
@@ -98,6 +107,7 @@ import {
   cmoChangeKind,
   isMarketingFilePiece,
   parseMarketingPlan,
+  parseSocialPostPlanning,
   readMarketingPlan,
   STRATEGY_TURN_PREFIX,
 } from "@/services/marketing-strategy.service";
@@ -665,6 +675,162 @@ export async function loadCmoProductionTurnSnapshot(
   };
 }
 
+export const SCOPED_CMO_PRODUCTION_REFUSAL =
+  "This production run is scoped only to changed calendar entries; leave untouched entries alone.";
+
+/**
+ * Enforces `turnSnapshot.entryIds` when a scoped `cmo:production:` run tries to
+ * mutate calendar pieces (`save_strategy(part: "pieces")`) or social posts
+ * (`update_social_post` / `update_social_posts`), resolving SocialPost UUIDs
+ * and persisted `videoOf` links strictly from stored DB state.
+ */
+export async function assertItemsInCmoProductionScope(input: {
+  turnId: string;
+  clientTurnId: string | null | undefined;
+  items: readonly { id: string }[];
+  refusalMessage?: string;
+}): Promise<CmoProductionTurnSnapshot | null> {
+  if (
+    input.items.length === 0 ||
+    !input.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+  ) {
+    return null;
+  }
+  const snapshot = await loadCmoProductionTurnSnapshot(input.turnId);
+  if (snapshot?.entryIds === undefined) {
+    return snapshot;
+  }
+  if (snapshot.entryIds.length === 0) {
+    throw new SokoBotRuntimeValidationError(
+      input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
+    );
+  }
+  const normalizeScopeId = (id: string) =>
+    SOCIAL_POST_UUID_RE.test(id) ? id.toLowerCase() : id;
+  const expandedScope = new Set(snapshot.entryIds.map(normalizeScopeId));
+  const itemIds = new Set(input.items.map((item) => normalizeScopeId(item.id)));
+  const directMiss = input.items.some(
+    (item) => !expandedScope.has(normalizeScopeId(item.id)),
+  );
+  if (!directMiss) return snapshot;
+
+  const pieceEntryIds = new Map<string, string>();
+  const persistedVideoOf = new Map<string, string>();
+
+  if (SOCIAL_POST_UUID_RE.test(snapshot.versionId)) {
+    const extraUuidIds = new Set<string>();
+    if (typeof prisma.marketingStrategy?.findFirst === "function") {
+      const strategyRow = await prisma.marketingStrategy.findFirst({
+        where: { id: snapshot.versionId },
+        select: { plan: true },
+      });
+      const plan = parseMarketingPlan(strategyRow?.plan);
+      for (const entry of plan?.calendar ?? []) {
+        const entryKey = normalizeScopeId(entry.id);
+        const postKey = entry.socialPostId
+          ? normalizeScopeId(entry.socialPostId)
+          : null;
+        if (entry.videoOf) {
+          const parentKey = normalizeScopeId(entry.videoOf);
+          persistedVideoOf.set(entryKey, parentKey);
+          if (
+            SOCIAL_POST_UUID_RE.test(parentKey) &&
+            (itemIds.has(entryKey) ||
+              (postKey !== null && itemIds.has(postKey)))
+          ) {
+            extraUuidIds.add(parentKey);
+          }
+        }
+        if (postKey) {
+          pieceEntryIds.set(postKey, entryKey);
+          if (expandedScope.has(postKey)) {
+            expandedScope.add(entryKey);
+          }
+          if (
+            SOCIAL_POST_UUID_RE.test(postKey) &&
+            (expandedScope.has(entryKey) || itemIds.has(postKey))
+          ) {
+            extraUuidIds.add(postKey);
+          }
+        }
+      }
+    }
+
+    if (typeof prisma.socialPost?.findMany === "function") {
+      const uuidQueryIds = [
+        ...new Set(
+          [
+            ...snapshot.entryIds,
+            ...input.items.map((item) => item.id),
+            ...extraUuidIds,
+          ]
+            .filter((id) => SOCIAL_POST_UUID_RE.test(id))
+            .map((id) => id.toLowerCase()),
+        ),
+      ];
+      if (uuidQueryIds.length > 0) {
+        const queriedUuids = new Set(uuidQueryIds);
+        const ingestPosts = async (ids: string[]) => {
+          const rows = await prisma.socialPost.findMany({
+            where: {
+              marketingStrategyId: snapshot.versionId,
+              id: { in: ids },
+            },
+            select: { id: true, planning: true },
+          });
+          const parentUuids = new Set<string>();
+          for (const post of rows) {
+            const postId = normalizeScopeId(post.id);
+            const planning = parseSocialPostPlanning(post.planning);
+            if (planning?.id) {
+              const entryId = normalizeScopeId(planning.id);
+              pieceEntryIds.set(postId, entryId);
+              if (expandedScope.has(postId)) {
+                expandedScope.add(entryId);
+              }
+            }
+            if (planning?.videoOf) {
+              const parentId = normalizeScopeId(planning.videoOf);
+              persistedVideoOf.set(postId, parentId);
+              if (
+                SOCIAL_POST_UUID_RE.test(parentId) &&
+                !queriedUuids.has(parentId)
+              ) {
+                parentUuids.add(parentId);
+              }
+            }
+          }
+          return [...parentUuids];
+        };
+        const parentUuids = await ingestPosts(uuidQueryIds);
+        if (parentUuids.length > 0) {
+          for (const id of parentUuids) queriedUuids.add(id);
+          await ingestPosts(parentUuids);
+        }
+      }
+    }
+  }
+
+  const outOfScope = input.items.some((item) => {
+    const itemKey = normalizeScopeId(item.id);
+    const entryKey = pieceEntryIds.get(itemKey);
+    const videoOf =
+      persistedVideoOf.get(itemKey) ??
+      (entryKey ? persistedVideoOf.get(entryKey) : undefined);
+    return !matchesCmoProductionEntryScope(
+      { id: itemKey, videoOf },
+      expandedScope,
+      pieceEntryIds,
+    );
+  });
+  if (outOfScope) {
+    throw new SokoBotRuntimeValidationError(
+      input.refusalMessage ?? SCOPED_CMO_PRODUCTION_REFUSAL,
+    );
+  }
+  return snapshot;
+}
+
 async function loadDirectProductionTurnGuards(
   turnId: string,
   sokoBotId: string,
@@ -851,6 +1017,36 @@ async function loadDirectProductionTurnGuards(
   };
 }
 
+const SAVE_STRATEGY_REJECTED_REASON_MAX = 400;
+
+function extractSaveStrategyPart(raw: unknown): string | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const part = "part" in raw ? raw.part : undefined;
+  return typeof part === "string" && part.length > 0 ? part : undefined;
+}
+
+function safeSaveStrategyRejectionReason(error: unknown): string {
+  const raw =
+    error instanceof ZodError
+      ? error.issues
+          .map((issue) =>
+            issue.path.length > 0
+              ? `${issue.path.join(".")}: ${issue.message}`
+              : issue.message,
+          )
+          .join("; ")
+      : error instanceof Error
+        ? error.message
+        : "Validation failed";
+  const compact = raw.replace(/\s+/g, " ").trim();
+  if (!compact) return "Validation failed";
+  return compact.length > SAVE_STRATEGY_REJECTED_REASON_MAX
+    ? `${compact.slice(0, SAVE_STRATEGY_REJECTED_REASON_MAX - 3)}...`
+    : compact;
+}
+
 export async function saveCmoRecord(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -869,6 +1065,12 @@ export async function saveCmoRecord(
     );
   }
   const where = { sokoBotId: authorized.turn.sokoBotId };
+  let saveStrategyProjectId: string | null =
+    authorized.turn.botProjectId ?? null;
+  let saveStrategyPart: string | undefined =
+    input.capability === "save_strategy"
+      ? extractSaveStrategyPart(input.input)
+      : undefined;
   // The write and the cancellation/pause check share one lock, so a
   // cancelled or paused turn's save never lands.
   const write = <T>(save: (tx: Prisma.TransactionClient) => Promise<T>) =>
@@ -932,7 +1134,24 @@ export async function saveCmoRecord(
               ),
           );
         if (save.brandBrain || save.reveal) {
-          await trySeedProjectTrendWatchlist(saved.projectId);
+          waitUntil(
+            runAsBackgroundWork(() =>
+              trySeedProjectTrendWatchlist(saved.projectId).catch((error) => {
+                emitCoreWarning(
+                  {
+                    operation: "trend_watchlist_auto_seed",
+                    project: { id: saved.projectId },
+                    failure: messageSafeErrorFields(error),
+                  },
+                  {
+                    message: "Could not auto-seed Trend Radar watchlist",
+                    why: "Watchlist seeding threw after Brand Brain save",
+                    fix: "Brand Brain was saved; watchlist seeding retries on the next save or manual add.",
+                  },
+                );
+              }),
+            ),
+          );
         }
         const stored = parseBrandBrain(saved.body);
         // The owner opens on the reveal and answers the questions next, so
@@ -981,6 +1200,7 @@ export async function saveCmoRecord(
       case "save_strategy": {
         const sent = parseCmoStrategySave(input.input);
         const part = cmoStrategySavePart(input.input);
+        saveStrategyPart = part ?? saveStrategyPart;
         const pieces = part === "pieces";
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
@@ -989,8 +1209,17 @@ export async function saveCmoRecord(
         });
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
+          await assertItemsInCmoProductionScope({
+            turnId: authorized.turn.id,
+            clientTurnId: turn?.clientTurnId,
+            items: (sent.calendar ?? []).map((entry) => ({
+              id: entry.id,
+            })),
+          });
+          const cuso = await requireCuso(where);
+          saveStrategyProjectId = cuso.projectId;
           const unread = await unreadCompetitorAdKeywords(
-            (await requireCuso(where)).projectId,
+            cuso.projectId,
             sent.calendar ?? [],
           );
           if (unread.length > 0)
@@ -1227,7 +1456,36 @@ export async function saveCmoRecord(
       }
     }
   };
-  const { targetId, result } = await run().catch((error: unknown) => {
+  const { targetId, result } = await run().catch(async (error: unknown) => {
+    const isValidationRejection =
+      error instanceof SokoBotRuntimeValidationError ||
+      error instanceof CmoNotFoundError ||
+      (error instanceof HTTPException && error.status === 422) ||
+      error instanceof ZodError;
+    if (input.capability === "save_strategy" && isValidationRejection) {
+      if (!saveStrategyProjectId) {
+        saveStrategyProjectId =
+          (await requireCuso(where).catch(() => null))?.projectId ?? null;
+      }
+      recordCoreWarning(
+        {
+          operation: "cmo_save_strategy_rejected",
+          ...(saveStrategyProjectId
+            ? { project: { id: saveStrategyProjectId } }
+            : {}),
+          turn: { id: authorized.turn.id },
+        },
+        {
+          message: "CMO save_strategy rejected with validation error",
+          why: "A strategy save failed Core validation rules",
+          fix: "Inspect part and reason to see which strategy validation rule rejected the save.",
+        },
+        {
+          part: saveStrategyPart ?? "unknown",
+          reason: safeSaveStrategyRejectionReason(error),
+        },
+      );
+    }
     if (
       error instanceof CmoNotFoundError ||
       (error instanceof HTTPException && error.status === 422)

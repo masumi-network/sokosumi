@@ -44,8 +44,8 @@ vi.mock("@/components/analytics/client-analytics", () => ({
   ClientAnalytics: () => null,
 }));
 
-vi.mock("@/components/analytics/cookie-banner", () => ({
-  CookieBanner: () => null,
+vi.mock("@/components/analytics/cookie-banner-gate", () => ({
+  CookieBannerGate: () => null,
 }));
 
 vi.mock("@/components/deployment-refresh-handler", () => ({

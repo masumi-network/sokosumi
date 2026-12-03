@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout } from "node:timers/promises";
-import { Client } from "pg";
+import { Client, type ClientConfig } from "pg";
 import {
   type CatalogObject,
   destination,
@@ -47,6 +47,7 @@ import {
   validatedKeysGate,
   writeSmoke,
 } from "./checks.js";
+import { rehearsalDestination } from "./destination.js";
 import {
   crossingKeys,
   matchesMoveMarker,
@@ -77,55 +78,12 @@ function safeError(error: unknown): string {
 }
 
 export function guardedUrl(input: string | undefined, hosts: string[]) {
-  let url: URL;
-  try {
-    url = new URL(input ?? "");
-  } catch {
-    throw new RehearsalError(
-      "Set NETWORK_REHEARSAL_URL to an isolated PostgreSQL endpoint.",
-    );
-  }
-  if (
-    !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !url.hostname ||
-    !url.username ||
-    url.pathname.length < 2 ||
-    url.hash
-  ) {
-    throw new RehearsalError(
-      "Expected a PostgreSQL TCP URL with an explicit user and database.",
-    );
-  }
-  if (!hosts.includes(url.hostname.toLowerCase())) {
-    throw new RehearsalError(
-      "Database host refused. Pass its exact hostname with --allow-host.",
-    );
-  }
-  if (url.hostname.toLowerCase().includes("-pooler.")) {
-    throw new RehearsalError(
-      "Pooled database endpoint refused. Use the direct endpoint.",
-    );
-  }
-  const query = [...url.searchParams];
-  if (
-    query.length > 1 ||
-    query.some(
-      ([name, value]) =>
-        name !== "sslmode" ||
-        !["disable", "require", "verify-full"].includes(value),
-    )
-  ) {
-    throw new RehearsalError(
-      "Only sslmode=disable, require or verify-full is allowed as a URL option.",
-    );
-  }
-  if (!url.port) url.port = "5432";
-  return url.href;
+  return rehearsalDestination(input, hosts).url.href;
 }
 
-function connection(connectionString: string, readOnly = false) {
+function connection(config: ClientConfig, readOnly = false) {
   const client = new Client({
-    connectionString,
+    ...config,
     application_name: readOnly
       ? "network-rehearsal-lock-sampler"
       : "network-rehearsal",
@@ -409,7 +367,7 @@ async function sampleLocks(
 
 async function timedMove(
   db: Client,
-  url: string,
+  config: ClientConfig,
   time: Time,
   mode: "move" | "rollback",
   locks: LockObservation[],
@@ -417,7 +375,7 @@ async function timedMove(
   runMove: Move,
   runId: string,
 ) {
-  const sampler = connection(url, true);
+  const sampler = connection(config, true);
   const abort = new AbortController();
   try {
     await sampler.connect();
@@ -602,7 +560,7 @@ function parseArguments(args: string[]): Arguments {
   const [mode, ...values] = args;
   if (mode !== "run" && mode !== "dry-run" && mode !== "rollback") {
     throw new RehearsalError(
-      "Usage: network-rehearsal.mts run|dry-run|rollback --allow-host HOST [--allow-host HOST] --output-dir PATH [--app-role ROLE on run]",
+      "Usage: network-rehearsal.mts run|dry-run|rollback --allow-host HOST[:PORT] [--allow-host HOST[:PORT]] --output-dir PATH [--app-role ROLE on run]\nNETWORK_REHEARSAL_URL requires explicit credentials and a direct host. Bare --allow-host names approve port 5432. Only approved localhost or 127.0.0.1 listeners may use plaintext. Other listeners require verified TLS, including [::1]. Use canonical ASCII hostnames without trailing dots, and clear inherited PG* and TLS trust settings. Set NETWORK_DEPLOY_CA_FILE to an absolute CA file for private TLS.",
     );
   }
   const hosts: string[] = [];
@@ -681,10 +639,8 @@ export async function rehearse(
   },
 ) {
   const { mode, hosts, directory, roles } = parseArguments(args);
-  const url = guardedUrl(input, hosts);
-  const { hostname, port, pathname } = new URL(url);
-  const databaseChecksum = digest(JSON.stringify([hostname, port, pathname]));
-  const db = connection(url);
+  const { pgConfig, databaseChecksum } = rehearsalDestination(input, hosts);
+  const db = connection(pgConfig);
   const log = console.log;
   const locks: LockObservation[] = [];
   const timings: Timing[] = [];
@@ -818,7 +774,7 @@ export async function rehearse(
     stage = reverse ? "Reverse move" : "Move schemas";
     await timedMove(
       db,
-      url,
+      pgConfig,
       time,
       reverse ? "rollback" : "move",
       locks,

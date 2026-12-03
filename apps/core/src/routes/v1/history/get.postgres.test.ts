@@ -462,10 +462,14 @@ describe.runIf(onPostgres)("GET /v1/history (PostgreSQL)", () => {
       );
       const waitsOnPreprod = async () => {
         while (!settled) {
+          // Only a wait on this holder: worker databases are copies, so
+          // another database's lock on the same table has the same oid.
           const waiting = await holder.query<{ nspname: string }>(
             `SELECT n.nspname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
              JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE NOT l.granted AND n.nspname = ANY($1) LIMIT 1`,
+             WHERE NOT l.granted AND n.nspname = ANY($1)
+               AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+               AND pg_backend_pid() = ANY(pg_blocking_pids(l.pid)) LIMIT 1`,
             [schemas],
           );
           const [waiter] = waiting.rows;

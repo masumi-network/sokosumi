@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { loadMoreOwnedAgentJobs } from "@/app/agents/[agentId]/jobs/actions";
 import { JobStatusBadge } from "@/components/jobs/job-status-badge";
 import { Button } from "@/components/ui/button";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { useAnimationFrameBatch } from "@/hooks/effects/use-animation-frame-batch";
 import { jobStatusChannelName } from "@/lib/ably/job-status-channel";
@@ -89,7 +90,12 @@ function JobsStatusRealtimeListener({
   return null;
 }
 
-export function JobsList({
+export function JobsList(props: JobsListProps) {
+  const network = useCoreNetwork();
+  return <NetworkJobsList key={network} {...props} />;
+}
+
+function NetworkJobsList({
   jobs,
   jobsNextCursor,
   userId,
@@ -98,6 +104,7 @@ export function JobsList({
   selectedJobId,
   header,
 }: JobsListProps) {
+  const network = useCoreNetwork();
   const t = useTranslations("Components.Jobs.JobsList");
   const { locale } = useLocalizedDateTime();
   const routeParams = useParams<{ jobId?: string }>();
@@ -211,7 +218,7 @@ export function JobsList({
     const cursor = nextCursor;
     startLoadMoreTransition(async () => {
       try {
-        const result = await loadMoreOwnedAgentJobs(agentId, cursor);
+        const result = await loadMoreOwnedAgentJobs(agentId, cursor, network);
         setAppendedJobs((prev) => {
           const existingIds = new Set([
             ...jobs.map((job) => job.id),

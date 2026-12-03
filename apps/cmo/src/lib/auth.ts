@@ -24,6 +24,7 @@ import { type CmoAuthConfig, readCmoAuthConfig } from "./auth-config";
 import { personName } from "./person-name";
 import { CMO_SIGN_IN_ERROR } from "./sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./signed-out";
+import { parseVipToken, vipInviteSetCookieHeader } from "./vip-invite";
 
 /**
  * The Better Auth generic OAuth provider id for Core. It names the callback
@@ -481,6 +482,13 @@ export async function sokosumiSignInRedirect(
   ) {
     headers.delete("location");
     return new Response(null, { status: 403, headers });
+  }
+  const vipToken = parseVipToken(new URL(request.url).searchParams.get("vip"));
+  if (vipToken) {
+    headers.append(
+      "set-cookie",
+      vipInviteSetCookieHeader(vipToken, request.url),
+    );
   }
   if (!(await auth.api.getSession({ headers: request.headers }))) {
     // In the link's key order; the first of a repeated parameter wins.

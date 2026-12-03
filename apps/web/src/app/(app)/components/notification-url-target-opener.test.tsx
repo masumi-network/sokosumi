@@ -24,7 +24,7 @@ vi.mock("@/app/components/user-avatar/workspace-switcher", () => ({
   useWorkspaceSwitcher: () => ({ handleSelectWorkspace: vi.fn() }),
 }));
 vi.mock("@/lib/auth/auth.client", () => ({
-  authClient: { getSession: vi.fn().mockResolvedValue({ data: null }) },
+  authClient: { getSession: authClientGetSessionMock },
 }));
 vi.mock("@/lib/utils/notification-navigation", () => ({
   handleNotificationNavigation: (...args: unknown[]) =>
@@ -39,9 +39,15 @@ vi.mock("@/contexts/notification-provider", () => ({
 
 import { NotificationUrlTargetOpener } from "./notification-url-target-opener";
 
+const authClientGetSessionMock = vi.hoisted(() => vi.fn());
+
 function setUrl(search: string) {
   window.history.replaceState({}, "", `/${search}`);
 }
+
+beforeEach(() => {
+  authClientGetSessionMock.mockResolvedValue({ data: null });
+});
 
 describe("NotificationUrlTargetOpener", () => {
   beforeEach(() => {

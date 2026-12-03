@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type {
   ProjectSeoAction,
   ProjectSeoWorkspace,
   SeoAuditChatHistory,
   SyncProjectSeoStatisticsRequest,
 } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -17,13 +20,22 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as publicEnv from "@/config/env.public";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import german from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
+import spanish from "../../../../../messages/es.json";
 import { SeoAutomation } from "./seo-monitors";
 import {
   openCheckOptions,
@@ -39,6 +51,10 @@ import {
 } from "./seo-test-fixture";
 import { SeoWorkspace } from "./seo-workspace";
 import { useSeoWorkspace } from "./use-seo-workspace";
+
+// The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(nextDynamicLoaded);
 
 const { mutate, saveGoal, viewer, ensureRoom, push } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -2164,6 +2180,239 @@ describe("SEO workspace integration", () => {
     traffic.unmount();
     renderWorkspace(workspace, "?tab=health&from=2026-01-01");
     expect(screen.getByRole("group", { name: "Quick periods" })).toBeVisible();
+  });
+
+  /** Core's facts of batch-1: every check of the analyses, with the result saved for each Task. */
+  const batchOf = (
+    workspace: ReturnType<typeof seoTestWorkspace>,
+    state: "running" | "completed" | "partial" | "failed",
+    saved: Record<string, { savedAt: Date; issues: number }> = {},
+  ) => [
+    {
+      id: "batch-1",
+      state,
+      startedAt: new Date("2026-11-12T09:00:00Z"),
+      checks: workspace.analyses.map((analysis) => ({
+        analysisId: analysis.id,
+        kind: analysis.kind as "audit_full" | "page_check",
+        status: analysis.status,
+        taskId: analysis.taskId,
+        needsAttention: false,
+        pageIds: analysis.pageIds,
+        focusPageId: analysis.primaryPageId ?? null,
+        savedAt: saved[analysis.taskId ?? ""]?.savedAt ?? null,
+        issues: saved[analysis.taskId ?? ""]?.issues ?? null,
+      })),
+    },
+  ];
+
+  it("sums up the full audits of focus pages as one entry, with a row per site and the free page check", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "a", url: "https://a.example.com/" },
+      { ...home, id: "b", url: "https://b.example.com/" },
+      { ...home, id: "c", url: "https://c.example.com/" },
+    ];
+    const analysis = (
+      id: string,
+      kind: "audit_full" | "page_check",
+      status: "completed" | "failed",
+      primaryPageId?: string,
+    ) => ({
+      id,
+      kind,
+      status,
+      taskId: `task-${id}`,
+      pageIds: [primaryPageId ?? "c"],
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+      ...(primaryPageId && { primaryPageId }),
+    });
+    workspace.analyses = [
+      analysis("full-a", "audit_full", "completed", "a"),
+      analysis("full-b", "audit_full", "failed", "b"),
+      analysis("check", "page_check", "completed"),
+    ];
+    workspace.observations = [
+      {
+        ...seoTestObservation(workspace),
+        id: "observation-a",
+        kind: "audit_full",
+        sourceTaskId: "task-full-a",
+        issues: 4,
+        observedAt: new Date("2026-11-12T10:00:00Z"),
+      },
+    ];
+    workspace.runs = [
+      {
+        observationId: "observation-a",
+        kind: "audit_full",
+        observedAt: new Date("2026-11-12T10:00:00Z"),
+        issues: 4,
+        seconds: 600,
+      },
+    ];
+    workspace.analysisBatches = batchOf(workspace, "partial", {
+      "task-full-a": { savedAt: new Date("2026-11-12T10:00:00Z"), issues: 4 },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    // The day of the batch is one stop, marked where one of its checks failed.
+    expect(
+      within(screen.getByRole("group", { name: "Checks" })).getByRole(
+        "button",
+        { name: /^Nov 12/ },
+      ),
+    ).toHaveTextContent("Partly done");
+    const summary = screen.getByRole("region", {
+      name: "2 full audits · Partly done: a check failed",
+    });
+    const [audits, checks] = within(summary).getAllByRole("table");
+    expect(
+      within(audits)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .slice(0, 3)
+            .map((cell) => cell.textContent),
+        ),
+    ).toEqual([
+      ["a.example.com", "Done", "4 issues"],
+      ["b.example.com", "Failed", "No result"],
+    ]);
+    expect(
+      within(audits).getByRole("button", {
+        name: "Open report for a.example.com",
+      }),
+    ).toBeEnabled();
+    expect(checks).toHaveAccessibleName("Free page check · Done · No result");
+    // The caption names the table over it, not under the page list.
+    expect(checks).toHaveClass("caption-top");
+    expect(within(checks).getByText("https://c.example.com/")).toBeVisible();
+  });
+
+  it("shows a batch that failed before the first run, and a page check alone without an empty audit table", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    const check = {
+      id: "check",
+      kind: "page_check" as const,
+      status: "failed" as const,
+      taskId: "task-check",
+      pageIds: [workspace.pages[0].id],
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+    };
+    workspace.analyses = [check];
+    workspace.analysisBatches = batchOf(workspace, "failed");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    const summary = screen.getByRole("region", {
+      name: "Free page check · Failed",
+    });
+    expect(within(summary).getAllByRole("table")).toHaveLength(1);
+    expect(screen.queryByText(/0 full audits/)).toBeNull();
+  });
+
+  it("keeps a late check running and says it takes longer than usual", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    workspace.analyses = [
+      {
+        id: "check",
+        kind: "page_check" as const,
+        status: "running" as const,
+        taskId: "task-check",
+        pageIds: [workspace.pages[0].id],
+        scopeVersion: 1,
+        // Hours before the test runs: past the time the longest check takes.
+        createdAt: new Date("2026-11-12T09:00:00Z"),
+        batchId: "batch-1",
+      },
+    ];
+    workspace.analysisBatches = batchOf(workspace, "running");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace, "?tab=traffic");
+    const summary = screen.getByRole("region", {
+      name: "Free page check · Running",
+    });
+    expect(within(summary).getByRole("table")).toHaveAccessibleName(
+      "Free page check · Running · It takes longer than usual. · No result yet",
+    );
+  });
+
+  it("agrees the Spanish state of a batch with its several audits", () => {
+    const workspace = seoTestWorkspace();
+    workspace.metrics = [seoTestMetric()];
+    workspace.runs = [];
+    workspace.observations = [];
+    const blog = {
+      ...workspace.pages[0],
+      id: "blog",
+      url: "https://blog.example.com/",
+    };
+    workspace.pages.push(blog);
+    workspace.analyses = [workspace.pages[0].id, blog.id].map((pageId) => ({
+      id: `audit-${pageId}`,
+      kind: "audit_full" as const,
+      status: "failed" as const,
+      taskId: `task-${pageId}`,
+      pageIds: [pageId],
+      primaryPageId: pageId,
+      scopeVersion: 1,
+      createdAt: new Date("2026-11-12T09:00:00Z"),
+      batchId: "batch-1",
+    }));
+    workspace.analysisBatches = batchOf(workspace, "failed");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+        mutations: { gcTime: Number.POSITIVE_INFINITY },
+      },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="es"
+          messages={spanish}
+          timeZone="UTC"
+          formats={createFormats()}
+        >
+          <SeoResultMessagesProvider messages={messages.App.Seo}>
+            <NuqsTestingAdapter searchParams="?tab=traffic" hasMemory>
+              <SeoWorkspace workspace={workspace} />
+            </NuqsTestingAdapter>
+          </SeoResultMessagesProvider>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("region", { name: "2 auditorías completas · Fallaron" }),
+    ).toBeVisible();
   });
 
   it("puts the runs on a timeline, newest on the right, with the date filter below the checks", async () => {
@@ -5164,12 +5413,12 @@ describe("SEO workspace integration", () => {
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
     expect(
-      review.getByRole("button", { name: "Start full audit" }),
+      review.getByRole("button", { name: "Run full audit" }),
     ).toBeEnabled();
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
 
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     expect(mutate.mock.calls[0][0].command.body).not.toHaveProperty(
       "sharedBrief",
@@ -5223,7 +5472,7 @@ describe("SEO workspace integration", () => {
     expect(
       await review.findByRole("checkbox", { name: /Subscribe/ }),
     ).not.toBeChecked();
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     expect(mutate).not.toHaveBeenCalled();
     await user.keyboard("{Escape}");
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
@@ -5311,9 +5560,7 @@ describe("SEO workspace integration", () => {
       );
       const review = within(await screen.findByRole("dialog"));
       expect(review.queryByRole("checkbox", { name: /Buy/ })).toBeNull();
-      await user.click(
-        review.getByRole("button", { name: "Start full audit" }),
-      );
+      await user.click(review.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
       const body = mutate.mock.calls[0][0].command.body;
       expect(body).not.toHaveProperty("setupGoal");
@@ -5387,7 +5634,7 @@ describe("SEO workspace integration", () => {
     await user.click(run);
     const confirm = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: "Start full audit" },
+      { name: "Run full audit" },
     );
     await user.click(confirm);
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
@@ -5446,7 +5693,7 @@ describe("SEO workspace integration", () => {
     expect(saveGoal).not.toHaveBeenCalled();
     expect(mutate).not.toHaveBeenCalled();
     mutate.mockResolvedValue({ ok: true, value: null });
-    await user.click(review.getByRole("button", { name: "Start full audit" }));
+    await user.click(review.getByRole("button", { name: "Run full audit" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
     const body = mutate.mock.calls[0][0].command.body;
     expect(body.setupGoal).toEqual({
@@ -5507,9 +5754,7 @@ describe("SEO workspace integration", () => {
       await user.click(proposed);
       if (shareOtherPage)
         await user.click(dialog.getByRole("checkbox", { name: /Read/ }));
-      await user.click(
-        dialog.getByRole("button", { name: "Start full audit" }),
-      );
+      await user.click(dialog.getByRole("button", { name: "Run full audit" }));
       await waitFor(() => expect(mutate).toHaveBeenCalledTimes(1));
       const body = mutate.mock.calls[0][0].command.body;
       if (shareOtherPage) {
@@ -5966,7 +6211,9 @@ describe("SEO workspace integration", () => {
       within(steps[2]).getByRole("button", { name: "Run full audit" }),
     );
     // The step's button opens the dialog on the check it names.
-    expect(screen.getByRole("dialog", { name: "Full audit" })).toBeVisible();
+    expect(
+      screen.getByRole("dialog", { name: "Run full audit" }),
+    ).toBeVisible();
     cleanup();
     workspace.analyses = [
       {
@@ -5983,23 +6230,90 @@ describe("SEO workspace integration", () => {
     await readConnectedGoogle();
     // The badge is the picture; the status line is what a screen reader hears.
     expect(
-      within(screen.getByTestId("seo-setup")).getByRole("button", {
-        name: "Check running",
-      }),
+      within(screen.getByTestId("seo-setup")).getByText("Check running"),
     ).toBeVisible();
     expect(
       screen
         .getAllByRole("status")
         .some((status) => status.textContent === "Check running"),
     ).toBe(true);
-    // The button stays for keyboard focus, but starts no second check.
-    for (const again of screen.getAllByRole("button", {
-      name: "Check running",
-    })) {
-      expect(again).toHaveAttribute("aria-disabled", "true");
-      fireEvent.click(again);
-    }
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The button stays for keyboard focus, and a check in flight does not hold back another: it names the check
+    // a press starts, not the one that runs.
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
+    const again = screen.getAllByRole("button", { name: "Run full audit" });
+    expect(again).toHaveLength(2);
+    for (const button of again)
+      expect(button).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(again[0]);
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("says on every surface that a check waits for its owner", async () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "8a0f4a39-7a55-4f0c-9a43-6c1a4f1f2b11",
+      kind: "audit_full",
+      status: "running",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date(),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+    );
+    renderWorkspace(workspace);
+    await readConnectedGoogle();
+    const setup = screen.getByTestId("seo-setup");
+    const steps = within(
+      within(setup).getByRole("list", { name: "Setup steps" }),
+    ).getAllByRole("listitem");
+    // The owner moves the check on: its step is the current one again, and it says why.
+    expect(steps[2]).toHaveAttribute("aria-current", "step");
+    expect(steps[2]).toHaveTextContent(messages.App.Seo.setup.checkAttention);
+    // The step says it once: the line under the button, not a second body above it.
+    expect(
+      steps[2].textContent?.split(messages.App.Seo.setup.checkAttention),
+    ).toHaveLength(2);
+    expect(steps[2]).not.toHaveTextContent(messages.App.Seo.setup.checkRunning);
+    // The setup step and the checks card each keep their run button. Both name the check a press starts; the wait
+    // shows in the status beside them.
+    expect(
+      screen.queryByRole("button", { name: "Needs attention" }),
+    ).toBeNull();
+    const buttons = screen.getAllByRole("button", { name: "Run full audit" });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons)
+      expect(button).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
+    // A screen reader hears the wait, not a running check.
+    const statuses = screen
+      .getAllByRole("status")
+      .map((status) => status.textContent);
+    expect(statuses).toContain("Needs attention");
+    expect(statuses).not.toContain("Check running");
+    // The stop at the end of the timeline names the wait and the Task that waits.
+    const timeline = screen.getByRole("group", { name: "Checks" });
+    expect(within(timeline).getByText("Needs attention")).toBeVisible();
+    expect(within(timeline).queryByText("Running")).toBeNull();
+    expect(
+      within(timeline).getByRole("link", { name: "Open task" }),
+    ).toHaveAttribute("href", "/tasks/task-1");
+    // A color class with no theme color behind it paints nothing: the mark of the wait must name real colors.
+    const theme = readFileSync(
+      resolve(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
+    const mark = within(timeline)
+      .getByText("Needs attention")
+      .querySelector("svg");
+    const colors = [...(mark?.classList ?? [])].filter((name) =>
+      /^(?:bg|text)-semantic-/.test(name),
+    );
+    expect(colors).not.toEqual([]);
+    for (const name of colors)
+      expect(theme).toContain(`--color-${name.replace(/^(?:bg|text)-/, "")}:`);
   });
 
   it("schedules the full audit from its own confirmation, with its timing and its price per run", async () => {
@@ -6841,7 +7155,7 @@ describe("SEO workspace integration", () => {
     );
     expect(screen.getByRole("dialog", { name: "Page check" })).toBeVisible();
     cleanup();
-    // While a check runs the button says so, keeps its place and opens nothing.
+    // While a check runs the button keeps its place and the name of the check it starts, and still opens the form.
     workspace.analyses = [
       {
         id: "8a0f4a39-7a55-4f0c-9a43-6c1a4f1f2b11",
@@ -6857,20 +7171,20 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=health");
     await readConnectedGoogle();
     expect(
-      await screen.findByRole("button", { name: "Check running" }),
+      await screen.findByRole("button", { name: "Run page check" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Run a check" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
     cleanup();
     renderWorkspace(workspace, "?tab=rankings");
     await readConnectedGoogle();
     const waiting = await screen.findByRole("button", {
-      name: "Check running",
+      name: "Run page check",
     });
-    expect(waiting).toHaveAttribute("aria-disabled", "true");
-    expect(waiting).not.toHaveClass("bg-primary");
-    expect(screen.queryByRole("button", { name: "Run page check" })).toBeNull();
+    expect(waiting).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("button", { name: "Check running" })).toBeNull();
     await user.click(waiting);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeVisible();
     cleanup();
     // With checks off the button points to the notice that says why.
     // Correction: unavailable run actions are now hidden; the notice explains the service state.

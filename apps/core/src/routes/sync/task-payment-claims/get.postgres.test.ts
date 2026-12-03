@@ -1,3 +1,11 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 /**
  * `GET /sync/task-payment-claims` and `GET /sync/preprod/task-payment-claims`
  * on a real PostgreSQL: the real route, the real handler and lease, the real
@@ -30,9 +38,8 @@
 // `.openapi` on the ones `@sokosumi/utils` exports.
 import "@hono/zod-openapi";
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
-import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import {
@@ -253,7 +260,7 @@ const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   url?.startsWith("postgres");
-const recording = process.env.RECORD_CLAIMS_MAINNET_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 const BASE_FILE = new URL("./claims-mainnet.base.json", import.meta.url);
 
@@ -507,6 +514,7 @@ async function observedMainnetTick() {
     },
     { trackResponses: true },
   );
+  await inspectParityStatements(log);
   return stable({
     outcome,
     sql: inSendOrder(log),
@@ -519,7 +527,11 @@ async function observedMainnetTick() {
   });
 }
 
-function expectAsRecorded(key: string, observed: unknown) {
+function expectAsRecorded(
+  key: string,
+  observed: unknown,
+  seededRows?: unknown,
+) {
   const recorded = (): Record<string, unknown> => {
     try {
       return JSON.parse(readFileSync(BASE_FILE, "utf8")) as Record<
@@ -530,16 +542,24 @@ function expectAsRecorded(key: string, observed: unknown) {
       return {};
     }
   };
-  if (recording) {
-    writeFileSync(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+  if (recording && seededRows === undefined) {
+    writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return;
   }
   const base = recorded()[key];
-  if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  expect(observed).toEqual(base);
+  if (base === undefined) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return;
+  }
+  expectRecordedParity(
+    observed,
+    seededRows === undefined ? base : { ...(base as object), rows: seededRows },
+    {
+      caseName: key,
+      business: (value) =>
+        withoutRecordedFields(value, sqlFieldsFor("claims-mainnet")),
+    },
+  );
 }
 
 beforeAll(async () => {
@@ -604,6 +624,85 @@ afterEach(() => {
 });
 
 describe.runIf(enabled)("the Task payment claim cron", () => {
+  it("keeps the claim pending and the ledger intact when the refund bucket cannot be written", async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { refundFailedTaskPaymentClaim } = await import(
+      "@/services/task-payment-claim.service"
+    );
+    await seedPayer();
+    const claim = await seedClaim({ n: 1 });
+    // Reserve the refund's unique bucket reference so its ledger write fails.
+    await db("mainnet").creditBucket.update({
+      where: { id: ids.bucket },
+      data: {
+        referenceId: `task-payment:${claim.id}`,
+        referenceType: "REFUND",
+      },
+    });
+    const before = await rowsOf("mainnet");
+    await expect(
+      refundFailedTaskPaymentClaim(
+        createNetworkScope("mainnet"),
+        claim.id,
+        "node refused",
+      ),
+    ).rejects.toMatchObject({ code: "P2002" });
+    expect(await rowsOf("mainnet")).toEqual(before);
+  });
+
+  it.each([
+    { runtime: "CI", platform: "production", ci: "1", errorCount: 1 },
+    {
+      runtime: "standalone Core",
+      platform: undefined,
+      ci: undefined,
+      errorCount: 0,
+    },
+  ])(
+    "holds pending Mainnet claims in $runtime",
+    async ({ platform, ci, errorCount }) => {
+      const policy = await import("@/config/masumi-payment-writes");
+      const actual = await vi.importActual<typeof policy>(
+        "@/config/masumi-payment-writes",
+      );
+      const runtime = vi
+        .spyOn(policy, "isProductionPaymentRuntime")
+        .mockImplementation(actual.isProductionPaymentRuntime);
+      const previous = {
+        node: process.env.NODE_ENV,
+        platform: process.env.VERCEL_ENV,
+        ci: process.env.CI,
+      };
+      try {
+        await seedPayer();
+        await seedClaim({ n: 1 });
+        await seedClaim({ n: 2, attemptCount: 1 });
+        const before = await rowsOf("mainnet");
+        vi.stubEnv("NODE_ENV", "production");
+        expect(before.claims.map(({ status }) => status)).toEqual([
+          "PENDING",
+          "PENDING",
+        ]);
+        vi.stubEnv("VERCEL_ENV", platform);
+        vi.stubEnv("CI", ci);
+        const errors = expectCoreLog(
+          "error",
+          "Mainnet payment writes require production",
+          errorCount,
+        );
+        expect((await tick()).status).toBe(200);
+        expect(errors).toHaveLength(errorCount);
+        expect(node.calls).toEqual([]);
+        expect(await rowsOf("mainnet")).toEqual(before);
+      } finally {
+        vi.stubEnv("NODE_ENV", previous.node);
+        vi.stubEnv("VERCEL_ENV", previous.platform);
+        vi.stubEnv("CI", previous.ci);
+        runtime.mockRestore();
+      }
+    },
+  );
+
   /** The switch states each layout runs Mainnet's tick under. */
   const variants: { deployment: Deployment; on: boolean }[] = onSplitLayout
     ? [
@@ -654,10 +753,21 @@ describe.runIf(enabled)("the Task payment claim cron", () => {
           await seed();
           if (create) node.create.mainnet = create;
           if (resolve) node.resolve.mainnet = resolve;
-          expectAsRecorded(
-            `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
-            await observedMainnetTick(),
-          );
+          // A legacy-tagged fixture is invisible to Mainnet's tick. Only the
+          // rows seeded before the tick differ from its recorded empty queue.
+          if (!onSplitLayout && deployment === "Preprod") {
+            const before = stable(await rowsOf("mainnet"));
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=Mainnet, Preprod off: an empty queue`,
+              await observedMainnetTick(),
+              before,
+            );
+          } else {
+            expectAsRecorded(
+              `${LAYOUT}, NETWORK=${deployment}, Preprod ${on ? "on" : "off"}: ${name}`,
+              await observedMainnetTick(),
+            );
+          }
         },
       );
     },
@@ -1816,10 +1926,10 @@ describe.runIf(enabled && onSplitLayout)(
 
         state.on = false;
         if (kind === "account") {
-          // The account's Preprod debit cannot go while its claim holds it:
-          // the deletion fails, and nothing of it is kept.
-          expectCoreLog("error", "PrismaClientKnownRequestError");
-          expectConsole("error", "# SERVER_ERROR:");
+          expectCoreLog(
+            "warn",
+            "Account deletion refused by a task payment claim",
+          );
         }
         const response = await core.request(
           kind === "Organization"
@@ -1837,6 +1947,15 @@ describe.runIf(enabled && onSplitLayout)(
             ),
           },
         );
+        if (kind === "account") {
+          // The account's Preprod debit cannot go while its claim holds it:
+          // the deletion fails, and nothing of it is kept.
+          expect(await response.json()).toEqual({
+            code: "ACCOUNT_DELETION_TASK_PAYMENT_CLAIM",
+            message:
+              "A task payment still depends on this account, so it was not deleted. Try again later or contact support.",
+          });
+        }
         const left = {
           status: response.status,
           owner: await prisma.user.count({ where: { id: owner.id } }),
@@ -1864,7 +1983,7 @@ describe.runIf(enabled && onSplitLayout)(
                 debit: { userId: owner.id, organizationId: null },
               }
             : {
-                status: 500,
+                status: 400,
                 owner: 1,
                 organization: null,
                 claim: { status: "PENDING", reviewRequiredAt: null },

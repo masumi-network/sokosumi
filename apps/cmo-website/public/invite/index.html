@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>You're invited to skip the waitlist · CMO.XYZ</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#100f12" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/apple-icon.png" />
+  <link rel="stylesheet" href="/home.css" />
+  <link rel="stylesheet" href="/waitlist-flow.css" />
+  <link rel="stylesheet" href="/cookie-consent.css" />
+  <script src="/legal-theme.js"></script>
+</head>
+<body>
+  <header class="container">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+      </a>
+      <span class="vip-nav-label">Personal invitation</span>
+    </nav>
+  </header>
+
+  <main class="container vip-main">
+    <section class="stage-panel is-active" id="vipLoading">
+      <div class="step-counter">Private invitation</div>
+      <h1 class="vip-h1" id="vipStatusTitle">Checking your invitation...</h1>
+      <p class="vip-lead" id="vipStatusText">Verifying your private seat on CMO.XYZ.</p>
+      <div id="vipStatusCta" hidden>
+        <a class="cmo-btn" href="/">Join the waitlist</a>
+      </div>
+    </section>
+
+    <section class="stage-panel" id="vipReady">
+      <div class="inviter-lockup">
+        <img class="inviter-face" id="inviterFace" src="/assets/patrick-tobler.webp" alt="Patrick Tobler" />
+        <div class="inviter-info">
+          <strong id="inviterHeading">Patrick Tobler invited you</strong>
+          <span id="inviterRole">Co-founder, CMO.XYZ</span>
+        </div>
+      </div>
+
+      <h1 class="vip-h1">
+        Congratulations, <span id="inviteeName">Friend</span>.<br />
+        You can <span class="s3-hl">skip the waitlist.</span>
+      </h1>
+      <p class="vip-lead" id="vipLead">Patrick set aside a private seat for you on CMO.XYZ, including your first month completely free.</p>
+
+      <div class="vip-ticket">
+        <div class="vip-ticket-inner">
+          <div>
+            <div class="vip-eyebrow" id="vipReserved">Reserved for Friend</div>
+            <div class="vip-offer">Instant access + 1 month free</div>
+            <div class="vip-perk-line">
+              <strong id="vipSkipCount">Skip the waitlist</strong> &middot;
+              <strong>First month free</strong> &middot; <strong>Cancel anytime</strong>
+            </div>
+            <p class="vip-note" id="vipNote" hidden></p>
+            <button type="button" class="cmo-btn" id="claimBtn" style="min-height:50px;padding:0 28px;font-size:15px;">Claim my free month &rarr;</button>
+            <p class="vip-cancel-note">$0 for your first month. Cancel anytime before renewal.</p>
+            <p class="flow-err" id="vipErr" hidden></p>
+          </div>
+          <img class="vip-cuso" data-cuso-pose="friendly" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="/" aria-label="CMO.XYZ home">
+          <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+          <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+        </a>
+        <nav class="footer__links" aria-label="Legal">
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/imprint">Imprint</a>
+          <a href="/dpa">DPA</a>
+          <a href="/ai-act">EU AI Act</a>
+          <a href="mailto:business@utxo.ag">Contact</a>
+          <button class="cookie-settings" type="button" data-cookie-settings>
+            <svg class="privacy-icon" width="26" height="12" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
+            Your Privacy Choices
+          </button>
+        </nav>
+      </div>
+      <div class="footer__bottom">
+        <div class="footer__meta">
+          <span>&copy; 2026 Sumico, Inc.</span>
+          <span class="foot-ai">
+            <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
+            <span>Some content on this site is AI generated.</span>
+          </span>
+        </div>
+        <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/home.js"></script>
+  <script src="/invite.js"></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK"></script>
+  <script src="/analytics.js"></script>
+</body>
+</html>

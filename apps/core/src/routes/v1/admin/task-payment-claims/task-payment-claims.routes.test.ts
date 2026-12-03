@@ -127,7 +127,7 @@ describe("admin task payment claim routes", () => {
         id: "claim-1",
         createdAt: new Date("2026-08-04T09:00:00.000Z"),
         updatedAt: new Date("2026-08-04T10:00:00.000Z"),
-        network: "Preprod",
+        network: "Mainnet",
         blockchainIdentifier: "chain-1",
         failureReason: "resolver unavailable",
         attemptCount: 8,
@@ -161,7 +161,7 @@ describe("admin task payment claim routes", () => {
     expect(claimFindManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          network: "Preprod",
+          network: "Mainnet",
           reviewRequiredAt: { not: null },
         }),
       }),

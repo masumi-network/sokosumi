@@ -18,6 +18,8 @@ import {
   type Network,
   seed,
 } from "@/test-fixtures/delegation-job";
+import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
+import { checkDelegationReader } from "@/test-fixtures/delegation-job-reader";
 import { delegationJobLink } from "./soko-bot-delegation-job";
 
 vi.hoisted(() => {
@@ -42,6 +44,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await db.query("BEGIN");
       // All share a turn. An untagged and a tagged old hire name the Job without a link.
       // On split, both physical Job tables contain its ID.
+      await db.query(historicalDelegationJob.join(";"));
       ids = await seed(db);
       await markHistoricalDelegations(db, ids.turn);
       await db.query(
@@ -55,6 +58,13 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           await db.query("ROLLBACK");
         }
       };
+    });
+    it("preserves the historical column permission boundary", async () => {
+      await checkDelegationReader(
+        db,
+        [{ text: `SELECT outcome FROM ${delegation} LIMIT 0`, values: [] }],
+        true,
+      );
     });
     function write(
       call: string,
@@ -110,9 +120,23 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       ]);
     });
     it("leaves a mismatching Job and an absent tool call alone", async () => {
+      // The former writer matched the physical column before attempting a link.
       expect(
-        (await write("main", "refuse", "mainnet", "different-job")).rowCount,
+        (
+          await db.query(
+            `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId")
+        SELECT id, 'mainnet', "jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2 AND "jobId"=$3`,
+            [ids.turn, "main", "different-job"],
+          )
+        ).rowCount,
       ).toBe(0);
+      await db.query("SAVEPOINT missing_job");
+      await expect(
+        write("main", "refuse", "mainnet", "different-job"),
+      ).rejects.toMatchObject({
+        constraint: "soko_bot_delegation_job_jobId_fkey",
+      });
+      await db.query("ROLLBACK TO missing_job");
       expect((await write("missing", "refuse")).rowCount).toBe(0);
       expect(await rows("mainnet")).toEqual([]);
     });
@@ -123,6 +147,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     ])(
       "aborts the transaction when %s violates its constraint",
       async (call, constraint) => {
+        await db.query("SAVEPOINT before_links");
         await write("main", "refuse");
         await expect(write(call, "refuse")).rejects.toMatchObject({
           constraint,
@@ -130,7 +155,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         await expect(db.query("SELECT 1")).rejects.toMatchObject({
           code: "25P02",
         });
-        await db.query("ROLLBACK");
+        await db.query("ROLLBACK TO before_links");
         expect(await rows("mainnet")).toEqual([]);
       },
     );

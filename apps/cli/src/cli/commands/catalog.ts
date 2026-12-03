@@ -14,12 +14,20 @@ export interface CliCommandCatalogEntry {
   readonly noBody?: true;
   /** A DELETE whose operation takes a JSON body: the command needs --input-json like a write. */
   readonly body?: true;
+  /** Deprecated: still runs, but help leaves it out. */
+  readonly hidden?: true;
 }
 
 export const CLI_COMMAND_CATALOG = [
   { command: "discover", usage: "" },
   { command: "skills", usage: "" },
-  { command: "skills path", usage: "" },
+  // Deprecated in 2.1 (SOKD-574): remove in the next major release.
+  { command: "skills path", usage: "", hidden: true },
+  {
+    command: "skills install",
+    usage: "[--agent NAME] [--skill NAME|all] [--global|--project] [--yes]",
+  },
+  { command: "status", usage: "" },
   { command: "version", usage: "" },
   { command: "update", usage: "[--check] [--version X]" },
   { command: "config set", usage: "auto-update on|off" },
@@ -621,6 +629,41 @@ export const CLI_COMMAND_CATALOG = [
     command: "workspaces calendar-sources",
     usage: "[--organization-slug WORKSPACE_SLUG]",
     operation: "GET /workspaces/calendar/sources",
+  },
+  {
+    command: "workspaces calendar-connections",
+    usage: "[--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/connections",
+  },
+  {
+    command: "workspaces set-calendar-visibility",
+    usage:
+      'CONNECTION_ID --input-json \'{"calendarVisibility":"SHARED"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/connections/{id}",
+  },
+  {
+    command: "workspaces hide-calendar-event",
+    usage:
+      'CONNECTION_ID --input-json \'{"eventId":"EVENT_ID"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/connections/{id}/hide",
+  },
+  {
+    command: "workspaces create-calendar-event",
+    usage:
+      '--input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "POST /workspaces/calendar/events",
+  },
+  {
+    command: "workspaces update-calendar-event",
+    usage:
+      'EVENT_ID --input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',
+    operation: "PATCH /workspaces/calendar/events/{id}",
+  },
+  {
+    command: "workspaces delete-calendar-event",
+    usage:
+      "EVENT_ID --query connectionId=CONNECTION_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /workspaces/calendar/events/{id}",
   },
   {
     command: "workspaces social-posts",
@@ -2677,6 +2720,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /soko-bots/{sokoBotId}/team-standup",
   },
   {
+    command: "connections list",
+    usage: "",
+    operation: "GET /connections",
+  },
+  {
     command: "soko-bots my-integrations",
     usage: "",
     operation: "GET /soko-bots/me/integrations",
@@ -2751,15 +2799,3 @@ type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];
 export const CLI_COMMANDS: readonly CliCommand[] = CLI_COMMAND_CATALOG.map(
   (entry) => entry.command,
 );
-
-export function formatCliCommandHelpLines(): string {
-  return CLI_COMMAND_CATALOG.map((entry) =>
-    entry.usage
-      ? `  sokosumi ${entry.command} ${entry.usage}`
-      : `  sokosumi ${entry.command}`,
-  ).join("\n");
-}
-
-export function formatUnknownCommandUsage(): string {
-  return `Usage: sokosumi ${CLI_COMMANDS.join(" | ")}`;
-}

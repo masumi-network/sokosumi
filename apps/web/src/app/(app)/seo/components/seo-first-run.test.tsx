@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -11,7 +12,15 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { mutateSeo } from "@/lib/actions/seo/action";
 import messages from "../../../../../messages/en.json";
@@ -26,6 +35,10 @@ import {
 } from "./seo-test-fixture";
 import { SeoWorkspace } from "./seo-workspace";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+// The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(nextDynamicLoaded);
 
 const { setupViewer } = vi.hoisted(() => ({
   setupViewer: { id: "owner", org: "org" },
@@ -91,8 +104,8 @@ async function renderWorkspace(
 }
 
 /** The setup card alone, for a state change the page gets from a new read. */
-function setupCard(workspace: ProjectSeoWorkspace) {
-  const setup = seoSetup(workspace, undefined, true);
+function setupCard(workspace: ProjectSeoWorkspace, googleReady = true) {
+  const setup = seoSetup(workspace, undefined, googleReady);
   if (!setup) throw new Error("This workspace has no setup");
   const model = { data: workspace, setDialog: vi.fn() };
   return (
@@ -214,7 +227,7 @@ describe("SEO audit first run", () => {
       await screen.findByRole("button", { name: "Run full audit" }),
     );
     const start = await screen.findByRole("button", {
-      name: "Start full audit",
+      name: "Run full audit",
     });
     expect(start).toHaveAttribute("aria-busy", "true");
     await user.click(start);
@@ -253,7 +266,7 @@ describe("SEO audit first run", () => {
         await screen.findByRole("button", { name: "Run full audit" }),
       );
       await user.click(
-        await screen.findByRole("button", { name: "Start full audit" }),
+        await screen.findByRole("button", { name: "Run full audit" }),
       );
       return screen.findByRole("dialog", { name: "Search Console coverage" });
     }
@@ -573,6 +586,28 @@ describe("SEO audit first run", () => {
     ).toBeVisible();
   });
 
+  it("marks only the check as the current step while it waits for its owner and Google is not set up", () => {
+    const workspace = seoTestWorkspace();
+    workspace.activeCheck = {
+      analysisId: "a1",
+      kind: "audit_full",
+      status: "requested",
+      pageIds: workspace.scope.pageIds,
+      createdAt: new Date(),
+      taskId: "task-1",
+      needsAttention: true,
+    };
+    network(workspace);
+    render(page(setupCard(workspace, false)));
+    const steps = within(screen.getByTestId("seo-setup")).getAllByRole(
+      "listitem",
+    );
+    const current = steps.filter(
+      (step) => step.getAttribute("aria-current") === "step",
+    );
+    expect(current).toEqual([steps[2]]);
+  });
+
   it("has three steps, and a connected account unlocks the first audit", async () => {
     const workspace = seoTestWorkspace();
     network(workspace);
@@ -645,7 +680,7 @@ describe("SEO audit first run", () => {
     expect(primaryButtons(setup)).toEqual([]);
   });
 
-  it("keeps the first running audit controls visible without starting a second check", async () => {
+  it("keeps the first running audit controls visible, and starts a second check from them", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.analyses = [
@@ -663,24 +698,24 @@ describe("SEO audit first run", () => {
     await renderWorkspace(workspace);
     expect(screen.getByRole("group", { name: "Checks" })).toBeVisible();
     const setup = screen.getByTestId("seo-setup");
+    // A check in flight does not hold back another: each run names the check a press starts, not the one that runs.
     const runButtons = screen.getAllByRole("button", {
-      name: copy.setup.checkRunningBadge,
+      name: copy.runFullAudit,
     });
+    expect(
+      screen.queryByRole("button", { name: copy.setup.checkRunningBadge }),
+    ).toBeNull();
     const headerRun = runButtons.find((button) => !setup.contains(button));
     expect(headerRun).toBeDefined();
-    for (const button of runButtons) {
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      button.focus();
-      await user.keyboard("{Enter}");
-    }
-    expect(screen.queryByRole("dialog")).toBeNull();
+    for (const button of runButtons)
+      expect(button).not.toHaveAttribute("aria-disabled");
     await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
     expect(
       screen.getByRole("menuitem", { name: /^Light audit/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     expect(
       screen.getByRole("menuitem", { name: /^Custom check/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     await user.click(
       screen.getByRole("menuitem", { name: copy.monitor.create }),
     );
@@ -691,6 +726,9 @@ describe("SEO audit first run", () => {
       }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(headerRun as HTMLElement);
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("explains automatic collection on Traffic once the account is connected", async () => {
@@ -895,8 +933,18 @@ describe("SEO audit first run", () => {
     running.analyses = [check];
     view.rerender(page(setupCard(running)));
     expect(document.activeElement).toBe(button);
+    expect(button).not.toHaveAttribute("aria-disabled");
+    // The button keeps the name of the check it starts; the badge beside it says one runs.
+    expect(button).toHaveAccessibleName("Run full audit");
+    expect(screen.getByText("Check running")).toBeVisible();
+    // A pause while it runs disables the same button in place: focus stays, and the button points to the reason.
+    const paused = structuredClone(running);
+    paused.availableActions.canRequestAnalysis = false;
+    view.rerender(page(setupCard(paused)));
+    expect(document.activeElement).toBe(button);
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("button", { name: "Check running" })).toBeVisible();
+    expect(button).toHaveAccessibleDescription(copy.setup.pausedReason);
+    view.rerender(page(setupCard(running)));
     // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
     // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
     // estimate.
@@ -944,7 +992,7 @@ describe("SEO audit first run", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("starts no second check while one runs: the press opens no form", async () => {
+  it("starts a second check while one runs: the press opens the form", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     network(workspace);
@@ -970,7 +1018,7 @@ describe("SEO audit first run", () => {
     network(running);
     render(page(<SeoWorkspace workspace={running} />, "?tab=actions"));
     await user.click(screen.getByRole("button", { name: "Run a check" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("shows the runs of the site over the tabs, and the page of an older run on a press", async () => {
@@ -1210,7 +1258,7 @@ describe("SEO audit first run", () => {
     await user.click(screen.getByRole("button", { name: copy.runFullAudit }));
     const submit = within(await screen.findByRole("dialog")).getByRole(
       "button",
-      { name: copy.analysis.start.audit_full },
+      { name: "Run full audit" },
     );
     await user.click(submit);
     expect(vi.mocked(mutateSeo).mock.calls[0][0]).toMatchObject({
@@ -1239,10 +1287,49 @@ describe("SEO audit first run", () => {
     // Neither the step, a badge, nor the status region says that it runs.
     expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
     expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();
+    // A queued check does not hold back another: the run names the check it starts.
+    expect(screen.queryByRole("button", { name: copy.runs.queued })).toBeNull();
     for (const button of screen.getAllByRole("button", {
-      name: copy.runs.queued,
+      name: copy.runFullAudit,
     }))
-      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the setup run closed where no check can start, while one runs", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.availableActions.canRequestAnalysis = false;
+    workspace.analyses = [
+      {
+        id: "first-audit",
+        kind: "audit_full",
+        status: "running",
+        taskId: null,
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: workspace.scope.version,
+        createdAt: new Date(),
+      },
+    ];
+    network(workspace);
+    await renderWorkspace(workspace);
+    // The run is disabled in place and keeps its reason while the other check runs: no second start button.
+    const setup = within(screen.getByTestId("seo-setup"));
+    expect(
+      setup.queryByRole("button", { name: copy.setup.pausedStart }),
+    ).toBeNull();
+    const run = setup.getByRole("button", { name: copy.runFullAudit });
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(run).toHaveAccessibleDescription(copy.setup.pausedReason);
+    expect(setup.getByText(copy.setup.checkRunningBadge)).toBeVisible();
+    // The header run names the check and points to the same reason: the workspace notice gives way to setup.
+    const [header, ...others] = screen
+      .getAllByRole("button", { name: copy.runFullAudit })
+      .filter((button) => !screen.getByTestId("seo-setup").contains(button));
+    expect(others).toEqual([]);
+    expect(header).toHaveAttribute("aria-disabled", "true");
+    expect(header).toHaveAccessibleDescription(copy.setup.pausedReason);
+    await user.click(run);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("ends setup for a filtered view, which keeps the notice", async () => {

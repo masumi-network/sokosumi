@@ -117,3 +117,32 @@ it.each(["viewer change", "unmount"] as const)(
     expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith(receipt.analysis.id);
   },
 );
+
+it("shows a result for each of two fix checks started before either is stored", () => {
+  const { before, after, receipt } = fixture();
+  const second: SeoFixCheckReceipt = {
+    ...receipt,
+    analysis: { ...receipt.analysis, id: "accepted-second", taskId: "task-2" },
+  };
+  const { result, rerender } = renderHook(
+    ({ data }: { data: ProjectSeoWorkspace }) =>
+      useSeoFixCheckResults(data, "viewer"),
+    { initialProps: { data: before }, wrapper },
+  );
+  act(() => result.current(receipt));
+  act(() => result.current(second));
+  rerender({ data: after });
+  rerender({
+    data: {
+      ...after,
+      observations: [
+        ...after.observations,
+        { ...after.observations[0], id: "new-2", sourceTaskId: "task-2" },
+      ],
+    },
+  });
+  expect(
+    vi.mocked(toast.info).mock.calls.map(([, options]) => options),
+  ).toEqual([{ id: receipt.analysis.id }, { id: second.analysis.id }]);
+  expect(toast.dismiss).not.toHaveBeenCalled();
+});

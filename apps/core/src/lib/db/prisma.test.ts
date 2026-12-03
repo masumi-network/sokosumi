@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Network } from "@/lib/network";
 
@@ -26,7 +26,6 @@ vi.mock("@sentry/node", async (importOriginal) => ({
 vi.mock("@sokosumi/database/client", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@sokosumi/database/client")>();
-  mocks.createPrismaClient.mockImplementation(actual.createPrismaClient);
   return { ...actual, createPrismaClient: mocks.createPrismaClient };
 });
 
@@ -100,6 +99,13 @@ function firstSql(query: ReturnType<typeof vi.spyOn>) {
   return typeof config === "string" ? config : config?.text;
 }
 
+beforeEach(async () => {
+  const { createPrismaClient } = await vi.importActual<
+    typeof import("@sokosumi/database/client")
+  >("@sokosumi/database/client");
+  mocks.createPrismaClient.mockImplementation(createPrismaClient);
+});
+
 afterEach(() => {
   cache.coreDatabase = cachedByOtherFiles;
   vi.unstubAllEnvs();
@@ -128,6 +134,7 @@ describe("Core database clients", () => {
     }
     expect(mocks.attachDatabasePool).toHaveBeenCalledTimes(1);
     expect(pool.options.max).toBe(10);
+    expect(pool.options.idleTimeoutMillis).toBe(5_000);
   });
 
   it("builds a Network's client on first use and keeps it across a module reload", async () => {

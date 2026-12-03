@@ -12,7 +12,7 @@ export default async function CompanyLoading() {
         aria-busy="true"
         aria-live="polite"
         role="status"
-        className="flex flex-col gap-4 p-4"
+        className="flex flex-col gap-4"
       >
         <span className="sr-only">{t("loading")}</span>
         <Skeleton aria-hidden className="h-7 w-48" />

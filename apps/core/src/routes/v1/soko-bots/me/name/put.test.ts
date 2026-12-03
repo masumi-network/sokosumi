@@ -72,7 +72,7 @@ vi.mock("@/helpers/soko-bot-resolver", async (importOriginal) => {
 });
 
 vi.mock("@/services/soko-bot-availability.service", () => ({
-  getSokoBotAvailability: vi.fn().mockResolvedValue({ disabled: false }),
+  getSokoBotAvailability: getSokoBotAvailabilityMock,
   setSokoBotDisabled: vi.fn(),
 }));
 
@@ -102,6 +102,8 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 
 import app from "../../index";
+
+const getSokoBotAvailabilityMock = vi.hoisted(() => vi.fn());
 
 function put(path: string, body: unknown) {
   const parent = new Hono<{
@@ -165,6 +167,10 @@ function botState(name: string, userId: string | null) {
     updatedAt: NOW,
   };
 }
+
+beforeEach(() => {
+  getSokoBotAvailabilityMock.mockResolvedValue({ disabled: false });
+});
 
 describe("PUT /me/name and /{sokoBotId}/name", () => {
   beforeEach(() => {
@@ -248,10 +254,15 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
       where: { id: BOT_ID, archivedAt: null },
       data: { name: "Team bot 2" },
     });
-    expect(getStateMock).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, {
-      kind: "id",
-      sokoBotId: BOT_ID,
-    });
+    expect(getStateMock).toHaveBeenCalledWith(
+      USER_ID,
+      WORKSPACE_ID,
+      {
+        kind: "id",
+        sokoBotId: BOT_ID,
+      },
+      { userId: USER_ID },
+    );
   });
 
   it("renames a shared bot's own room while it still carries the old name", async () => {

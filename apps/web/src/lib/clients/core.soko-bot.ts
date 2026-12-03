@@ -49,6 +49,7 @@ import {
   installMySokoBotSkill as coreInstallMySokoBotSkill,
   introduceMySokoBot as coreIntroduceMySokoBot,
   judgeMySokoBotLabTurn as coreJudgeMySokoBotLabTurn,
+  listConnections as coreListConnections,
   listMySokoBotIntegrations as coreListMySokoBotIntegrations,
   listMySokoBotLabRuns as coreListMySokoBotLabRuns,
   listMySokoBotSkills as coreListMySokoBotSkills,
@@ -246,7 +247,7 @@ export function createSokoBotClient(getClient: GetCoreClient) {
   }
 
   async function updateMySokoBotTeamStandup(
-    body: { enabled: boolean },
+    body: { enabled?: boolean; shareWorkContext?: boolean },
     sokoBotId?: string,
   ) {
     return executeCoreOperation(
@@ -302,6 +303,14 @@ export function createSokoBotClient(getClient: GetCoreClient) {
             })
           : coreListMySokoBotIntegrations({ client, cache: "no-store" }),
       "Failed to load Soko Bot integrations",
+    );
+  }
+
+  async function listConnections() {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreListConnections({ client, cache: "no-store" }),
+      "Failed to load connections",
     );
   }
 
@@ -811,6 +820,7 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     deleteSokoBotSecret,
     getSokoBotSandboxSetup,
     setSokoBotSandboxSetup,
+    listConnections,
     listSokoBotMcpServers,
     addSokoBotMcpServer,
     refreshSokoBotMcpServer,

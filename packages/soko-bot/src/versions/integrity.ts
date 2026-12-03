@@ -26,12 +26,14 @@ import {
 } from "./cmo-v26-skills.js";
 import {
   DECLINE_OPTIONS_RULE,
+  DECLINE_OPTIONS_V2_RULE,
+  LEAN_CLOSEOUT_AND_GROUNDING_RULE,
   OWNER_CLOSEOUT_HYGIENE_RULE,
 } from "./handoff-rules.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
-import { sokoBotReadsPlaybooks } from "./v39-skills.js";
+import { applyLeanCloseoutSkill, sokoBotReadsPlaybooks } from "./v39-skills.js";
 
 /**
  * A narrower tool set some turns of a version get (cmo-v26's production run),
@@ -102,8 +104,11 @@ const UNREADABLE_NAME_KNOWN: Readonly<Record<string, string>> = {
 function skillContentForVersion(id: string, version: SokoBotVersion): string {
   const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
   return skill
-    ? applyLaunchVideoStorytellingSkill(
-        applyAutoResultCardsSkill(skill, version),
+    ? applyLeanCloseoutSkill(
+        applyLaunchVideoStorytellingSkill(
+          applyAutoResultCardsSkill(skill, version),
+          version,
+        ),
         version,
       ).content
     : "";
@@ -299,6 +304,9 @@ export function versionIntegrityProblems(
       }
     }
   }
+  if (version.declineOptions && version.declineOptionsV2) {
+    problems.push("declineOptions and declineOptionsV2 cannot both be set");
+  }
   if (version.declineOptions) {
     for (const tool of namedTools(DECLINE_OPTIONS_RULE)) {
       if (!everyTurnSet.has(tool)) {
@@ -306,11 +314,34 @@ export function versionIntegrityProblems(
       }
     }
   }
+  if (version.declineOptionsV2) {
+    for (const tool of namedTools(DECLINE_OPTIONS_V2_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: declineOptionsV2 names ${tool}, not offered`,
+        );
+      }
+    }
+  }
+  if (version.ownerCloseoutHygiene && version.leanCloseoutAndGrounding) {
+    problems.push(
+      "ownerCloseoutHygiene and leanCloseoutAndGrounding cannot both be set",
+    );
+  }
   if (version.ownerCloseoutHygiene) {
     for (const tool of namedTools(OWNER_CLOSEOUT_HYGIENE_RULE)) {
       if (!everyTurnSet.has(tool)) {
         problems.push(
           `every turn: ownerCloseoutHygiene names ${tool}, not offered`,
+        );
+      }
+    }
+  }
+  if (version.leanCloseoutAndGrounding) {
+    for (const tool of namedTools(LEAN_CLOSEOUT_AND_GROUNDING_RULE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(
+          `every turn: leanCloseoutAndGrounding names ${tool}, not offered`,
         );
       }
     }

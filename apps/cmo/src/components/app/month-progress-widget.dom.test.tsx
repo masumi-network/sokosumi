@@ -1,17 +1,28 @@
 // @vitest-environment happy-dom
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
+import type { View } from "../../lib/views";
 import {
   cmoOverview,
   cmoStrategy,
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
 import { CmoApp } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a press opens its page in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 let host: HTMLDivElement;
 let root: Root;
@@ -43,6 +54,7 @@ const connectedChannel = {
 function render(
   overview: CmoOverview,
   loadState?: () => Promise<{ overview: CmoOverview | null; messages: [] }>,
+  initialView: View = "chat",
 ) {
   act(() =>
     root.render(
@@ -51,6 +63,7 @@ function render(
         messages={[]}
         name="Patrick"
         email="patrick@example.com"
+        initialView={initialView}
         actions={{
           ...fixtureActions,
           ...(loadState ? { loadState } : {}),
@@ -60,7 +73,7 @@ function render(
   );
 }
 
-it("starts collapsed as a pill on arrival, expands and preserves focus on toggle, updates across stages, and hides when ready", async () => {
+it("stays hidden on Today and Calendar where inline progress is shown, works collapsed/expanded on other tabs, and hides when ready", async () => {
   const planning = cmoOverview({
     ...approved,
     channels: [connectedChannel],
@@ -91,18 +104,31 @@ it("starts collapsed as a pill on arrival, expands and preserves focus on toggle
     },
   });
   let polledOverview: CmoOverview = planning;
-  render(planning, async () => ({ overview: polledOverview, messages: [] }));
+  // Today renders the inline "This month" progress card cleanly without duplicating the top-right pill.
+  render(
+    planning,
+    async () => ({ overview: polledOverview, messages: [] }),
+    "today",
+  );
+  expect(host.querySelector(".today-month [role='status']")).not.toBeNull();
+  expect(host.querySelector(".live-gen-wrap")).toBeNull();
+  // Sidebar Cuso shows the active working pose, not the confused thinking pose.
+  expect(
+    host.querySelector(".side .cuso-poses")?.getAttribute("data-art"),
+  ).toBe("researching");
 
-  // Collapsed by default on arrival so it never covers page CTAs.
+  // Navigating to Chat shows the collapsed top-right pill without covering page CTAs.
+  const chatLink = [...host.querySelectorAll<HTMLAnchorElement>(".nav a")].find(
+    (link) => link.textContent?.includes("Chat"),
+  );
+  expect(chatLink).toBeDefined();
+  act(() => chatLink?.click());
+
   expect(host.querySelector("aside.live-gen")).toBeNull();
   const initialPill = host.querySelector<HTMLButtonElement>(".live-gen-pill");
   expect(initialPill).not.toBeNull();
   expect(initialPill?.getAttribute("aria-expanded")).toBe("false");
   expect(initialPill?.textContent).toContain("Planning your month");
-  // Sidebar Cuso shows the active working pose, not the confused thinking pose.
-  expect(
-    host.querySelector(".side .cuso-poses")?.getAttribute("data-art"),
-  ).toBe("researching");
 
   // Expanding opens the full panel and moves focus onto the minimize toggle button.
   act(() => {
@@ -118,19 +144,17 @@ it("starts collapsed as a pill on arrival, expands and preserves focus on toggle
   const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
   expect(document.activeElement).toBe(toggle);
 
-  // Quick link to Calendar navigates cleanly.
-  const calButton = [...(panel?.querySelectorAll("button") ?? [])].find((b) =>
-    b.textContent?.includes("Calendar"),
-  );
-  expect(calButton).toBeDefined();
-  act(() => calButton?.click());
-  expect(host.querySelector(".page-calendar")).not.toBeNull();
-
-  // Collapsing turns the panel back into a compact pill and moves focus onto the pill button.
-  const calToggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
+  // Navigating to Results preserves the top-right widget so collapse/expand focus works across non-inline views.
+  const resultsLink = [
+    ...host.querySelectorAll<HTMLAnchorElement>(".nav a"),
+  ].find((link) => link.textContent?.includes("Results"));
+  expect(resultsLink).toBeDefined();
+  act(() => resultsLink?.click());
+  const resultsToggle =
+    host.querySelector<HTMLButtonElement>(".live-gen-toggle");
   act(() => {
-    calToggle?.focus();
-    calToggle?.click();
+    resultsToggle?.focus();
+    resultsToggle?.click();
   });
   expect(host.querySelector(".live-gen")).toBeNull();
   const pill = host.querySelector<HTMLButtonElement>(".live-gen-pill");
@@ -143,7 +167,24 @@ it("starts collapsed as a pill on arrival, expands and preserves focus on toggle
   expect(host.querySelector(".live-gen")).not.toBeNull();
   expect(document.activeElement).toBe(nextToggle);
 
-  // Polling into scheduling (connected text draft awaiting scheduling) stays honest.
+  // Quick link to Calendar navigates cleanly and hands off to Calendar's inline banner without duplication.
+  const calButton = [
+    ...(host.querySelectorAll<HTMLButtonElement>(".live-gen button") ?? []),
+  ].find((b) => b.textContent?.includes("Calendar"));
+  expect(calButton).toBeDefined();
+  act(() => calButton?.click());
+  expect(host.querySelector(".page-calendar")).not.toBeNull();
+  expect(
+    host.querySelector(".page-calendar .live-gen-inline[role='status']"),
+  ).not.toBeNull();
+  expect(host.querySelector(".live-gen-wrap")).toBeNull();
+
+  // Switch back to Results and poll into scheduling (connected text draft awaiting scheduling).
+  const resultsAgain = [
+    ...host.querySelectorAll<HTMLAnchorElement>(".nav a"),
+  ].find((link) => link.textContent?.includes("Results"));
+  act(() => resultsAgain?.click());
+  act(() => host.querySelector<HTMLButtonElement>(".live-gen-pill")?.click());
   polledOverview = cmoOverview({
     ...approved,
     channels: [connectedChannel],

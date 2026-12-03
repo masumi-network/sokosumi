@@ -76,11 +76,11 @@ vi.mock("@/lib/db/prisma", () => ({
   }),
   default: {
     sokoBot: { findUnique: sokoBotFindUniqueMock },
-    sokoBotNudge: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotNudge: { findMany: sokoBotNudgeFindManyMock },
     sokoBotIntegration: {
-      findMany: vi.fn().mockResolvedValue([{ provider: "gmail" }]),
+      findMany: sokoBotIntegrationFindManyMock,
     },
-    sokoBotSchedule: { findUnique: vi.fn().mockResolvedValue(null) },
+    sokoBotSchedule: { findUnique: sokoBotScheduleFindUniqueMock },
     brandBrain: { findUnique: brandBrainFindUniqueMock },
     coworker: { count: coworkerCountMock, findMany: coworkerFindManyMock },
     project: { count: projectCountMock, findMany: projectFindManyMock },
@@ -117,6 +117,16 @@ import {
   scheduledRunTaskCapabilityHint,
   triggerHints,
 } from "./context-packet";
+
+const {
+  sokoBotNudgeFindManyMock,
+  sokoBotIntegrationFindManyMock,
+  sokoBotScheduleFindUniqueMock,
+} = vi.hoisted(() => ({
+  sokoBotNudgeFindManyMock: vi.fn(),
+  sokoBotIntegrationFindManyMock: vi.fn(),
+  sokoBotScheduleFindUniqueMock: vi.fn(),
+}));
 
 const NOW = new Date("2026-08-18T10:00:00.000Z");
 const EARLIER = new Date("2026-08-17T10:00:00.000Z");
@@ -278,6 +288,9 @@ function recentTurn(
 }
 
 beforeEach(() => {
+  sokoBotNudgeFindManyMock.mockResolvedValue([]);
+  sokoBotIntegrationFindManyMock.mockResolvedValue([{ provider: "gmail" }]);
+  sokoBotScheduleFindUniqueMock.mockResolvedValue(null);
   vi.clearAllMocks();
   sharedLayout.value = true;
   networkQueryRawMock.mockResolvedValue([]);
@@ -1657,5 +1670,87 @@ describe("ContextPacketBuilder on demand (v38)", () => {
       { id: "job-processing", status: "processing", hasPendingInput: false },
       { id: "job-completed", status: "completed", hasPendingInput: false },
     ]);
+  });
+
+  it("summarizes trigger.requestedOutcome for built-in system rhythms instead of cutting mid-prompt before embedded packet sections", async () => {
+    const { presetClassificationResult } = await import("./classifier");
+    const { systemScheduleRoute } = await import("./system-routes");
+    const longBeat = [
+      `Monthly review. ${"x".repeat(900)}`,
+      "## Last 31 days in numbers",
+      "- Tasks created: 14",
+      "- Credits: 82",
+    ].join("\n\n");
+    const monthly = presetClassificationResult(
+      longBeat,
+      systemScheduleRoute("monthly-review")!,
+    );
+
+    for (const source of ["SCHEDULE", "ADMIN_RETRY"] as const) {
+      const result = await new ContextPacketBuilder().build({
+        ...buildInput(),
+        source,
+        classification: monthly.classification,
+      });
+      expect(result.packet.trigger.requestedOutcome).toBe(
+        "Monthly review: summarise and update memory. See the full rhythm prompt and pre-computed packet below.",
+      );
+      expect(result.packet.trigger.requestedOutcome).not.toContain(
+        "## Last 31 days in numbers",
+      );
+    }
+
+    const systemWithEmptyRationale = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: {
+        ...monthly.classification,
+        rationaleSummary: "",
+        requestedOutcome:
+          "Monthly review.\n\n## Last 31 days in numbers\n- Tasks: 5",
+      },
+    });
+    expect(systemWithEmptyRationale.packet.trigger.requestedOutcome).toBe(
+      "Monthly review. See the full rhythm prompt and pre-computed packet below.",
+    );
+
+    const customScheduleWithHeading = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: {
+        ...CLASSIFICATION,
+        rationaleSummary: "Custom schedule",
+        requestedOutcome:
+          "Run the weekly digest.\n\n## Notes\nInclude action items",
+      },
+    });
+    expect(customScheduleWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Run the weekly digest. ## Notes Include action items",
+    );
+
+    const chatAdminRetryWithHeading = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "ADMIN_RETRY",
+      classification: {
+        ...CLASSIFICATION,
+        rationaleSummary: "Operator retry on the failed turn's route.",
+        requestedOutcome: "Review this draft.\n\n## Section 1\nDetails",
+      },
+    });
+    expect(chatAdminRetryWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Review this draft. ## Section 1 Details",
+    );
+
+    const chatWithHeading = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      source: "CHAT",
+      classification: {
+        ...CLASSIFICATION,
+        requestedOutcome: "Review this draft.\n\n## Section 1\nDetails",
+      },
+    });
+    expect(chatWithHeading.packet.trigger.requestedOutcome).toBe(
+      "Review this draft. ## Section 1 Details",
+    );
   });
 });

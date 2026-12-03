@@ -229,3 +229,66 @@ it("counts the month once: the line under the title says only how far it is", as
   expect(line).toMatch(/^\d+ ready/);
   expect(line).not.toContain("this month");
 });
+
+it("shows the live creation banner at the top during planning and active production, and hides it when ready", async () => {
+  const approvedStrategy = overview.approvedStrategy ?? overview.strategy;
+  if (!approvedStrategy) throw new Error("Expected fixture strategy");
+
+  const planning = {
+    ...overview,
+    strategy: {
+      ...approvedStrategy,
+      monthWriter: { state: "examples" as const, attempts: 0 },
+    },
+    approvedStrategy: {
+      ...approvedStrategy,
+      monthWriter: { state: "examples" as const, attempts: 0 },
+    },
+    production: {
+      ...overview.production,
+      state: "planning" as const,
+      ready: 0,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+    },
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={planning}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  const banner = container.querySelector(
+    ".cal .live-gen-inline[role='status']",
+  );
+  expect(banner).not.toBeNull();
+  expect(banner?.textContent).toContain("Planning your month, topic by topic");
+  expect(banner?.querySelector("ol.live-gen-stages")).not.toBeNull();
+  expect(banner?.querySelector('[role="progressbar"]')).not.toBeNull();
+  expect(container.querySelector(".cal-head")?.textContent).not.toContain(
+    "being planned",
+  );
+
+  const ready = {
+    ...overview,
+    production: {
+      ...overview.production,
+      state: "ready" as const,
+      ready: overview.production.total,
+    },
+  };
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={ready}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
+});

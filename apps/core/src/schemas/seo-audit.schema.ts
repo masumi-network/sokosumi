@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
 import { cursorPaginationQuerySchema } from "./pagination.schema";
 import { addSeoPageSchema, seoIdSchema } from "./project-seo.schema";
@@ -23,6 +24,14 @@ export const seoAuditSummarySchema = z
     pageCount: z.number().int().nonnegative(),
     // The union, not `.nullable()`: the generated transformer then skips a null instead of reading its dates.
     lastCheck: z.union([seoAuditLastCheckSchema, z.null()]),
+    hasActiveCheck: z.boolean().openapi({
+      description:
+        "A check of the Audit is in flight: its Task is open and not archived. Any check counts, not only the newest. It does not block a new check a person starts.",
+    }),
+    activeCheckNeedsAttention: z.boolean().openapi({
+      description:
+        "A check in flight waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.",
+    }),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
   })
@@ -59,6 +68,16 @@ export const seoAuditListQuerySchema = cursorPaginationQuerySchema
     status: z.enum(["active", "archived"]).optional(),
     // The header's Project scope: only the Audits linked to this Project.
     projectId: seoIdSchema.optional(),
+    ids: z
+      .string()
+      .transform((list) => list.split(","))
+      .pipe(z.array(seoIdSchema).min(1).max(LIMITS.MAX_PAGINATION_LIMIT))
+      .optional()
+      .openapi({
+        param: { name: "ids", in: "query" },
+        description: `Comma-separated Audit ids (1-${LIMITS.MAX_PAGINATION_LIMIT}): only these Audits, for a list that reads its visible rows again`,
+        example: "0195d2c4-8a1f-7c3e-9b2a-4f6d8e1a2b3c",
+      }),
   })
   .openapi("SeoAuditListQuery");
 

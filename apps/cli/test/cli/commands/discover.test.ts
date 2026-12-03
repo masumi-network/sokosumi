@@ -4,8 +4,6 @@ import { test } from "vitest";
 import {
   CLI_COMMAND_CATALOG,
   CLI_COMMANDS,
-  formatCliCommandHelpLines,
-  formatUnknownCommandUsage,
 } from "../../../src/cli/commands/catalog.js";
 import { runDiscoverCommand } from "../../../src/cli/commands/discover.js";
 
@@ -17,29 +15,19 @@ const config = {
   clientSecret: "",
 };
 
-test("one catalog derives discover commands, help lines, and unknown-command usage", () => {
+test("one catalog derives the discover command list", () => {
   assert.deepEqual(
     [...CLI_COMMANDS],
     CLI_COMMAND_CATALOG.map((entry) => entry.command),
   );
-  const unknownUsage = formatUnknownCommandUsage();
-  assert.equal(unknownUsage, `Usage: sokosumi ${CLI_COMMANDS.join(" | ")}`);
-  assert.match(unknownUsage, /\bskills\b/);
-  assert.match(unknownUsage, /\bskills path\b/);
-  assert.match(unknownUsage, /\bruntime run\b/);
-  assert.match(unknownUsage, /\bcoworkers list\b/);
-  assert.match(unknownUsage, /\bcoworkers register\b/);
-  assert.match(unknownUsage, /\btasks list\b/);
-  assert.match(unknownUsage, /\bjobs list\b/);
-  assert.match(
-    formatCliCommandHelpLines(),
-    /^  sokosumi vendors create --name NAME --slug SLUG$/m,
-  );
-  assert.match(
-    formatCliCommandHelpLines(),
-    /^  sokosumi runtime run TASK_ID \[options\]$/m,
-  );
-  assert.match(formatCliCommandHelpLines(), /^  sokosumi skills$/m);
+  for (const command of [
+    "skills",
+    "skills path",
+    "skills install",
+    "runtime run",
+    "tasks list",
+  ])
+    assert.ok(CLI_COMMANDS.includes(command as never), command);
 });
 
 test("discover JSON lists the current command catalog", async () => {

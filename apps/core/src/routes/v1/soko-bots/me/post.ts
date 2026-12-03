@@ -1,6 +1,8 @@
 import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
+import { ME_SOKO_BOT } from "@/helpers/soko-bot-resolver";
 import { type OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
@@ -41,7 +43,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         workspaceId: workspace.workspaceId,
         ...c.req.valid("json"),
       });
-      const bot = await getSokoBotState(auth.userId, workspace.workspaceId);
+      const bot = await getSokoBotState(
+        auth.userId,
+        workspace.workspaceId,
+        ME_SOKO_BOT,
+        preprodViewerFromAuth(auth),
+      );
       if (!bot) throw new SokoBotNotFoundError("Soko Bot was not created");
       return created(c, sokoBotSchema.parse(mapBot(bot)));
     } catch (error) {

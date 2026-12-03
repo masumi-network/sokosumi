@@ -192,6 +192,10 @@ const JEV_RETRY_DELAY_MS = 50;
 export const CMO_HUMAN_NON_SLOP_RULE =
   "It reads like a real founder or marketer of this business wrote it without wincing: natural first-person voice, no generic textbook advice, no third-person self-citation ('Brand's page states...'), no leaked prompt labels ('Hook:', 'Slide 1:') and no unprompted compliance disclaimers.";
 
+/** Crisp factual-grounding gate asked whenever `brandFacts` are attached. */
+export const CMO_FACTUAL_GROUNDING_RULE =
+  "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts.";
+
 /** Revised writing skills Jev and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
   getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills,
@@ -234,6 +238,12 @@ export interface CmoMadePiece {
   slideHeadlines?: string[];
   /** Paired carousel slide headlines and visual directions for context. */
   slides?: CmoMadeSlide[];
+  /** Approved calendar brief for owner-supplied launch or story context. */
+  brief?: string;
+  /** Approved calendar claim for factual grounding checks. */
+  claim?: string;
+  /** Approved calendar story context from the owner or plan. */
+  story?: string;
   /** First comment attached to the Social post, when present. */
   firstComment?: string;
   /** Cross-posted videoOf copy: graded for skill/voice/counted rules, skipped from pillar shares. */
@@ -462,6 +472,9 @@ async function madePieces(
       const firstComment = !isMarketingFilePiece(entry)
         ? firstCommentById.get(postKey)
         : undefined;
+      const brief = entry.brief?.trim() || undefined;
+      const claim = entry.claim?.trim() || undefined;
+      const story = entry.story?.trim() || undefined;
       return {
         id: entry.id,
         channel: entry.channel,
@@ -472,6 +485,9 @@ async function madePieces(
         ...(hookLine ? { hookLine } : {}),
         ...(slideHeadlines?.length ? { slideHeadlines } : {}),
         ...(slides?.length ? { slides } : {}),
+        ...(brief ? { brief: brief.slice(0, 600) } : {}),
+        ...(claim ? { claim: claim.slice(0, 300) } : {}),
+        ...(story ? { story: story.slice(0, 400) } : {}),
         ...(firstComment ? { firstComment: firstComment.slice(0, 500) } : {}),
         ...(entry.videoOf ? { skipPillar: true } : {}),
         problems: [
@@ -768,6 +784,11 @@ function formatIndustryForFacts(
   }));
 }
 
+const attemptedResearchByFacts = new WeakMap<
+  object,
+  { sitePages: boolean; industry: boolean }
+>();
+
 export function cmoBrandFacts(
   brain: BrandBrain,
   planOffer: MarketingStrategyPlan["offer"],
@@ -870,7 +891,7 @@ export function cmoBrandFacts(
   }
   const sitePages = formatSitePagesForFacts(extra?.sitePages);
   const industryResearch = formatIndustryForFacts(extra?.industry);
-  return {
+  const facts: CmoBrandFacts = {
     summary: brain.summary,
     products: brain.products,
     offers: brain.offers,
@@ -886,6 +907,13 @@ export function cmoBrandFacts(
     ...(industryResearch ? { industryResearch } : {}),
     planOffer,
   };
+  if (extra) {
+    attemptedResearchByFacts.set(facts, {
+      sitePages: "sitePages" in extra,
+      industry: "industry" in extra,
+    });
+  }
+  return facts;
 }
 
 /** Runs `tasks` with at most `limit` in flight at once. */
@@ -992,6 +1020,17 @@ export async function readCmoMonth(input: {
                 ] satisfies [string, JevQuestion],
               ]
             : []),
+          ...(facts
+            ? [
+                [
+                  `facts${index}`,
+                  {
+                    type: "boolean",
+                    instructions: `Is ${subject} free of fabricated or contradicted facts compared with brandFacts and this piece's approved brief, claim, or story context? Specific numbers, prices, trial lengths, launches, or customer stories grounded in either brandFacts or this piece's approvedBrief/approvedClaim/approvedStory pass (answer true), as do general advice, stories, opinions, metaphors, and creative hooks without unverified business claims; only answer false when it states a concrete price, trial length, metric, customer attribution, or product capability that contradicts brandFacts or invents specifics unsupported by either source.`,
+                  },
+                ] satisfies [string, JevQuestion],
+              ]
+            : []),
         ];
       }),
     );
@@ -1005,6 +1044,9 @@ export async function readCmoMonth(input: {
         format: piece.format,
         title: piece.title,
         text: piece.text,
+        ...(piece.brief ? { approvedBrief: piece.brief.slice(0, 600) } : {}),
+        ...(piece.claim ? { approvedClaim: piece.claim.slice(0, 300) } : {}),
+        ...(piece.story ? { approvedStory: piece.story.slice(0, 400) } : {}),
         ...(piece.script ? { script: piece.script } : {}),
         ...(piece.hookLine ? { hookLine: piece.hookLine } : {}),
         ...(piece.slideHeadlines?.length
@@ -1065,10 +1107,15 @@ export async function readCmoMonth(input: {
       const hasAllRules = verdicts.every((verdict) => verdict.pass !== null);
       const voicePass = voice ? passes(collected, `voice${index}`) : true;
       const hasVoice = !voice || voicePass !== null;
-      const complete = hasPillar && hasAllRules && hasVoice;
-      const missed = verdicts
-        .filter((verdict) => verdict.pass === false)
-        .map((verdict) => verdict.rule);
+      const factsPass = facts ? passes(collected, `facts${index}`) : true;
+      const hasFacts = !facts || factsPass !== null;
+      const complete = hasPillar && hasAllRules && hasVoice && hasFacts;
+      const missed = [
+        ...verdicts
+          .filter((verdict) => verdict.pass === false)
+          .map((verdict) => verdict.rule),
+        ...(factsPass === false ? [CMO_FACTUAL_GROUNDING_RULE] : []),
+      ];
       if (complete) {
         writing.push([
           piece.id,
@@ -1231,12 +1278,37 @@ export function cmoRewriteMessage(input: {
   ].join("\n");
 }
 
+export function cmoMonthReviewNeedsFacts(
+  monthReview: unknown,
+  runs: readonly { clientTurnId: string; status: string }[],
+): boolean {
+  const before = parseCmoMonthReview(monthReview);
+  if (!before) return true;
+  if (before.incomplete?.length) return true;
+  if (before.round === 2 || !before.rewriteRunId) return false;
+  const run = runs.find(
+    (candidate) => candidate.clientTurnId === before.rewriteRunId,
+  );
+  if (
+    !run ||
+    ["STARTING", "RUNNING", "CANCEL_REQUESTED"].includes(run.status)
+  ) {
+    return false;
+  }
+  if (before.rewriteQueue && before.rewriteQueue.length > 0) return false;
+  return true;
+}
+
 async function enrichFactsForVersion(
   versionId: string,
   facts: CmoBrandFacts | null | undefined,
   projectId?: string,
 ): Promise<CmoBrandFacts | null | undefined> {
-  if (!facts || (facts.sitePages && facts.industryResearch)) return facts;
+  if (!facts) return facts;
+  const attempted = attemptedResearchByFacts.get(facts);
+  const needSite = !facts.sitePages && !attempted?.sitePages;
+  const needIndustry = !facts.industryResearch && !attempted?.industry;
+  if (!needSite && !needIndustry) return facts;
   const resolvedProjectId =
     projectId ??
     (await Promise.resolve()
@@ -1250,21 +1322,26 @@ async function enrichFactsForVersion(
       .catch(() => undefined));
   if (!resolvedProjectId) return facts;
   const [site, industry] = await Promise.all([
-    facts.sitePages
-      ? Promise.resolve(null)
-      : readCmoSitePages(resolvedProjectId).catch(() => null),
-    facts.industryResearch
-      ? Promise.resolve(null)
-      : readCmoIndustry(resolvedProjectId).catch(() => null),
+    needSite
+      ? readCmoSitePages(resolvedProjectId).catch(() => null)
+      : Promise.resolve(null),
+    needIndustry
+      ? readCmoIndustry(resolvedProjectId).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const sitePages = facts.sitePages ?? formatSitePagesForFacts(site?.pages);
   const industryResearch =
     facts.industryResearch ?? formatIndustryForFacts(industry?.items);
-  return {
+  const enriched: CmoBrandFacts = {
     ...facts,
     ...(sitePages ? { sitePages } : {}),
     ...(industryResearch ? { industryResearch } : {}),
   };
+  attemptedResearchByFacts.set(enriched, {
+    sitePages: attempted?.sitePages || needSite,
+    industry: attempted?.industry || needIndustry,
+  });
+  return enriched;
 }
 
 /**
@@ -1412,11 +1489,10 @@ export async function advanceCmoMonthReview(input: {
       ? await claimProblems(toCheck, strategy.calendar)
       : { flagged: 0, costUsd: 0 };
   const pictureKinds = await cmoPictureKindMix(strategy.calendar);
-  const facts = await enrichFactsForVersion(
-    version.id,
-    input.facts,
-    input.projectId,
-  );
+  const facts =
+    toCheck.length > 0
+      ? await enrichFactsForVersion(version.id, input.facts, input.projectId)
+      : input.facts;
   const read =
     toCheck.length > 0
       ? await readCmoMonth({

@@ -16,6 +16,7 @@ import {
 import { serviceUnavailable } from "@/helpers/error";
 import { adminRetryOperationKey } from "@/lib/soko-bot/admin-action-record";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -354,14 +355,23 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
     return spy;
   }
 
-  function capture<T>(operation: () => Promise<T>) {
+  const inspectStatements = networkStatementInspector();
+
+  // Recorded application paths measured up to 1.2 s; their 20 s limits allow a ten-times slower runner.
+  function capture<T>(
+    operation: () => Promise<T>,
+    network: "mainnet" | "preprod" = "mainnet",
+  ) {
     const recorder = recordStatements();
     return operation()
       .finally(recorder.restore)
-      .then((result) => {
-        expect(recorder.statements.flat()).not.toContain(keys()[0]);
-        expect(recorder.statements.flat()).not.toContain(keys()[1]);
-        return { result, count: recorder.statements.length };
+      .then(async (result) => {
+        if (network === "mainnet") {
+          expect(recorder.statements.flat()).not.toContain(keys()[0]);
+          expect(recorder.statements.flat()).not.toContain(keys()[1]);
+        }
+        await inspectStatements(recorder, network);
+        return { result };
       });
   }
 
@@ -399,8 +409,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         serviceUnavailable("Blob storage is not configured"),
       );
       const run = () => tick(fixture.schedule.network, fixture.schedule.id);
-      const measured = network === "mainnet" ? await capture(run) : null;
-      const result = measured?.result ?? (await run());
+      const { result } = await capture(run, network);
       expect(result).toMatchObject({ claimed: 1, failed: 1, deferred: 0 });
       expect(start).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining(
@@ -430,8 +439,8 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       ).toBe(0);
       await expectNoCharges(fixture);
       // The split layout's pick is an id read, then the row and its bot.
-      if (measured) expect(measured.count).toBe(onSplitLayout ? 18 : 24);
     },
+    20_000,
   );
 
   it("refuses an untagged Job-linked schedule in every pickup path", async () => {
@@ -490,14 +499,14 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
             .mockImplementation((input) => service.startTurn(input));
       onTestFinished(() => start.mockRestore());
       if (!onSplitLayout) await fund(fixture);
-      const { result, count } = await capture(() =>
+      const { result } = await capture(() =>
         tick(fixture.schedule.network, fixture.schedule.id),
       );
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({ network: "mainnet" }),
       );
-      expect(count).toBe(onSplitLayout ? 18 : network === null ? 206 : 205);
+
       expect(result).toMatchObject({
         claimed: 1,
         ...(onSplitLayout ? { failed: 1 } : { deferred: 1 }),
@@ -531,6 +540,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         ]);
       await expectNoCharges(fixture);
     },
+    20_000,
   );
 
   it.each([null, "mainnet"] as const)(
@@ -547,8 +557,9 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         stubTurnStart(service);
       } else await fund(fixture);
 
-      const { count } = await capture(() => retry(service, fixture));
-      expect(count).toBe(onSplitLayout ? 23 : 132);
+      await capture(() => retry(service, fixture));
+      // The public admin detail loads one batch of delegation Job links.
+
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { sokoBotId: fixture.bot.id },
@@ -580,6 +591,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         ]);
       await expectNoCharges(fixture);
     },
+    20_000,
   );
 
   it.skipIf(!onSplitLayout).each([false, true])(

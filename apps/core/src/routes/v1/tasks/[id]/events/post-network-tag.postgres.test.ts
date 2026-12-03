@@ -471,10 +471,9 @@ function world() {
         userId,
       );
       await prisma.$executeRawUnsafe(
-        `INSERT INTO "${shared}"."taskEvent" (id, "updatedAt", "taskId", "transactionId", network) VALUES ($1, now(), $2, $3, 'preprod')`,
+        `INSERT INTO "${shared}"."taskEvent" (id, "updatedAt", "taskId", network) VALUES ($1, now(), $2, 'preprod')`,
         eventId,
         taskId,
-        onSplitLayout ? transactionId : null,
       );
       await prisma.$executeRawUnsafe(
         `INSERT INTO "${schema}"."task_payment_claim" (id, "updatedAt", network, "blockchainIdentifier", "purchasePayload", "nextAttemptAt", "transactionId", "taskEventId") VALUES ($1, now(), 'Preprod', $2, '{}'::jsonb, now() - interval '1 day', $3, $4)`,

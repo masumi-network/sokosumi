@@ -3,10 +3,15 @@ name: CLI publish
 # Merging the CLI Release PR (release.yml) creates the cli-v<version> tag and
 # its GitHub release; that tag push starts this run. It builds and tests the
 # CLI, then attaches the npm tarball and SHA256SUMS to the release. install.sh
-# on sokosumi.com and `sokosumi update` install from those two files.
+# on sokosumi.com and `sokosumi update` install from those two files. Then it
+# publishes that same tarball to npm.
+#
+# npm trusts this workflow file by name (trusted publishing, OIDC), so keep the
+# file name. Without that, it falls back to the NPM_TOKEN secret.
 #
 # A failed run is safe to rerun, or start it by hand for an existing tag:
-# scripts/attach-release.sh keeps a tarball that is already there.
+# scripts/attach-release.sh keeps a tarball that is already there, and
+# scripts/publish-npm.sh never publishes a version npm already has.
 
 on:
   push:
@@ -68,3 +73,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/attach-release.sh "$TAG"
+
+  npm:
+    name: Publish to npm
+    needs: assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # download the release assets
+      id-token: write # npm trusted publishing and provenance
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # This run's own commit, not the tag: started by hand from main, it can
+      # publish a release made before npm publishing was set up.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/cli
+
+      # registry-url writes the .npmrc that NODE_AUTH_TOKEN fills when there
+      # is no trusted publisher. Trusted publishing needs npm 11.5.1 or newer,
+      # which Node.js 26 ships.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish the release tarball
+        working-directory: apps/cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm --version
+          scripts/publish-npm.sh "$TAG"

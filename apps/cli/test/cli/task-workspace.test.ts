@@ -168,6 +168,8 @@ test("invalid Workspace slugs and non-Task use fail before authentication", asyn
   ]) {
     const f = fixture();
     f.deps.env = {};
+    // Bare `sokosumi` at a terminal: without one it prints help instead.
+    f.deps.interactive = true;
     f.deps.authManager = new AuthManager({
       credentialStore: {
         read: () => {

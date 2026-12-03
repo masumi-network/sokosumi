@@ -240,7 +240,11 @@ describe("shared Soko Bot scope", () => {
     expect(buildSokoBotScopeJobWhere(project)).toEqual({
       workspaceId: "ws_1",
       OR: [
-        { sokoBotDelegations: { some: { turn: { sokoBotId: "bot_1" } } } },
+        {
+          delegationJobs: {
+            some: { delegation: { turn: { sokoBotId: "bot_1" } } },
+          },
+        },
         { task: { is: buildSokoBotScopeTaskWhere(project) } },
       ],
     });

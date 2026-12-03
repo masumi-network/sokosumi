@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import {
   ME_SOKO_BOT,
   memberSokoBot,
@@ -63,10 +64,20 @@ async function handle(
   const auth = requireUserAuthContext(c.var.authContext);
   const workspace = requireWorkspaceContext(c.var.workspaceContext);
   const bot = await memberSokoBot(auth.userId, workspace.workspaceId, selector);
+  const data: {
+    leftTeamStandupAt?: Date | null;
+    shareWorkContextInStandup?: boolean;
+  } = {};
+  if (input.enabled !== undefined) {
+    data.leftTeamStandupAt = input.enabled ? null : new Date();
+  }
+  if (input.shareWorkContext !== undefined) {
+    data.shareWorkContextInStandup = input.shareWorkContext;
+  }
   const updated = bot
     ? await prisma.sokoBot.updateMany({
         where: { id: bot.id, archivedAt: null },
-        data: { leftTeamStandupAt: input.enabled ? null : new Date() },
+        data,
       })
     : { count: 0 };
   if (updated.count === 0) throw notFound("Create a Soko Bot first");
@@ -74,6 +85,7 @@ async function handle(
     auth.userId,
     workspace.workspaceId,
     selector,
+    preprodViewerFromAuth(auth),
   );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }

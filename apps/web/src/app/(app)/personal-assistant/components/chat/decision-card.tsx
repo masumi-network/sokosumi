@@ -14,7 +14,7 @@ import { resolveSokoBotDecisionAction } from "@/lib/actions/soko-bot/action";
 import type { ChatDecision } from "@/lib/soko-bot/chat-state";
 import { cn } from "@/lib/utils";
 import { useSokoBotTargetId } from "../soko-bot-target";
-import { useToolLabel } from "./turn-progress";
+import { useToolLabel } from "./use-tool-label";
 
 type Resolution = "ACCEPT" | "REJECT";
 

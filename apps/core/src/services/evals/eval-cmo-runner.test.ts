@@ -1,33 +1,39 @@
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prisma = vi.hoisted(() => {
-  const ok = () => vi.fn().mockResolvedValue({});
   return {
-    project: { update: ok() },
-    marketingStrategy: { deleteMany: ok(), create: ok() },
+    project: { update: vi.fn() },
+    marketingStrategy: { deleteMany: vi.fn(), create: vi.fn() },
     sokoBotTurn: {
-      findMany: vi.fn().mockResolvedValue([]),
-      findUniqueOrThrow: vi
-        .fn()
-        .mockResolvedValue({ status: "COMPLETED", finalAnswer: "Ready" }),
+      findMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
-    brandBrain: { deleteMany: ok(), create: ok(), findUnique: vi.fn() },
-    chatRoomMessage: { deleteMany: ok() },
-    dataTable: { deleteMany: ok() },
-    contactList: { deleteMany: ok() },
-    sokoBotSchedule: { deleteMany: ok() },
-    fileProjectLink: { deleteMany: ok() },
-    projectSocialConnection: { updateMany: ok() },
+    brandBrain: { deleteMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
+    chatRoomMessage: { deleteMany: vi.fn() },
+    dataTable: { deleteMany: vi.fn() },
+    contactList: { deleteMany: vi.fn() },
+    sokoBotSchedule: { deleteMany: vi.fn() },
+    fileProjectLink: { deleteMany: vi.fn() },
+    projectSocialConnection: {
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
     socialComment: {
-      deleteMany: ok(),
-      create: vi.fn().mockResolvedValue({ id: "comment-1" }),
+      deleteMany: vi.fn(),
+      create: vi.fn(),
     },
-    socialPost: { create: vi.fn().mockResolvedValue({ id: "post-1" }) },
-    sokoBotIntegration: { deleteMany: ok() },
-    projectSeoResearch: { deleteMany: ok() },
-    sokoBotToolCall: { findMany: vi.fn().mockResolvedValue([]) },
-    sokoBotWatch: { findMany: vi.fn().mockResolvedValue([]) },
+    socialPost: {
+      deleteMany: vi.fn(),
+      create: vi.fn(),
+    },
+    sokoBotIntegration: { deleteMany: vi.fn() },
+    projectSeoResearch: { deleteMany: vi.fn() },
+    projectTrendSource: { deleteMany: vi.fn() },
+    sokoBotToolCall: { findMany: vi.fn() },
+    sokoBotWatch: { findMany: vi.fn() },
   };
 });
 // PostgreSQL's clock is the test clock here.
@@ -36,17 +42,17 @@ vi.mock("@/lib/db/database-now", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({ default: prisma }));
 vi.mock("@/services/cmo-cuso.service", () => ({
-  findCusoForBot: vi.fn().mockResolvedValue({ id: "cuso-1" }),
+  findCusoForBot: vi.fn(),
 }));
 
-const expireTurn = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+const expireTurn = vi.hoisted(() => vi.fn());
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: { expireTurn },
 }));
 
 vi.mock("@/services/cmo-strategy.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-strategy.service")>()),
-  requestCmoStrategy: vi.fn().mockResolvedValue({ turnId: "turn-1" }),
+  requestCmoStrategy: vi.fn(),
 }));
 vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   ...(await importOriginal<
@@ -55,6 +61,7 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   newestMarketingStrategy: vi.fn(),
 }));
 
+import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
   cmoPlanProblems,
   cmoPlanRuleProblems,
@@ -74,6 +81,44 @@ import {
   startCmoCase,
 } from "./eval-cmo-runner";
 import type { EvalLaneRecord } from "./eval-lanes.service";
+
+beforeEach(() => {
+  for (const write of [
+    prisma.project.update,
+    prisma.marketingStrategy.deleteMany,
+    prisma.marketingStrategy.create,
+    prisma.brandBrain.deleteMany,
+    prisma.brandBrain.create,
+    prisma.chatRoomMessage.deleteMany,
+    prisma.dataTable.deleteMany,
+    prisma.contactList.deleteMany,
+    prisma.sokoBotSchedule.deleteMany,
+    prisma.fileProjectLink.deleteMany,
+    prisma.projectSocialConnection.updateMany,
+    prisma.projectSocialConnection.update,
+    prisma.socialComment.deleteMany,
+    prisma.socialPost.deleteMany,
+    prisma.sokoBotIntegration.deleteMany,
+    prisma.projectSeoResearch.deleteMany,
+    prisma.projectTrendSource.deleteMany,
+  ]) {
+    write.mockResolvedValue({});
+  }
+  prisma.sokoBotTurn.findMany.mockResolvedValue([]);
+  prisma.sokoBotTurn.findUniqueOrThrow.mockResolvedValue({
+    status: "COMPLETED",
+    finalAnswer: "Ready",
+  });
+  prisma.projectSocialConnection.findFirst.mockResolvedValue(null);
+  prisma.projectSocialConnection.create.mockResolvedValue({ id: "conn-1" });
+  prisma.socialComment.create.mockResolvedValue({ id: "comment-1" });
+  prisma.socialPost.create.mockResolvedValue({ id: "post-1" });
+  prisma.sokoBotToolCall.findMany.mockResolvedValue([]);
+  prisma.sokoBotWatch.findMany.mockResolvedValue([]);
+  vi.mocked(findCusoForBot).mockResolvedValue({ id: "cuso-1" } as never);
+  vi.mocked(requestCmoStrategy).mockResolvedValue({ turnId: "turn-1" });
+  expireTurn.mockResolvedValue(true);
+});
 
 describe("strategy eval cases", () => {
   it("requires a planned page or section screenshot rather than a product photo for homepage placement checks", async () => {
@@ -278,8 +323,8 @@ describe("strategy eval cases", () => {
     const scenario = CMO_EVAL_CASES.find((item) => item.kind === kind);
     if (!scenario) throw new Error(`Missing eval case: ${kind}`);
     if (kind === "cmo-research")
-      prisma.brandBrain.findUnique.mockResolvedValueOnce(null);
-    else vi.mocked(newestMarketingStrategy).mockResolvedValueOnce(null);
+      prisma.brandBrain.findUnique.mockResolvedValue(null);
+    else vi.mocked(newestMarketingStrategy).mockResolvedValue(null);
     const result = await pollCmoCase(
       scenario,
       lane,
@@ -356,6 +401,45 @@ describe("prepareCmoChatCase", () => {
     expect(creators).toEqual(["creatorSokoBotId"]);
     expect(data.creatorSokoBotId).toBe("cuso-bot-1");
   });
+
+  it("ensures an active LinkedIn connection and clears stale posts for cmo-ab-linkedin", async () => {
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce(null);
+    const lane = {
+      lane: 2,
+      userId: "user-2",
+      workspaceId: "workspace-2",
+      cusoBotId: "cuso-bot-2",
+      cusoProjectId: "project-2",
+    } as EvalLaneRecord;
+
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.socialPost.deleteMany).toHaveBeenCalledWith({
+      where: { projectId: "project-2" },
+    });
+    expect(prisma.projectSocialConnection.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: "project-2",
+          provider: "linkedin",
+          status: "active",
+          externalAccountId: "eval-2-cuso-linkedin",
+        }),
+      }),
+    );
+
+    // Re-activates an existing disconnected LinkedIn connection instead of creating a duplicate.
+    prisma.projectSocialConnection.create.mockClear();
+    prisma.projectSocialConnection.findFirst.mockResolvedValueOnce({
+      id: "conn-disconnected",
+      status: "disconnected",
+    });
+    expect(await prepareCmoChatCase(lane, "cmo-ab-linkedin")).toEqual({});
+    expect(prisma.projectSocialConnection.create).not.toHaveBeenCalled();
+    expect(prisma.projectSocialConnection.update).toHaveBeenCalledWith({
+      where: { id: "conn-disconnected" },
+      data: { status: "active" },
+    });
+  });
 });
 
 describe("a Cuso chat case's lane", () => {
@@ -366,7 +450,6 @@ describe("a Cuso chat case's lane", () => {
   } as EvalLaneRecord;
 
   it("holds the chat brand and its month as a draft, whatever ran before", async () => {
-    vi.clearAllMocks();
     expect(await prepareCmoChatCase(lane, "cmo-brand")).toEqual({});
     expect(prisma.project.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -395,7 +478,6 @@ describe("a Cuso chat case's lane", () => {
   });
 
   it("holds nothing for a client Cuso has not learned", async () => {
-    vi.clearAllMocks();
     await prepareCmoChatCase(lane, "cmo-new-client");
     expect(prisma.brandBrain.create).not.toHaveBeenCalled();
     expect(prisma.marketingStrategy.create).not.toHaveBeenCalled();

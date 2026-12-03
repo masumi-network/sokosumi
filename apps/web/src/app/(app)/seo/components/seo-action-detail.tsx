@@ -2,8 +2,10 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { SearchCheck } from "lucide-react";
+import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
@@ -17,6 +19,7 @@ import { seoFollowUpText } from "./seo-followup-review";
 import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
 import { seoActionPlanPriority } from "./seo-report-plan-model";
+import { seoCheckAttentionNote } from "./seo-setup-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
   SeoFoldSummary,
@@ -61,6 +64,10 @@ export function SeoActionDetail({
   const report = useSeoResultTranslations("App.Seo");
   const finding = useSeoActionFinding(action, model);
   const check = useSeoActionCheck(action, model);
+  const checkNoteId = useId();
+  // This note says where to move the waiting check on.
+  const checkAttention =
+    check.target.ok && check.canRequest ? check.attention : null;
   const instructions = useSeoActionInstructions(action, finding);
   const rankedKeywordsRef = "rankingData.page.ranked";
   const references = action.decision
@@ -482,7 +489,45 @@ export function SeoActionDetail({
       </div>
       {/* On a phone the buttons fill the width, the main one on top; from sm they sit at the end of one line, the
           main one last. The order in the DOM is the order on a phone, so the focus order matches what shows. */}
-      <div className="bg-senary flex flex-col gap-2 border-t px-6 py-4 sm:flex-row-reverse sm:justify-start">
+      {/* The region stays mounted, so a note that appears while the dialog is open is read out. Empty, it leaves the
+          layout and stays in the accessibility tree. */}
+      <p
+        role="status"
+        className="bg-senary text-muted-foreground border-t px-6 pt-4 text-sm empty:sr-only"
+      >
+        {checkAttention ? (
+          <>
+            <span id={checkNoteId}>
+              {t(
+                checkAttention.status === "failed"
+                  ? seoCheckAttentionNote(checkAttention)
+                  : "fixCheck.checkAttention",
+              )}
+            </span>
+            {checkAttention.taskId ? (
+              <>
+                {" "}
+                <Link
+                  href={taskHref({
+                    id: checkAttention.taskId,
+                    identifier: null,
+                    name: "",
+                  })}
+                  className="focus-visible:ring-ring hit-area text-foreground rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+                >
+                  {t("fixCheck.openCheckTask")}
+                </Link>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </p>
+      <div
+        className={cn(
+          "bg-senary flex flex-col gap-2 border-t px-6 py-4 sm:flex-row-reverse sm:justify-start",
+          checkAttention && "border-t-0 pt-3",
+        )}
+      >
         {action.followUpReview && model.data.availableActions.canEdit && (
           <Button
             type="button"
@@ -495,26 +540,22 @@ export function SeoActionDetail({
           </Button>
         )}
         <SeoActionTaskButton action={action} model={model} />
-        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It waits for the
-            check in flight, as Core runs one at a time. */}
+        {/* A fix that is in place needs no Task: the free check of its page says whether it is. It can start
+            while other checks run. */}
         {check.target.ok && check.canRequest ? (
           <Button
             type="button"
             size="sm"
             variant="outline"
-            title={t("fixCheck.help")}
+            title={checkAttention ? undefined : t("fixCheck.help")}
+            aria-describedby={checkAttention ? checkNoteId : undefined}
             loading={model.pending}
-            disabled={check.blocked}
-            onClick={() => {
-              void check.request();
-            }}
+            onClick={() => void check.request()}
           >
             <SearchCheck />
-            {check.checking
+            {!checkAttention && check.checking
               ? t("fixCheck.checking")
-              : check.blocked
-                ? t("fixCheck.running")
-                : t("fixCheck.action")}
+              : t("fixCheck.action")}
           </Button>
         ) : null}
         {action.status !== "needs_review" && (

@@ -113,7 +113,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.waitForURL(`${BASE_URL}/`);
 
       // A second workspace, free, so the table can belong to the other one.
-      await page.goto(`${BASE_URL}/drive?view=tables`);
+      await page.goto(`${BASE_URL}/tables`);
       await page.getByRole("tab", { name: "Tables", selected: true }).waitFor();
       await (await workspaceTrigger(page)).click();
       await page.getByRole("menuitem", { name: "Create workspace" }).click();
@@ -129,13 +129,13 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await setup.waitFor({ state: "hidden" });
       await switchWorkspace(page, "Personal", false);
 
-      await page.goto(`${BASE_URL}/drive?view=tables`);
+      await page.goto(`${BASE_URL}/tables`);
       await page.getByRole("tab", { name: "Tables", selected: true }).waitFor();
       await page.getByRole("button", { name: "New table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
       await create.getByRole("textbox", { name: "Title" }).fill("E2E prices");
       await create.getByRole("button", { name: "Create table" }).click();
-      await page.waitForURL(/\/drive\/tables\//);
+      await page.waitForURL(/\/tables\//);
       await page.getByRole("heading", { name: "E2E prices" }).waitFor();
 
       // Archiving is confirmed with its own name, not "Save".
@@ -177,7 +177,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await shot(page, size, "2-unavailable");
 
       await back.click();
-      await page.waitForURL(/\/drive\?view=tables/);
+      await page.waitForURL(/\/tables/);
       await page.getByRole("tab", { name: "Tables", selected: true }).waitFor();
 
       await context.close();

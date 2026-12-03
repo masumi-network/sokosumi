@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { redactAdminPresentation } from "@/lib/soko-bot/admin-action-record";
 import { requireAdminAuthContext } from "@/middleware/auth";
@@ -32,7 +33,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const auth = requireAdminAuthContext(c.var.authContext);
     const { turnId } = c.req.valid("param");
     try {
-      const turn = await sokoBotControlPlane.getTurn(auth.userId, turnId);
+      const turn = await sokoBotControlPlane.getTurn(
+        auth.userId,
+        turnId,
+        undefined,
+        preprodViewerFromAuth(auth),
+      );
       c.header("Cache-Control", "no-store");
       return ok(c, redactAdminPresentation(sokoBotTurnSchema.parse(turn)));
     } catch (error) {

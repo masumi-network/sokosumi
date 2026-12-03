@@ -1,12 +1,28 @@
 // @vitest-environment happy-dom
 
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { cmoJargonIn } from "@sokosumi/utils";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { FixtureApp } from "../../app/design-system/app/fixture-app";
 import { overview } from "../../app/design-system/app/fixtures";
+import {
+  cmoOverview,
+  cmoStrategy,
+  cmoStrategyVersion,
+} from "../../test-fixtures/cmo";
+import { TodayPage } from "./today-page";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a press opens its page in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 // The Calendar's sheet has nothing to animate in a test DOM.
 vi.mock("motion/react", () => {
@@ -187,4 +203,192 @@ it("offers Ask Cuso what worked on Results and prefills Chat", async () => {
   );
   expect(textarea?.value).toContain("what worked best in my results");
   expect(cmoJargonIn(textarea?.value ?? "")).toEqual([]);
+});
+
+it("shows the full live creation card inside This month and updates empty upcoming week days", async () => {
+  const approved = cmoStrategyVersion(new Date("2026-11-01T09:00:00Z"));
+  const now = new Date("2026-11-11T08:00:00Z"); // Wednesday: Mon 9, Tue 10 are past; Wed 11..Sun 15 are today/upcoming.
+  const connected = {
+    id: "c1",
+    provider: "linkedin",
+    handle: "acme",
+    displayName: "Acme",
+    status: "ACTIVE",
+    personalProfile: false,
+  };
+  const emptyStrategy = { ...cmoStrategy, calendar: [] };
+
+  // 1. Planning stage even when calendar entries are empty.
+  const planningOverview = cmoOverview({
+    ...approved,
+    channels: [connected],
+    strategy: {
+      ...emptyStrategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    approvedStrategy: {
+      ...emptyStrategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "planning",
+      ready: 0,
+      total: 0,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: { promised: 896, made: 0 },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <TodayPage
+        overview={planningOverview}
+        firstName="Patrick"
+        open={() => {}}
+        openEntry={() => {}}
+        now={now}
+      />,
+    ),
+  );
+  const monthCard = container.querySelector(".today-month");
+  expect(monthCard).not.toBeNull();
+  expect(monthCard?.textContent).toContain(
+    "Planning your month, topic by topic",
+  );
+  expect(monthCard?.textContent).toContain("At least 196 posts");
+  expect(monthCard?.textContent).toContain("Plan");
+  expect(monthCard?.textContent).toContain("Write");
+  expect(monthCard?.textContent).toContain("Visuals");
+  expect(monthCard?.textContent).toContain("Schedule");
+  const planBar = monthCard?.querySelector('[role="progressbar"]');
+  expect(planBar).not.toBeNull();
+  expect(planBar?.hasAttribute("aria-valuenow")).toBe(false);
+  expect(monthCard?.querySelector(".month")).toBeNull();
+
+  const weekStates = [...container.querySelectorAll(".week-day")].map(
+    (day) => day.querySelector(".week-none")?.textContent,
+  );
+  expect(weekStates).toEqual([
+    "Nothing",
+    "Nothing",
+    "Being planned",
+    "Being planned",
+    "Being planned",
+    "Being planned",
+    "Being planned",
+  ]);
+
+  // 2. Writing / media / scheduling stages show determinate progress, stepper, and MonthBar once entries exist.
+  const stages = [
+    {
+      name: "writing",
+      prod: {
+        state: "running" as const,
+        ready: 0,
+        total: 10,
+        written: 4,
+        pictured: 0,
+        needPictures: 4,
+      },
+      title: "Writing your posts",
+      count: "0 of 10 ready",
+      hasVisuals: true,
+    },
+    {
+      name: "media",
+      prod: {
+        state: "running" as const,
+        ready: 4,
+        total: 10,
+        written: 10,
+        pictured: 2,
+        needPictures: 4,
+      },
+      title: "Making visuals and videos",
+      count: "4 of 10 ready",
+      hasVisuals: true,
+    },
+    {
+      name: "scheduling",
+      prod: {
+        state: "running" as const,
+        ready: 6,
+        total: 10,
+        written: 10,
+        pictured: 0,
+        needPictures: 0,
+      },
+      title: "Scheduling your posts",
+      count: "6 of 10 ready",
+      hasVisuals: false,
+    },
+  ];
+  for (const stageCase of stages) {
+    const partialEntry = {
+      ...cmoStrategy.calendar[0]!,
+      id: `p-${stageCase.name}`,
+      date: "2026-11-11",
+    };
+    const runningOverview = cmoOverview({
+      ...approved,
+      channels: [connected],
+      strategy: { ...cmoStrategy, calendar: [partialEntry] },
+      approvedStrategy: { ...cmoStrategy, calendar: [partialEntry] },
+      production: {
+        ...planningOverview.production,
+        ...stageCase.prod,
+      },
+    });
+    await act(async () =>
+      root.render(
+        <TodayPage
+          overview={runningOverview}
+          firstName="Patrick"
+          open={() => {}}
+          openEntry={() => {}}
+          now={now}
+        />,
+      ),
+    );
+    const liveCard = container.querySelector(".today-month");
+    expect(liveCard?.textContent).toContain(stageCase.title);
+    expect(liveCard?.textContent).toContain(stageCase.count);
+    expect(
+      liveCard
+        ?.querySelector('[role="progressbar"]')
+        ?.getAttribute("aria-valuenow"),
+    ).toBeTruthy();
+    expect(liveCard?.textContent?.includes("Visuals")).toBe(
+      stageCase.hasVisuals,
+    );
+    expect(liveCard?.querySelector(".month")).not.toBeNull();
+
+    const emptyWeekLabels = [...container.querySelectorAll(".week-day")]
+      .filter((day) => day.hasAttribute("data-empty"))
+      .map((day) => day.querySelector(".week-none")?.textContent);
+    expect(emptyWeekLabels).toEqual([
+      "Nothing",
+      "Nothing",
+      "Generating…",
+      "Generating…",
+      "Generating…",
+      "Generating…",
+    ]);
+  }
 });

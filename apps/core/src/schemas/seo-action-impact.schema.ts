@@ -95,7 +95,13 @@ export const adminSeoActionImpactSchema = z
         workspaceId: z.uuid(),
         workspaceOrganizationSlug: z.string().nullable(),
         workspaceUserId: z.string().nullable(),
+        /** The organization name, or the owner's name for a personal workspace. */
+        workspaceName: z.string().nullable(),
+        /** The audit name, or the Project name for a Project-only item. */
+        auditName: z.string().nullable(),
+        siteUrl: z.string().nullable(),
         userId: z.string(),
+        userName: z.string().nullable(),
         actions: measuredActions,
       }),
     ),

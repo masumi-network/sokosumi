@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
   ArrowUpRight,
   Bot,
@@ -15,15 +16,18 @@ import {
   RotateCw,
   Settings2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   seoClientReadNeedsPage,
   seoLoadErrorStatus,
   seoLoadRecovery,
 } from "@/app/seo/seo-load-error-model";
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -41,19 +45,11 @@ import {
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
-import { SeoActions } from "./seo-actions";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoAskButton } from "./seo-ask-button";
 import { seoAuditNameIsHome } from "./seo-audit-name";
-import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoChatPanel } from "./seo-chat-panel";
-import { SeoEditDialog } from "./seo-edit-dialog";
-import { SeoImproveDialog } from "./seo-improve";
-import { SeoHealth } from "./seo-overview";
-import { SeoPageChangeDialog } from "./seo-page-change-dialog";
 import { SeoPageError } from "./seo-page-error";
-import { SeoRankings } from "./seo-rankings";
 import { seoReportVersions } from "./seo-report-files-model";
 import { SeoRunButton } from "./seo-run-button";
 import { SeoRuns } from "./seo-runs";
@@ -67,12 +63,150 @@ import {
 } from "./seo-scope-bar";
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
-import { SeoStatisticsDialog } from "./seo-statistics-dialog";
 import { savedSeoStatistics } from "./seo-statistics-model";
-import { SeoTraffic } from "./seo-traffic";
 import { seoChannelLabel } from "./seo-traffic-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
-import { useSeoWorkspace } from "./use-seo-workspace";
+import { type SeoDialog, useSeoWorkspace } from "./use-seo-workspace";
+
+// The Agent tab is the default view and stays in this chunk. The other tabs and every dialog load on their own
+// chunks: a tab named in the URL still renders on the server and preloads its chunk, the rest warm once the page
+// is idle, or when the reader points at a tab.
+// Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered view's chunk.
+const traffic = lazyChunk(
+  dynamic(() => import("./seo-traffic").then((module) => module.SeoTraffic)),
+  () => import("./seo-traffic").then((module) => module.SeoTraffic),
+);
+const rankings = lazyChunk(
+  dynamic(() => import("./seo-rankings").then((module) => module.SeoRankings)),
+  () => import("./seo-rankings").then((module) => module.SeoRankings),
+);
+const actions = lazyChunk(
+  dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
+  () => import("./seo-actions").then((module) => module.SeoActions),
+);
+const health = lazyChunk(
+  dynamic(() => import("./seo-overview").then((module) => module.SeoHealth)),
+  () => import("./seo-overview").then((module) => module.SeoHealth),
+);
+const briefDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
+  ),
+  () => import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
+);
+const editDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
+  ),
+  () => import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
+);
+const analysisDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
+  ),
+  () =>
+    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
+);
+const pageChangeDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-page-change-dialog").then(
+      (module) => module.SeoPageChangeDialog,
+    ),
+  ),
+  () =>
+    import("./seo-page-change-dialog").then(
+      (module) => module.SeoPageChangeDialog,
+    ),
+);
+const statisticsDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-statistics-dialog").then(
+      (module) => module.SeoStatisticsDialog,
+    ),
+  ),
+  () =>
+    import("./seo-statistics-dialog").then(
+      (module) => module.SeoStatisticsDialog,
+    ),
+);
+const improveDialog = lazyChunk(
+  dynamic(() =>
+    import("./seo-improve").then((module) => module.SeoImproveDialog),
+  ),
+  () => import("./seo-improve").then((module) => module.SeoImproveDialog),
+);
+const SeoTraffic = traffic.Component;
+const SeoRankings = rankings.Component;
+const SeoActions = actions.Component;
+const SeoHealth = health.Component;
+const SeoBriefDialog = briefDialog.Component;
+const SeoEditDialog = editDialog.Component;
+const SeoAnalysisDialog = analysisDialog.Component;
+const SeoPageChangeDialog = pageChangeDialog.Component;
+const SeoStatisticsDialog = statisticsDialog.Component;
+const SeoImproveDialog = improveDialog.Component;
+
+const SEO_TAB_CHUNKS = {
+  agent: [],
+  traffic: [traffic],
+  rankings: [rankings],
+  actions: [actions, health],
+} satisfies Record<SeoTab, { preload: () => unknown; reset: () => void }[]>;
+const SEO_DIALOG_CHUNKS = [
+  briefDialog,
+  editDialog,
+  analysisDialog,
+  pageChangeDialog,
+  statisticsDialog,
+  improveDialog,
+];
+
+function preloadSeoTab(tab: SeoTab) {
+  for (const chunk of SEO_TAB_CHUNKS[tab]) void chunk.preload();
+}
+
+/** Idle time warms the other tabs, one chunk after another, so the warm-up never crowds the reader's first tap. */
+async function preloadSeoTabsInTurn() {
+  for (const tab of SEO_TABS)
+    for (const chunk of SEO_TAB_CHUNKS[tab]) await chunk.preload();
+}
+
+const SEO_DIALOG_CHUNK: Record<
+  NonNullable<SeoDialog>,
+  (typeof SEO_DIALOG_CHUNKS)[number]
+> = {
+  brief: briefDialog,
+  page: editDialog,
+  scope: editDialog,
+  edit_scope: editDialog,
+  keyword: editDialog,
+  edit_keyword: editDialog,
+  competitor: editDialog,
+  analysis: analysisDialog,
+  monitor: analysisDialog,
+  page_change: pageChangeDialog,
+  statistics: statisticsDialog,
+  improve: improveDialog,
+};
+
+let seoDialogsPreloaded = false;
+/** A reader reaching for a control may open a dialog: its chunks load then, one after another, once a page. */
+async function preloadSeoDialogs() {
+  if (seoDialogsPreloaded) return;
+  seoDialogsPreloaded = true;
+  for (const chunk of SEO_DIALOG_CHUNKS) await chunk.preload();
+}
+
+const SEO_CONTROL_SELECTOR = "button, a, [role=menuitem], [role=tab]";
+
+/** Pointer, touch or focus on any control of the workspace (its menus too: React events cross portals). */
+function preloadOnControlIntent(event: { target: EventTarget }) {
+  if (
+    event.target instanceof Element &&
+    event.target.closest(SEO_CONTROL_SELECTOR)
+  )
+    void preloadSeoDialogs();
+}
 
 /** A load faster than this shows no skeleton at all. */
 const SKELETON_DELAY_MS = 150;
@@ -96,6 +230,38 @@ function TabIcon({ tab }: { tab: SeoTab }) {
   return <Icon className="size-4 max-sm:hidden" />;
 }
 
+/**
+ * The shape of a tab: a panel of white cards. The bones sit inside the cards, because a bone on the panel has the
+ * panel's own colour. The short fade keeps a fast load from flashing it.
+ */
+function SeoTabSkeleton() {
+  const t = useTranslations("App.Seo");
+  return (
+    <div
+      role="status"
+      className={cn(HOLDER_CLASS, "content-in space-y-3")}
+      style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
+    >
+      <span className="sr-only">{t("loading")}</span>
+      <Skeleton className="mx-2 mt-1 h-4 w-24" />
+      <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
+        <Skeleton className="h-6 w-48 max-w-full" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+      {SKELETON_ROWS.map((row) => (
+        <div
+          key={row}
+          className={cn(HOLDER_ITEM_CLASS, "flex items-center gap-3 p-4")}
+        >
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SeoWorkspace({
   workspace,
   listProjectId = null,
@@ -104,7 +270,9 @@ export function SeoWorkspace({
   workspace: ProjectSeoWorkspace;
 }) {
   const t = useTranslations("App.Seo");
+  const tError = useTranslations("Components.DefaultErrorBoundary");
   const model = useSeoWorkspace(workspace);
+  usePreloadWhenIdle(preloadSeoTabsInTurn);
   const setup = model.setup;
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
@@ -222,7 +390,7 @@ export function SeoWorkspace({
       </p>
     );
   const { canRequestAnalysis } = model.data.availableActions;
-  // Setup owns the first run action until submission. Once accepted, the header keeps its disabled run and schedule menu.
+  // Setup owns the first run action until submission. Once accepted, the header keeps its run and schedule menu.
   const runAudit =
     model.waitingForGoogle ||
     (model.filters.tab === "agent" && setup && setup.check !== "running")
@@ -261,7 +429,13 @@ export function SeoWorkspace({
   return (
     // Phone buttons and fields are at least 40 px tall; the tab row keeps its 36 px bar.
     // The space under the last row keeps it clear of the floating button.
-    <div className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10">
+    // Reaching for any control warms the dialog chunks.
+    <div
+      onPointerOver={preloadOnControlIntent}
+      onTouchStart={preloadOnControlIntent}
+      onFocus={preloadOnControlIntent}
+      className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10"
+    >
       {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
           header is as tall on every tab, on every screen. */}
       {/* The checks card stands as far under the header as the tabs stand under the card: 20 px, 16 px on a phone,
@@ -456,6 +630,10 @@ export function SeoWorkspace({
               <TabsTrigger
                 key={tab}
                 value={tab}
+                // Warm the tab's chunk on the way to a click or a key press.
+                onPointerEnter={() => preloadSeoTab(tab)}
+                onTouchStart={() => preloadSeoTab(tab)}
+                onFocus={() => preloadSeoTab(tab)}
                 className={cn(
                   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
                   "gap-1.5 max-sm:min-h-9 max-sm:flex-1 max-sm:px-1.5",
@@ -546,34 +724,7 @@ export function SeoWorkspace({
               {t("invalidDates")}
             </p>
           ) : (
-            // The shape of a tab: a panel of white cards. The bones sit inside
-            // the cards, because a bone on the panel has the panel's own colour.
-            // The short fade keeps a fast load from flashing it.
-            <div
-              role="status"
-              className={cn(HOLDER_CLASS, "content-in space-y-3")}
-              style={{ animationDelay: `${SKELETON_DELAY_MS}ms` }}
-            >
-              <span className="sr-only">{t("loading")}</span>
-              <Skeleton className="mx-2 mt-1 h-4 w-24" />
-              <div className={cn(HOLDER_ITEM_CLASS, "space-y-3 p-4")}>
-                <Skeleton className="h-6 w-48 max-w-full" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-              {SKELETON_ROWS.map((row) => (
-                <div
-                  key={row}
-                  className={cn(
-                    HOLDER_ITEM_CLASS,
-                    "flex items-center gap-3 p-4",
-                  )}
-                >
-                  <Skeleton className="size-8 shrink-0 rounded-full" />
-                  <Skeleton className="h-4 w-2/3" />
-                </div>
-              ))}
-            </div>
+            <SeoTabSkeleton />
           )
         ) : (
           // While another day loads, the page in view dims: its numbers are of the day before the pick.
@@ -588,11 +739,24 @@ export function SeoWorkspace({
             <TabsContent value="agent" className="stagger">
               <SeoAgentHome model={model} />
             </TabsContent>
+            {/* A tab whose chunk is still on its way shows the loading shape of a tab. */}
             <TabsContent value="traffic" className="stagger">
-              <SeoTraffic model={model} />
+              <ChunkBoundary
+                boundaryName="seo-tab"
+                chunks={SEO_TAB_CHUNKS.traffic}
+                loading={<SeoTabSkeleton />}
+              >
+                <SeoTraffic model={model} />
+              </ChunkBoundary>
             </TabsContent>
             <TabsContent value="rankings" className="stagger space-y-6">
-              <SeoRankings model={model} />
+              <ChunkBoundary
+                boundaryName="seo-tab"
+                chunks={SEO_TAB_CHUNKS.rankings}
+                loading={<SeoTabSkeleton />}
+              >
+                <SeoRankings model={model} />
+              </ChunkBoundary>
             </TabsContent>
             {/* What to do first, then what the checks found: the health of the site stands under its fixes. */}
             <TabsContent
@@ -600,8 +764,14 @@ export function SeoWorkspace({
               value="actions"
               className="stagger focus-visible:outline-ring scroll-mt-4 space-y-6 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
             >
-              <SeoActions model={model} openPage={openPage} />
-              <SeoHealth model={model} />
+              <ChunkBoundary
+                boundaryName="seo-tab"
+                chunks={SEO_TAB_CHUNKS.actions}
+                loading={<SeoTabSkeleton />}
+              >
+                <SeoActions model={model} openPage={openPage} />
+                <SeoHealth model={model} />
+              </ChunkBoundary>
             </TabsContent>
           </div>
         )}
@@ -613,7 +783,19 @@ export function SeoWorkspace({
         </>
       ) : null}
       {!unavailable ? (
-        <>
+        // A dialog opens once its chunk is in; the page around it stays as it is. A dialog that fails (its chunk
+        // did not load) closes with a notice, and the next open loads its chunk again.
+        <ChunkBoundary
+          key={model.dialog ?? ""}
+          boundaryName="seo-dialog"
+          chunks={model.dialog ? [SEO_DIALOG_CHUNK[model.dialog]] : []}
+          loading={null}
+          fallback={null}
+          onError={() => {
+            toast.error(tError("error"));
+            model.setDialog(null);
+          }}
+        >
           {model.dialog === "brief" ? (
             <SeoBriefDialog key={model.viewerKey} model={model} />
           ) : null}
@@ -638,7 +820,7 @@ export function SeoWorkspace({
           {model.dialog === "improve" ? (
             <SeoImproveDialog key={dialogKey} model={model} />
           ) : null}
-        </>
+        </ChunkBoundary>
       ) : null}
     </div>
   );

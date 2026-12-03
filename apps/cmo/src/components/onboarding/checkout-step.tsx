@@ -203,6 +203,8 @@ interface CheckoutStepProps {
   onShowPlans: () => void;
   /** Continues without a subscription, for a tester Core allows it. */
   skip?: SkipSubscription | null;
+  /** Person claimed a VIP invite: monthly plans apply 100% off month 1 automatically. */
+  vipFreeMonth?: boolean;
 }
 
 /**
@@ -218,6 +220,7 @@ export function CheckoutStep({
   onCheckout,
   onShowPlans,
   skip = null,
+  vipFreeMonth = false,
 }: CheckoutStepProps) {
   // Monthly first so founders are not met with an annual lump sum; yearly is one tap away.
   const [interval, setInterval] = useState<Interval>(() =>
@@ -363,11 +366,7 @@ export function CheckoutStep({
                   key={plan.tier}
                   type="button"
                   aria-pressed={plan.tier === tier}
-                  className={
-                    top
-                      ? "card ob-plan-option ob-plan-top"
-                      : "card ob-plan-option"
-                  }
+                  className="card ob-plan-option"
                   onClick={() => {
                     setPicked(plan.tier);
                     track("select_item", {
@@ -472,13 +471,21 @@ export function CheckoutStep({
               {opening
                 ? "Opening checkout…"
                 : chosen
-                  ? `Start ${tierName(chosen.tier)} for ${price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
+                  ? vipFreeMonth && chosen.interval === "month"
+                    ? `Start ${tierName(chosen.tier)} (first month free)`
+                    : `Start ${tierName(chosen.tier)} for ${price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
                   : "Continue to payment"}
               {opening ? null : <ArrowRight size={16} aria-hidden="true" />}
             </button>
           </div>
           <div className="ob-checkout-trust">
             <ul className="ob-assure">
+              {vipFreeMonth && interval === "month" ? (
+                <li>
+                  <Check size={14} aria-hidden="true" />
+                  First month free ($0 today). Cancel any time before renewal.
+                </li>
+              ) : null}
               <li>
                 <Check size={14} aria-hidden="true" />
                 Cancel any time.

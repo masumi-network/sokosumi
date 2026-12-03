@@ -18,6 +18,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   FileUp,
   Folder,
   FolderInput,
@@ -73,7 +74,6 @@ import {
   DriveSortControl,
   DriveSortMenuItems,
 } from "@/app/drive/components/drive-sort-control";
-import { DriveTablesFilters } from "@/app/drive/components/drive-tables-filters";
 import { DriveTasksFilters } from "@/app/drive/components/drive-tasks-filters";
 import {
   DRIVE_FILE_TYPE_ICON_CLASS,
@@ -87,8 +87,6 @@ import {
   type DrivePrimaryView,
   DriveViewTabs,
 } from "@/app/drive/components/drive-view-tabs";
-import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
-import { TableList } from "@/app/drive/tables/table-list";
 import { PROJECTS_LIST_CARD_MIN_H_CLASS } from "@/app/projects/constants";
 import { PageSearchField } from "@/components/page-search-field";
 import {
@@ -137,6 +135,7 @@ import { dataRoomOf, fetchDataRooms } from "@/lib/utils/data-room.client";
 import {
   driveStoreForActiveWorkspace,
   driveWorkspaceRootLabel,
+  listDriveItems,
 } from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
@@ -240,6 +239,7 @@ function DrivePageWorkspace({
   defaultFilesViewMode,
 }: DrivePageWorkspaceProps): ReactElement {
   const t = useTranslations("App.Drive");
+  const tDocuments = useTranslations("App.Documents");
   const formatter = useFormatter();
   const { data: session } = useSession();
   const queryClient = useQueryClient();
@@ -366,8 +366,6 @@ function DrivePageWorkspace({
    */
   const currentFolder = facetFolder;
   const viewParam = driveNavQuery.view ?? searchParams.get("view");
-  const isTablesView = viewParam === "tables";
-  const tablesArchived = driveNavQuery.archived;
   const isTasksView = viewParam === "tasks";
   /**
    * One tab, and it is the catalog.
@@ -381,7 +379,6 @@ function DrivePageWorkspace({
    * tab rather than silently falling through to Recents.
    */
   const isWorkspaceView =
-    !isTablesView &&
     !isTasksView &&
     (viewParam === "workspace" ||
       viewParam === "all" ||
@@ -411,12 +408,9 @@ function DrivePageWorkspace({
    * files. A folder is a facet inside the catalog now — `?folder=` pre-applies
    * it — so there is no root and no depth here, only one list.
    */
-  const isRecentsView = !isTablesView && !isTasksView && !isWorkspaceView;
-  const primaryView: DrivePrimaryView = isTablesView
-    ? "tables"
-    : isWorkspaceView || isTasksView
-      ? "workspace"
-      : "recents";
+  const isRecentsView = !isTasksView && !isWorkspaceView;
+  const primaryView: DrivePrimaryView =
+    isWorkspaceView || isTasksView ? "workspace" : "recents";
   /**
    * One stable object for the All files panel.
    *
@@ -916,6 +910,37 @@ function DrivePageWorkspace({
     );
   }
 
+  /**
+   * `Untitled.md` in the folder on screen, opened as a Document. When that
+   * name is taken the number goes one past the highest `Untitled N.md` there,
+   * found in one listing rather than by trying names until one is free.
+   */
+  async function createDocument() {
+    try {
+      const existing = await listDriveItems({
+        ...driveStore,
+        q: "Untitled",
+        ...(currentFolder ? { folder: currentFolder } : {}),
+      });
+      let highest = 0;
+      for (const item of existing) {
+        const m = /^Untitled(?:[ _](\d+))?\.md$/.exec(
+          item.name.split("/").at(-1) ?? "",
+        );
+        if (m) highest = Math.max(highest, Number(m[1] ?? 1));
+      }
+      const name = highest === 0 ? "Untitled.md" : `Untitled ${highest + 1}.md`;
+      const result = await uploadDriveFile(
+        new File(["\n"], name, { type: "text/markdown" }),
+        { ...driveStore, ...(currentFolder ? { folder: currentFolder } : {}) },
+      );
+      if (result.resourceId) router.push(`/documents/${result.resourceId}`);
+      else refreshDriveItems();
+    } catch {
+      toast.error(t("uploadError"));
+    }
+  }
+
   function openCreateFolderDialog() {
     setSnapshotFolder(currentFolder);
     setCreateFolderDialogOpen(true);
@@ -1279,22 +1304,6 @@ function DrivePageWorkspace({
     retry: t("Files.retry"),
   };
 
-  const driveTablesFilterLabels = {
-    title: t("filterTitle"),
-    searchPlaceholder: t("filterSearchPlaceholder"),
-    emptyResults: t("filterEmptyResults"),
-    statusLabel: t("filterStatusLabel"),
-    active: t("filterStatusActive"),
-    archived: t("filterStatusArchived"),
-  };
-
-  function handleTablesArchivedChange(next: boolean) {
-    void setDriveNavQuery(
-      { archived: next ? true : null },
-      { history: "replace" },
-    );
-  }
-
   function handleFilesViewModeChange(next: FilesViewMode) {
     setFilesViewMode(next);
     document.cookie = serializeFilesViewModeCookie(next);
@@ -1515,6 +1524,10 @@ function DrivePageWorkspace({
                     <FolderPlus className="size-4" aria-hidden />
                     {t("createFolder")}
                   </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={createDocument}>
+                    <FileText className="size-4" aria-hidden />
+                    {tDocuments("newDocument")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => setLinkSheetDialogOpen(true)}
                     data-testid="files-mobile-link-sheet"
@@ -1575,6 +1588,16 @@ function DrivePageWorkspace({
                   size="sm"
                   variant="outline"
                   className="gap-1.5"
+                  onClick={createDocument}
+                >
+                  <FileText className="size-4" aria-hidden />
+                  {tDocuments("newDocument")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
                   onClick={() => setLinkSheetDialogOpen(true)}
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />
@@ -1627,26 +1650,13 @@ function DrivePageWorkspace({
                 {recentsTagFilter}
               </div>
             )}
-            {isTablesView && (
-              <>
-                <DriveTablesFilters
-                  archived={tablesArchived}
-                  onArchivedChange={handleTablesArchivedChange}
-                  labels={driveTablesFilterLabels}
-                />
-                <TableCreateDialog
-                  key={activeOrganizationId ?? "personal"}
-                  workspaceId={activeOrganizationId}
-                />
-              </>
-            )}
             {/* Tasks only. The Workspace tab is the catalog, which orders by
                 relevance or recency and is not what this control drives — it
                 sorted the folder strip that used to sit above it. A sort control
                 that does not reorder the list under it is exactly the kind of
                 thing this tab was merged to remove. */}
             {isTasksView ? filesSortControl : null}
-            {!isTablesView && filesViewModeSwitch}
+            {filesViewModeSwitch}
           </div>
         </div>
 
@@ -1754,13 +1764,7 @@ function DrivePageWorkspace({
         </div>
       )}
 
-      {isTablesView ? (
-        <TableList
-          archived={tablesArchived}
-          key={activeOrganizationId ?? "personal"}
-          workspaceId={activeOrganizationId}
-        />
-      ) : isRecentsView ? (
+      {isRecentsView ? (
         <DriveRecentsPanel
           driveStore={driveStore}
           searchQuery={debouncedSearchQuery}

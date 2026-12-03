@@ -1,7 +1,10 @@
+import { writeFileSync } from "node:fs";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import { baselineValue, expectRecordedParity } from "@/test/parity-baseline";
+import { createFixtureDelegation } from "@/test-fixtures/delegation-job-writes";
 import "@hono/zod-openapi";
 
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
 import { workspaceRepository } from "@sokosumi/database/repositories";
 import { sharedTable } from "@sokosumi/database/sql-tables";
@@ -51,7 +54,6 @@ import {
   resolveChatResultReference,
 } from "./chat-result-preview.service";
 import { SokoBotControlPlane } from "./soko-bot-control-plane.service";
-import baseline from "./soko-bot-network-reads.base.json";
 import {
   requireMutationAuthority,
   requireWriteScope,
@@ -659,6 +661,7 @@ describe.runIf(Boolean(privateDatabase))(
             source,
           }),
         );
+        await inspectParityStatements(start.log);
         if ("threw" in start.outcome) throw new Error(json(start.outcome));
         expect(classifierInput).toContain("jobIds");
         expect(packet).toContain("generatedAt");
@@ -690,6 +693,7 @@ describe.runIf(Boolean(privateDatabase))(
             true,
           ),
         );
+        await inspectParityStatements(action.log);
         if ("threw" in action.outcome) throw new Error(json(action.outcome));
         expect(action.outcome).toHaveProperty("answerText");
         const outputs = {
@@ -698,15 +702,21 @@ describe.runIf(Boolean(privateDatabase))(
           actionResponse: json(action.outcome),
         };
         if (!onSplitLayout) {
-          expect(
-            Object.fromEntries(
-              Object.entries(outputs).map(([field, value]) => [
-                field,
-                createHash("sha256").update(value).digest("hex"),
-              ]),
+          const hashes = Object.fromEntries(
+            Object.entries(outputs).map(([field, value]) => [
+              field,
+              createHash("sha256").update(value).digest("hex"),
+            ]),
+          );
+          expectRecordedParity(
+            hashes,
+            baselineValue(
+              new URL("./soko-bot-network-reads.base.json", import.meta.url),
+              hashes,
+              [name],
             ),
-            `${name} bytes from origin/main 3da719187`,
-          ).toEqual(baseline[name]);
+            { caseName: name },
+          );
         }
         observations[name] = {
           ...outputs,
@@ -1079,16 +1089,16 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(34), "mainnet", id(12));
-        await prisma.sokoBotDelegation.create({
-          data: {
+        await createFixtureDelegation(
+          {
             network: "mainnet",
             turnId: sharedTurn.id,
             toolCallId: "shared-hire",
             kind: "JOB",
             action: "hire_agent",
-            jobId: ACTION_JOB,
           },
-        });
+          ACTION_JOB,
+        );
         const sharedReader = sokoBotTurnReader(OWNER, "TEAMMATE", sharedScope);
         await expect(
           loadClassificationContext(mainnet, sharedReader, workspaceId, ""),
@@ -1469,18 +1479,21 @@ describe.runIf(Boolean(privateDatabase))(
         await runningTurn(personalTurn, "preprod");
         await runningTurn(preprodTurn, "preprod", id(12));
         await runningTurn(mainnetTurn, "mainnet", id(12));
-        await prisma.sokoBotDelegation.createMany({
-          data: [
-            { turnId: personalTurn, jobId: HIDDEN },
-            { turnId: preprodTurn, jobId: delegatedJobId },
-          ].map((delegation) => ({
-            network: "preprod",
-            toolCallId: "delegated-job",
-            kind: "JOB",
-            action: "hire_agent",
-            ...delegation,
-          })),
-        });
+        for (const [turnId, jobId] of [
+          [personalTurn, HIDDEN],
+          [preprodTurn, delegatedJobId],
+        ]) {
+          await createFixtureDelegation(
+            {
+              turnId,
+              network: "preprod",
+              toolCallId: "delegated-job",
+              kind: "JOB",
+              action: "hire_agent",
+            },
+            jobId,
+          );
+        }
         await expect(
           tool(preprodTurn, "get_job_status", { jobId: HIDDEN }, "other-bot"),
         ).resolves.toMatchObject({ result: null });
@@ -1527,15 +1540,12 @@ describe.runIf(Boolean(privateDatabase))(
           },
         });
         const sharedTurn = await runningTurn(id(61), "preprod", id(12));
-        await prisma.sokoBotDelegation.create({
-          data: {
-            network: "preprod",
-            turnId: sharedTurn.id,
-            toolCallId: "outside-job",
-            kind: "JOB",
-            action: "hire_agent",
-            jobId: OUTSIDE_JOB,
-          },
+        await createFixtureDelegation({
+          network: "preprod",
+          turnId: sharedTurn.id,
+          toolCallId: "outside-job",
+          kind: "JOB",
+          action: "hire_agent",
         });
         const sharedScope = { sokoBotId: id(12), workspaceId, projectId: null };
         for (const jobId of [movedJob.id, OUTSIDE_JOB]) {

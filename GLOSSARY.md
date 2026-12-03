@@ -374,6 +374,14 @@ _Avoid_: Login (as a verb), Sign in (except in Sign in with Sokosumi)
 The six-digit code Sokosumi emails to log in or to prove an address at sign-up. It lasts 10 minutes and allows five wrong tries. Copy calls it just "code".
 _Avoid_: Login code, OTP, magic link
 
+**X sign-in link**:
+The connection between an X identity and a Sokosumi user that lets the person log in with X. Sokosumi creates the link automatically when X confirms a matching verified Sokosumi address, or the person connects X in Account Settings. Later logins use the X subject. The link carries the X handle and grants no publishing access.
+_Avoid_: Project social connection, X publishing connection
+
+**Pending X sign-up**:
+A sign-up started with X that is waiting for the person to prove an email address. A Sokosumi account is created when they confirm the code.
+_Avoid_: Unverified account, provisional user
+
 **Sign in with Sokosumi**:
 Signing in to a product outside sokosumi.com, such as CMO, with a Sokosumi account on Sokosumi's own sign-in page. Sokosumi is the only place accounts are created; the other product never sees the password and does not share Sokosumi's session.
 _Avoid_: Shared login, SSO (when meaning a shared session), CMO sign-up

@@ -33,7 +33,7 @@ vi.mock("@/lib/db/prisma", () => ({
     task: { findMany: taskFindManyMock },
     user: { findUnique: userFindUniqueMock },
     member: { findMany: memberFindManyMock },
-    sokoBotIntegration: { update: vi.fn().mockResolvedValue({}) },
+    sokoBotIntegration: { update: sokoBotIntegrationUpdateMock },
   },
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
@@ -69,7 +69,10 @@ vi.mock("@/services/contacts-context.service", () => ({
 
 import { buildRhythmPacket } from "./soko-bot-rhythms.service";
 
+const sokoBotIntegrationUpdateMock = vi.hoisted(() => vi.fn());
+
 beforeEach(() => {
+  sokoBotIntegrationUpdateMock.mockResolvedValue({});
   vi.clearAllMocks();
   taskFindManyMock.mockResolvedValue([]);
   memberFindManyMock.mockResolvedValue([]);

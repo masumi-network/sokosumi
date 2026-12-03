@@ -44,7 +44,7 @@ async function tapUntil(page: Page, tap: () => Promise<void>, url: RegExp) {
 
 /**
  * Agents through the app's own navigation: the phone's You tab and the
- * tablet rail's Work section list it; the desktop sidebar has a Soko Bots row.
+ * tablet rail's Work section list it; the desktop sidebar has an Agents row.
  * A brand-new user has no rooms, and the phone's empty chat list carries no
  * Soko Bots row.
  */
@@ -60,7 +60,7 @@ async function openAgents(page: Page, name: string) {
     );
     await tapUntil(page, () => agents.click({ timeout: 10_000 }), agentsUrl);
   } else if (name === "tablet") {
-    const work = nav.getByRole("button", { name: "Work" });
+    const work = nav.getByRole("button", { name: "Agents" });
     await tapUntil(
       page,
       async () => {
@@ -71,7 +71,10 @@ async function openAgents(page: Page, name: string) {
       agentsUrl,
     );
   } else {
-    await page.getByRole("link", { name: "Soko Bots" }).first().click();
+    await page
+      .getByRole("link", { name: "Agents", exact: true })
+      .first()
+      .click();
     await page.waitForURL(agentsUrl);
   }
 }
@@ -115,7 +118,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
                   document
                     .querySelector('nav[aria-label="Main navigation"]')
                     ?.querySelector('[aria-current="location"]')
-                    ?.textContent?.trim() === "Work",
+                    ?.textContent?.trim() === "Agents",
                 null,
                 { timeout: 10_000 },
               )
