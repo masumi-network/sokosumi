@@ -61,6 +61,7 @@ describe("generated Core enum drift guard", () => {
     expect({ ...JobType }).toEqual({
       FREE: "FREE",
       PAID: "PAID",
+      X402: "X402",
     });
   });
 
