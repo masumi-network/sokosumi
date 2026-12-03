@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { parse } from "dotenv";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { masumiEnvShape } from "@/config/masumi";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
@@ -302,9 +302,11 @@ it.each([
           : set === "legacy"
             ? legacy
             : fields.filter((field) => field.startsWith("PREPROD_"));
-      const settings = selected
-        .map((field) => `${field}=${process.env[field]}`)
-        .join("\n");
+      const settings = [
+        "NODE_ENV=production",
+        "VERCEL_ENV=production",
+        ...selected.map((field) => `${field}=${process.env[field]}`),
+      ].join("\n");
       await writeFile(join(primary, "apps/core/.env"), settings);
       if (source === "existing")
         await writeFile(
@@ -313,9 +315,11 @@ it.each([
         );
       const output = await bootstrapLocalEnv(local);
       expect(output.reusedFrom === primary).toBe(source === "primary");
-      const configured = parseEnv(await readFile(output.core, "utf8"));
-      for (const field of [...fields, ...legacy])
-        vi.stubEnv(field, configured[field]);
+      const configured = parse(await readFile(output.core, "utf8"));
+      for (const field of ["NODE_ENV", ...fields, ...legacy])
+        vi.stubEnv(field, undefined);
+      for (const [field, value] of Object.entries(configured))
+        if (process.env[field] === undefined) vi.stubEnv(field, value);
       const { masumiClients } = await import("./masumi");
       if (set === "both") {
         const payment = masumiClients("mainnet").payment;

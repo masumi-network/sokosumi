@@ -119,6 +119,21 @@ export function isPlaceholderValue(value) {
 }
 
 /**
+ * Match whole dotenv assignments so quoted multiline values stay together.
+ * Local Core settings leave runtime classification to the process.
+ * @param {string} contents
+ */
+function omitCoreRuntimeSettings(contents) {
+  const assignment =
+    /^[^\S\r\n]*(?:export\s+)?([\w.-]+)(?:\s*=|:\s+)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]*)[^\S\r\n]*(?:#[^\r\n]*)?$/gm;
+  return contents.replace(assignment, (line, key) =>
+    key === "NODE_ENV" || key === "VERCEL_ENV"
+      ? `# ${key}=  # Core runtime classification comes from the process`
+      : line,
+  );
+}
+
+/**
  * @param {string} contents
  */
 export function sanitizeEnvContents(contents) {
@@ -334,7 +349,9 @@ export async function bootstrapLocalEnv(repoRoot) {
       source = await readFile(envPath, "utf8");
     }
 
-    written[app] = sanitizeEnvContents(source);
+    const sanitized = sanitizeEnvContents(source);
+    written[app] =
+      app === "core" ? omitCoreRuntimeSettings(sanitized) : sanitized;
   }
 
   await writeFile(

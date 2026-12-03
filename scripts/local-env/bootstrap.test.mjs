@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseEnv } from "node:util";
 import { describe, it } from "vitest";
 
 import {
@@ -236,6 +237,55 @@ describe("bootstrapLocalEnv primary reuse", () => {
       "utf8",
     );
   }
+
+  it.each(["primary", "existing"])(
+    "keeps runtime classification out of %s Core settings only",
+    async (source) => {
+      const root = await mkdtemp(path.join(tmpdir(), "sokosumi-runtime-"));
+      try {
+        const primary = path.join(root, "primary");
+        const worktree = path.join(root, "worktree");
+        await seedExampleApps(primary);
+        await seedExampleApps(worktree);
+        await mkdir(path.join(worktree, ".git"));
+        await writeFile(
+          path.join(worktree, ".git/grok-worktree-source"),
+          primary,
+        );
+        const settings = [
+          "BETTER_AUTH_SECRET=local-fixture",
+          "CI=",
+          'DESCRIPTION="first',
+          'NODE_ENV=inside-description"',
+          "NODE_ENV=development",
+          "  export NODE_ENV = production",
+          "VERCEL_ENV: preview",
+          "VERCEL_ENV=`first",
+          "second`",
+          "",
+        ].join("\n");
+        const from = source === "primary" ? primary : worktree;
+        for (const app of ["core", "web"])
+          await writeFile(path.join(from, "apps", app, ".env"), settings);
+
+        const paths = await bootstrapLocalEnv(worktree);
+        const core = await readFile(paths.core, "utf8");
+        assert.equal(paths.reusedFrom, source === "primary" ? primary : null);
+        assert.equal(await readFile(paths.web, "utf8"), settings);
+        assert.deepEqual(
+          { ...parseEnv(core) },
+          {
+            BETTER_AUTH_SECRET: "local-fixture",
+            CI: "",
+            DESCRIPTION: "first\nNODE_ENV=inside-description",
+          },
+        );
+        assert.doesNotMatch(core, /^\s*VERCEL_ENV:/m);
+      } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
 
   it("copies primary .env when the worktree has no .env", async () => {
     const primary = await mkdtemp(path.join(tmpdir(), "sokosumi-primary-"));
