@@ -8,9 +8,9 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
-  watch,
   writeFileSync,
 } from "node:fs";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -354,33 +354,39 @@ describe("derived client-only schemas", () => {
     );
     const outputDirectory = path.join(directory, "schemas/client-subsets");
     publishClientSchemas(outputDirectory, output);
-    const marker = path.join(directory, "ready");
-    writeFileSync(
-      path.join(directory, "node_modules/.bin/prisma"),
-      `#!/usr/bin/env node
-import("node:fs").then(fs => {
-fs.writeFileSync(${JSON.stringify(marker + ".tmp")}, String(process.pid));
-fs.renameSync(${JSON.stringify(marker + ".tmp")}, ${JSON.stringify(marker)});
-setInterval(() => {}, 60000);
-});
-`,
-      { mode: 0o755 },
+    // fs.watch (macOS FSEvents) dropped or delayed this signal by over 30 s on a loaded Mac; a socket cannot.
+    const server = createServer();
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
     );
-    let metadataPid = 0;
-    const watcher = watch(directory);
+    const { port } = server.address() as AddressInfo;
+    let held: Socket | undefined;
     const ready = new Promise<void>((resolve, reject) => {
+      // Measured spawn-to-held: 250-350 ms alone and in a 2-worker package run.
       const timer = setTimeout(
         () => reject(new Error("metadata child did not reach its held stage")),
         10_000,
       );
-      watcher.on("change", () => {
-        if (existsSync(marker)) {
+      server.once("connection", (socket) => {
+        held = socket;
+        socket.once("data", () => {
           clearTimeout(timer);
-          metadataPid = Number(readFileSync(marker, "utf8"));
           resolve();
-        }
+        });
       });
     });
+    writeFileSync(
+      path.join(directory, "node_modules/.bin/prisma"),
+      `#!/usr/bin/env node
+import("node:net").then(net => {
+const socket = net.connect(${port}, "127.0.0.1", () => socket.write(String(process.pid)));
+// Held until the test closes the socket or dies, so it cannot outlive the test.
+socket.on("close", () => process.exit(1));
+socket.on("error", () => process.exit(1));
+});
+`,
+      { mode: 0o755 },
+    );
     const child = spawn(
       process.execPath,
       [
@@ -391,6 +397,8 @@ setInterval(() => {}, 60000);
       {
         env: { ...process.env, TMPDIR: directory },
         stdio: ["ignore", "pipe", "pipe"],
+        // Own process group, inherited by the fake Prisma, so cleanup kills both.
+        detached: true,
       },
     );
     let stdout = "";
@@ -402,19 +410,18 @@ setInterval(() => {}, 60000);
     );
     try {
       await ready;
-      watcher.removeAllListeners("change");
-      watcher.close();
       child.kill("SIGKILL");
-      process.kill(metadataPid, "SIGTERM");
-      metadataPid = 0;
       expect(await finished).toBe("SIGKILL");
       expect(stdout).not.toContain("Derived shared.prisma");
       checkClientSchemas(outputDirectory, output);
     } finally {
-      watcher.close();
-      if (child.exitCode === null && child.signalCode === null)
-        child.kill("SIGKILL");
-      if (metadataPid) process.kill(metadataPid, "SIGTERM");
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+      held?.destroy();
+      server.close();
       await finished;
     }
   }, 15_000);
