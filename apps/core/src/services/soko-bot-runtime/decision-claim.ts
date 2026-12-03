@@ -6,10 +6,14 @@ import {
   sokoBotProvideJobInputSchema as provideJobInputSchema,
 } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { serviceUnavailable } from "@/helpers/error";
+import { forbidden, serviceUnavailable } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
-import { networkStamp } from "@/helpers/preprod-control";
 import {
+  networkStamp,
+  requirePreprodTurnMayProceed,
+} from "@/helpers/preprod-control";
+import {
+  authorizedPreprodWorkspaces,
   delegationJobLink,
   lockDelegationJob,
   readDelegationReservation,
@@ -241,7 +245,34 @@ export async function prepareDecision(
     });
   };
 
+  const preprodHire =
+    scope.network === "preprod" && decision.toolName === "hire_agent";
+  async function requireHireAccess(db: Prisma.TransactionClient) {
+    await requirePreprodTurnMayProceed({ id: actionContext.turn.id }, { db });
+    const member = actingMemberOf(actionContext);
+    const workspaceId = actionContext.turn.workspaceId;
+    const allowed = async (userId: string) =>
+      (await authorizedPreprodWorkspaces({ userId }, [workspaceId], db)).has(
+        workspaceId,
+      );
+    if (!(await allowed(member))) {
+      throw new DetachedNetworkRefusal(
+        CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+      );
+    }
+    if (
+      resolverUserId !== member &&
+      ownerConfirmed &&
+      (!resolverUserId || !(await allowed(resolverUserId)))
+    ) {
+      throw forbidden("You have no Preprod access in this workspace", {
+        kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+      });
+    }
+  }
+
   let resumeProcessing = false;
+  let retryMarker: string | null = null;
   if (decision.status === "PROCESSING") {
     const existingDelegation = await readDelegationReservation(
       scope,
@@ -553,6 +584,7 @@ export async function prepareDecision(
       (!existingDelegation || existingDelegation.outcome === "failed");
     if ((taskTarget && !existingDelegation) || safelyRetryableJobReservation) {
       resumeProcessing = true;
+      retryMarker = existingDelegation?.error ?? null;
     } else {
       throw new SokoBotRuntimeConflictError(
         "Pending decision processing outcome is ambiguous",
@@ -571,7 +603,20 @@ export async function prepareDecision(
     );
   }
 
-  if (scope.network === "preprod" && externalDecision) {
+  if (preprodHire) {
+    try {
+      await requireHireAccess(prisma);
+      if (requestScope && requestScope.network !== scope.network) {
+        throw forbidden("The approval must use the turn's Network", {
+          kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+        });
+      }
+    } catch (error) {
+      if (!ownerConfirmed) await expireStaleDecision(decision.id);
+      else await handleRefusal(error);
+      throw error;
+    }
+  } else if (scope.network === "preprod" && externalDecision) {
     // Resolved inside its own turn, nobody would answer it later: it ends
     // here. An owner's approval stays open for the seller ticket 30-4 adds.
     if (!ownerConfirmed) await expireStaleDecision(decision.id);
@@ -582,7 +627,7 @@ export async function prepareDecision(
   }
 
   // A fresh hire books a Mainnet Job. A confirming request must be able to use that Network too.
-  if (decision.toolName === "hire_agent" && requestScope)
+  if (!preprodHire && decision.toolName === "hire_agent" && requestScope)
     requireMainnetMasumiPayment(requestScope);
 
   if (!resumeProcessing) {
@@ -611,5 +656,7 @@ export async function prepareDecision(
     receiptIdentity,
     acknowledgeExternalReceipt,
     resumeProcessing,
+    retryMarker,
+    requireHireAccess: preprodHire ? requireHireAccess : undefined,
   };
 }

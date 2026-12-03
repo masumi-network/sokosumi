@@ -342,17 +342,47 @@ it("checks generated inputs and returns and every delegation argument, including
         if (ts.isIdentifier(op) && op.text === "delegationJobLink") {
           const arg = node.arguments[0],
             scope = checker.getTypeAtLocation(arg).getProperty("scope");
-          const network =
-            scope &&
-            checker
-              .getTypeOfSymbolAtLocation(scope, arg)
-              .getProperty("network");
-          expect(
-            network &&
-              checker.typeToString(
-                checker.getTypeOfSymbolAtLocation(network, arg),
-              ),
-          ).toBe('"mainnet"');
+          const hireCallback = ts.findAncestor(
+            node,
+            (ancestor) =>
+              ts.isPropertyAssignment(ancestor) &&
+              ts.isIdentifier(ancestor.name) &&
+              ancestor.name.text === "afterLocalJobCreate",
+          );
+          if (hireCallback && file.endsWith("/decision-apply.ts")) {
+            const field = scope?.valueDeclaration;
+            const source =
+              field && ts.isPropertyAssignment(field) && field.initializer;
+            expect(
+              source &&
+                ts.isPropertyAccessExpression(source) &&
+                source.name.text === "scope",
+            ).toBe(true);
+            if (source && ts.isPropertyAccessExpression(source)) {
+              const binding = checker.getSymbolAtLocation(
+                source.expression,
+              )?.valueDeclaration;
+              expect(
+                binding &&
+                  ts.isBindingElement(binding) &&
+                  binding.name.getText() === "actionContext" &&
+                  ts.isVariableDeclaration(binding.parent.parent) &&
+                  binding.parent.parent.initializer?.getText() === "context",
+              ).toBe(true);
+            }
+          } else {
+            const network =
+              scope &&
+              checker
+                .getTypeOfSymbolAtLocation(scope, arg)
+                .getProperty("network");
+            expect(
+              network &&
+                checker.typeToString(
+                  checker.getTypeOfSymbolAtLocation(network, arg),
+                ),
+            ).toBe('"mainnet"');
+          }
         }
         if (ts.isPropertyAccessExpression(op)) {
           const object = op.expression;
