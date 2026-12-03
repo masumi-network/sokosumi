@@ -71,7 +71,14 @@ async function openAgents(page: Page, name: string) {
       agentsUrl,
     );
   } else {
-    await page.getByRole("link", { name: "Soko Bots" }).first().click();
+    await page
+      .getByRole("link", { name: "Soko Bot", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("link", { name: "Agents", exact: true })
+      .first()
+      .click();
     await page.waitForURL(agentsUrl);
   }
 }
