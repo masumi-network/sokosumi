@@ -56,6 +56,30 @@ export function seoChartEvents(
 }
 
 /** The smallest 1, 2 or 5 step (times a power of ten) that is at least `value`. */
+/**
+ * Splits the marked days, at `xs` percent of a row `width` px wide, into runs that one marker can show. An icon is
+ * `icon` px wide, centred on its day and held inside the row. A day whose icon would start less than `step` px after
+ * the icon of the day before joins that day's run; the chart draws a run of more than one day as a count. Before the
+ * row has a width, each day is its own run. Returns the first and last index of each run.
+ */
+export function seoMarkerRuns(
+  xs: readonly number[],
+  width: number,
+  icon: number,
+  step: number,
+) {
+  const place = (x: number) =>
+    Math.min(Math.max(0, (x / 100) * width - icon / 2), width - icon);
+  const runs: { from: number; to: number }[] = [];
+  xs.forEach((x, index) => {
+    const last = runs.at(-1);
+    if (width > 0 && last && place(x) - place(xs[last.to]) < step)
+      last.to = index;
+    else runs.push({ from: index, to: index });
+  });
+  return runs;
+}
+
 function niceStep(value: number) {
   if (value <= 0) return 1;
   const power = 10 ** Math.floor(Math.log10(value));

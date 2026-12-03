@@ -1,6 +1,10 @@
 import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
-import { seoChartEvents, seoTrendModel } from "./seo-trend-model";
+import {
+  seoChartEvents,
+  seoMarkerRuns,
+  seoTrendModel,
+} from "./seo-trend-model";
 
 const days = (values: (number | null)[]) =>
   values.map((value, index) => ({
@@ -399,5 +403,33 @@ describe("seoTrendModel updatesAsOf", () => {
     expect(seoTrendModel(late, "count", [], false, []).updatesAsOf).toMatch(
       /^\d{4}-\d{2}-\d{2}$/,
     );
+  });
+});
+
+describe("seoMarkerRuns", () => {
+  // Eight marked days in a row stacked their icons at one place on a phone (fix round 2).
+  it("never draws two markers less than a step apart, and counts every day once", () => {
+    const icon = 14;
+    const step = 16;
+    const place = (x: number, width: number) =>
+      Math.min(Math.max(0, (x / 100) * width - icon / 2), width - icon);
+    for (const width of [120, 265, 330, 700, 1200])
+      for (const days of [1, 2, 8, 30, 90])
+        for (const start of [0, 50, 97]) {
+          const xs = Array.from(
+            { length: days },
+            (_, day) => start + (day * (100 - start)) / 90,
+          );
+          const runs = seoMarkerRuns(xs, width, icon, step);
+          const lefts = runs.map(({ from, to }) =>
+            place((xs[from] + xs[to]) / 2, width),
+          );
+          for (const [index, left] of lefts.entries())
+            if (index > 0)
+              expect(left - lefts[index - 1]).toBeGreaterThanOrEqual(step);
+          expect(
+            runs.reduce((sum, { from, to }) => sum + to - from + 1, 0),
+          ).toBe(days);
+        }
   });
 });

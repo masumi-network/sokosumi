@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useFormatter } from "next-intl";
 import { type KeyboardEvent, type PointerEvent, useId, useState } from "react";
+import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -21,6 +22,7 @@ import {
   type SeoMarkerKind,
   type SeoTrendPoint,
   seoChartEvents,
+  seoMarkerRuns,
   seoTrendModel,
 } from "./seo-trend-model";
 
@@ -58,20 +60,15 @@ const MARKER_ICON_REM = 0.875;
 /** Least distance between the starts of two marker icons: the icon and a small gap. */
 const MARKER_STEP_REM = 1;
 
+/** The root font size the rem sizes resolve to before the marker row is measured. */
+const DEFAULT_REM_PX = 16;
+
 /**
- * The left edge of the marker at `index`: centred on its day, but at least one step right of the marker before it,
- * so two icons of near days do not cover each other. Each earlier marker gives one lower bound (its own place plus
- * one step for each marker between; a place left of the plot counts as its edge), and the furthest bound wins.
- * Held inside the plot at the right edge as well.
+ * The left edge of a marker centred on `x` percent of the plot, held inside the plot at either edge. Near days share
+ * one marker (seoMarkerRuns), so markers never cover each other; a run's marker sits at the middle of its days.
  */
-function markerLeft(xs: number[], index: number) {
-  const bounds = xs
-    .slice(0, index + 1)
-    .map(
-      (x, from) =>
-        `calc(max(0px, ${x}% - ${MARKER_ICON_REM / 2}rem) + ${(index - from) * MARKER_STEP_REM}rem)`,
-    );
-  return `clamp(0px, max(${bounds.join(", ")}), calc(100% - ${MARKER_ICON_REM}rem))`;
+function markerLeft(x: number) {
+  return `clamp(0px, calc(${x}% - ${MARKER_ICON_REM / 2}rem), calc(100% - ${MARKER_ICON_REM}rem))`;
 }
 
 const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
@@ -108,6 +105,26 @@ export function SeoTrendChart({
   const format = report ? english : local;
   const hintId = useId();
   const [active, setActive] = useState<number | null>(null);
+  const [markerRow, setMarkerRow] = useState<HTMLDivElement | null>(null);
+  const [markerRoom, setMarkerRoom] = useState({
+    width: 0,
+    rem: DEFAULT_REM_PX,
+  });
+  useLayoutResizeObserver(
+    markerRow,
+    () => {
+      if (!markerRow) return;
+      const width = markerRow.clientWidth;
+      const rem =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).fontSize,
+        ) || DEFAULT_REM_PX;
+      setMarkerRoom((prev) =>
+        prev.width === width && prev.rem === rem ? prev : { width, rem },
+      );
+    },
+    { immediate: true },
+  );
   const [announced, setAnnounced] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const model = seoTrendModel(
@@ -196,6 +213,13 @@ export function SeoTrendChart({
   const tickLabels = model.ticks.map((tick) => formatValue(tick.value));
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
+  );
+  const markerXs = plottedChanges.map((change) => change.x);
+  const markerRuns = seoMarkerRuns(
+    markerXs,
+    markerRoom.width,
+    MARKER_ICON_REM * markerRoom.rem,
+    MARKER_STEP_REM * markerRoom.rem,
   );
   // The key names only the icons drawn; a weaker event of a marked day is in the readout.
   const markedKinds = SEO_MARKER_KINDS.filter((kind) =>
@@ -432,8 +456,23 @@ export function SeoTrendChart({
             <>
               <span />
               {/* One icon per marked day, under its dashed line: the strongest event of that day. */}
-              <div aria-hidden className="relative h-4">
-                {plottedChanges.map((change, index) => {
+              {/* Days too near to draw apart share one marker that counts them; the readout names each event. */}
+              <div ref={setMarkerRow} aria-hidden className="relative h-4">
+                {markerRuns.map(({ from, to }) => {
+                  const change = plottedChanges[from];
+                  // Centred on its day, held inside the plot at either edge.
+                  const left = markerLeft((markerXs[from] + markerXs[to]) / 2);
+                  if (to > from)
+                    return (
+                      <span
+                        key={change.date}
+                        data-testid="seo-trend-marker"
+                        className="bg-muted text-foreground absolute size-3.5 rounded-sm text-center text-xs leading-3.5 font-medium tabular-nums"
+                        style={{ left }}
+                      >
+                        {to - from + 1}
+                      </span>
+                    );
                   const Icon = MARKER_ICONS[change.kind];
                   return (
                     <Icon
@@ -445,13 +484,7 @@ export function SeoTrendChart({
                           ? "text-foreground"
                           : "text-muted-foreground",
                       )}
-                      // Centred on its day, held inside the plot at either edge. A near day's icon steps aside.
-                      style={{
-                        left: markerLeft(
-                          plottedChanges.map((marked) => marked.x),
-                          index,
-                        ),
-                      }}
+                      style={{ left }}
                     />
                   );
                 })}
