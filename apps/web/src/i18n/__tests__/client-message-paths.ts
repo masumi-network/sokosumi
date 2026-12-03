@@ -19,7 +19,7 @@ export interface FileMessagePaths {
   unresolved: string[];
 }
 
-function blankComments(source: string): string {
+export function blankComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\/|(?<![:"'`\\])\/\/[^\n]*/g, (match) =>
     match.replace(/[^\n]/g, " "),
   );
@@ -182,6 +182,22 @@ const IMPORT_SPECIFIER =
   /(?:^|[\s;])(?:import|export)\s+(?!type\s)(?:[^"';]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm;
 /** Matched against source with comments blanked. */
 const USE_CLIENT = /^\s*["']use client["']/;
+const IMPORT_BINDING =
+  /(?:^|[\s;])import\s+(?!type\s)([^"';]*?)\s+from\s*["']([^"']+)["']/gm;
+
+/** Local names an import clause binds: `A, { B, C as D }` or `* as E`. */
+function importedNames(clause: string): string[] {
+  const named = /\{([^}]*)\}/.exec(clause)?.[1] ?? "";
+  return [
+    ...(/^\s*([\w$]+)\s*(?:,|$)/.exec(clause)?.slice(1) ?? []),
+    ...(/\*\s+as\s+([\w$]+)/.exec(clause)?.slice(1) ?? []),
+    ...named
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item !== "" && !item.startsWith("type "))
+      .map((item) => item.split(/\s+as\s+/).pop() as string),
+  ];
+}
 
 export interface SourceGraphOptions {
   srcDir: string;
@@ -189,7 +205,15 @@ export interface SourceGraphOptions {
   aliases: ReadonlyArray<readonly [string, string]>;
 }
 
+/** An `import` statement's local names and the file it resolved to. */
+export interface ImportBinding {
+  names: string[];
+  file: string;
+}
+
 interface SourceFile {
+  /** Static imports that bind names, for matching JSX to the file it renders. */
+  bindings: ImportBinding[];
   imports: string[];
   isClient: boolean;
   source: string;
@@ -231,7 +255,17 @@ export function createSourceGraph({ srcDir, aliases }: SourceGraphOptions) {
     const imports = [...code.matchAll(IMPORT_SPECIFIER)]
       .map((match) => resolveImport(file, match[1] ?? match[2] ?? ""))
       .filter((resolved): resolved is string => resolved !== null);
-    const entry = { imports, isClient: USE_CLIENT.test(code), source };
+    const bindings = [...code.matchAll(IMPORT_BINDING)].flatMap((match) => {
+      const resolved = resolveImport(file, match[2] ?? "");
+      const names = importedNames(match[1] ?? "");
+      return resolved && names.length > 0 ? [{ names, file: resolved }] : [];
+    });
+    const entry = {
+      bindings,
+      imports,
+      isClient: USE_CLIENT.test(code),
+      source,
+    };
     files.set(file, entry);
     return entry;
   }

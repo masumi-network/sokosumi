@@ -21,7 +21,7 @@ Layouts nest `ClientMessageBoundary` so clients get a picked subset (`pickMessag
 
 Bags: `GLOBAL` (root), `AUTH`, `SHARE`, `APP_SHELL` (the `(app)` frame only, every app page ships it), and `ROUTE_MESSAGE_PATHS[segment]` (one per `(app)` segment layout). Put a feature's client copy in its segment's entry, not in `APP_SHELL`.
 
-`apps/web/src/i18n/__tests__/client-message-coverage.test.ts` follows each route's client imports and fails, naming the route, the component and the path, when a client component reads a path its bags do not ship. Add that path to the bag it names. A client component whose namespace arrives as a prop or a computed key goes in that test's `DYNAMIC_NAMESPACES`.
+`apps/web/src/i18n/__tests__/client-message-coverage.test.ts` follows each route's client imports and fails, naming the route, the component and the path, when a client component reads a path its bags do not ship. Add that path to the bag it names. A client component whose namespace arrives as a prop or a computed key goes in that test's `DYNAMIC_NAMESPACES`. A bag counts only for what its `ClientMessageBoundary` wraps (`{children}`, a slot, or the components inside it), and a namespace a caller passes must be a literal or a string constant. The test skips keys missing from `en.json` itself, so a key absent from every catalog passes it and `messages:parity`.
 
 ## Translation Usage Patterns
 
