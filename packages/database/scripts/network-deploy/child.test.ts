@@ -16,9 +16,12 @@ import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
 import { childEnvironment, runDeployChild } from "./child.js";
 import { childOutcome } from "./output.js";
 
+// Config loading and process startup measured under 4 s per case on PG17 hosts.
+const childDeadline = 30_000;
 const fixtures = join(import.meta.dirname, "__fixtures__");
 const destination = {
   role: "shared",
+  transport: "tls",
   prismaUrl:
     "postgresql://user:canary-pw@canary-host/canary-db?sslmode=verify-full",
 } as const;
@@ -66,9 +69,14 @@ it.each([
   "history",
   "Prisma loader datasource",
   "engine override",
+  "side-effect import",
+  "imported helper",
+  "module binding",
   "generation only",
   "duplicate",
   "edited SQL",
+  "edited schema",
+  "edited config",
   "missing role",
   "extra role",
 ] as const)(
@@ -107,6 +115,32 @@ it.each([
           '\nprocess.env.PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK="1";',
         );
         break;
+      case "side-effect import":
+      case "imported helper":
+      case "module binding": {
+        writeFileSync(
+          join(network, "helper.ts"),
+          "export const setting = true;",
+        );
+        const declaration = {
+          "side-effect import": 'import "node:url";',
+          "imported helper": 'import "./helper.ts";',
+          "module binding":
+            'import { basename } from "node:path"; void basename;',
+        }[defect];
+        writeFileSync(
+          config,
+          declaration + "\n" + readFileSync(config, "utf8"),
+        );
+        break;
+      }
+      case "edited config":
+      case "edited schema":
+        appendFileSync(
+          defect === "edited config" ? config : join(network, "schema.prisma"),
+          "\n",
+        );
+        break;
       case "generation only":
         mkdirSync(join(network, "scripts"));
         cpSync(
@@ -136,52 +170,84 @@ it.each([
         Object.assign(artifact.roles, { other: artifact.roles.shared });
         break;
     }
-    await expect(runDeployChild({ ...request, artifact })).rejects.toThrow(
-      /^deployment config refused$/,
-    );
+    const pinned =
+      ["duplicate", "missing role", "extra role"].includes(defect) ||
+      defect.startsWith("edited ")
+        ? artifact
+        : buildArtifact(shared, network);
+    await expect(
+      runDeployChild({ ...request, artifact: pinned }),
+    ).rejects.toThrow(/^deployment config refused$/);
     expect(processModule.spawn).not.toHaveBeenCalled();
   },
-  30_000,
+  childDeadline,
 );
 
-it("gives a real child only the allowed environment", async () => {
-  for (const key of [
-    "PGHOST",
-    "DATABASE_URL",
-    "NODE_OPTIONS",
-    "NODE_V8_COVERAGE",
-    "PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK",
-    "SECRET_CANARY",
-  ])
-    vi.stubEnv(key, "canary");
-  for (const key of ["HOME", "TMPDIR", "NETWORK_DEPLOY_CA_FILE"])
-    vi.stubEnv(key, tmpdir());
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
+it("refuses to build shared and Network from the same directory", () => {
+  const { shared } = fixture();
+  expect(() => buildArtifact(shared, shared)).toThrow(
+    /^deployment config refused$/,
+  );
+});
 
-  const dir = mkdtempSync(join(tmpdir(), "child-env-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, "names.json");
-  vi.mocked(processModule.spawn).mockImplementationOnce(
-    (_command, _args, options) =>
-      realSpawn(
-        "/usr/bin/awk",
-        [
-          "-v",
-          `file=${file}`,
-          "BEGIN { for (name in ENVIRON) print name > file }",
-        ],
-        options,
-      ),
-  );
-  await runDeployChild({ ...request, artifact: fixture().artifact });
-  expect(readFileSync(file, "utf8").trim().split("\n").sort()).toEqual(
-    ["HOME", "NETWORK_DEPLOY_CA_FILE", targetVariable, "PATH", "TMPDIR"].sort(),
-  );
-}, 30_000);
+it(
+  "gives a real child only the allowed environment",
+  async () => {
+    for (const key of [
+      "PGHOST",
+      "DATABASE_URL",
+      "NODE_OPTIONS",
+      "NODE_V8_COVERAGE",
+      "PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK",
+      "SECRET_CANARY",
+    ])
+      vi.stubEnv(key, "canary");
+    vi.stubEnv(
+      "NETWORK_DEPLOY_CA_FILE",
+      join(fixtures, "shared/schema.prisma"),
+    );
+    for (const key of ["HOME", "TMPDIR"]) vi.stubEnv(key, tmpdir());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), "child-env-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, "names.json");
+    vi.mocked(processModule.spawn).mockImplementationOnce(
+      (_command, _args, options) =>
+        realSpawn(
+          "/usr/bin/awk",
+          [
+            "-v",
+            `file=${file}`,
+            "BEGIN { for (name in ENVIRON) print name > file }",
+          ],
+          options,
+        ),
+    );
+    await runDeployChild({ ...request, artifact: fixture().artifact });
+    expect(readFileSync(file, "utf8").trim().split("\n").sort()).toEqual(
+      ["HOME", targetVariable, "PATH", "TMPDIR"].sort(),
+    );
+  },
+  childDeadline,
+);
 
 it.each([
+  ...[
+    "host",
+    "port",
+    "dbname",
+    "user",
+    "password",
+    "options",
+    "pgbouncer",
+    "unknown",
+  ].map((key) => "sslmode=verify-full&" + key + "=test"),
+  "sslmode=verify-full&channel_binding=prefer",
+  "sslmode=verify-full&channel_binding=require&channel_binding=require",
+  "sslmode=verify-full&channel_binding=require&extra=1",
   "sslmode=require",
   "sslmode=disable",
   "sslmode=verify-full&sslmode=require",
@@ -193,11 +259,126 @@ it.each([
 ])("refuses input option %s", (query) => {
   expect(() =>
     childEnvironment(
-      { ...destination, prismaUrl: `postgresql://canary-host/db?${query}` },
+      {
+        ...destination,
+        prismaUrl: `postgresql://user@canary-host/db?${query}`,
+      },
       "id",
     ),
   ).toThrow(/^deployment destination refused$/);
 });
+it.each([
+  "http://user@host/db",
+  "postgresql://host/db",
+  "postgresql://user@host/",
+  "postgresql://user@host/a/b",
+  "postgresql://user@host/a%2Fb",
+  "postgresql://user@host/db?sslmode=verify-full#fragment",
+])("refuses an invalid destination %s", (source) => {
+  const prismaUrl = source.includes("?")
+    ? source
+    : source + "?sslmode=verify-full";
+  expect(() => childEnvironment({ ...destination, prismaUrl }, "id")).toThrow(
+    /^deployment destination refused$/,
+  );
+});
+
+it.each([
+  "",
+  "relative-canary.pem",
+  fixtures,
+  join(fixtures, "missing-canary.pem"),
+])("requires an absolute CA path to an existing regular file", (path) => {
+  vi.stubEnv("NETWORK_DEPLOY_CA_FILE", path);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(() => childEnvironment(destination, "id")).toThrow(
+    /^deployment destination refused$/,
+  );
+});
+
+it("refuses extra URL options before spawning", async () => {
+  const prismaUrl = destination.prismaUrl + "&extra=canary";
+  await expect(
+    runDeployChild({
+      ...request,
+      destination: { ...destination, prismaUrl },
+      artifact: fixture().artifact,
+    }),
+  ).rejects.toThrow(/^deployment destination refused$/);
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it("refuses a loopback destination before starting a child", async () => {
+  await expect(
+    runDeployChild({
+      ...request,
+      destination: { role: "shared", transport: "loopback" },
+      artifact: fixture().artifact,
+    }),
+  ).rejects.toThrow(/^deployment destination refused$/);
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["NODE_EXTRA_CA_CERTS", "canary.pem"],
+  ["SSL_CERT_FILE", "canary.pem"],
+  ["SSL_CERT_DIR", "canary"],
+  ["NODE_OPTIONS", '--trace-warnings "--use-openssl-ca"'],
+  ["NODE_OPTIONS", "--use-system-ca"],
+])("refuses an ambient trust override in %s", (key, value) => {
+  vi.stubEnv(key, value);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(() => childEnvironment(destination, "id")).toThrow(
+    /^deployment destination refused$/,
+  );
+});
+
+it.each(["field", "query", "both"])(
+  "preserves required channel binding from the admitted %s",
+  (source) => {
+    const prismaUrl =
+      destination.prismaUrl +
+      (source === "field" ? "" : "&channel_binding=require");
+    const url = new URL(
+      childEnvironment(
+        {
+          ...destination,
+          prismaUrl,
+          channelBinding: source === "query" ? undefined : "require",
+        },
+        "id",
+      )[targetVariable],
+    );
+    expect(url.searchParams.getAll("channel_binding")).toEqual(["require"]);
+    expect(url.searchParams.get("sslaccept")).toBe("strict");
+  },
+);
+
+it("preserves the admitted authority and escaped database name", () => {
+  const prismaUrl =
+    "postgres://test%40user:pw%23@localhost:5433/test%20db?sslmode=verify-full";
+  const url = new URL(
+    childEnvironment({ ...destination, prismaUrl }, "id")[targetVariable],
+  );
+  expect([
+    url.protocol,
+    url.username,
+    url.password,
+    url.host,
+    url.pathname,
+  ]).toEqual([
+    "postgres:",
+    "test%40user",
+    "pw%23",
+    "localhost:5433",
+    "/test%20db",
+  ]);
+});
+
 it("never gives the engine the untranslated verify-full URL", () => {
   const { searchParams } = new URL(
     childEnvironment(destination, "test")[targetVariable],
@@ -227,30 +408,101 @@ it("classifies only the first stderr Error line and never renders either stream"
   }
 });
 
-it("redacts a real executable lookup failure and a config error on both streams", async () => {
-  const { artifact, shared } = fixture();
-  const stdout = vi.spyOn(process.stdout, "write");
-  const stderr = vi.spyOn(process.stderr, "write");
-  try {
+it(
+  "waits for the cancelled group after the child closes its pipes",
+  async () => {
+    let group: number | undefined;
     vi.mocked(processModule.spawn).mockImplementationOnce(
-      (_command, args, options) =>
-        realSpawn(join(shared, "canary-pw", "missing"), args, options),
+      (_command, _args, options) => {
+        const child = realSpawn("/bin/sleep", ["30"], options);
+        group = child.pid;
+        return child;
+      },
     );
-    expect((await runDeployChild({ ...request, artifact })).output).toBe(
-      "step=deploy role=shared exit=1",
+    const kill = process.kill.bind(process);
+    let groupState: "present" | "exiting" | "absent" = "present";
+    const probe = vi
+      .spyOn(process, "kill")
+      .mockImplementation((pid, signal) => {
+        if (group && pid === -group && signal === 0) {
+          // Model a descendant whose pipes closed before the kernel reaped it.
+          if (groupState === "present") {
+            groupState = "exiting";
+            return true;
+          }
+          groupState = "absent";
+        }
+        return kill(pid, signal);
+      });
+    try {
+      const result = await runDeployChild({
+        ...request,
+        artifact: fixture().artifact,
+        timeoutMs: 1,
+      });
+      expect(result.output).toContain("cancelled");
+      expect(groupState).toBe("absent");
+    } finally {
+      probe.mockRestore();
+    }
+  },
+  childDeadline,
+);
+
+it("preserves the default retry after a CLI warning", async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce({
+      code: 1,
+      output: "warning\nError: P1001: unavailable",
+    })
+    .mockResolvedValueOnce({ code: 0, output: "" });
+  await expect(
+    migrateDeployWithRetry({ run, wait: vi.fn(), log: vi.fn(), delaysMs: [0] }),
+  ).resolves.toBe(0);
+});
+
+it(
+  "redacts a real executable lookup failure and a config error on both streams",
+  async () => {
+    const { artifact, shared, network } = fixture();
+    const stdout = vi.spyOn(process.stdout, "write");
+    const stderr = vi.spyOn(process.stderr, "write");
+    const consoles = (["debug", "info", "log", "warn", "error"] as const).map(
+      (method) => vi.spyOn(console, method).mockImplementation(() => {}),
     );
-    writeFileSync(
-      join(shared, "prisma.config.ts"),
-      'console.error("canary-pw"); throw new Error("canary-host")',
-    );
-    await expect(runDeployChild({ ...request, artifact })).rejects.toThrow(
-      /^deployment config refused$/,
-    );
-    expect(
-      [...stdout.mock.calls, ...stderr.mock.calls].flat().join(" "),
-    ).not.toContain("canary");
-  } finally {
-    stdout.mockRestore();
-    stderr.mockRestore();
-  }
-}, 30_000);
+    try {
+      vi.mocked(processModule.spawn).mockImplementationOnce(
+        (_command, args, options) =>
+          realSpawn(join(shared, "canary-pw", "missing"), args, options),
+      );
+      expect((await runDeployChild({ ...request, artifact })).output).toBe(
+        "step=deploy role=shared exit=1",
+      );
+      writeFileSync(
+        join(shared, "prisma.config.ts"),
+        'console.log("canary-db"); console.error("canary-pw"); throw new Error("canary-host")',
+      );
+      await expect(
+        runDeployChild({
+          ...request,
+          artifact: buildArtifact(shared, network),
+        }),
+      ).rejects.toThrow(/^deployment config refused$/);
+      expect(
+        [
+          ...stdout.mock.calls,
+          ...stderr.mock.calls,
+          ...consoles.flatMap((spy) => spy.mock.calls),
+        ]
+          .flat()
+          .join(" "),
+      ).not.toContain("canary");
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+      for (const spy of consoles) spy.mockRestore();
+    }
+  },
+  childDeadline,
+);

@@ -18,6 +18,10 @@ function packageFile(path: string) {
   return join(packageRoot, name);
 }
 
+function fileChecksum(file: string) {
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
 function history(directory: string) {
   const config = packageFile(join(directory, "prisma.config.ts"));
   const schema = packageFile(join(directory, "schema.prisma"));
@@ -28,11 +32,11 @@ function history(directory: string) {
     .sort()
     .map((name) => ({
       name,
-      checksum: createHash("sha256")
-        .update(readFileSync(packageFile(join(path, name, "migration.sql"))))
-        .digest("hex"),
+      checksum: fileChecksum(packageFile(join(path, name, "migration.sql"))),
     }));
   const digest = createHash("sha256")
+    .update(fileChecksum(config))
+    .update(fileChecksum(schema))
     .update(JSON.stringify(migrations))
     .digest("hex");
   return { config, schema, path, migrations, digest };
@@ -85,6 +89,17 @@ async function checkConfig({ config, schema, path }: History) {
       configFile: string;
     }): Promise<{ config?: PrismaConfig; resolvedPath?: string }>;
   };
+  // Only Prisma's config helpers are part of the pinned runtime. Check imports
+  // before evaluation, including dependencies that run before module statements.
+  const { default: ts } = await import("@typescript/typescript6");
+  if (
+    ts
+      .preProcessFile(readFileSync(config, "utf8"), true, true)
+      .importedFiles.some(
+        ({ fileName }: { fileName: string }) => fileName !== "prisma/config",
+      )
+  )
+    refuse();
   let guarded: NodeJS.ProcessEnv | undefined;
   process.argv = [
     process.execPath,
@@ -115,6 +130,7 @@ async function checkConfig({ config, schema, path }: History) {
       },
     });
     process.env = guarded;
+    syncBuiltinESMExports();
   });
   // Prisma loads the pinned module through c12/jiti. Instrument only the bytes
   // returned for that file in this worker, leaving the artifact on disk intact.

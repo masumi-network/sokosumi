@@ -92,7 +92,7 @@ function launch(
   child.stderr?.on("data", (chunk) => {
     stderr += chunk;
   });
-  const result = once(child, "close").then(([code]) => {
+  const result = once(child, "close").then(([code, signal]) => {
     for (const text of [stdout, stderr]) {
       for (const token of [
         "127.0.0.1",
@@ -101,10 +101,13 @@ function launch(
         "canary_pw",
         "postgresql://",
         "TLS warning",
+        "fixture-ca.pem",
+        ...(ca ? [ca] : []),
       ])
         expect(text).not.toContain(token);
     }
-    return { code, output: stdout.trim(), stderr, retryable };
+    expect(stderr).toBe("");
+    return { code, signal, output: stdout.trim(), stderr, retryable };
   });
   return { child, result };
 }
@@ -133,7 +136,7 @@ async function waitingEngine(db: pg.Client) {
 }
 
 function processes() {
-  return execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,comm="], {
+  return execFileSync("ps", ["-eo", "pid=,ppid=,pgid=,comm="], {
     encoding: "utf8",
   })
     .trim()
@@ -156,7 +159,7 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
       stdio: ["pipe", "pipe", "inherit"],
     });
   }
-  async function mode(value: "match" | "mismatch" | "plain") {
+  async function mode(value: "match" | "mismatch" | "plain" | "password") {
     server.stdin.write(value + "\n");
     expect((await lines.next()).value).toBe("READY");
   }
@@ -170,6 +173,10 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
     if (first.done || !first.value.startsWith("CA "))
       throw new Error("PG17 fixture failed to initialize");
     ca = join(scratch, "fixture-ca.pem");
+    writeFileSync(
+      join(scratch, "invalid-fixture-ca.pem"),
+      "canary-invalid-pem",
+    );
     writeFileSync(ca, Buffer.from(first.value.slice(3), "base64"));
     tlsBase = `postgresql://canary_user:canary_pw@127.0.0.1:${port}/postgres`;
   }, deadline);
@@ -197,6 +204,7 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
         }
         expect(await result).toEqual({
           code: 0,
+          signal: null,
           output: "step=deploy role=shared exit=0",
           stderr: "",
           retryable: false,
@@ -213,7 +221,12 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
     deadline,
   );
 
-  it.each(["plaintext only", "untrusted CA", "wrong host name"])(
+  it.each([
+    "plaintext only",
+    "untrusted CA",
+    "wrong host name",
+    "invalid CA file",
+  ])(
     "refuses %s before migration",
     async (reason) => {
       await mode(
@@ -226,10 +239,14 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
       await database(tlsBase, async (db, target) => {
         const result = await launch(
           target,
-          reason === "untrusted CA" ? undefined : ca,
+          reason === "untrusted CA"
+            ? undefined
+            : reason === "invalid CA file"
+              ? join(scratch, "invalid-fixture-ca.pem")
+              : ca,
         ).result;
         expect(result.code).toBe(1);
-        expect(result.output).toContain("P1011");
+        expect(result.output).toBe("step=deploy role=shared exit=1 P1011");
         expect(
           (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
         ).toBeNull();
@@ -263,7 +280,38 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
     deadline,
   );
 
-  it.each(["SIGTERM", "timeout"])(
+  it.each(["match", "password"] as const)(
+    "enforces required channel binding with %s authentication",
+    async (auth) => {
+      await mode(auth);
+      await database(tlsBase, async (db, target) => {
+        const bound = await launch(target + "&channel_binding=require", ca)
+          .result;
+        expect(bound.code).toBe(auth === "match" ? 0 : 1);
+        if (auth === "password") {
+          expect(
+            (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0]
+              .ns,
+          ).toBeNull();
+          // The same server and credentials accept a verified TLS connection without binding.
+          expect((await launch(target, ca).result).code).toBe(0);
+        }
+        expect(
+          (
+            await db.query(
+              "SELECT migration_name AS name, checksum FROM shared._prisma_migrations",
+            )
+          ).rows,
+        ).toEqual(
+          buildArtifact(shared, join(fixtures, "network")).roles.shared
+            .migrations,
+        );
+      });
+    },
+    deadline,
+  );
+
+  it.each(["SIGTERM", "SIGINT", "SIGQUIT", "SIGKILL", "timeout"] as const)(
     "cancels the CLI and engine group on %s and observes the backend separately",
     async (reason) => {
       await mode("match");
@@ -288,14 +336,16 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
                 p.group === cli?.group && p.command.includes("schema-engine"),
             ),
           ).toBe(true);
-          if (reason === "SIGTERM") child.kill("SIGTERM");
-          else child.send("advance");
+          if (reason === "timeout") child.send("advance");
+          else child.kill(reason);
           await expect
             .poll(() => processes().some((p) => p.group === cli?.group), {
               timeout: 5000,
             })
             .toBe(false);
-          expect((await result).output).toContain("signal=SIGKILL cancelled");
+          const outcome = await result;
+          if (reason === "SIGKILL") expect(outcome.signal).toBe(reason);
+          else expect(outcome.output).toContain("signal=SIGKILL cancelled");
           const { rows } = await db.query(
             "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS blocked",
             [pid],
@@ -311,6 +361,7 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
                     [pid],
                   )
                 ).rowCount,
+              { timeout: 5000 },
             )
             .toBe(0);
         } finally {

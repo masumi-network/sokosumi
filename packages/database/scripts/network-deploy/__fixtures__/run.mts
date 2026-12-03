@@ -23,7 +23,7 @@ if (testClock) {
 }
 const result = await runDeployChild({
   artifact,
-  destination: { prismaUrl, role: "shared" },
+  destination: { transport: "tls", prismaUrl, role: "shared" },
   runId: "witness",
   timeoutMs,
 });

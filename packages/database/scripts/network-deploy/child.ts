@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { domainToASCII } from "node:url";
 import {
   type ChildEnv,
   type DeployArtifact,
@@ -13,38 +15,85 @@ import {
 } from "./artifact.js";
 import { type ChildExit, childOutcome } from "./output.js";
 
-type Destination = { prismaUrl: string; role: Role };
+type Destination =
+  | {
+      transport: "tls";
+      prismaUrl: string;
+      channelBinding?: "require";
+      role: Role;
+    }
+  | { transport: "loopback"; role: Role };
 
 export function childEnvironment(
-  { prismaUrl, role }: Destination,
+  destination: Destination,
   runId: string,
 ): ChildEnv {
   try {
-    const url = new URL(prismaUrl);
-    const query = url.searchParams;
+    if (destination.transport !== "tls") throw new Error();
+    const { prismaUrl, role } = destination;
+    const source = new URL(prismaUrl);
+    const database = decodeURIComponent(source.pathname.slice(1));
+    const host = source.hostname.toLowerCase();
+    const binding = source.searchParams.get("channel_binding");
     if (
       !roles.includes(role) ||
       !/^[A-Za-z0-9_-]{1,47}$/.test(runId) ||
-      query.get("sslmode") !== "verify-full" ||
-      query.getAll("sslmode").length !== 1 ||
-      [...query.keys()].some(
-        (key) => /^(ssl|tls)/i.test(key) && key !== "sslmode",
+      !/^postgres(?:ql)?:\/\/[^/?#]+\/[^/?#]+\?/.test(prismaUrl) ||
+      /[\s\\#]/u.test(prismaUrl) ||
+      !source.username ||
+      !host ||
+      !(
+        host.startsWith("[") ||
+        (domainToASCII(host) === host &&
+          host
+            .split(".")
+            .every((label) =>
+              /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label),
+            ))
       ) ||
-      query.has("schema") ||
-      query.has("application_name")
+      source.port === "0" ||
+      !database ||
+      database.includes("/") ||
+      [
+        database,
+        decodeURIComponent(source.username),
+        decodeURIComponent(source.password),
+      ].some((value) => /\p{Cc}/u.test(value)) ||
+      (destination.channelBinding !== undefined &&
+        destination.channelBinding !== "require") ||
+      (binding !== null && binding !== "require") ||
+      source.searchParams.size !== (binding === null ? 1 : 2) ||
+      source.searchParams.get("sslmode") !== "verify-full"
     )
       throw new Error();
+    const url = new URL(`${source.protocol}//${source.host}`);
+    url.username = source.username;
+    url.password = source.password;
+    url.pathname = "/" + encodeURIComponent(database);
+    const query = url.searchParams;
     // Prisma 7.10.1 treats libpq's verify-full spelling as prefer.
     query.set("sslmode", "require");
     query.set("sslaccept", "strict");
+    if (binding || destination.channelBinding)
+      query.set("channel_binding", "require");
     const env: ChildEnv = {};
-    for (const key of ["PATH", "HOME", "TMPDIR", "NETWORK_DEPLOY_CA_FILE"]) {
+    for (const key of ["PATH", "HOME", "TMPDIR"]) {
       const value = process.env[key];
       if (value !== undefined) env[key] = value;
     }
-    if (env.NETWORK_DEPLOY_CA_FILE !== undefined) {
-      if (!isAbsolute(env.NETWORK_DEPLOY_CA_FILE)) throw new Error();
-      query.set("sslcert", env.NETWORK_DEPLOY_CA_FILE);
+    if (
+      ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"].some(
+        (key) => process.env[key] !== undefined,
+      ) ||
+      /(?:^|[\s"'])--use[-_](?:openssl|system)[-_]ca(?:[\s"'=]|$)/.test(
+        process.env.NODE_OPTIONS ?? "",
+      )
+    )
+      throw new Error();
+    const ca = process.env.NETWORK_DEPLOY_CA_FILE;
+    if (ca !== undefined) {
+      if (!isAbsolute(ca) || !statSync(ca).isFile()) throw new Error();
+      query.set("sslcert", ca);
     }
     query.set("schema", role);
     query.set("application_name", `sokosumi-deploy:${runId}`);
@@ -59,14 +108,28 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
   let child;
   try {
     child = spawn(
-      join(packageRoot, "node_modules/.bin/prisma"),
-      ["migrate", "deploy", "--config", config],
+      "/bin/sh",
+      [
+        "-c",
+        // Only the watcher inherits the parent pipe. EOF kills its own group,
+        // including Prisma if the parent died before it could forward a signal.
+        `exec 3<&0
+         (read -r _ <&3; kill -KILL "-$$") >/dev/null 2>&1 &
+         exec 3<&-
+         exec "$@" </dev/null`,
+        "deploy",
+        join(packageRoot, "node_modules/.bin/prisma"),
+        "migrate",
+        "deploy",
+        "--config",
+        config,
+      ],
       {
         cwd: packageRoot,
         // Node otherwise copies this parent variable into even an explicit env.
         env: { ...env, NODE_V8_COVERAGE: undefined },
         detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["pipe", "pipe", "pipe"],
       },
     );
   } catch {
@@ -84,7 +147,7 @@ async function runPrisma(config: string, env: ChildEnv, timeoutMs: number) {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
     }
   };
-  const signals = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
+  const signals = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const;
   for (const signal of signals) process.on(signal, cancel);
   const timeout = setTimeout(cancel, timeoutMs);
   try {
