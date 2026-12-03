@@ -37,10 +37,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
 } from "@/test/parity-baseline";
+import { renumberRecordedIds } from "@/test/recorded-fields";
 
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -540,6 +542,7 @@ async function observe(payer: Payer, call: () => Promise<unknown>) {
   outside.calls = [];
   const started = Date.now();
   const { outcome, log } = await observing(call);
+  await inspectParityStatements(log);
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its
@@ -931,23 +934,7 @@ function asSeen(observed: unknown): unknown {
     string,
     unknown
   >;
-  const sorted = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value.map(sorted)
-      : value !== null && typeof value === "object"
-        ? Object.fromEntries(
-            Object.entries(value)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([key, item]) => [key, sorted(item)]),
-          )
-        : value;
-  const ids = new Map<string, string>();
-  return JSON.parse(
-    JSON.stringify(sorted(seen)).replace(/<id \d+>/g, (id) => {
-      if (!ids.has(id)) ids.set(id, `<id ${ids.size + 1}>`);
-      return ids.get(id) ?? id;
-    }),
-  );
+  return renumberRecordedIds(seen);
 }
 
 /** `rewrite` for `expectAsOnBase`: each transaction's debit as head writes it. */

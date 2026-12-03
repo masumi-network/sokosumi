@@ -1,7 +1,8 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
+  comparingRecordedSql,
   expectRecordedParity,
-  recordedCaseKeys,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 /**
@@ -1093,6 +1094,7 @@ describe.skipIf(!enabled)(
           });
           const bodyText = await res.text();
           await drainBackground();
+          await inspectParityStatements(recorded.statements);
           out[name] = {
             status: res.status,
             rawHeaders: captureHeaders(res, false),
@@ -1454,11 +1456,6 @@ describe.skipIf(!enabled)(
             candidate.statements.sort((a, b) =>
               JSON.stringify(a).localeCompare(JSON.stringify(b), "en"),
             );
-          recordedCaseKeys(
-            new URL("./billing-mainnet-only.base.json", import.meta.url),
-            [name],
-            [onSplitLayout ? "split" : "today"],
-          );
           const expected = baselineValue(
             new URL("./billing-mainnet-only.base.json", import.meta.url),
             candidate,
@@ -1536,6 +1533,7 @@ describe.skipIf(!enabled)(
             ]).toEqual([modeLabel, name, expected.providers]);
           }
 
+          if (!comparingRecordedSql()) continue;
           // Full observed SQL statements (raw SQL text verbatim, never regex-reduced)
           // and bound values (raw before normalization when deterministic).
 

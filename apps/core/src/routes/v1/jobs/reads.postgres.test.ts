@@ -1,7 +1,7 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
-  recordedCaseKeys,
   recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
@@ -490,6 +490,7 @@ async function call(
       });
       return { status: response.status, body: await response.text() };
     });
+    await inspectParityStatements(log, network);
     if ("threw" in outcome) throw new Error(JSON.stringify(outcome.threw));
     return {
       ...outcome,
@@ -694,7 +695,6 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
           },
         ]),
       );
-      recordedCaseKeys(basePath, Object.keys(evidence));
       if (recording) {
         // The comparison already allows independent read order; store its stable multiset digest.
         const stable = Object.fromEntries(
@@ -770,6 +770,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         });
         return withTaskResponseJobs(task, scope);
       });
+      await inspectParityStatements(log);
       expect(outcome).toMatchObject({
         jobs: expect.arrayContaining([expect.objectContaining({ id: twin })]),
       });

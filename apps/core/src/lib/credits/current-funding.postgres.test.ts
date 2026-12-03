@@ -4,10 +4,10 @@ import { expect, it, vi } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
-  recordedCaseKeys,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
 import { observing, statementDigest } from "@/test/spend-comparison";
@@ -66,6 +66,7 @@ it.runIf(enabled)(
     }
     async function capture(name: string, fn: () => Promise<unknown>) {
       const { outcome, log } = await observing(fn);
+      await inspectParityStatements(log);
       expect(log.length).toBeGreaterThan(0);
       expect(outcome).not.toHaveProperty("threw");
       captures[name] = {
@@ -155,11 +156,6 @@ it.runIf(enabled)(
       );
       await capture("turnCharge", () => turnCharges(scope, projectId));
       await capture("refund", () => refundParts(scope, [projectId]));
-      recordedCaseKeys(
-        new URL("./current-funding.base.json", import.meta.url),
-        Object.keys(captures),
-        ["public"],
-      );
       expectRecordedParity(
         captures,
         baselineValue(

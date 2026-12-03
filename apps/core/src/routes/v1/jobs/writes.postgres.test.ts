@@ -1,6 +1,7 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
-  recordedCaseKeys,
   recordedWriteSkeleton,
   recordingBaseline,
   withoutRecordedFields,
@@ -422,36 +423,38 @@ function assertJobInputWrite(params: {
   const expectedPgTs = formatPgTimestampUtc(expectedClock);
   const expectedInputJson = JSON.stringify(expectedInputData);
 
-  const insertStmts = res.statements.filter((stmt) =>
-    stmt.text.includes(`INSERT INTO "${schema}"."jobInput"`),
-  );
-  expect(insertStmts, `${label} INSERT jobInput count`).toHaveLength(1);
-  expect(
-    insertStmts[0]?.values,
-    `${label} literal INSERT jobInput binds`,
-  ).toEqual([
-    created.id,
-    expectedPgTs,
-    expectedPgTs,
-    expectedEventId,
-    expectedInputJson,
-    created.inputHash,
-    created.signature,
-  ]);
+  if (comparingRecordedSql()) {
+    const insertStmts = res.statements.filter((stmt) =>
+      stmt.text.includes(`INSERT INTO "${schema}"."jobInput"`),
+    );
+    expect(insertStmts, `${label} INSERT jobInput count`).toHaveLength(1);
+    expect(
+      insertStmts[0]?.values,
+      `${label} literal INSERT jobInput binds`,
+    ).toEqual([
+      created.id,
+      expectedPgTs,
+      expectedPgTs,
+      expectedEventId,
+      expectedInputJson,
+      created.inputHash,
+      created.signature,
+    ]);
 
-  const selectByIdStmts = res.statements.filter(
-    (stmt) =>
-      stmt.text.includes(`FROM "${schema}"."jobInput"`) &&
-      stmt.text.includes(`"${schema}"."jobInput"."id" = $1`),
-  );
-  expect(selectByIdStmts, `${label} SELECT jobInput by id count`).toHaveLength(
-    1,
-  );
-  expect(
-    selectByIdStmts[0]?.values[0],
-    `${label} SELECT jobInput id bind`,
-  ).toBe(created.id);
-
+    const selectByIdStmts = res.statements.filter(
+      (stmt) =>
+        stmt.text.includes(`FROM "${schema}"."jobInput"`) &&
+        stmt.text.includes(`"${schema}"."jobInput"."id" = $1`),
+    );
+    expect(
+      selectByIdStmts,
+      `${label} SELECT jobInput by id count`,
+    ).toHaveLength(1);
+    expect(
+      selectByIdStmts[0]?.values[0],
+      `${label} SELECT jobInput id bind`,
+    ).toBe(created.id);
+  }
   const stored = storedRows.find((row) => row.eventId === expectedEventId);
   expect(stored, `${label} stored jobInput row`).toBeDefined();
   expect(
@@ -1920,6 +1923,7 @@ describe.runIf(enabled && !onSplitLayout)(
           ) => {
             const key = `${name}:${suffix}`;
             const res = await runCase(world, method, path, hdrs, body, network);
+            await inspectParityStatements(res.statements);
             if (expectedStatus !== undefined) {
               expect(res.status, `${key}: ${res.body}`).toBe(expectedStatus);
             }
@@ -1973,32 +1977,36 @@ describe.runIf(enabled && !onSplitLayout)(
                 UUID_RE,
               );
               const expectedPgTs = formatPgTimestampUtc(WRITE_CLOCK);
-              const insertShare = res.statements.filter((stmt) =>
-                stmt.text.includes('INSERT INTO "public"."jobShare"'),
-              );
-              expect(insertShare, `${key} INSERT jobShare count`).toHaveLength(
-                1,
-              );
-              expect(
-                insertShare[0]?.values,
-                `${key} literal INSERT jobShare binds`,
-              ).toEqual([
-                share.id,
-                expectedPgTs,
-                expectedPgTs,
-                JOB_SHARE_TARGET,
-                share.token,
-                true,
-              ]);
-              const selectShare = res.statements.filter(
-                (stmt) =>
-                  stmt.text.includes('FROM "public"."jobShare"') &&
-                  stmt.text.includes('"public"."jobShare"."id" = $1'),
-              );
-              expect(selectShare, `${key} SELECT jobShare count`).toHaveLength(
-                1,
-              );
-              expect(selectShare[0]?.values[0]).toBe(share.id);
+              if (comparingRecordedSql()) {
+                const insertShare = res.statements.filter((stmt) =>
+                  stmt.text.includes('INSERT INTO "public"."jobShare"'),
+                );
+                expect(
+                  insertShare,
+                  `${key} INSERT jobShare count`,
+                ).toHaveLength(1);
+                expect(
+                  insertShare[0]?.values,
+                  `${key} literal INSERT jobShare binds`,
+                ).toEqual([
+                  share.id,
+                  expectedPgTs,
+                  expectedPgTs,
+                  JOB_SHARE_TARGET,
+                  share.token,
+                  true,
+                ]);
+                const selectShare = res.statements.filter(
+                  (stmt) =>
+                    stmt.text.includes('FROM "public"."jobShare"') &&
+                    stmt.text.includes('"public"."jobShare"."id" = $1'),
+                );
+                expect(
+                  selectShare,
+                  `${key} SELECT jobShare count`,
+                ).toHaveLength(1);
+                expect(selectShare[0]?.values[0]).toBe(share.id);
+              }
               generatedIdentities.set(share.id, `<SHARE_ID:${name}>`);
               generatedIdentities.set(share.token, `<SHARE_TOKEN:${name}>`);
             }
@@ -2008,6 +2016,7 @@ describe.runIf(enabled && !onSplitLayout)(
               values,
             }));
             if (
+              comparingRecordedSql() &&
               !recording &&
               !baseline?.__recordedOnHead &&
               (name === "move_task_noop" ||
@@ -2104,6 +2113,7 @@ describe.runIf(enabled && !onSplitLayout)(
             "testnet",
           );
           expect(invalidHdr.status).toBe(400);
+          await inspectParityStatements(invalidHdr.statements);
           const invalidStmts = invalidHdr.statements.map(
             ({ text, values }) => ({ text, values }),
           );
@@ -2178,7 +2188,6 @@ describe.runIf(enabled && !onSplitLayout)(
         }
       }
 
-      recordedCaseKeys(basePath, Object.keys(nextBaseline));
       if (recording) {
         writeRecordedBaseline(basePath, {
           ...nextBaseline,
@@ -4470,7 +4479,8 @@ const RENAME_SCHEDULES = [
 ] as const;
 
 /** The rename's UPDATE, on either layout. */
-const RENAME_UPDATE = /^\s*UPDATE\s+"[^"]+"\."Job"\s+SET\s+"name"/;
+const bindsRename = (values: unknown[], newName: string) =>
+  values.includes(newName);
 
 /**
  * Timers the rename arms while `compressedTimers` runs it fire this many times
@@ -5064,9 +5074,9 @@ type ObservedLog = Awaited<ReturnType<typeof observing>>["log"];
  * its UPDATE to the COMMIT or ROLLBACK after it, on the UPDATE's connection,
  * with that connection's backend pid and each statement's first word.
  */
-function renameTransaction(log: ObservedLog) {
+function renameTransaction(log: ObservedLog, newName: string) {
   const renamer = log.filter((entry) => entry.flow === "renamer");
-  const update = renamer.find((entry) => RENAME_UPDATE.test(entry.text));
+  const update = renamer.find((entry) => bindsRename(entry.values, newName));
   if (!update) return undefined;
   const own = renamer.filter((entry) => entry.connection === update.connection);
   const at = own.indexOf(update);
@@ -5501,7 +5511,7 @@ async function runRenameSchedule(
         let writing: Promise<unknown> | undefined;
         queryGate.active = {
           when: "after",
-          match: (text) => RENAME_UPDATE.test(text),
+          match: (_text, values) => bindsRename(values, newName),
           run: async () => {
             writing = settleWriter(
               erase
@@ -5590,7 +5600,7 @@ async function runRenameSchedule(
     }
     publishStub.on = false;
     const stored = await storedJobRow(observer, table, jobId);
-    const transaction = renameTransaction(renameLog);
+    const transaction = renameTransaction(renameLog, newName);
     Object.assign(record, {
       status: renamed.status,
       body: renamed.body,

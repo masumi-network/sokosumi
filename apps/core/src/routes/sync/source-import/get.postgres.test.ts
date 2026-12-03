@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
@@ -322,6 +323,7 @@ describe.skipIf(
             }
             return running;
           });
+          await inspectParityStatements(log);
           expect(outcome).toEqual([200, { message: "Syncing started" }]);
           const locks = await shared.lock.findMany();
           expect(locks).toHaveLength(1);

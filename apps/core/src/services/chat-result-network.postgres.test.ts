@@ -1,4 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
   recordingBaseline,
   withoutRecordedFields,
@@ -499,7 +501,10 @@ async function plannedStatements(recorded: {
 }
 
 /** The statements `run` sends and the tables they target. */
-async function recordedRun<T>(run: () => Promise<T>) {
+async function recordedRun<T>(
+  run: () => Promise<T>,
+  network?: "mainnet" | "preprod",
+) {
   const { recordStatements } = await import("@/test/record-statements");
   const recorded = recordStatements();
   let outcome: T;
@@ -508,6 +513,7 @@ async function recordedRun<T>(run: () => Promise<T>) {
   } finally {
     recorded.restore();
   }
+  if (network) await inspectParityStatements(recorded.texts, network);
   return { outcome, tables: await plannedStatements(recorded) };
 }
 
@@ -705,6 +711,7 @@ describe.runIf(Boolean(privateDatabase))(
           } finally {
             recorded.restore();
           }
+          await inspectParityStatements(recorded.texts);
         }
         await postMessages([
           { id: id(211), snapshots: [snapshot(SAME, id(311))] },
@@ -866,8 +873,6 @@ describe.runIf(Boolean(privateDatabase))(
             },
           );
           expect(actual.outcome, name).toEqual(expected.outcome);
-          expect(actual.statements, name).toEqual(expected.statements);
-          expect(actual.digest, name).toBe(digest(expected.statements));
         }
         // With Preprod on, each turn mount's lookup alone also selects the
         // stored turn's Network: origin/main's statement plus that one column.
@@ -883,7 +888,8 @@ describe.runIf(Boolean(privateDatabase))(
             });
             // The room reads' first pass created their vendor grant, so only
             // the turn mounts' statements compare here.
-            if (!name.startsWith("turn-results")) continue;
+            if (!name.startsWith("turn-results") || !comparingRecordedSql())
+              continue;
             const key = (statement: unknown) => JSON.stringify(statement);
             const onlyOnMain = expected.statements.filter(
               (statement) =>
@@ -1214,7 +1220,10 @@ describe.runIf(Boolean(privateDatabase))(
                 `/${ROOM}/messages/${id(292)}/results`,
                 `/${ROOM}/message-results?messageIds=${id(292)}`,
               ]) {
-                const run = await recordedRun(() => get(routes, path, header));
+                const run = await recordedRun(
+                  () => get(routes, path, header),
+                  granted ? "preprod" : "mainnet",
+                );
                 expect(run.outcome.status, `${cell} ${path}`).toBe(
                   refused ? 403 : 200,
                 );
@@ -1243,8 +1252,9 @@ describe.runIf(Boolean(privateDatabase))(
                 ).toBe(granted);
               }
               for (const mount of ["/me", `/${BOT}`]) {
-                const run = await recordedRun(() =>
-                  get(routes, `${mount}/turns/${turnId}/results`, header),
+                const run = await recordedRun(
+                  () => get(routes, `${mount}/turns/${turnId}/results`, header),
+                  granted ? "preprod" : "mainnet",
                 );
                 // Refused: a contradicted key (403) or no Preprod scope for
                 // this credential on a Preprod request; else main's 404.

@@ -5,6 +5,7 @@ import { Client, type Pool } from "pg";
 import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
@@ -342,6 +343,7 @@ async function record(
   state.receipts = [];
   const start = await nextMillisecond();
   const { log, outcome } = await observing(() => settle(run));
+  await inspectParityStatements(log);
   const end = Date.now();
   if (key.endsWith("-race")) {
     // A harness failure must fail the test even while recording the baseline.

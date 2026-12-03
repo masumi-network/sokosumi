@@ -12,6 +12,7 @@ import { streamTransactionCsv } from "@/helpers/transaction-history-csv";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { requireSeoChatBalance } from "@/lib/seo/chat-billing";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
@@ -54,6 +55,7 @@ async function queries<T>(
   verifyBusiness: (outcome: T) => void,
 ) {
   const { outcome, log } = await observing(run);
+  await inspectParityStatements(log);
   expect(outcome).not.toHaveProperty("threw");
   verifyBusiness(outcome as T);
   expect(log.length).toBeGreaterThan(0);
@@ -420,6 +422,7 @@ describe.runIf(enabled)(
             await notifyLowBalanceAfterCharge(wallet, scope);
             await notifyLowBalanceAfterCharge(wallet, scope);
           });
+          await inspectParityStatements(log);
           expect(log.length).toBeGreaterThan(0);
           const statements = log.map((s) => statementDigest(s.text));
 

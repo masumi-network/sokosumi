@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineText,
   expectRecordedParity,
@@ -134,6 +135,7 @@ it.skipIf(!enabled).each([
         }),
         await syncX402BuySideReadiness(scope, payment),
       ]);
+      await inspectParityStatements(log, scope.network);
       expect(outcome).toHaveLength(2);
       expect(log.length).toBeGreaterThan(0);
       // Each writer is sequential. Keep every SQL text in send order, including

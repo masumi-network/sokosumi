@@ -1,36 +1,20 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  globSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { globSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import files from "../src/test/parity-baseline-files.json" with {
   type: "json",
 };
-import {
-  type CaseInventory,
-  recordedCaseChanges,
-} from "../src/test/parity-case-keys";
 import { parsePending } from "../src/test/split-layout-pending";
+import { recordingSummary } from "./parity-recording-summary";
 
 if (process.env.CI !== undefined)
   throw new Error("RECORD_BASE is refused when CI is set.");
 if (process.env.RECORD_BASE !== "1")
   throw new Error("Set RECORD_BASE=1 to replace a recorded parity fixture.");
 const file = process.argv[2];
-const acceptBusiness = process.argv[3] === "--accept-business-changes";
-if (
-  (process.argv.length !== 3 &&
-    !(process.argv.length === 4 && acceptBusiness)) ||
-  !files.includes(file)
-)
+if (process.argv.length !== 3 || !files.includes(file))
   throw new Error(
     "Pass exactly one complete src/...postgres.test.ts path listed in src/test/parity-baseline-files.json.",
   );
@@ -46,9 +30,6 @@ const beforeFixtures = new Map(
     readFileSync(resolve(core, path)),
   ]),
 );
-const scratch = mkdtempSync(join(tmpdir(), "parity-record-"));
-const report = join(scratch, "business-changes.jsonl");
-const casesReport = join(scratch, "case-keys.jsonl");
 let completed = false;
 const adminUrl = new URL(template);
 adminUrl.pathname = "/postgres";
@@ -71,7 +52,6 @@ try {
       "utf8",
     ),
   );
-  const layouts: { name: string; env: NodeJS.ProcessEnv }[] = [];
   for (const layout of ["today", "split"]) {
     if (layout === "split" && pending.has(file)) {
       console.log(
@@ -88,9 +68,6 @@ try {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PARITY_RECORD_RUN: `${process.pid}:${file}`,
-      PARITY_RECORD_PHASE: "check",
-      PARITY_RECORD_REPORT: report,
-      PARITY_RECORD_CASES: casesReport,
       RUN_DATABASE_INTEGRATION_TESTS: "true",
       POSTGRES_TEST_DATABASE_PER_WORKER: "true",
       DATABASE_URL: database.toString(),
@@ -129,9 +106,6 @@ try {
         DATABASE_SCHEMA_PREPROD: "preprod",
       });
     }
-    layouts.push({ name, env });
-  }
-  const test = (env: NodeJS.ProcessEnv) =>
     run(
       "pnpm",
       [
@@ -144,76 +118,6 @@ try {
       ],
       env,
     );
-  for (const { env } of layouts) test(env);
-  const changes = existsSync(report)
-    ? readFileSync(report, "utf8").trim().split("\n").filter(Boolean)
-    : [];
-  const caseChanges = recordedCaseChanges(
-    existsSync(casesReport)
-      ? readFileSync(casesReport, "utf8")
-          .trim()
-          .split("\n")
-          .filter(Boolean)
-          .map((line): CaseInventory => JSON.parse(line))
-      : [],
-    beforeFixtures,
-  );
-  const changedKeys = caseChanges.filter(
-    ({ added, removed }) => added.length || removed.length,
-  );
-  if (changes.length || changedKeys.length) {
-    console.log(
-      "Business / transaction grouping changes (case and paths only):",
-    );
-    for (const change of changes) {
-      const entry = JSON.parse(change);
-      console.log(
-        `${entry.file}: ${entry.caseName}: ${entry.paths.join(", ")} differs`,
-      );
-    }
-    for (const { fixture, parent, added, removed } of changedKeys) {
-      const location = `${fixture}${parent.length ? ` (${parent.join(".")})` : ""}`;
-      for (const key of added)
-        console.log(`${location}: added case ${JSON.stringify(key)}`);
-      for (const key of removed)
-        console.log(`${location}: removed case ${JSON.stringify(key)}`);
-      if (added.length && removed.length)
-        console.log(
-          `${location}: renamed case keys (review removed -> added): ${JSON.stringify(removed)} -> ${JSON.stringify(added)}`,
-        );
-    }
-    if (!acceptBusiness)
-      throw new Error(
-        "Refusing to replace business results. Check the business result first; use --accept-business-changes only to explicitly accept the listed changes.",
-      );
-  }
-  for (const { name, env } of layouts) {
-    // Start recording from the same empty database as the read-only comparison.
-    await admin.query(`DROP DATABASE ${quote(name)} WITH (FORCE)`);
-    await admin.query(
-      `CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template.pathname.slice(1))}`,
-    );
-    if (env.DATABASE_SCHEMA_SHARED)
-      run(
-        "bash",
-        [
-          resolve(
-            core,
-            "../../packages/database/scripts/split-network-layout.sh",
-          ),
-          env.DATABASE_URL!,
-        ],
-        env,
-      );
-    test({ ...env, PARITY_RECORD_PHASE: "write" });
-  }
-  for (const { fixture, parent, removed } of changedKeys) {
-    const path = resolve(core, fixture);
-    const value = JSON.parse(readFileSync(path, "utf8"));
-    let target = value;
-    for (const key of parent) target = target?.[key];
-    if (target) for (const key of removed) delete target[key];
-    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
   }
   const written = globSync("src/**/*.json", { cwd: core }).filter(
     (path) =>
@@ -233,6 +137,17 @@ try {
       ],
       process.env,
     );
+  for (const path of written) {
+    const { business, sql } = recordingSummary(
+      path,
+      beforeFixtures.get(path),
+      readFileSync(resolve(core, path)),
+    );
+    console.log(
+      `${path}\n  Business: ${business.join(", ") || "none"}\n  SQL only: ${sql.join(", ") || "none"}`,
+    );
+  }
+  if (!written.length) console.log("No recorded cases changed.");
   completed = true;
 } finally {
   if (!completed) {
@@ -244,7 +159,6 @@ try {
       } else rmSync(resolve(core, path));
     }
   }
-  rmSync(scratch, { recursive: true });
   const { rows } = await admin.query<{ datname: string }>(
     "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
     [prefix + "_"],

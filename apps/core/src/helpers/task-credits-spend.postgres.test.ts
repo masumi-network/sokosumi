@@ -1,7 +1,7 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -271,7 +271,6 @@ function recorded(): Record<string, Record<string, unknown>> {
  * statements on `origin/main`, so nothing is rewritten before comparing.
  */
 function expectAsOnBase(key: string, observed: unknown) {
-  recordedCaseKeys(BASE_FILE, [key], [LAYOUT]);
   if (recording) {
     const all = recorded();
     writeRecordedBaseline(BASE_FILE, {
@@ -799,6 +798,7 @@ async function observe(
   } finally {
     sent.observing = false;
   }
+  await inspectParityStatements(sent.log);
   if (process.env.CHARGE_TRACE_DIRECTORY) {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(

@@ -16,6 +16,7 @@ import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
@@ -262,6 +263,7 @@ it
     const tick = async (phase: string, run: () => Promise<void>) => {
       vi.setSystemTime(clock + (ticks.length + 1) * 60_000);
       const { log, outcome } = await observing(run, { trackResponses: true });
+      await inspectParityStatements(log, scope.network);
       expect(outcome).toBeUndefined();
       expect(log.length).toBeGreaterThan(0);
       ticks.push({

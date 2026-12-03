@@ -24,12 +24,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
+import { rememberMissingTable } from "./network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
-  recordedCaseKeys,
   withoutRecordedFields,
   writeRecordedBaseline,
 } from "./parity-baseline";
+import { renumberRecordedIds } from "./recorded-fields";
 import { onSplitLayout } from "./split-layout";
 
 interface SentStatement {
@@ -109,6 +111,28 @@ export function holdCommit(
   };
 }
 
+export function observeQueryAnswer(
+  query: (...args: unknown[]) => unknown,
+  args: unknown[],
+  answered: (error?: unknown) => void,
+): unknown {
+  // A query with a callback (the pool's own `query`) is answered when
+  // the callback runs; one without returns a promise.
+  const last = args.at(-1);
+  if (typeof last === "function") {
+    args[args.length - 1] = (...results: unknown[]) => {
+      answered(results[0]);
+      return (last as (...r: unknown[]) => unknown)(...results);
+    };
+  }
+  const result = query(...args);
+  if (result instanceof Promise) {
+    // A derived promise: the caller still gets the original and its error.
+    result.then(() => answered(), answered);
+  }
+  return result;
+}
+
 /** Records what each new connection of the pool sends while observing. */
 export function observePool(pool: Pool): void {
   pool.on("connect", (client: PoolClient) => {
@@ -156,21 +180,10 @@ export function observePool(pool: Pool): void {
           entry.answered ??= ++sent.ticks;
           pending?.delete(index);
         };
-        // A query with a callback (the pool's own `query`) is answered when
-        // the callback runs; one without returns a promise.
-        const last = args.at(-1);
-        if (typeof last === "function") {
-          args[args.length - 1] = (...results: unknown[]) => {
-            answered();
-            return (last as (...r: unknown[]) => unknown)(...results);
-          };
-        }
-        const result = query(...args);
-        if (result instanceof Promise) {
-          // A derived promise: the caller still gets the original and its error.
-          result.then(answered, answered);
-        }
-        return result;
+        return observeQueryAnswer(query, args, (error) => {
+          rememberMissingTable(entry, error);
+          answered();
+        });
       }
       return query(...args);
     };
@@ -509,7 +522,6 @@ export function baseFile(
   recording: boolean,
   { debitMoved = true }: { debitMoved?: boolean } = {},
 ) {
-  recordedCaseKeys(path, []);
   const recorded = (): Record<string, unknown> =>
     existsSync(path)
       ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>)
@@ -531,7 +543,6 @@ export function baseFile(
       expectedNow: (transactions: Statement[][]) => Statement[][] = (same) =>
         same,
     ): void {
-      recordedCaseKeys(path, [key]);
       if (recording) {
         writeRecordedBaseline(path, {
           ...recorded(),
@@ -542,8 +553,23 @@ export function baseFile(
       }
       const cases = recorded();
       const base = cases[key] as Observed | undefined;
-      if (!base) {
-        expectRecordedParity(observed, base, { caseName: key });
+      const options = {
+        caseName: key,
+        business: (value: unknown) =>
+          renumberRecordedIds(
+            withoutRecordedFields(value, [
+              "statements",
+              "flows",
+              "order",
+              "raw.boundTimes",
+              "raw.statementDigests",
+              "sendOrder",
+              "sentBeforeAnswered",
+            ]),
+          ),
+      };
+      if (!base || !comparingRecordedSql()) {
+        expectRecordedParity(observed, base, options);
         return;
       }
       const now = observed as Observed;
@@ -570,15 +596,7 @@ export function baseFile(
             transactions: expectedTransactions,
           },
         },
-        {
-          caseName: key,
-          business: (value) =>
-            withoutRecordedFields(value, [
-              "statements",
-              "sendOrder",
-              "sentBeforeAnswered",
-            ]),
-        },
+        options,
       );
     },
   };

@@ -32,9 +32,10 @@ import {
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
+  comparingRecordedSql,
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -377,7 +378,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
     >;
 
     beforeAll(async () => {
-      recordedCaseKeys(BASE_FILE, []);
       if (!url) throw new Error("Missing Jobs cron test database");
       database = await copyPostgresTestDatabase(url, "cron_test");
       delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
@@ -1153,6 +1153,7 @@ async function observedMainnetTick(path: string) {
     },
     { trackResponses: true },
   );
+  await inspectParityStatements(log);
   const { sql, cursorWrites } = await classified(log);
   // Plain data first, so a write of the cursor numbers no id of the rest.
   const observed = stable({
@@ -1189,7 +1190,6 @@ function recorded(): Record<string, Observed> {
 
 /** The base case as `origin/main` recorded it; while recording, writes it. */
 function baseOf(key: string, observed: Observed): Observed {
-  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return observed;
@@ -1560,7 +1560,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
             business: (value) =>
               withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
           });
-          expectConcurrentReads(reads);
+          if (comparingRecordedSql()) expectConcurrentReads(reads);
         },
         30_000,
       );
@@ -1576,7 +1576,7 @@ describe.runIf(enabled)("the Jobs cron pair over PostgreSQL", () => {
           business: (value) =>
             withoutRecordedFields(value, ["observed.sql", "cursorWrites"]),
         });
-        expectConcurrentReads(reads);
+        if (comparingRecordedSql()) expectConcurrentReads(reads);
         const observed = head.observed as {
           cursorImages: unknown[];
           calls: { agent: unknown[] };

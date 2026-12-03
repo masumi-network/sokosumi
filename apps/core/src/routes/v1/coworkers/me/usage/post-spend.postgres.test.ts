@@ -34,9 +34,9 @@ import {
   it,
   vi,
 } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -414,7 +414,6 @@ function expectAsOnBase(
   now: (base: Observed) => Observed = (base) => base,
 ) {
   const key = `${layout}: ${name}`;
-  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     expect(onSplitLayout, "record on today's layout").toBe(false);
     writeRecordedBaseline(BASE_FILE, {
@@ -809,6 +808,9 @@ async function drainBackground() {
  * One request, or several at once: the answers, the statements they sent,
  * what they sent outside the database, and the rows they left.
  */
+const injectedConflict =
+  "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'could not serialize access due to read/write dependencies among transactions'; END $$";
+
 async function observe(payer: Payer, run: () => Promise<unknown>) {
   outside.email.mockClear();
   outside.publish.mockClear();
@@ -825,6 +827,9 @@ async function observe(payer: Payer, run: () => Promise<unknown>) {
   } finally {
     sent.observing = false;
   }
+  await inspectParityStatements(
+    sent.log.filter(({ text }) => text !== injectedConflict),
+  );
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its
@@ -1403,9 +1408,7 @@ describe.skipIf(!enabled)(
             "prepareConsumption",
           ).mockImplementationOnce(
             async (_network, _user, _org, _cents, tx) => {
-              await tx.$executeRawUnsafe(
-                "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'could not serialize access due to read/write dependencies among transactions'; END $$",
-              );
+              await tx.$executeRawUnsafe(injectedConflict);
               throw new Error("The raised conflict did not throw");
             },
           );

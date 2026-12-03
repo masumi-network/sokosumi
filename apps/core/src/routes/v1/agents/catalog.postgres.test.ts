@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -298,6 +298,7 @@ it
             await Promise.all(state.work.splice(0));
             return { status: response.status, body };
           });
+          await inspectParityStatements(log, scopeNetwork);
           if ("threw" in outcome)
             throw new Error(JSON.stringify(outcome.threw));
           expect(outcome.status, path).toBe(status);
@@ -355,7 +356,6 @@ it
         calls,
       };
       if (scopeNetwork === "preprod") return;
-      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

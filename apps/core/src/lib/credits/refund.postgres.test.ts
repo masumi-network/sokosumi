@@ -25,6 +25,11 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+  rememberMissingTable,
+} from "@/test/network-statement-invariants";
+import {
   expectRecordedParity,
   recordingBaseline,
 } from "@/test/parity-baseline";
@@ -804,6 +809,7 @@ async function observe(
       call.end = new Date();
     }
   });
+  await inspectParityStatements(sentWithProbe);
   const log = sentWithProbe.filter(({ text }) => text !== HELD_BACKEND_SQL);
   // Every refund reads its record first, its id bound: an observation
   // without that read recorded nothing, even while recording.
@@ -1912,4 +1918,32 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
   },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "rejects a failed Mainnet read of a different shared-qualified Network table",
+  async () => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    try {
+      const entry = { text: 'SELECT id FROM "shared"."Job"' };
+      await client
+        .query(entry.text)
+        .catch((error: unknown) => rememberMissingTable(entry, error));
+      expect(entry).toHaveProperty(
+        "missingTableError",
+        'relation "shared.Job" does not exist',
+      );
+      await expect(inspectParityStatements([entry])).rejects.toThrow(
+        "Cannot classify statement",
+      );
+    } finally {
+      await client.end();
+    }
+  },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );

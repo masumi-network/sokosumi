@@ -1,9 +1,11 @@
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client } from "pg";
-import { afterAll, expect } from "vitest";
+import { expect } from "vitest";
 import tables from "../../../../packages/database/prisma/network-tables.json" with {
   type: "json",
 };
-import { testSchemaNames } from "./split-layout";
+import { onSplitLayout, testSchemaNames } from "./split-layout";
 import { planOf } from "./statement-log";
 
 const networkTables = new Set([
@@ -34,74 +36,137 @@ interface Recording {
  */
 export function networkStatementInspector() {
   const cache = new Map<string, Awaited<ReturnType<typeof planOf>>>();
-  let client: Client | undefined;
-  let connected: Promise<Client> | undefined;
-  afterAll(async () => {
-    await connected;
-    await client?.end();
-  });
+  let database: string | undefined;
   return async (recording: Recording, network: "mainnet" | "preprod") => {
-    const names = testSchemaNames();
-    const networkSchema =
-      network === "mainnet"
-        ? names.DATABASE_SCHEMA_MAINNET
-        : names.DATABASE_SCHEMA_PREPROD;
-    const open = new Map<unknown, number>();
-    let nextTransaction = 0;
-    const entries = [];
-    for (const [index, text] of recording.texts.entries()) {
-      const recordedClient = recording.clients[index];
-      const control = text.trim().toUpperCase();
-      if (control === "BEGIN") open.set(recordedClient, nextTransaction++);
-      if (controls.has(control)) {
-        if (control === "COMMIT" || control === "ROLLBACK")
-          open.delete(recordedClient);
-        continue;
-      }
-      let plan = cache.get(text);
-      if (!plan) {
-        try {
-          client ??= new Client({ connectionString: process.env.DATABASE_URL });
-          connected ??= client.connect();
-          await connected;
-          plan = await planOf(process.env.DATABASE_URL!, text, {
-            requireQualified: true,
-            client,
-          });
-        } catch (cause) {
-          throw new Error(
-            `Cannot classify statement: ${String(cause)}. Qualify its table/type with the owning schema; add a new non-query control to network-statement-invariants.ts only if PostgreSQL cannot EXPLAIN it. SQL: ${text}`,
-            { cause },
+    if (database !== process.env.DATABASE_URL) {
+      cache.clear();
+      database = process.env.DATABASE_URL;
+    }
+    let client: Client | undefined;
+    try {
+      const names = testSchemaNames();
+      const networkSchema =
+        network === "mainnet"
+          ? names.DATABASE_SCHEMA_MAINNET
+          : names.DATABASE_SCHEMA_PREPROD;
+      const open = new Map<unknown, number>();
+      let nextTransaction = 0;
+      const entries = [];
+      for (const [index, text] of recording.texts.entries()) {
+        const recordedClient = recording.clients[index];
+        const control = text.trim().toUpperCase();
+        if (control === "BEGIN") open.set(recordedClient, nextTransaction++);
+        if (controls.has(control)) {
+          if (control === "COMMIT" || control === "ROLLBACK")
+            open.delete(recordedClient);
+          continue;
+        }
+        let plan = cache.get(text);
+        if (!plan) {
+          try {
+            if (!client) {
+              client = new Client({ connectionString: database });
+              await client.connect();
+            }
+            plan = await planOf(process.env.DATABASE_URL!, text, {
+              requireQualified: true,
+              client,
+            });
+          } catch (cause) {
+            throw new Error(
+              `Cannot classify statement: ${String(cause)}. Qualify its table/type with the owning schema; add a new non-query control to network-statement-invariants.ts only if PostgreSQL cannot EXPLAIN it. SQL: ${text}`,
+              { cause },
+            );
+          }
+          cache.set(text, plan);
+        }
+        for (const relation of [...plan.reads, ...plan.writes]) {
+          const dot = relation.indexOf(".");
+          const schema = relation.slice(0, dot);
+          const table = relation.slice(dot + 1);
+          const expected = networkTables.has(table)
+            ? networkSchema
+            : sharedTables.has(table)
+              ? names.DATABASE_SCHEMA_SHARED
+              : undefined;
+          expect(
+            expected,
+            `Unclassified relation ${relation}: add ${table} to prisma/network-tables.json's network or shared inventory`,
+          ).toBeDefined();
+          expect(schema, `${network} statement reaches ${relation}`).toBe(
+            expected,
           );
         }
-        cache.set(text, plan);
+        entries.push({
+          index,
+          transaction: open.get(recordedClient),
+          values: recording.statements[index] ?? [],
+          ...plan,
+        });
       }
-      for (const relation of [...plan.reads, ...plan.writes]) {
-        const dot = relation.indexOf(".");
-        const schema = relation.slice(0, dot);
-        const table = relation.slice(dot + 1);
-        const expected = networkTables.has(table)
-          ? networkSchema
-          : sharedTables.has(table)
-            ? names.DATABASE_SCHEMA_SHARED
-            : undefined;
-        expect(
-          expected,
-          `Unclassified relation ${relation}: add ${table} to prisma/network-tables.json's network or shared inventory`,
-        ).toBeDefined();
-        expect(schema, `${network} statement reaches ${relation}`).toBe(
-          expected,
-        );
-      }
-      entries.push({
-        index,
-        transaction: open.get(recordedClient),
-        values: recording.statements[index] ?? [],
-        ...plan,
-      });
+      return entries;
+    } finally {
+      await client?.end();
     }
-    return entries;
   };
+}
+
+const inspectParity = networkStatementInspector();
+
+const pendingMissingTable = {
+  reason: "pending slice 29-5 B",
+  splitRelation: "shared.task_x402_payment",
+  files: [
+    "src/lib/credits/refund.postgres.test.ts",
+    "src/services/task-x402-payment-spend.postgres.test.ts",
+    "src/routes/v1/coworker-payment-network.postgres.test.ts",
+  ],
+};
+const usedExceptions = new Set<string>();
+
+function currentFile() {
+  return relative(
+    fileURLToPath(new URL("../..", import.meta.url)),
+    expect.getState().testPath!,
+  );
+}
+
+/** Capture the driver's undefined_table (Prisma P2021) without adding it to a fixture. */
+export function rememberMissingTable(entry: { text: string }, error: unknown) {
+  if (error instanceof Error && "code" in error && error.code === "42P01")
+    Object.defineProperty(entry, "missingTableError", { value: error.message });
+}
+
+export function expectPendingMissingTableUsed() {
+  expect(
+    usedExceptions.has(currentFile()),
+    `Remove the unused ${pendingMissingTable.splitRelation} exception for ${currentFile()} (${pendingMissingTable.reason})`,
+  ).toBe(true);
+}
+
+/** Inspect raw driver text before fixture adapters normalize, hash or discard it. */
+export async function inspectParityStatements(
+  log: readonly (string | { text: string; missingTableError?: string })[],
+  network: "mainnet" | "preprod" = "mainnet",
+) {
+  const texts = new Set<string>();
+  for (const entry of log) {
+    if (
+      typeof entry !== "string" &&
+      onSplitLayout &&
+      entry.missingTableError ===
+        `relation "${pendingMissingTable.splitRelation}" does not exist` &&
+      pendingMissingTable.files.includes(currentFile())
+    ) {
+      usedExceptions.add(currentFile());
+    } else {
+      texts.add(typeof entry === "string" ? entry : entry.text);
+    }
+  }
+  await inspectParity(
+    { texts: [...texts], clients: [], statements: [] },
+    network,
+  );
 }
 
 export type InspectedStatements = Awaited<

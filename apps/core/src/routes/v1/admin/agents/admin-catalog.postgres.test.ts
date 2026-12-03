@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -201,6 +201,7 @@ async function scenario(
       await Promise.all(state.work.splice(0));
       return { status: response.status, body: text };
     });
+    await inspectParityStatements(log);
     if ("threw" in outcome) throw new Error(JSON.stringify(outcome.threw));
     // Every request reads at least its bearer: an empty log is a broken
     // recorder, never an answer.
@@ -698,7 +699,6 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         "./admin-catalog-mainnet.base.json",
         import.meta.url,
       );
-      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

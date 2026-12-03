@@ -1,3 +1,4 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
@@ -241,6 +242,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               const observed = trace!;
               observed.restore();
               trace = undefined;
+              await inspectParityStatements(observed.texts);
               const bytes = await response.text();
               const mounted = await request(list + suffix, header);
               const mountedBytes = await mounted.text();

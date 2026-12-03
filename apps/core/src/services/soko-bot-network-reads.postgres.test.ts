@@ -1,9 +1,6 @@
 import { writeFileSync } from "node:fs";
-import {
-  baselineValue,
-  expectRecordedParity,
-  recordedCaseKeys,
-} from "@/test/parity-baseline";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import { baselineValue, expectRecordedParity } from "@/test/parity-baseline";
 import { createFixtureDelegation } from "@/test-fixtures/delegation-job-writes";
 import "@hono/zod-openapi";
 
@@ -664,6 +661,7 @@ describe.runIf(Boolean(privateDatabase))(
             source,
           }),
         );
+        await inspectParityStatements(start.log);
         if ("threw" in start.outcome) throw new Error(json(start.outcome));
         expect(classifierInput).toContain("jobIds");
         expect(packet).toContain("generatedAt");
@@ -695,6 +693,7 @@ describe.runIf(Boolean(privateDatabase))(
             true,
           ),
         );
+        await inspectParityStatements(action.log);
         if ("threw" in action.outcome) throw new Error(json(action.outcome));
         expect(action.outcome).toHaveProperty("answerText");
         const outputs = {
@@ -727,11 +726,6 @@ describe.runIf(Boolean(privateDatabase))(
         // Keep each fresh case's previous-turn and pending-intent context isolated.
         await prisma.sokoBotTurn.delete({ where: { id: started.turnId } });
       }
-      if (!onSplitLayout)
-        recordedCaseKeys(
-          new URL("./soko-bot-network-reads.base.json", import.meta.url),
-          Object.keys(observations),
-        );
       const path = process.env.SOKO_BOT_NETWORK_READ_RECORDING;
       if (path) writeFileSync(path, `${json(observations)}\n`);
     }, 90_000);

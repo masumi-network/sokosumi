@@ -21,6 +21,7 @@ import {
 } from "vitest";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
   expectRecordedParity,
@@ -224,6 +225,7 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
           const response = await runPurge();
           return [response.status, await response.json()];
         });
+        await inspectParityStatements(log);
         const record = {
           outcome,
           sql: log.map(({ text, values }) => ({ text, values })),

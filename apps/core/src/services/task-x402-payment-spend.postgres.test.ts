@@ -1,4 +1,8 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+} from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 /**
  * The Task x402 payment (`POST /v1/tasks/{id}/x402-payments`) on a real
@@ -882,6 +886,7 @@ async function observe(
       }
     }
   });
+  await inspectParityStatements(log);
   if (node) outside.payX402.mockImplementation(node);
   // Every request reads its payment row first, with its Task and key bound:
   // an observation without that read recorded nothing, even while recording.
@@ -1138,6 +1143,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               const { outcome, log } = await loaded.observing(() =>
                 pay(loaded, world, taskId, body, header),
               );
+              await inspectParityStatements(log);
               expect(log.length).toBeGreaterThan(0);
               expect(outside.payX402).not.toHaveBeenCalled();
               expect(await world.rows()).toEqual(before);
@@ -1225,6 +1231,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
                   throw error;
                 }
               });
+              await inspectParityStatements(log);
               expect(outcome).not.toHaveProperty("threw");
               expect(log.length).toBeGreaterThan(0);
               expect(new Set(log.map((s) => s.connection)).size).toBe(1);
@@ -1610,4 +1617,9 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       CASE_TIMEOUT,
     );
   },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );

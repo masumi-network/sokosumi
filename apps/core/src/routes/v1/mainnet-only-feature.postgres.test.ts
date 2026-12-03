@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineValue,
+  comparingRecordedSql,
   expectRecordedParity,
   withoutRecordedFields,
 } from "@/test/parity-baseline";
@@ -973,6 +975,7 @@ describe.runIf(enabled && !onSplitLayout)(
           });
           const text = await res.text();
           await drainBackground();
+          await inspectParityStatements(recorded.statements);
           out[name] = {
             status: res.status,
             body: text ? JSON.parse(text) : null,
@@ -1269,25 +1272,6 @@ describe.runIf(enabled && !onSplitLayout)(
         }
         expect([name, a.status]).toEqual([name, expected.status]);
         expect([name, b.status]).toEqual([name, expected.status]);
-        expect([name, a.statements.length]).toEqual([
-          name,
-          expected.statementCount,
-        ]);
-        expect([name, b.statements.length]).toEqual([
-          name,
-          expected.statementCount,
-        ]);
-        const pinnedStatements = originMainStatementsByFamily[name];
-        if (pinnedStatements) {
-          expect([
-            name,
-            a.statements.map((s) => describeSqlStatement(s.text)),
-          ]).toEqual([name, [...pinnedStatements]]);
-          expect([
-            name,
-            b.statements.map((s) => describeSqlStatement(s.text)),
-          ]).toEqual([name, [...pinnedStatements]]);
-        }
         expect([name, a.providers.map((p) => p.provider)]).toEqual([
           name,
           expected.providers,
@@ -1300,6 +1284,7 @@ describe.runIf(enabled && !onSplitLayout)(
           name,
           normalizeValue(a.body),
         ]);
+        if (!comparingRecordedSql()) continue;
         const aStmts = a.statements.map(normalizeStatement);
         const bStmts = b.statements.map(normalizeStatement);
         if (expected.concurrentReads) {

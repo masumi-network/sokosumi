@@ -29,6 +29,7 @@ import { ok } from "neverthrow";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { coreLogEntries, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -913,6 +914,7 @@ async function observe(
       await Promise.all(state.background.splice(0));
     return result;
   });
+  await inspectParityStatements(log);
   const ended = Date.now();
   if (sql) expect(log.length).toBeGreaterThan(0);
   else expect(log).toEqual([]);

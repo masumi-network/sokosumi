@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { fixtureChargeIds } from "@/test/charge-link";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 
 /** Work handed to `waitUntil`, awaited as part of the call observed. */
@@ -535,6 +536,7 @@ async function observe(
     while (background.length > 0) await Promise.all(background.splice(0));
     return result;
   });
+  await inspectParityStatements(log);
   const ended = Date.now();
   expect(log.length).toBeGreaterThan(0);
   const firstSent = new Map<string, number>();

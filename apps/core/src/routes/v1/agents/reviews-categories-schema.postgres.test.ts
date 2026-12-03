@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -704,6 +704,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
             await Promise.all(state.work.splice(0));
             return { status: response.status, body };
           });
+          await inspectParityStatements(log);
           if ("threw" in outcome) {
             throw new Error(JSON.stringify(outcome.threw));
           }
@@ -895,6 +896,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           await Promise.all(state.work.splice(0));
           return { status: response.status, body };
         });
+        await inspectParityStatements(createObs.log);
         if ("threw" in createObs.outcome) {
           throw new Error(JSON.stringify(createObs.outcome.threw));
         }
@@ -937,6 +939,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           await Promise.all(state.work.splice(0));
           return { status: response.status, body };
         });
+        await inspectParityStatements(updateObs.log);
         if ("threw" in updateObs.outcome) {
           throw new Error(JSON.stringify(updateObs.outcome.threw));
         }
@@ -1055,7 +1058,6 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         results: results.map((row) => JSON.parse(row)),
         calls,
       } as RecordedSnapshot;
-      recordedCaseKeys(path, Object.keys(result));
       if (recording) {
         expect(onSplitLayout).toBe(false);
         writeRecordedBaseline(path, result);

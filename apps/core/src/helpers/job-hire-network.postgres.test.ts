@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -728,7 +728,10 @@ interface Observed {
 /** One request, observed: its answer, calls, statements and rows. */
 async function observe(
   request: () => Promise<Response> | Response,
-  { fixedClock = true }: { fixedClock?: boolean } = {},
+  {
+    fixedClock = true,
+    network = "mainnet",
+  }: { fixedClock?: boolean; network?: "mainnet" | "preprod" } = {},
 ): Promise<Observed> {
   outside.calls = [];
   node.requests.length = 0;
@@ -743,6 +746,7 @@ async function observe(
       // The body as sent: its text, not a parse of it.
       return { status: response.status, body: await response.text() };
     });
+    await inspectParityStatements(log, network);
     const sentry = vi
       .mocked(Sentry.captureException)
       .mock.calls.map(([error]) => {
@@ -782,7 +786,6 @@ function expectAsOnMain(
   /** What the split layout reports to Sentry where it differs from today's. */
   split?: { sentry: unknown },
 ) {
-  recordedCaseKeys(basePath, [name]);
   if (recording) {
     if (onSplitLayout) throw new Error("Record on today's layout only");
     // Reuse the comparison's allowed catalog order and dependency projection when recording.
@@ -1476,7 +1479,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires the Preprod Agent of an equal id, at its endpoint and price, for a member without credits",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() => hire(ids.paid, preprodMember));
+        const observed = await observe(() => hire(ids.paid, preprodMember), {
+          network: "preprod",
+        });
         const after = await bothNetworks();
         expectOwnPurchase(observed, "preprod", {
           lovelace: PRICE.preprod,
@@ -1563,8 +1568,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires a free Preprod Agent with no debit",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() =>
-          hire(ids.free, onPreprod(ids.owner)),
+        const observed = await observe(
+          () => hire(ids.free, onPreprod(ids.owner)),
+          { network: "preprod" },
         );
         const after = await bothNetworks();
         expectOwnPurchase(observed, "preprod");
@@ -1592,8 +1598,9 @@ describe.runIf(enabled && onSplitLayout)(
         await setPreprodOpen(false);
         try {
           const before = await bothNetworks();
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           expect(observed.status).toBe(503);
           expect(JSON.parse(observed.body as string)).toEqual(
@@ -1626,8 +1633,9 @@ describe.runIf(enabled && onSplitLayout)(
           const before = await bothNetworks();
           outside.seller.during = during;
           try {
-            const observed = await observe(() =>
-              hire(ids.paid, onPreprod(ids.owner)),
+            const observed = await observe(
+              () => hire(ids.paid, onPreprod(ids.owner)),
+              { network: "preprod" },
             );
             expect(observed.status).toBe(status);
             expect(JSON.parse(observed.body as string)).toEqual(
@@ -1689,8 +1697,9 @@ describe.runIf(enabled && onSplitLayout)(
         };
         outside.seller.during = open;
         try {
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           expect(observed.status).toBe(503);
           expect(JSON.parse(observed.body as string)).toEqual(
@@ -1738,8 +1747,9 @@ describe.runIf(enabled && onSplitLayout)(
           },
         };
         try {
-          const observed = await observe(() =>
-            hire(ids.paid, onPreprod(ids.owner)),
+          const observed = await observe(
+            () => hire(ids.paid, onPreprod(ids.owner)),
+            { network: "preprod" },
           );
           await endpoint(PREPROD_AGENT);
           expect(observed.status).toBe(409);
@@ -1764,8 +1774,9 @@ describe.runIf(enabled && onSplitLayout)(
       "hires on Preprod under a generation raised before the hire",
       async () => {
         await raiseGeneration();
-        const observed = await observe(() =>
-          hire(ids.paid, onPreprod(ids.owner)),
+        const observed = await observe(
+          () => hire(ids.paid, onPreprod(ids.owner)),
+          { network: "preprod" },
         );
         expectOwnPurchase(observed, "preprod", {
           lovelace: PRICE.preprod,
@@ -1801,8 +1812,9 @@ describe.runIf(enabled && onSplitLayout)(
       "refuses a Preprod hire without access before the seller and any Network row",
       async () => {
         const before = await bothNetworks();
-        const observed = await observe(() =>
-          hire(ids.paid, onPreprod(ids.unopted)),
+        const observed = await observe(
+          () => hire(ids.paid, onPreprod(ids.unopted)),
+          { network: "preprod" },
         );
         expect(observed.status).toBe(403);
         expect(JSON.parse(observed.body as string)).toEqual(
@@ -1839,13 +1851,15 @@ describe.runIf(enabled && onSplitLayout)(
           const schema = network === "mainnet" ? mainnetSchema : preprodSchema;
           const before = await bothNetworks();
           const observed = await refusing(`"${schema}"."${table}"`, check, () =>
-            observe(() =>
-              hire(
-                ids.paid,
-                network === "preprod"
-                  ? onPreprod(ids.owner)
-                  : bearer(ids.owner),
-              ),
+            observe(
+              () =>
+                hire(
+                  ids.paid,
+                  network === "preprod"
+                    ? onPreprod(ids.owner)
+                    : bearer(ids.owner),
+                ),
+              { network },
             ),
           );
           expect(observed.status).toBe(500);
@@ -1990,9 +2004,6 @@ describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
       `are as on origin/main with a ${fixed ? "fixed" : "running"} clock`,
       async () => {
         const seen = await idsOfHires(fixed);
-        recordedCaseKeys(basePath, [
-          `ids, ${fixed ? "fixed" : "running"} clock`,
-        ]);
         if (recording) {
           if (onSplitLayout) throw new Error("Record on today's layout only");
           writeRecordedBaseline(basePath, {

@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -572,6 +572,7 @@ async function observeHire(hire: Hire) {
         },
       }).then((job) => ({ jobId: job.id })),
     );
+    await inspectParityStatements(observed.log);
   } finally {
     vi.useRealTimers();
   }
@@ -757,7 +758,6 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       "error",
       "A seller started a job that Sokosumi will not track",
     );
-    recordedCaseKeys(basePath, Object.keys(recorded));
     const base = existsBase();
     if (recording) {
       expect(onSplitLayout).toBe(false);

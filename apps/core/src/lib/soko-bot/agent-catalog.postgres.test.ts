@@ -24,9 +24,9 @@ import {
 import { dispatchTasksTools } from "@/services/soko-bot-runtime/dispatch-tasks";
 import type { RuntimeOperations } from "@/services/soko-bot-runtime/operations";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -238,6 +238,7 @@ it
       const observations: Record<string, unknown> = {};
       async function capture<T>(label: string, run: () => Promise<T>) {
         const { outcome, log } = await observing(run);
+        await inspectParityStatements(log, scope.network);
         expect(log.length, label).toBeGreaterThan(0);
         const queries = statements(log);
         const outsideValues = statements(log, { asSent: true })
@@ -401,7 +402,6 @@ it
             typeof value === "bigint" ? value.toString() : value,
           2,
         ).replaceAll(suffix, "<run>");
-        recordedCaseKeys(baseFile, Object.keys(JSON.parse(json)));
         if (recording && rail === "Mainnet" && !header && !onSplitLayout) {
           writeRecordedBaseline(baseFile, JSON.parse(json));
         } else if (header !== "preprod") {

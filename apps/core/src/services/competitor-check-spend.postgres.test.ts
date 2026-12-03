@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 
 const readers = vi.hoisted(() => ({
@@ -297,6 +298,7 @@ async function observe(payer: Payer, now: Date) {
   const { outcome: result, log } = await observing(() =>
     runProjectCompetitorCheck(payer.projectId, now),
   );
+  await inspectParityStatements(log);
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its

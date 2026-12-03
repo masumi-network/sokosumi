@@ -1,6 +1,6 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -514,6 +514,7 @@ async function observedMainnetTick() {
     },
     { trackResponses: true },
   );
+  await inspectParityStatements(log);
   return stable({
     outcome,
     sql: inSendOrder(log),
@@ -541,7 +542,6 @@ function expectAsRecorded(
       return {};
     }
   };
-  recordedCaseKeys(BASE_FILE, [key]);
   if (recording && seededRows === undefined) {
     writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return;
@@ -563,7 +563,6 @@ function expectAsRecorded(
 
 beforeAll(async () => {
   if (!enabled) return;
-  recordedCaseKeys(BASE_FILE, []);
   database = await copyPostgresTestDatabase(
     process.env.POSTGRES_TEST_TEMPLATE_URL ?? url!,
     "cron_test",

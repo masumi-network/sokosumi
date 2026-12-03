@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 
 vi.mock("@vercel/functions", async (importOriginal) => {
@@ -294,6 +295,7 @@ async function observe(
   const asked = generate.mock.calls.length;
   const started = await nextMillisecond();
   const { outcome, log } = await observing(call);
+  await inspectParityStatements(log);
   const ended = Date.now();
   const left = await rows(payer, audits);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its

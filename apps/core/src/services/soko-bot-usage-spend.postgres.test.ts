@@ -34,6 +34,7 @@ import {
 } from "@sokosumi/database/sql-tables";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 import { onSplitLayout } from "@/test/split-layout";
 
@@ -470,6 +471,7 @@ async function observe(payer: Payer, call: () => Promise<unknown>) {
       await drainBackground();
     }
   });
+  await inspectParityStatements(log);
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its

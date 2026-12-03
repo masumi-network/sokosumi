@@ -1,8 +1,12 @@
 import { fixtureChargeIds } from "@/test/charge-link";
 import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+  rememberMissingTable,
+} from "@/test/network-statement-invariants";
+import {
   baselineText,
   expectRecordedParity,
-  recordedCaseKeys,
   recordingBaseline,
   withoutRecordedFields,
   writeRecordedBaseline,
@@ -34,12 +38,13 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { expectCoreLog } from "@/test/core-log";
+import { observeQueryAnswer } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
 const sent = vi.hoisted(() => ({
-  statements: 0,
+  statements: [] as { text: string }[],
   observingPause: false,
   pause: [] as { text: string; values: unknown }[],
 }));
@@ -63,7 +68,13 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       pool.on("connect", (client: PoolClient) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
-          sent.statements += 1;
+          const entry = {
+            text:
+              typeof args[0] === "string"
+                ? args[0]
+                : (args[0] as { text: string }).text,
+          };
+          sent.statements.push(entry);
           if (sent.observingPause) {
             const [query, values] = args;
             sent.pause.push(
@@ -72,7 +83,9 @@ vi.mock("@vercel/functions", async (importOriginal) => {
                 : (query as { text: string; values: unknown }),
             );
           }
-          return query(...args);
+          return observeQueryAnswer(query, args, (error) =>
+            rememberMissingTable(entry, error),
+          );
         };
       });
       actual.attachDatabasePool(pool);
@@ -165,7 +178,6 @@ function expectAsOnBase(
   observed: unknown,
   now: (base: unknown) => unknown = (base) => base,
 ) {
-  recordedCaseKeys(BASE_FILE, [key]);
   if (recording) {
     writeRecordedBaseline(BASE_FILE, {
       ...recorded(),
@@ -181,7 +193,8 @@ function expectAsOnBase(
       : now(recorded()[key]),
     {
       caseName: key,
-      business: (value) => withoutRecordedFields(value, ["statements"]),
+      business: (value) =>
+        withoutRecordedFields(value, ["statements", "*.statements"]),
     },
   );
 }
@@ -601,7 +614,7 @@ async function send(
   body: unknown,
   headers: Record<string, string> = {},
 ) {
-  const before = sent.statements;
+  sent.statements.length = 0;
   outside.lowBalanceAlert.mockClear();
   outside.payX402.mockClear();
   const response = await loaded.app.request(`${ORIGIN}${path}`, {
@@ -618,7 +631,11 @@ async function send(
   while (background.length > 0) {
     await Promise.allSettled(background.splice(0));
   }
-  const statements = sent.statements - before;
+  const statements = sent.statements.length;
+  await inspectParityStatements(
+    sent.statements,
+    headers[HEADER] === "preprod" ? "preprod" : "mainnet",
+  );
   // The key's use is written at most once a minute: the world's first request
   // writes it, as recorded. Held fresh after each request, outside the count,
   // so a world whose requests span a minute on a slow runner writes no more.
@@ -1902,4 +1919,9 @@ it.runIf(enabled && onSplitLayout)(
     }
   },
   MANY_REQUESTS,
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );
