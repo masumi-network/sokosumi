@@ -316,6 +316,35 @@ export async function getSession(
   return (await getSessionResult(options)).unwrapOr(null);
 }
 
+type RenderSessionRead =
+  | { session: Session | null }
+  | { error: CoreAuthReadError };
+
+async function readRenderSession(): Promise<RenderSessionRead> {
+  "use cache: private";
+  // Shares one read per request; `Infinity` keeps the route's client stale
+  // time where the page's own caches set it.
+  cacheLife({ stale: Infinity });
+  return (await fetchSessionResult(await getRequestHeaders())).match(
+    (session) => ({ session }),
+    (error) => ({ error }),
+  );
+}
+
+/**
+ * `getSessionResult` for the app frame and the private caches its pages read
+ * through. React's per-request cache does not reach into a `"use cache"`
+ * scope, so the two read the session from Core once each; this read is one
+ * per request for every caller of it, inside a cache or out. Not for Server
+ * Actions: a render after the action would see the session from before it.
+ */
+export async function getRenderSessionResult(): Promise<
+  Result<Session | null, CoreAuthReadError>
+> {
+  const read = await readRenderSession();
+  return "error" in read ? err(read.error) : ok(read.session);
+}
+
 async function readPrivateCachedSession(): Promise<Session | null> {
   "use cache: private";
   cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });

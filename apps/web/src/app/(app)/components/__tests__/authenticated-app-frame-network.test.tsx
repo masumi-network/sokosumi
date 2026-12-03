@@ -5,6 +5,7 @@ const WORKSPACE_A = "0198f7a4-2b7e-7c11-8d5a-3f1e9a6b4c01";
 
 const getRequestNetworkMock = vi.fn();
 
+vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => {
     throw new Error(`REDIRECT:${path}`);
@@ -21,7 +22,7 @@ vi.mock("@/lib/auth/auth.server", () => ({
 }));
 
 vi.mock("@/lib/auth/route-session", () => ({
-  readRouteSession: async () => ({
+  readRenderRouteSession: async () => ({
     status: "authenticated",
     session: {
       user: { id: "user-1", role: "user" },
@@ -36,9 +37,8 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
-    getWorkspaceAccess: async () => ({ gate: "ready" }),
-    getMyWorkspaces: async () => ({
-      workspaces: [],
+    getRenderWorkspaces: async () => ({
+      workspaces: [{ kind: "personal", organizationId: null }],
       pendingInvitationCount: 0,
     }),
   },

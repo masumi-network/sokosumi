@@ -33,7 +33,7 @@ vi.mock("@/components/impersonation/impersonation-banner", () => ({
 const readRouteSessionMock = vi.fn();
 
 vi.mock("@/lib/auth/route-session", () => ({
-  readRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
+  readRenderRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
 }));
 
 describe("NotFound", () => {

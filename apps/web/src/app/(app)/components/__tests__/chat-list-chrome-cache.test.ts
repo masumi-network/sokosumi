@@ -203,7 +203,7 @@ describe("chat list chrome single-source composition contract", () => {
 
     // ADR 0051: the switcher lists workspaces from one Core read, the frame's,
     // handed to its one provider.
-    expect(frame).toMatch(/userService\s*\.\s*getMyWorkspaces\s*\(/);
+    expect(frame).toMatch(/userService\s*\.\s*getRenderWorkspaces\s*\(/);
     expect(frame).toMatch(
       /<WorkspaceSwitcherProvider[\s\S]*workspaces=\{workspaces\}/,
     );

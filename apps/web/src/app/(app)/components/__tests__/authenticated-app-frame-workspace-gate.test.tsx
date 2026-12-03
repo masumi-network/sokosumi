@@ -3,15 +3,15 @@ import {
   SOCIAL_PUBLIC_PROVIDERS,
   socialProvidersForWorkspace,
 } from "@sokosumi/utils";
+import { expectConsole } from "@sokosumi/utils/test-console";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
 
 const readRouteSessionMock = vi.fn();
-const getWorkspaceAccessMock = vi.fn();
 const getMyWorkspacesMock =
   vi.fn<
-    typeof import("@/lib/services/user.service").userService.getMyWorkspaces
+    typeof import("@/lib/services/user.service").userService.getRenderWorkspaces
   >();
 const hasAssignedOrganizationSeatMock = vi.fn();
 const privateCachedAppSidebarMock = vi.fn();
@@ -22,6 +22,7 @@ const redirectMock = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
 });
 
+vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => redirectMock(path),
 }));
@@ -32,7 +33,7 @@ vi.mock("@/lib/auth/auth.server", () => ({
 }));
 
 vi.mock("@/lib/auth/route-session", () => ({
-  readRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
+  readRenderRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
 }));
 
 vi.mock("@sokosumi/utils", async (importOriginal) => ({
@@ -49,8 +50,7 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
-    getWorkspaceAccess: (...args: unknown[]) => getWorkspaceAccessMock(...args),
-    getMyWorkspaces: () => getMyWorkspacesMock(),
+    getRenderWorkspaces: () => getMyWorkspacesMock(),
   },
 }));
 
@@ -207,10 +207,9 @@ describe("AuthenticatedAppFrame workspace gate", () => {
   });
 
   it("redirects not-ready users to the workspace gate before chrome", async () => {
-    getWorkspaceAccessMock.mockResolvedValue({
-      gate: "identity-onboarding",
-      hasPersonalWorkspace: false,
-      hasOrganizationMembership: false,
+    getMyWorkspacesMock.mockResolvedValue({
+      workspaces: [],
+      pendingInvitationCount: 0,
     });
 
     const { default: AuthenticatedAppFrame } = await import(
@@ -225,7 +224,10 @@ describe("AuthenticatedAppFrame workspace gate", () => {
 
   it("carries the requested path and its query to the workspace gate", async () => {
     getRequestPathMock.mockResolvedValue("/chat/join/abc?ref=mail&x=1");
-    getWorkspaceAccessMock.mockResolvedValue({ gate: "identity-onboarding" });
+    getMyWorkspacesMock.mockResolvedValue({
+      workspaces: [],
+      pendingInvitationCount: 0,
+    });
 
     const { default: AuthenticatedAppFrame } = await import(
       "../authenticated-app-frame"
@@ -239,8 +241,9 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     );
   });
 
-  it("redirects when workspace access is missing (fail closed)", async () => {
-    getWorkspaceAccessMock.mockResolvedValue(null);
+  it("redirects when the workspaces read fails (fail closed)", async () => {
+    expectConsole("error", "Failed to load workspace access for app frame");
+    getMyWorkspacesMock.mockRejectedValue(new Error("Core answered 503"));
 
     const { default: AuthenticatedAppFrame } = await import(
       "../authenticated-app-frame"
@@ -252,12 +255,6 @@ describe("AuthenticatedAppFrame workspace gate", () => {
   });
 
   it("allows ready users through to the app chrome", async () => {
-    getWorkspaceAccessMock.mockResolvedValue({
-      gate: "ready",
-      hasPersonalWorkspace: true,
-      hasOrganizationMembership: false,
-    });
-
     const { default: AuthenticatedAppFrame } = await import(
       "../authenticated-app-frame"
     );
@@ -275,8 +272,6 @@ describe("AuthenticatedAppFrame workspace gate", () => {
   // One Workspace switcher owner for the sidebar and the top bar, fed by the
   // frame's own workspaces read rather than a second one of its own.
   it("hands the Workspace switcher the frame's workspaces", async () => {
-    getWorkspaceAccessMock.mockResolvedValue({ gate: "ready" });
-
     const { default: AuthenticatedAppFrame } = await import(
       "../authenticated-app-frame"
     );
@@ -301,7 +296,6 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     "hands the sidebar the workspace Newsletter availability: %s",
     async (enabled) => {
       isNewsletterEnabledMock.mockResolvedValue(enabled);
-      getWorkspaceAccessMock.mockResolvedValue({ gate: "ready" });
 
       const { default: AuthenticatedAppFrame } = await import(
         "../authenticated-app-frame"
@@ -321,7 +315,6 @@ describe("AuthenticatedAppFrame workspace gate", () => {
   ] as const)(
     "supplies the active workspace's Social providers: %s",
     async (activeOrganizationId, enabledProviders) => {
-      getWorkspaceAccessMock.mockResolvedValue({ gate: "ready" });
       readRouteSessionMock.mockResolvedValue({
         status: "authenticated",
         session: {

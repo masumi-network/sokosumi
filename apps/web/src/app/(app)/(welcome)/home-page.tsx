@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getTimeZone, getTranslations } from "next-intl/server";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { ChatLandingNotice } from "@/app/chat/components/chat-landing-notice";
 import { resolveLandingGreetingName } from "@/app/chat/components/landing/landing-content";
 import type { NeedsYouLead } from "@/app/projects/components/needs-you-panel-list";
@@ -15,8 +15,9 @@ import { projectService } from "@/lib/services/project.service";
 import { isWorkspaceReady, WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
 import { countOverdue, loadMyDay, MyDay } from "./components/my-day";
-import { SokoBotHome } from "./components/soko-bot-home";
+import { SokoBotHome, SokoBotHomeFeed } from "./components/soko-bot-home";
 import {
+  findSokoBotDirectRoom,
   sokoBotFailureLead,
   sokoBotWelcomeLead,
   toImportantChats,
@@ -25,7 +26,12 @@ import {
   withSokoBotChat,
 } from "./components/soko-bot-home-data";
 import { SokoBotSetup } from "./components/soko-bot-setup";
-import { loadHomeData, loadHomeGate } from "./home-page-data";
+import {
+  loadHomeBot,
+  loadHomeFeed,
+  loadHomeGate,
+  loadHomeTop,
+} from "./home-page-data";
 
 interface WelcomePageProps {
   searchParams: Promise<{
@@ -90,11 +96,14 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
       })}
     </Suspense>
   );
-  const homeData = loadHomeData(scope);
+  // The bot and the reads its home paints with start together, after the
+  // gate: a reader without a bot then waits on the bot read only.
+  const botRead = loadHomeBot();
+  const topRead = loadHomeTop(scope);
   // What waits on the reader, as the quiet list on the Soko Bot Home.
   // Caught so a failed Home read, which errors the page below, leaves no
   // unhandled rejection behind.
-  const needsYouFeed = homeData
+  const needsYouFeed = topRead
     .then(({ needsYou }) => needsYou?.notifications ?? null)
     .catch(() => null);
   // The workspace's first page of projects, read next to the rows, so a
@@ -120,26 +129,20 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
       })}
     </Suspense>
   );
-  const {
-    botRoom,
-    needsYou,
-    important,
-    recentTasks,
-    sokoBot,
-    lastFailure,
-    summary,
-  } = await homeData;
+  const { sokoBot, lastFailure } = await botRead;
   const notice =
     (Array.isArray(query.notice) ? query.notice[0] : query.notice) ?? null;
-  const landingNotice = (everyVisit = false) => (
+  const landingNotice = (refresh: ReactNode) => (
     <>
-      <RefreshPrefetchedPage everyVisit={everyVisit} />
+      {refresh}
       <ChatLandingNotice notice={notice} />
     </>
   );
 
   if (sokoBot && userId) {
-    const roomId = botRoom?.roomId ?? null;
+    const { rooms, needsYou, summary } = await topRead;
+    const roomId = findSokoBotDirectRoom(rooms, sokoBot.id)?.id ?? null;
+    const feedRead = loadHomeFeed(scope, roomId);
     // A failed bot waits on the reader too: the sidebar and the bot's page
     // say so, and Home said "Nothing waits on you".
     const [tHome, tChannels] = await Promise.all([
@@ -153,20 +156,32 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
       lastFailure,
       tHome,
     );
-    // Right after setup the bot's welcome waits unread, and Needs you said
-    // nothing did.
-    const welcomeLead = sokoBotWelcomeLead(
-      { id: sokoBot.id, name: botName },
-      // Core's introduction text with today's names, for introductions
-      // posted before Core marked them.
-      composeSokoBotIntroduction({ name: sokoBot.name, ownerName: userName }),
-      botRoom,
-      tHome,
-    );
+    const day = feedRead.then(({ botRoom, important, recentTasks }) => {
+      // Right after setup the bot's welcome waits unread, and Needs you said
+      // nothing did.
+      const welcomeLead = sokoBotWelcomeLead(
+        { id: sokoBot.id, name: botName },
+        // Core's introduction text with today's names, for introductions
+        // posted before Core marked them.
+        composeSokoBotIntroduction({
+          name: sokoBot.name,
+          ownerName: userName,
+        }),
+        botRoom,
+        tHome,
+      );
+      return { botRoom, important, recentTasks, welcomeLead };
+    });
     return (
       <>
-        {/* A copy kept from before the welcome was read would still list it. */}
-        {landingNotice(welcomeLead !== undefined)}
+        {landingNotice(
+          <Suspense fallback={null}>
+            {/* A copy kept from before the welcome was read would still list it. */}
+            {day.then(({ welcomeLead }) => (
+              <RefreshPrefetchedPage everyVisit={welcomeLead !== undefined} />
+            ))}
+          </Suspense>,
+        )}
         <SokoBotHome
           bot={{
             id: sokoBot.id,
@@ -184,35 +199,48 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           // Its own number, not a share of the waiting Tasks: Needs you also
           // holds Job, grant and access asks, and asks from other workspaces.
           needsYouCount={needsYou?.total ?? null}
-          now={now}
-          teamTasks={toTeamDay(recentTasks, now)}
-          // Unread important messages, plus the reader's latest chat with
-          // the bot even once read, so a first chat does not leave Home
-          // saying nothing moved.
-          chats={withSokoBotChat(
-            toImportantChats(important, untitled),
-            botRoom,
-            {
-              userId,
-              from: tHome("youTo", { name: botName }),
-              botId: sokoBot.id,
-              replied: tHome("replied", { name: botName }),
-              untitled,
-            },
-            now,
-          )}
-          schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
           myDay={myDay}
-          needsYou={needsYouPanel(
-            [welcomeLead, failedLead].filter((lead) => lead !== undefined),
-          )}
+          // Below the fold: it streams in after the greeting and composer.
+          feed={
+            <Suspense fallback={null}>
+              {day.then(({ botRoom, important, recentTasks, welcomeLead }) => (
+                <SokoBotHomeFeed
+                  bot={{ name: sokoBot.name }}
+                  summary={summary ?? null}
+                  now={now}
+                  teamTasks={toTeamDay(recentTasks, now)}
+                  // Unread important messages, plus the reader's latest chat
+                  // with the bot even once read, so a first chat does not
+                  // leave Home saying nothing moved.
+                  chats={withSokoBotChat(
+                    toImportantChats(important, untitled),
+                    botRoom,
+                    {
+                      userId,
+                      from: tHome("youTo", { name: botName }),
+                      botId: sokoBot.id,
+                      replied: tHome("replied", { name: botName }),
+                      untitled,
+                    },
+                    now,
+                  )}
+                  schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
+                  needsYou={needsYouPanel(
+                    [welcomeLead, failedLead].filter(
+                      (lead) => lead !== undefined,
+                    ),
+                  )}
+                />
+              ))}
+            </Suspense>
+          }
         />
       </>
     );
   }
   return (
     <>
-      {landingNotice()}
+      {landingNotice(<RefreshPrefetchedPage />)}
       <SokoBotSetup />
     </>
   );
