@@ -118,17 +118,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             where: { ...where, id: { in: page.map(({ id }) => id) } },
           })
         : [];
-      return [hydrated, total] as const;
+      return [hydrated, total, page.length === takePlusOne] as const;
     }
 
-    const [events, count] = cursor
+    const [events, count, cursorHasMore] = cursor
       ? await readCursorPage(cursor)
       : await prisma.$transaction([
           prisma.taskEvent.findMany({ ...eventArgs, where, take: takePlusOne }),
           countEvents,
         ]);
 
-    const hasMore = events.length === takePlusOne;
+    const hasMore = cursorHasMore ?? events.length === takePlusOne;
     const pagedEvents = events.slice(0, take);
     const paginationMeta = createPaginationMeta(
       pagedEvents,
