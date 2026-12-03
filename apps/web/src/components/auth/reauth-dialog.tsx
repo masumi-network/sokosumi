@@ -300,9 +300,13 @@ export function ReauthDialog({
                     variant="outline"
                   >
                     {SOCIAL_PROVIDER_ICONS[provider]}
-                    {provider === AccountProvider.GOOGLE
-                      ? t("continueWithGoogle")
-                      : t("continueWithMicrosoft")}
+                    {t(
+                      provider === AccountProvider.GOOGLE
+                        ? "continueWithGoogle"
+                        : provider === AccountProvider.MICROSOFT
+                          ? "continueWithMicrosoft"
+                          : "continueWithX",
+                    )}
                   </Button>
                 ))}
               </div>

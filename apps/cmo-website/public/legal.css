@@ -1,16 +1,134 @@
-/* Hallmark · macrostructure: Long Document · tone: CMO brand · anchor hue: Iris */
-.legal-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-5); padding: var(--s-5) var(--gutter); border-bottom: var(--line); }
-.legal-header nav { display: flex; flex-wrap: wrap; gap: var(--s-5); }
-.legal-header nav a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; }
-.legal-document { max-width: 76ch; margin: 0 auto; padding: var(--s-9) var(--gutter); overflow-wrap: anywhere; }
-.legal-document h1 { font-size: var(--text-h2); line-height: 1.1; margin-bottom: var(--s-7); }
-.legal-document h2 { font-size: var(--text-h3); line-height: 1.2; margin: var(--s-7) 0 var(--s-4); scroll-margin-top: var(--s-5); }
-.legal-document p, .legal-document li { font-size: var(--text-body); line-height: 1.65; }
-.legal-document p, .legal-document ul { margin-bottom: var(--s-4); }
-.legal-document ul, .legal-contents ol { padding-left: var(--s-5); }
-.legal-document li + li { margin-top: var(--s-3); }
-.legal-document a { text-decoration: underline; text-underline-offset: 4px; }
-.legal-contents { border-bottom: var(--line); padding-bottom: var(--s-7); }
-.legal-contents h2 { margin-top: 0; }
-.legal-contents a { display: inline-block; padding-block: var(--s-1); }
-.legal-contents li + li { margin-top: 0; }
+/* CMO.XYZ legal documents · 2026-12-01 thin-line UI */
+.legal-header {
+  border-bottom: 1px solid var(--line-color);
+}
+.legal-header__inner {
+  min-height: var(--nav-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.legal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.legal-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mute);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.legal-nav a:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+.legal-nav a[aria-current="page"] {
+  color: var(--fg);
+  font-weight: 600;
+  border-color: var(--border);
+  background: var(--hover);
+}
+
+.legal-document {
+  max-width: 78ch;
+  margin: 0 auto;
+  padding: 56px var(--gutter) 40px;
+  overflow-wrap: anywhere;
+}
+.legal-document h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  margin-bottom: 28px;
+}
+.legal-contents {
+  background: var(--tray);
+  border: 1px solid var(--line-color);
+  border-radius: 10px;
+  padding: 20px 24px;
+  margin-bottom: 40px;
+}
+.legal-contents h2 {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--soft);
+  margin: 0 0 12px;
+}
+.legal-contents ol {
+  padding-left: 20px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 24px;
+}
+.legal-contents li {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--mute);
+}
+.legal-contents a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.legal-contents a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.legal-document article h2 {
+  font-family: var(--font-ui);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 36px 0 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line-color);
+  scroll-margin-top: 24px;
+}
+.legal-document article > p:first-child {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mute);
+  margin-bottom: 24px;
+}
+.legal-document article p,
+.legal-document article li {
+  font-size: 15.5px;
+  line-height: 1.68;
+  color: var(--fg);
+}
+.legal-document article p,
+.legal-document article ul {
+  margin-bottom: 16px;
+}
+.legal-document article ul {
+  padding-left: 22px;
+}
+.legal-document article li + li {
+  margin-top: 8px;
+}
+.legal-document article a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 720px) {
+  .legal-document { padding-top: 36px; }
+  .legal-contents ol { grid-template-columns: 1fr; }
+}

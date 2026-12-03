@@ -15,10 +15,10 @@ import type { SocialProviderId } from "@/lib/schemas/auth";
 const MESSAGE_KEYS = {
   google: "Google",
   microsoft: "Microsoft",
-} as const satisfies Record<SocialProviderId, SocialSignupMessageKey>;
+} as const satisfies Partial<Record<SocialProviderId, SocialSignupMessageKey>>;
 
 interface SocialSignupAutoInitiatorProps {
-  provider: SocialProviderId;
+  provider: keyof typeof MESSAGE_KEYS;
 }
 
 export default function SocialSignupAutoInitiator({

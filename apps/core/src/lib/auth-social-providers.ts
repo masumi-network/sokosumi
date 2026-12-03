@@ -9,14 +9,47 @@ import { recordCoreError } from "@/lib/evlog";
 
 const env = getEnv();
 
+const TRUSTED_SOCIAL_PROVIDER_IDS = ["google", "microsoft"] as const;
+
 /** The providers a person can sign in or sign up with, besides email. */
-export const SOCIAL_PROVIDER_IDS = ["google", "microsoft"] as const;
+export const SOCIAL_PROVIDER_IDS = [
+  ...TRUSTED_SOCIAL_PROVIDER_IDS,
+  "twitter",
+] as const;
 export type SocialProviderId = (typeof SOCIAL_PROVIDER_IDS)[number];
 
 export function isSocialProviderId(
   value: string | undefined,
 ): value is SocialProviderId {
   return SOCIAL_PROVIDER_IDS.some((provider) => provider === value);
+}
+
+export function isTrustedSocialProviderId(value: string): boolean {
+  return TRUSTED_SOCIAL_PROVIDER_IDS.some((provider) => provider === value);
+}
+
+export function getTwitterProviderOptions({
+  X_CLIENT_ID: clientId,
+  X_CLIENT_SECRET: clientSecret,
+}: {
+  X_CLIENT_ID?: string | undefined;
+  X_CLIENT_SECRET?: string | undefined;
+}) {
+  if (!clientId || !clientSecret) return undefined;
+  return {
+    clientId,
+    clientSecret,
+    disableDefaultScope: true,
+    // X requires tweet.read on GET /2/users/me even for identity lookups.
+    scope: ["users.read", "tweet.read", "users.email"],
+    disableIdTokenSignIn: true,
+    overrideUserInfoOnSignIn: false,
+    mapProfileToUser: ({ data }) =>
+      mapProfileNameAndImage({
+        name: data.name,
+        picture: data.profile_image_url,
+      }),
+  } satisfies NonNullable<BetterAuthOptions["socialProviders"]>["twitter"];
 }
 
 export const socialProviderOptions = {
@@ -34,13 +67,13 @@ export const socialProviderOptions = {
     overrideUserInfoOnSignIn: false,
     mapProfileToUser,
   },
-} satisfies BetterAuthOptions["socialProviders"] &
-  Record<SocialProviderId, object>;
+  twitter: getTwitterProviderOptions(env),
+} satisfies BetterAuthOptions["socialProviders"];
 
 export const accountOptions = {
   accountLinking: {
     enabled: true,
-    trustedProviders: [...SOCIAL_PROVIDER_IDS],
+    trustedProviders: [...TRUSTED_SOCIAL_PROVIDER_IDS],
     // requireLocalEmailVerified omitted so the 1.7 default (true) applies.
   },
   // The key derives from BETTER_AUTH_SECRET, or from the first entry of
@@ -56,11 +89,11 @@ export const accountOptions = {
 interface MappedProfileNameImage {
   name: string;
   image?: string;
+  [key: string]: unknown;
 }
 
 interface MappedSocialProfile extends MappedProfileNameImage {
   emailVerified: true;
-  [key: string]: unknown;
 }
 
 // Better Auth spreads this after its provider emailVerified. Microsoft Entra
@@ -71,9 +104,30 @@ async function mapProfileToUser(profile: {
   given_name?: string;
   family_name?: string;
 }): Promise<MappedSocialProfile> {
-  let mapped: MappedProfileNameImage;
+  const mapped = await mapProfileNameAndImage(profile);
+  // Prefills the onboarding form. A provider may leave either claim out.
+  const firstName = profile.given_name?.trim() || undefined;
+  const lastName = profile.family_name?.trim() || undefined;
+  // The user create hook refuses an overlong name; onboarding asks instead of
+  // the sign-up failing.
+  const fitsLimit = isFirstAndLastNameWithinLimit(
+    firstName ?? "",
+    lastName ?? "",
+  );
+  return {
+    ...mapped,
+    firstName: fitsLimit ? firstName : undefined,
+    lastName: fitsLimit ? lastName : undefined,
+    emailVerified: true,
+  };
+}
+
+async function mapProfileNameAndImage(profile: {
+  name: string;
+  picture: string | undefined;
+}): Promise<MappedProfileNameImage> {
   try {
-    mapped = await pTimeout(mapProfileToUserInner(profile), {
+    return await pTimeout(mapProfileToUserInner(profile), {
       milliseconds: env.BETTER_AUTH_PROFILE_PICTURE_TIMEOUT,
     });
   } catch (error) {
@@ -93,31 +147,16 @@ async function mapProfileToUser(profile: {
           : { kind: "url" },
       },
     );
-    mapped = {
+    return {
       name: profile.name,
       image: undefined,
     };
   }
-  // Prefills the onboarding form. A provider may leave either claim out.
-  const firstName = profile.given_name?.trim() || undefined;
-  const lastName = profile.family_name?.trim() || undefined;
-  // The user create hook refuses an overlong name; onboarding asks instead of
-  // the sign-up failing.
-  const fitsLimit = isFirstAndLastNameWithinLimit(
-    firstName ?? "",
-    lastName ?? "",
-  );
-  return {
-    ...mapped,
-    firstName: fitsLimit ? firstName : undefined,
-    lastName: fitsLimit ? lastName : undefined,
-    emailVerified: true,
-  };
 }
 
 async function mapProfileToUserInner(profile: {
   name: string;
-  picture: string;
+  picture: string | undefined;
 }): Promise<MappedProfileNameImage> {
   const profilePicture = profile.picture;
 

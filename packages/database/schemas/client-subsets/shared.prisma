@@ -2267,6 +2267,7 @@ model Account {
   issuer                String?
   accountId             String
   providerId            String
+  providerHandle        String?
   userId                String
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   accessToken           String?
@@ -2280,6 +2281,7 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   @@index([userId])
+  @@unique([accountId], map: "account_twitter_accountId_key", where: { providerId: "twitter" })
   @@map("account")
 }
 

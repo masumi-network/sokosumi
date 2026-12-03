@@ -1718,6 +1718,7 @@ const URL_DATA_PROP = /(?:^|[\s,{(])(?:params|searchParams)\s*:\s*Promise</m;
  * `(app)/tasks/(root)/page.tsx` for the reference implementation.
  */
 const SUSPENSE_WRAPPED = new Set([
+  "(app)/account/page.tsx",
   "(app)/documents/[id]/page.tsx",
   "(app)/admin/enterprise-contracts/page.tsx",
   "(app)/company/data-rooms/[id]/page.tsx",

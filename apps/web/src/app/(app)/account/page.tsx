@@ -18,6 +18,7 @@ import { parseTimeFormat, TIME_FORMAT_COOKIE_NAME } from "@/i18n/time-format";
 import {
   getEmailChangeStatus,
   getSession,
+  isXSignInEnabled,
   listUserAccounts,
 } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
@@ -28,6 +29,10 @@ import { cn } from "@/lib/utils";
 
 import { AccountSettings } from "./components/account-settings";
 
+interface AccountPageProps {
+  searchParams: Promise<{ error?: string | string[] }>;
+}
+
 function AccountPageFallback() {
   return (
     <div className="flex items-center justify-center gap-16 md:p-8">
@@ -36,7 +41,7 @@ function AccountPageFallback() {
   );
 }
 
-async function AccountPageContent() {
+async function AccountPageContent({ searchParams }: AccountPageProps) {
   // Defer before any cookies()/headers()-bound work so PPR shell probing does
   // not soft-reject dynamic APIs while filling this Suspense hole.
   await connection();
@@ -48,6 +53,8 @@ async function AccountPageContent() {
     tBilling,
     tDelete,
     accountsResult,
+    xSignInEnabled,
+    { error: xConnectError },
     session,
     cookieStore,
     billingRead,
@@ -60,6 +67,8 @@ async function AccountPageContent() {
     getTranslations("App.Account.BillingDetails"),
     getTranslations("App.Account.Delete"),
     listUserAccounts(),
+    isXSignInEnabled(),
+    searchParams,
     // Fresh read: DESIGN.md uploads and saves write the user's metadata in
     // Core, which the session cookie cache does not see for up to five
     // minutes, so the file row would offer the old file.
@@ -129,6 +138,10 @@ async function AccountPageContent() {
       <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
         <AccountSettings
           accounts={accountsResult.isOk() ? accountsResult.value : []}
+          xSignInEnabled={xSignInEnabled}
+          xConnectError={
+            typeof xConnectError === "string" ? xConnectError : undefined
+          }
           billingDetails={billingDetails}
           billingDetailsLoadError={billingDetailsLoadError}
           designMdValue={designMdValue}
@@ -174,10 +187,10 @@ async function AccountPageContent() {
   );
 }
 
-export default function Page() {
+export default function Page({ searchParams }: AccountPageProps) {
   return (
     <Suspense fallback={<AccountPageFallback />}>
-      <AccountPageContent />
+      <AccountPageContent searchParams={searchParams} />
     </Suspense>
   );
 }
