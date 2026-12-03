@@ -18,7 +18,7 @@ import {
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { JobWithNetwork } from "@/types/job";
-import { type taskInclude, taskListInclude } from "@/types/task";
+import type { taskInclude } from "@/types/task";
 
 export function taskJobProjectionInclude<
   I extends {
@@ -36,18 +36,6 @@ export function taskJobProjectionInclude<
     },
     jobs: false as const,
   };
-}
-
-export function taskListJobProjectionInclude(scope: NetworkScope | null) {
-  return {
-    ...taskListInclude,
-    _count: {
-      select: {
-        ...taskListInclude._count.select,
-        jobs: usesSharedMainnetJobs(scope),
-      },
-    },
-  } as const;
 }
 
 export async function countTaskJobs(scope: NetworkScope, taskIds: string[]) {
