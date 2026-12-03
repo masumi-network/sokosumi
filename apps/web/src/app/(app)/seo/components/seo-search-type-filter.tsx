@@ -15,7 +15,7 @@ export function SeoSearchTypeFilter({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo.traffic");
   if (!seoSearchTypeShown(model)) return null;
   return (
-    <div className="max-w-56 space-y-2">
+    <div className="w-56 max-w-full space-y-2">
       <Label htmlFor="seo-search-type">{t("searchType")}</Label>
       <SeoSelect
         id="seo-search-type"
