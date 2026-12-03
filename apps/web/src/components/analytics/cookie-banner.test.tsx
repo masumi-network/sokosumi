@@ -82,6 +82,19 @@ describe("CookieBanner mobile", () => {
     expect(screen.getByRole("button", { name: "manage" })).toBeVisible();
   });
 
+  it("keeps the collapsed banner to its title and policy link below lg", async () => {
+    // Below lg the auth aside is hidden, so a full-width body paragraph
+    // outsized the form copy and became the mobile LCP element.
+    render(<CookieBanner initialVisible />);
+
+    const body = screen.getByText(/body:Sokosumi/);
+    expect(body).toHaveClass("hidden", "lg:inline");
+    expect(screen.getByRole("link", { name: "policyLink" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "manage" }));
+    expect(screen.getByText(/body:Sokosumi/)).not.toHaveClass("hidden");
+  });
+
   it("expands preferences then reject hides the banner", async () => {
     render(<CookieBanner />);
 
