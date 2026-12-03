@@ -258,7 +258,7 @@ describe("ConnectionsList", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Manage Google Calendar" }),
     );
-    const toggle = screen.getByRole("switch", { name: "Show in Calendar" });
+    const toggle = screen.getByRole("switch", { name: "Show in calendar" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
     expect(document.cookie).toContain("c1");
