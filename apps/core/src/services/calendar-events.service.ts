@@ -234,7 +234,7 @@ const nativeData = (input: CreateInput | UpdateInput) => ({
   title: input.title,
   startsAt: new Date(input.startsAt),
   endsAt: new Date(input.endsAt),
-  allDay: input.allDay,
+  ...(input.allDay === undefined ? {} : { allDay: input.allDay }),
   location: input.location,
   description: input.description,
   guests: input.guests,

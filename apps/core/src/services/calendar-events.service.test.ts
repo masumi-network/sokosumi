@@ -197,8 +197,12 @@ describe("own events on the Sokosumi calendar", () => {
 
   it("leaves visibility to the column default when none is sent", async () => {
     eventCreate.mockResolvedValue({ id: "evt-9" });
-    await createNativeCalendarEvent("ws-1", "user-1", input);
-    expect(eventCreate.mock.calls[0][0].data).not.toHaveProperty("visibility");
+    const { allDay: _unset, ...withoutAllDay } = input;
+    await createNativeCalendarEvent("ws-1", "user-1", withoutAllDay);
+    // Prisma refuses a key that is explicitly undefined.
+    const data = eventCreate.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("visibility");
+    expect(data).not.toHaveProperty("allDay");
   });
 
   it("refuses an end before the start", async () => {
