@@ -39,6 +39,7 @@ const route = createRoute({
     ),
     400: jsonErrorResponse("Bad Request"),
     401: jsonErrorResponse("Unauthorized"),
+    403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Invitation not found"),
     409: jsonErrorResponse("Invitation already claimed by another account"),
     422: jsonErrorResponse("Validation failed"),
