@@ -57,7 +57,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await prisma.$disconnect();
     });
 
-    it("shows each Network's linked Job in the member, admin, lab and operator displays", async () => {
+    it("shows each Network's linked Job only to entitled viewers and suppresses Preprod without a verified viewer", async () => {
       const { ids } = world;
       const mainJob = await world.scope.networkDb.job.create({
         data: {
@@ -77,12 +77,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1,'preprod',$2)`,
           [ids.preprod, ids.job],
         );
-      const expected = new Map<string, string | null>([
+      const deniedExpected = new Map<string, string | null>([
+        [ids.untagged, null],
+        [ids.preprod, null],
+        [ids.mainnet, mainJob.id],
+      ]);
+      const entitledExpected = new Map<string, string | null>([
         [ids.untagged, null],
         [ids.preprod, onSplitLayout ? ids.job : null],
         [ids.mainnet, mainJob.id],
       ]);
-      function check(rows: { id: string; jobId: string | null }[]) {
+      function check(
+        rows: { id: string; jobId: string | null }[],
+        expected: Map<string, string | null>,
+      ) {
         expect(new Map(rows.map((row) => [row.id, row.jobId]))).toEqual(
           expected,
         );
@@ -93,17 +101,51 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }
         expect(rows.every((row) => !("jobLink" in row))).toBe(true);
       }
+      // Without Preprod access or a verified viewer, Preprod Job IDs are suppressed.
       check(
         (await sokoBotControlPlane.listTurns(ids.user, ids.workspace)).turns[0]
           .delegations,
+        deniedExpected,
       );
       check(
         (await sokoBotControlPlane.getTurn(ids.user, ids.turn)).delegations,
+        deniedExpected,
       );
       check(
         (await sokoBotControlPlane.getForAdmin(ids.bot)).turns[0].delegations,
+        deniedExpected,
       );
-      check((await loadLabScenarioTurn(ids.turn)).delegations);
+      check(
+        (await loadLabScenarioTurn(ids.turn)).delegations,
+        deniedExpected,
+      );
+      // Grant Preprod access to the viewer and verify entitled displays show Preprod Job IDs.
+      await prisma.user.update({
+        where: { id: ids.user },
+        data: { preprodEnabled: true, role: "admin" },
+      });
+      check(
+        (await sokoBotControlPlane.listTurns(ids.user, ids.workspace)).turns[0]
+          .delegations,
+        entitledExpected,
+      );
+      check(
+        (await sokoBotControlPlane.getTurn(ids.user, ids.turn)).delegations,
+        entitledExpected,
+      );
+      check(
+        (
+          await sokoBotControlPlane.getForAdmin(ids.bot, {
+            userId: ids.user,
+            role: "admin",
+          })
+        ).turns[0].delegations,
+        entitledExpected,
+      );
+      check(
+        (await loadLabScenarioTurn(ids.turn)).delegations,
+        deniedExpected,
+      );
       const argv = process.argv;
       const out = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
@@ -114,7 +156,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           .filter((line) => line.includes(" task="));
         expect(
           lines.map((line) => line.match(/ job=(\S+)/)?.[1]).sort(),
-        ).toEqual([...expected.values()].map((id) => id ?? "—").sort());
+        ).toEqual([...deniedExpected.values()].map((id) => id ?? "—").sort());
       } finally {
         process.argv = argv;
         out.mockRestore();

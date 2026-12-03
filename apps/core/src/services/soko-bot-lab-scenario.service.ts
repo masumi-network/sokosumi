@@ -7,6 +7,7 @@ import {
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
+import { isPreprodOn } from "@/lib/network";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   SYSTEM_TURN_ROUTES,
@@ -158,6 +159,7 @@ export async function startLabScenarioTurn(
 
 /** A finished turn as `evaluateScenario` reads it, with what it cost. */
 export async function loadLabScenarioTurn(turnId: string) {
+  const preprodOn = isPreprodOn();
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: turnId },
     select: {
@@ -170,9 +172,11 @@ export async function loadLabScenarioTurn(turnId: string) {
       costUsdMicros: true,
       errorKind: true,
       errorDetail: true,
+      ...(preprodOn ? { network: true, workspaceId: true } : {}),
       toolCalls: {
         orderBy: { createdAt: "asc" },
         select: {
+          ...(preprodOn ? { toolCallId: true } : {}),
           capability: true,
           status: true,
           input: true,
@@ -186,22 +190,57 @@ export async function loadLabScenarioTurn(turnId: string) {
           id: true,
           taskId: true,
           network: true,
+          ...(preprodOn ? { toolCallId: true } : {}),
           ...delegationJobReadInclude(),
           action: true,
           outcome: true,
           followUp: true,
         },
       },
-      pendingDecisions: { select: { id: true, resultingEntityId: true } },
+      pendingDecisions: {
+        select: {
+          id: true,
+          resultingEntityId: true,
+          ...(preprodOn ? { toolName: true } : {}),
+        },
+      },
       contextSnapshot: { select: { packet: true } },
     },
   });
-  const [{ pendingDecisions, contextSnapshot, ...rest }] =
-    await withDelegationJobIds([turn]);
+  const [
+    {
+      pendingDecisions,
+      contextSnapshot,
+      network: _turnNetwork,
+      workspaceId: _workspaceId,
+      ...rest
+    },
+  ] = await withDelegationJobIds([turn]);
+  if (preprodOn && Array.isArray(rest.toolCalls)) {
+    rest.toolCalls = rest.toolCalls.map(
+      ({ toolCallId: _toolCallId, ...call }: Record<string, unknown>) =>
+        call as (typeof turn.toolCalls)[number],
+    );
+  }
   return {
     ...rest,
-    delegations: rest.delegations.map(({ network: _network, ...row }) => row),
-    decisions: pendingDecisions,
+    delegations: rest.delegations.map(
+      ({
+        network: _network,
+        toolCallId: _toolCallId,
+        ...row
+      }: Record<string, unknown>) =>
+        row as Omit<
+          (typeof rest.delegations)[number],
+          "network" | "toolCallId"
+        >,
+    ),
+    decisions: preprodOn
+      ? pendingDecisions.map(({ id, resultingEntityId }) => ({
+          id,
+          resultingEntityId,
+        }))
+      : pendingDecisions,
     contextPacket: contextSnapshot?.packet ?? null,
     costUsd:
       turn.costUsdMicros === null ? null : Number(turn.costUsdMicros) / 1e6,

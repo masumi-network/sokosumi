@@ -15,6 +15,7 @@ import {
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
+import { isPreprodOn } from "@/lib/network";
 
 const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
@@ -140,15 +141,20 @@ async function traceTurn(turnId: string): Promise<void> {
     );
   }
 
-  console.log(`\ntool calls (${turn.toolCalls.length}):`);
-  for (const call of turn.toolCalls) {
+  const display =
+    turn.delegations.length > 0 || (isPreprodOn() && turn.network === "preprod")
+      ? (await withDelegationJobIds([turn]))[0]
+      : null;
+  const displayToolCalls = display?.toolCalls ?? turn.toolCalls;
+
+  console.log(`\ntool calls (${displayToolCalls.length}):`);
+  for (const call of displayToolCalls) {
     console.log(
       `  ${call.capability.padEnd(24)} ${call.status.padEnd(10)} ${call.errorKind ?? ""} ${short(call.errorDetail ?? call.result, 120)}`,
     );
   }
-  if (turn.delegations.length > 0) {
-    console.log(`\ndelegations (${turn.delegations.length}):`);
-    const [display] = await withDelegationJobIds([turn]);
+  if (display && display.delegations.length > 0) {
+    console.log(`\ndelegations (${display.delegations.length}):`);
     for (const d of display.delegations) {
       console.log(
         `  ${d.action ?? "?"} task=${d.taskId ?? "—"} job=${d.jobId ?? "—"} outcome=${d.outcome ?? "—"}`,

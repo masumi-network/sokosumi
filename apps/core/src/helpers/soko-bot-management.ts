@@ -226,3 +226,50 @@ export async function findResolvableSokoBotDecision(
     firstResolverUserId: decision.resolvedByUserId ?? callerUserId,
   };
 }
+
+/**
+ * Checks whether an EXPIRED Mainnet hire decision was settled by Preprod's
+ * foreign-reservation reconciliation pass and the caller is authorized to
+ * observe its terminal stale refusal.
+ */
+export async function isAuthorizedReconciledForeignDecision(
+  callerUserId: string | null,
+  decisionId: string,
+  ownerConfirmed: boolean,
+  client: DbClient = prisma,
+): Promise<boolean> {
+  const decision = await client.sokoBotPendingDecision.findFirst({
+    where: {
+      id: decisionId,
+      status: "EXPIRED",
+      toolName: "hire_agent",
+      resultingEntityId: null,
+      turn: { network: "mainnet" },
+    },
+    include: {
+      turn: { select: { source: true, chainDepth: true } },
+      sokoBot: { select: { userId: true, workspaceId: true } },
+    },
+  });
+  if (!decision) return false;
+  const delegation = await client.sokoBotDelegation.findUnique({
+    where: {
+      turnId_toolCallId: {
+        turnId: decision.turnId,
+        toolCallId: `decision:${decision.id}`,
+      },
+    },
+    select: { action: true, network: true, outcome: true },
+  });
+  if (
+    delegation?.action !== "hire_agent" ||
+    delegation.network !== "preprod" ||
+    (delegation.outcome !== "processing" && delegation.outcome !== "ambiguous")
+  ) {
+    return false;
+  }
+  return ownerConfirmed
+    ? callerUserId !== null &&
+        (await mayAnswerSokoBotDecision(callerUserId, decision, client))
+    : decision.requestedByUserId === callerUserId;
+}
