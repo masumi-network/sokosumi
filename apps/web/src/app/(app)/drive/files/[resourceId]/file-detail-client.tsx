@@ -32,7 +32,9 @@ export function FileDetailClient({ resourceId }: { resourceId: string }) {
           size="icon"
           aria-label={t("backToFiles")}
         >
-          <BackLink href="/drive?view=workspace">
+          {/* No query: back pops to whichever Files folder opened this file,
+              and a pasted link lands on Files' default view. */}
+          <BackLink href="/drive">
             <ArrowLeft className="size-4" />
           </BackLink>
         </Button>
