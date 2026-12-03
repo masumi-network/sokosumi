@@ -321,7 +321,12 @@ function BriefEditor({
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
           {t("cancel")}
         </Button>
-        <Button type="submit" loading={busy} disabled={error === "conflict"}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={busy}
+          disabled={error === "conflict"}
+        >
           {t("brief.save")}
         </Button>
       </DialogFooter>

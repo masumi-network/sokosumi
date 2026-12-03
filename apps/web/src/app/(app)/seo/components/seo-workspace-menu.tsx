@@ -22,7 +22,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -91,6 +91,8 @@ function SeoArchiveAuditDialog({
             {t("cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
+            // Archiving takes the audit off the list: the confirm wears the destructive look, not Cancel's.
+            className={buttonVariants({ variant: "destructive" })}
             disabled={archive.error === "archiveUnavailable"}
             loading={archive.pending}
             onClick={(event) => {
