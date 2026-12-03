@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import { assertSokoBotManagement } from "@/helpers/soko-bot-management";
 import {
   ME_SOKO_BOT,
@@ -101,6 +102,7 @@ async function handle(
     auth.userId,
     workspace.workspaceId,
     selector,
+    preprodViewerFromAuth(auth),
   );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }

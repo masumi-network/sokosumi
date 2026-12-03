@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isCreditBucketReferenceUniqueConstraintError,
+  isPostgresLockTimeout,
   isPrismaForeignKeyViolation,
   isPrismaRecordNotFoundError,
   isPrismaTransactionConflict,
@@ -173,5 +174,26 @@ describe("isCreditBucketReferenceUniqueConstraintError", () => {
         meta: { target: ["id"] },
       }),
     ).toBe(false);
+  });
+});
+
+describe("isPostgresLockTimeout", () => {
+  it("matches SQLSTATE 55P03 on direct and driver-adapter errors", () => {
+    expect(isPostgresLockTimeout({ code: "55P03" })).toBe(true);
+    expect(
+      isPostgresLockTimeout({
+        code: "P2010",
+        meta: { driverAdapterError: { cause: { originalCode: "55P03" } } },
+      }),
+    ).toBe(true);
+  });
+
+  it("ignores message text without SQLSTATE 55P03", () => {
+    expect(
+      isPostgresLockTimeout(
+        new Error("canceling statement due to lock timeout"),
+      ),
+    ).toBe(false);
+    expect(isPostgresLockTimeout(null)).toBe(false);
   });
 });

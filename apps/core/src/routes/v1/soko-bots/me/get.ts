@@ -2,6 +2,8 @@ import { createRoute } from "@hono/zod-openapi";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
+import { ME_SOKO_BOT } from "@/helpers/soko-bot-resolver";
 import {
   type OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -64,7 +66,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ? authContext
       : requireUserAuthContext(authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
-    const bot = await getSokoBotState(auth.userId, workspace.workspaceId);
+    const bot = await getSokoBotState(
+      auth.userId,
+      workspace.workspaceId,
+      ME_SOKO_BOT,
+      isUserAuthContext(authContext)
+        ? preprodViewerFromAuth(authContext)
+        : null,
+    );
     if (
       isSokoBotAuthContext(authContext) &&
       bot?.id !== authContext.sokoBotId
@@ -95,10 +104,12 @@ export function mountById(app: OpenAPIHonoWithAuth) {
   app.openapi(getByIdRoute, async (c) => {
     const auth = requireUserAuthContext(c.var.authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
+    const selector = sokoBotIdSelector(c.req.valid("param"));
     const bot = await getSokoBotState(
       auth.userId,
       workspace.workspaceId,
-      sokoBotIdSelector(c.req.valid("param")),
+      selector,
+      preprodViewerFromAuth(auth),
     );
     if (!bot) throw notFound("Soko Bot not found");
     return ok(c, sokoBotStateSchema.parse({ sokoBot: mapBot(bot) }));
