@@ -58,6 +58,7 @@ import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { cmoActivity } from "./cmo-hiring.service";
 
 const { pending } = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
+const experimental_evaluateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@vercel/functions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vercel/functions")>()),
@@ -96,8 +97,6 @@ import {
   TURN_ROW_SELECT,
 } from "./soko-bot-turn-progress.service";
 import { sokoBotTurnsSyncService } from "./soko-bot-turns-sync.service";
-
-const experimental_evaluateMock = vi.hoisted(() => vi.fn());
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&

@@ -115,7 +115,6 @@ function contentMessage(
 
 beforeEach(() => {
   vi.mocked(publishChatRoomPinnedMessageRealtime).mockResolvedValue(undefined);
-  vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue(membershipRoom());
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });
