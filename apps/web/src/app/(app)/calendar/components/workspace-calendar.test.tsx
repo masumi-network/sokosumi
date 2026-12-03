@@ -945,6 +945,68 @@ describe("WorkspaceCalendar", () => {
       );
     });
 
+    // One mounted Calendar whose URL changes, as a client navigation does.
+    const blockAt = (search: string, blockTask: typeof BLOCK) => (
+      <NuqsTestingAdapter hasMemory searchParams={search}>
+        <WorkspaceCalendar
+          activeOrganizationId="org"
+          blockTask={blockTask}
+          canViewAs
+          connections={[own]}
+          currentUserId={PATRICK.id}
+          initialDate="2026-12-01"
+          items={[]}
+          latestDate="2027-02-28"
+          loadedView="week"
+          people={[PATRICK, ALBINA]}
+          renderedTimezone="UTC"
+          sources={[]}
+          todayKey="2026-11-30"
+          workspaceId="ws"
+        />
+      </NuqsTestingAdapter>
+    );
+    const BUDGET = { id: "t-2", name: "Budget", href: "/tasks/t-2" };
+
+    it("swaps an untouched Task form for the next Task the URL names, and saves that Task", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e2", link: null } },
+      });
+      const view = render(blockAt("?view=week&timezone=UTC&block=t-1", BLOCK));
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report",
+      );
+      view.rerender(blockAt("?view=week&timezone=UTC&block=t-2", BUDGET));
+      await waitFor(() =>
+        expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+          "Budget",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls.at(-1)![0].body).toMatchObject({
+        title: "Budget",
+        description: `${window.location.origin}/tasks/t-2`,
+      });
+    });
+
+    it("keeps a typed Task form when the next Task arrives, and opens that Task once it is closed", async () => {
+      const view = render(blockAt("?view=week&timezone=UTC&block=t-1", BLOCK));
+      const title = await screen.findByTestId("calendar-event-title");
+      fireEvent.change(title, {
+        target: { value: "Competitor report, part 1" },
+      });
+      view.rerender(blockAt("?view=week&timezone=UTC&block=t-2", BUDGET));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report, part 1",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Budget",
+      );
+    });
+
     it("opens nothing when the server could not read the Task", async () => {
       renderCalendar("?view=week&timezone=UTC&block=t-1", {
         connections: [own],

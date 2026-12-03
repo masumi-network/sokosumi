@@ -165,8 +165,8 @@ type Panel =
       type: "form";
       editing: MeetingCalendarItem | null;
       initial: EventFormValues;
-      /** Time blocked for a Task: its name is not read as a sentence. */
-      forTask?: boolean;
+      /** The Task this form blocks time for: its name is not read as a sentence. */
+      forTask?: string;
     };
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
@@ -318,13 +318,11 @@ function WorkspaceCalendarView({
   // The Task whose block this mount opened; closing its form forgets it.
   const [handledBlock, setHandledBlock] = useState<string | null>(null);
   const setPanel = (next: Panel | null) => {
-    if (
-      panel?.type === "form" &&
-      panel.forTask &&
-      !(next?.type === "form" && next.forTask)
-    ) {
-      void setState({ block: null });
-      setHandledBlock(null);
+    const closing = panel?.type === "form" ? panel.forTask : undefined;
+    // Closing a Task's form drops its own intent, never a newer Task's.
+    if (closing && !(next?.type === "form" && next.forTask === closing)) {
+      if (state.block === closing) void setState({ block: null });
+      if (handledBlock === closing) setHandledBlock(null);
     }
     setPanelState(next);
   };
@@ -555,11 +553,11 @@ function WorkspaceCalendarView({
     editing: MeetingCalendarItem | null = null,
     copy = false,
     from: Element | null = null,
-    task: { title: string; link: string } | null = null,
-  ) {
-    if (embed === "social") return;
+    task: { id: string; title: string; link: string } | null = null,
+  ): boolean {
+    if (embed === "social") return false;
     // A typed title is not thrown away by a click on another slot.
-    if (!editing && formDirty.current && panel?.type === "form") return;
+    if (!editing && formDirty.current && panel?.type === "form") return false;
     // An existing event keeps the popover where it is; a new one opens at the slot or the button.
     if (!editing) {
       anchorTo(at?.rect ?? from);
@@ -588,7 +586,7 @@ function WorkspaceCalendarView({
           description: editing.description ?? "",
         },
       });
-      return;
+      return true;
     }
     const now = new Date();
     const nowDay = dayKeyOf(now, timeZone);
@@ -600,7 +598,7 @@ function WorkspaceCalendarView({
     setPanel({
       type: "form",
       editing: null,
-      forTask: task !== null,
+      forTask: task?.id,
       initial: {
         title: task?.title ?? "",
         date: at?.day ?? (view === "agenda" ? nowDay : cursor),
@@ -614,6 +612,7 @@ function WorkspaceCalendarView({
         description: task?.link ?? "",
       },
     });
+    return true;
   }
 
   // A Task's "Block time" lands here: open New event for the Task the URL
@@ -628,11 +627,13 @@ function WorkspaceCalendarView({
   useTimeout(
     () => {
       if (!blockTask) return;
-      setHandledBlock(blockTask.id);
-      openForm(null, null, false, null, {
+      // Handled only once open: a typed form keeps it waiting until closed.
+      const opened = openForm(null, null, false, null, {
+        id: blockTask.id,
         title: blockTask.name,
         link: `${window.location.origin}${blockTask.href}`,
       });
+      if (opened) setHandledBlock(blockTask.id);
     },
     blockTask &&
       state.block === blockTask.id &&
@@ -640,6 +641,8 @@ function WorkspaceCalendarView({
       rendered
       ? 0
       : null,
+    // Try again once the panel changes, such as a typed form closing.
+    panel?.type ?? "none",
   );
 
   useEventListener("document", "keydown", (event) => {
@@ -1269,7 +1272,7 @@ function WorkspaceCalendarView({
         initial={panel.initial}
         quickAdd={!panel.forTask}
         input={{ today: todayKey, people, viewerId: currentUserId }}
-        key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
+        key={`${panel.editing?.eventId ?? panel.forTask ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
         onClose={() => setPanel(null)}
         onDirtyChange={(dirty) => {
           formDirty.current = dirty;
