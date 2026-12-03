@@ -171,7 +171,7 @@ function BriefEditor({
           void submit();
         }}
       >
-        <fieldset disabled={busy} className="space-y-4">
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
           {initial.updatedAt && (
             <p className="text-muted-foreground text-sm">
               {t("brief.confirmed", {
@@ -223,7 +223,7 @@ function BriefEditor({
           </SeoField>
         </fieldset>
         {!!pages.length && (
-          <fieldset className="space-y-4 border-t pt-4" disabled={busy}>
+          <fieldset className="min-w-0 space-y-4 border-t pt-4" disabled={busy}>
             <legend className="pe-2 text-sm font-semibold">
               {t("brief.pageSettings")}
             </legend>
