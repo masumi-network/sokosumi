@@ -1168,43 +1168,86 @@ describe.runIf(
         expect(openJoined).toContain(preprodOnlyJob.id);
         expect(openJoined).not.toContain(mainnetTask.task.id);
 
-        // Raise Preprod generation to 2: generation-1 Preprod Task does not wake while a new Mainnet Task does.
+        // Raise Preprod generation to 3: mixed Mainnet+Preprod Task wakes, while single-gen (1) and two-gen (1, 2) Preprod Tasks wait until open at 2.
         await db.query(
-          `UPDATE ${shared("sync_metadata")} SET "cursorId" = '2' WHERE key = 'network-generation:preprod'`,
+          `UPDATE ${shared("sync_metadata")} SET "cursorId" = '3' WHERE key = 'network-generation:preprod'`,
         );
         const gen2MainTask = await seedTaskWithEvent();
         cleanups.push(() =>
           prisma.task.deleteMany({ where: { id: gen2MainTask.task.id } }),
         );
+        const mixedNetTask = await seedTaskWithEvent();
+        cleanups.push(() =>
+          prisma.task.deleteMany({ where: { id: mixedNetTask.task.id } }),
+        );
         const gen1StalePreTask = await seedTaskWithEvent();
         cleanups.push(() =>
           prisma.task.deleteMany({ where: { id: gen1StalePreTask.task.id } }),
         );
+        const twoGenPreTask = await seedTaskWithEvent();
+        cleanups.push(() =>
+          prisma.task.deleteMany({ where: { id: twoGenPreTask.task.id } }),
+        );
         const gen2MainDel = uuidv7();
+        const mixedMainDel = uuidv7();
+        const mixedPreDel = uuidv7();
         const gen1StaleDel = uuidv7();
+        const twoGenDel1 = uuidv7();
+        const twoGenDel2 = uuidv7();
         cleanups.push(async () => {
-          await db.query(`DELETE FROM ${delegation} WHERE id IN ($1, $2)`, [
-            gen2MainDel,
-            gen1StaleDel,
-          ]);
+          await db.query(
+            `DELETE FROM ${delegation} WHERE id = ANY($1::uuid[])`,
+            [
+              [
+                gen2MainDel,
+                mixedMainDel,
+                mixedPreDel,
+                gen1StaleDel,
+                twoGenDel1,
+                twoGenDel2,
+              ],
+            ],
+          );
         });
         await db.query(
           `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
-           VALUES ($1, now(), $3, 'call:gen2-main', 'TASK', 'create_task', 'mainnet', NULL, $4, 'accepted'),
-                  ($2, now(), $3, 'call:gen1-stale', 'TASK', 'create_task', 'preprod', 1, $5, 'accepted')`,
+           VALUES ($1, now(), $7, 'call:gen2-main', 'TASK', 'create_task', 'mainnet', NULL, $8, 'accepted'),
+                  ($2, now(), $7, 'call:mixed-main', 'TASK', 'create_task', 'mainnet', NULL, $9, 'accepted'),
+                  ($3, now(), $7, 'call:mixed-pre', 'TASK', 'create_task', 'preprod', 1, $9, 'accepted'),
+                  ($4, now(), $7, 'call:gen1-stale', 'TASK', 'create_task', 'preprod', 1, $10, 'accepted'),
+                  ($5, now(), $7, 'call:twogen-1', 'TASK', 'create_task', 'preprod', 1, $11, 'accepted'),
+                  ($6, now(), $7, 'call:twogen-2', 'TASK', 'create_task', 'preprod', 2, $11, 'accepted')`,
           [
             gen2MainDel,
+            mixedMainDel,
+            mixedPreDel,
             gen1StaleDel,
+            twoGenDel1,
+            twoGenDel2,
             world.ids.turn,
             gen2MainTask.task.id,
+            mixedNetTask.task.id,
             gen1StalePreTask.task.id,
+            twoGenPreTask.task.id,
           ],
         );
         pausedWakes.length = 0;
+        const cronResGen3 = await runEventsCron();
+        expect(cronResGen3.status).toBe(200);
+        const gen3Joined = pausedWakes.join("\n");
+        expect(gen3Joined).toContain(gen2MainTask.task.id);
+        expect(gen3Joined).toContain(mixedNetTask.task.id);
+        expect(gen3Joined).not.toContain(gen1StalePreTask.task.id);
+        expect(gen3Joined).not.toContain(twoGenPreTask.task.id);
+
+        pausedWakes.length = 0;
+        await db.query(
+          `UPDATE ${shared("sync_metadata")} SET "cursorId" = '2' WHERE key = 'network-generation:preprod'`,
+        );
         const cronResGen2 = await runEventsCron();
         expect(cronResGen2.status).toBe(200);
         const gen2Joined = pausedWakes.join("\n");
-        expect(gen2Joined).toContain(gen2MainTask.task.id);
+        expect(gen2Joined).toContain(twoGenPreTask.task.id);
         expect(gen2Joined).not.toContain(gen1StalePreTask.task.id);
       } finally {
         startSpy.mockRestore();

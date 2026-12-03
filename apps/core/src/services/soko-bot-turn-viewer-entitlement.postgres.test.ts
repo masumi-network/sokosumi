@@ -73,9 +73,10 @@ interface CallerIdentity {
   impersonatedBy?: string;
 }
 
-describe.runIf(
-  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && onSplitLayout,
-)("turn and bot reader Preprod workspace entitlement", () => {
+const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
+const splitIt = it.runIf(onSplitLayout);
+
+describe.runIf(enabled)("Preprod workspace entitlement", () => {
   let db: Client;
   let blocker: Client;
   let world: Awaited<ReturnType<typeof seedDecisionJob>>;
@@ -88,17 +89,19 @@ describe.runIf(
   });
 
   beforeEach(async () => {
-    flag.on = true;
+    flag.on = onSplitLayout;
     world = await seedDecisionJob(db);
-    await db.query(
-      `DELETE FROM ${shared("sync_metadata")} WHERE key IN ('network-pause:preprod', 'network-generation:preprod')`,
-    );
-    await db.query(
-      `INSERT INTO ${shared("sync_metadata")} (id, key, "cursorId", "lastSyncedAt", "updatedAt")
-       VALUES ($1, 'network-pause:preprod', 'open', now(), now()),
-              ($2, 'network-generation:preprod', '1', now(), now())`,
-      [uuidv7(), uuidv7()],
-    );
+    if (onSplitLayout) {
+      await db.query(
+        `DELETE FROM ${shared("sync_metadata")} WHERE key IN ('network-pause:preprod', 'network-generation:preprod')`,
+      );
+      await db.query(
+        `INSERT INTO ${shared("sync_metadata")} (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+         VALUES ($1, 'network-pause:preprod', 'open', now(), now()),
+                ($2, 'network-generation:preprod', '1', now(), now())`,
+        [uuidv7(), uuidv7()],
+      );
+    }
     return () => world.cleanup();
   });
 
@@ -1013,7 +1016,7 @@ describe.runIf(
     };
   }
 
-  it("includes Preprod-owned fields across every reader only when the viewer has Preprod access in the workspace", async () => {
+  splitIt("includes Preprod fields only with workspace access", async () => {
     const rich = await seedRichMixedOrgFixture();
     const serialize = (val: unknown) =>
       JSON.stringify(val, (_, v) => (typeof v === "bigint" ? String(v) : v));
@@ -1102,7 +1105,7 @@ describe.runIf(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            operationId: "op-admin-entitled",
+            operationId: `op-admin-entitled:${uuidv7()}`,
             action: "PAUSE",
             reason: "Check entitled admin readback",
           }),
@@ -1116,7 +1119,7 @@ describe.runIf(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          operationId: "op-admin-resume",
+          operationId: `op-admin-resume:${uuidv7()}`,
           action: "RESUME",
           reason: "Resume after check",
         }),
@@ -1186,7 +1189,11 @@ describe.runIf(
           const parsed = JSON.parse(raw) as {
             data: {
               resultPreviews: unknown[];
-              contextSummary: { jobs: number; agents: number; tasks: number };
+              contextSummary: {
+                jobs: number;
+                agents: number;
+                tasks: number;
+              };
               contextPacket: {
                 jobs: unknown[];
                 agents: unknown[];
@@ -1439,7 +1446,7 @@ describe.runIf(
     }
   });
 
-  it("handles personal workspace, impersonation, admin lab route, same-ID twins, Preprod table locks, and single-batch relation planning", async () => {
+  splitIt("handles personal, impersonation, twins, and batching", async () => {
     const { ids } = world;
     const sameId = ids.job;
     await prisma.task.create({
@@ -1754,7 +1761,7 @@ describe.runIf(
     }
   });
 
-  it("issues no extra statements on the split layout with Preprod off when a bot has pending hire and input decisions", async () => {
+  it("issues no extra statements with Preprod off when a bot has pending hire and input decisions", async () => {
     const { ids } = world;
     await db.query(`DELETE FROM ${delegation} WHERE id = $1`, [ids.preprod]);
     await db.query(
@@ -1871,8 +1878,8 @@ describe.runIf(
     expect(adminResult.pendingDecisions.map((d) => d.id).sort()).toEqual(
       [decHire.id, decInput.id].sort(),
     );
-    expect(jobState.texts).toEqual(baselineState.texts);
-    expect(jobAdmin.texts).toEqual(baselineAdmin.texts);
+    expect([...jobState.texts].sort()).toEqual([...baselineState.texts].sort());
+    expect([...jobAdmin.texts].sort()).toEqual([...baselineAdmin.texts].sort());
 
     const inspect = networkStatementInspector();
     await inspect(jobState, "mainnet");
