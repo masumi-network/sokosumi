@@ -1,15 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import {
-  ChevronDown,
-  CircleAlert,
-  Clock,
-  Loader2,
-  Play,
-  Plus,
-  RotateCw,
-} from "lucide-react";
+import { ChevronDown, CircleAlert, Play, Plus, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { taskHref } from "@/app/tasks/utils/task-href";
@@ -39,7 +31,11 @@ import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
-const PAUSED_REASON_ID = "seo-setup-paused-reason";
+/**
+ * The id of the workspace notice that says checks are off. The setup card shows the reason in place of that notice,
+ * so the header run, which points to the notice, gets its reason from here. The two never show together.
+ */
+const PAUSED_REASON_ID = "seo-dispatch-paused";
 const MINUTE_MS = 60_000;
 const MARK: Record<SeoSetupState, SeoStepMark> = {
   done: "done",
@@ -148,7 +144,9 @@ export function SeoSetupCard({
   const run = seoRunAction(model.data);
   const full = run?.kind === "audit_full";
   const pausedReason =
-    setup.check === "next" && !model.data.availableActions.canRequestAnalysis
+    // A paused dispatch blocks a new check while one runs, too: the disabled button keeps its reason.
+    (setup.check === "next" || setup.check === "running") &&
+    !model.data.availableActions.canRequestAnalysis
       ? t(
           getEnvPublicConfig().NEXT_PUBLIC_VERCEL_ENV === "preview"
             ? "setup.pausedPreviewReason"
@@ -316,39 +314,19 @@ export function SeoSetupCard({
               />
             ) : !run ? null : (
               <div className="flex flex-wrap items-center gap-2">
-                {/* The button stays while its check runs, so keyboard focus stays too. A check in flight does not hold back another. */}
-                <Button
-                  size="sm"
-                  variant={setup.check === "next" ? "primary" : "outline"}
-                  // Not the disabled attribute: that drops focus from the button.
-                  aria-disabled={!run.ready || undefined}
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                  onClick={() => {
-                    if (run.ready) model.openAnalysis(run.kind);
-                  }}
-                >
-                  {run?.needsAttention ? (
-                    <CircleAlert />
-                  ) : run?.queued ? (
-                    <Clock />
-                  ) : setup.check === "running" ? (
-                    <Loader2 className="animate-spin motion-reduce:animate-pulse" />
-                  ) : setup.failed ? (
-                    <RotateCw />
-                  ) : (
-                    <Play />
-                  )}
-                  {/* The button names the check it opens: the run's own label, or the word for a check in flight. */}
-                  {t(
-                    run?.needsAttention
-                      ? "setup.checkAttentionBadge"
-                      : run?.queued
-                        ? "runs.queued"
-                        : setup.check === "running"
-                          ? "setup.checkRunningBadge"
-                          : run.label,
-                  )}
-                </Button>
+                {/* The button stays while its check runs, so keyboard focus stays too. A check in flight does not hold back
+                    another, so the button names the check it starts; the badge beside it says what runs. A paused
+                    dispatch shows its reason and a disabled button below instead. */}
+                {run.ready ? (
+                  <Button
+                    size="sm"
+                    variant={setup.check === "next" ? "primary" : "outline"}
+                    onClick={() => model.openAnalysis(run.kind)}
+                  >
+                    {setup.failed ? <RotateCw /> : <Play />}
+                    {t(run.label)}
+                  </Button>
+                ) : null}
                 <SeoCheckRunning workspace={model.data} />
               </div>
             )}
