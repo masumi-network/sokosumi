@@ -682,6 +682,7 @@ a.button {
 }
 
 .chip[aria-pressed="true"],
+.chip[aria-selected="true"],
 .cal-filter[aria-pressed="true"],
 .ob-tabs button[aria-selected="true"],
 .ob-tabs button[aria-pressed="true"] {
@@ -6448,12 +6449,6 @@ button.trend-rising-item[aria-pressed="true"] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.mcp-tabs .chip[aria-selected="true"] {
-  border-color: var(--control-line-strong);
-  background: var(--surface);
-  font-weight: 600;
 }
 
 .mcp-panel,
