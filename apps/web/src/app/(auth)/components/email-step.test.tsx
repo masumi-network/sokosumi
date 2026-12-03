@@ -1,8 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CAPTCHA_PASS } from "@/test/auth-captcha-mock";
+import {
+  activateCaptchaMock,
+  CAPTCHA_PASS,
+  useAuthCaptchaOptionsMock,
+} from "@/test/auth-captcha-mock";
 
 import { EmailStep } from "./email-step";
 
@@ -114,5 +118,35 @@ describe("EmailStep", () => {
         { hasPassword: false, captchaPass: CAPTCHA_PASS },
       ),
     );
+  });
+
+  it("defers captcha mount on initial render and activates it when the email field receives focus", async () => {
+    const user = userEvent.setup();
+    renderStep();
+
+    expect(useAuthCaptchaOptionsMock).toHaveBeenLastCalledWith({
+      deferMount: true,
+    });
+    expect(activateCaptchaMock).not.toHaveBeenCalled();
+
+    await user.tab();
+    expect(screen.getByLabelText("label")).toHaveFocus();
+    expect(activateCaptchaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("warms up deferred captcha on pointer enter or pointer down before click", () => {
+    renderStep();
+
+    const submitButton = screen.getByRole("button", {
+      name: "continueWithEmail",
+    });
+    const form = submitButton.closest("form");
+    if (!form) throw new Error("Missing EmailStep form");
+
+    fireEvent.pointerEnter(form);
+    expect(activateCaptchaMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(submitButton);
+    expect(activateCaptchaMock).toHaveBeenCalledTimes(2);
   });
 });
