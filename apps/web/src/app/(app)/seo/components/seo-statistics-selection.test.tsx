@@ -2,6 +2,7 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -24,13 +25,12 @@ import {
   vi,
 } from "vitest";
 import { createFormats } from "@/i18n/time-format";
-import { nextDynamicLoaded } from "@/test/next-dynamic";
 import messages from "../../../../../messages/en.json";
 import { openStatisticsSetup, seoTestWorkspace } from "./seo-test-fixture";
 import { SeoWorkspace } from "./seo-workspace";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
-vi.mock("next/dynamic", () => import("@/test/next-dynamic"));
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
 beforeAll(nextDynamicLoaded);
 
 const { statistics, viewer } = vi.hoisted(() => ({

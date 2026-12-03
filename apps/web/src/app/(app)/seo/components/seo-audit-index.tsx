@@ -1,6 +1,7 @@
 "use client";
 
 import type { SeoAuditSummary } from "@sokosumi/core-client";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   Archive,
@@ -35,7 +36,6 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
-import { usePreloadWhenIdle } from "@/hooks/effects/use-preload-when-idle";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import { cn } from "@/lib/utils";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";

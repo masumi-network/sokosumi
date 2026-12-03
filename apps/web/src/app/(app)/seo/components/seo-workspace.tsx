@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
   ArrowUpRight,
   Bot,
@@ -26,7 +27,7 @@ import {
   seoLoadRecovery,
 } from "@/app/seo/seo-load-error-model";
 import { SEO_TABS, type SeoTab } from "@/app/seo/seo-query";
-import { ChunkBoundary, lazyChunk } from "@/components/lazy-chunk";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -41,7 +42,6 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { usePreloadWhenIdle } from "@/hooks/effects/use-preload-when-idle";
 import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-view-x";
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";

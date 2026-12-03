@@ -203,25 +203,36 @@ describe("ImageStudio assistant lazy boundary", () => {
 
   it("retries preloading on toolbar intent and lightbox open after a transient initial prefetch failure", async () => {
     let attempts = 0;
-    vi.doMock("./studio-chat", async (importOriginal) => {
+    let failure: Promise<never> | undefined;
+    vi.doMock("./studio-chat", (importOriginal) => {
       attempts += 1;
       mocks.studioChatModuleLoad();
       if (attempts <= 2) {
-        throw new Error("transient prefetch error");
+        failure = Promise.reject(new Error("transient prefetch error"));
+        return failure;
       }
       return importOriginal<typeof import("./studio-chat")>();
     });
+    // A load counts as soon as it starts, but its promise stays cached until the rejection reaches
+    // loadStudioChat's catch; intent before that reuses it. On a loaded runner the touch landed in that gap.
+    const settled = () =>
+      act(async () => {
+        await failure?.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
 
     await renderFreshStudio();
     await waitFor(() =>
       expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
     );
+    await settled();
 
     const trigger = screen.getByRole("button", { name: "Assistant.title" });
     fireEvent.touchStart(trigger);
     await waitFor(() =>
       expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(2),
     );
+    await settled();
 
     fireEvent.click(screen.getByRole("button", { name: /^openDetails/ }));
     expect(screen.getByRole("dialog")).toBeVisible();

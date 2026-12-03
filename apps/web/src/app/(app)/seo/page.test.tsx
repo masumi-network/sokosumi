@@ -1,3 +1,4 @@
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,7 +14,6 @@ import {
   vi,
 } from "vitest";
 import { createFormats } from "@/i18n/time-format";
-import { nextDynamicLoaded } from "@/test/next-dynamic";
 import german from "../../../../messages/de.json";
 import messages from "../../../../messages/en.json";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
@@ -26,7 +26,7 @@ import {
 import SeoPage from "./page";
 
 // The workspace loads its tabs and dialogs on their own chunks; these tests read them in the first render.
-vi.mock("next/dynamic", () => import("@/test/next-dynamic"));
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
 beforeAll(nextDynamicLoaded);
 
 const m = vi.hoisted(() => ({

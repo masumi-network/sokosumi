@@ -12,7 +12,15 @@ import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { seoTestWorkspace } from "./seo-test-fixture";
@@ -115,6 +123,13 @@ async function renderWorkspace() {
     </QueryClientProvider>,
   );
 }
+
+// The workspace's module graph is large. Transform it once here, outside any test's 5s timeout: on a loaded runner
+// the first test's cold import took longer, timed out, and its render then landed inside the next test (two tab
+// lists, act() warnings). After this, each test's fresh import (below, after `vi.resetModules`) only evaluates it.
+beforeAll(async () => {
+  await import("./seo-workspace");
+}, 60_000);
 
 beforeEach(() => {
   vi.resetModules();
