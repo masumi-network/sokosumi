@@ -15539,7 +15539,6 @@
         "importSitemapHelp": "Bis zu {count} aufgeführte Seiten-URLs werden für dieses Audit freigegeben. Die XML-Datei bleibt auf deinem Gerät.",
         "sitemapReading": "Sitemap wird gelesen…",
         "sitemapInvalid": "Wähle eine XML-Sitemap unter 512 KiB mit öffentlichen Seiten dieser Website.",
-        "alreadyRunning": "Eine Prüfung läuft. Warte auf ihr Ergebnis, bevor du die nächste startest.",
         "noPermission": "Für diese Seiten kann keine Prüfung angefragt werden.",
         "running": "Laufende Prüfungen",
         "requested": "Angefragt",
@@ -16330,8 +16329,8 @@
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
         "checkAttention": "Die Aufgabe wartet auf dich.",
-        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab, um eine neue Prüfung zu starten.",
-        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Eine neue Prüfung kann starten, sobald sie endet.",
+        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
+        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
         "googleTitle": "Suchstatistiken"
       },
@@ -17109,8 +17108,7 @@
       "fixCheck": {
         "action": "Fix prüfen",
         "checking": "Diese Seite wird geprüft",
-        "running": "Eine Prüfung läuft",
-        "checkAttention": "Deine letzte Prüfung wartet in ihrer Aufgabe. Schließe sie ab, um diesen Fix zu prüfen.",
+        "checkAttention": "Deine letzte Prüfung wartet in ihrer Aufgabe.",
         "openCheckTask": "Prüfaufgabe öffnen",
         "queued": "Kostenlose erneute Seitenprüfung angefordert.",
         "help": "Prüft den HTML-Code dieser Seite erneut auf das gemeldete Problem. Kostet 0 Credits.",
@@ -17203,7 +17201,6 @@
         },
         "next": {
           "button": "Crawl the next 500 pages",
-          "busy": "Another check runs now. Wait until it finishes.",
           "title": "Crawl the next 500 pages?",
           "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
           "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",

@@ -40,7 +40,7 @@ import {
   seoReviewView,
 } from "./seo-review-dismissals";
 import {
-  seoCheckBlocking,
+  seoCheckRunning,
   seoSetup,
   seoWorkspacePolls,
 } from "./seo-setup-model";
@@ -171,7 +171,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
   // A page/date filter can hide a previous check. Reuse the whole-Audit cache before deciding it is first-run.
   const needsSetupChoice =
-    data.availableActions.canEdit && !seoCheckBlocking(data);
+    data.availableActions.canEdit && !seoCheckRunning(data);
   const needsSetupHistory =
     needsSetupChoice &&
     Boolean(query.toString()) &&
@@ -242,18 +242,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     if (dialog === "analysis") setDialogState(null);
   }
-  /**
-   * One check at a time. Every way to the check form goes through here, so a press while a check runs opens
-   * nothing and says why: the buttons, the steps of the Agent tab and the replies in the chat.
-   */
-  function checkInFlight() {
-    if (!seoCheckBlocking(data)) return false;
-    toast.info(t("analysis.alreadyRunning"));
-    return true;
-  }
   function setDialog(value: SeoDialog) {
-    if (value === "analysis" && (requireGoogleSetup() || checkInFlight()))
-      return;
+    if (value === "analysis" && requireGoogleSetup()) return;
     setStatisticsSource(undefined);
     setKeywordDraft(null);
     setAnalysisKind(null);
@@ -266,7 +256,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   }
   /** Opens the check form on one check; the form keeps it and refuses it where it cannot run. */
   function openAnalysis(kind: SeoCheckKind, choice?: SeoSetupGoalChoice) {
-    if (requireGoogleSetup() || checkInFlight()) return;
+    if (requireGoogleSetup()) return;
     setReviewGoal(choice ? { ...choice, scopeKey: setupScopeKey } : null);
     setAnalysisKind(kind);
     setDialogState("analysis");
@@ -694,7 +684,6 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     analysisKind,
     openAnalysis,
     openMonitor,
-    checkInFlight,
     trackFixCheck,
     filteredCompetitors,
     toggleKeyword,

@@ -21,7 +21,7 @@ import {
   SEO_MAX_PAGES,
   type SeoActor,
 } from "@/schemas/project-seo.schema";
-import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
+import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
   ANALYSIS_RETRY,
   requestProjectSeoAnalysisInTransaction,
@@ -305,7 +305,10 @@ export async function requestProjectSeoAnalysisBatch(
         "The selected audit pages changed. Review them before starting.",
       );
     requireSeoFullAuditPriceApproval(input);
-    await requireNoActiveSeoAnalysis(tx, actor);
+    // A Soko Bot can send focus pages too: only a person's batch skips the wait.
+    await requireSeoDispatchSlot(tx, actor, {
+      humanOneOff: !actor.sokoBotId && !actor.automated,
+    });
     const { projectId } = await requireSeoOwner(actor, tx);
     await requireSeoAnalysisBalance(
       tx,

@@ -734,17 +734,7 @@ export const projectSeoWorkspaceSchema = z
   .openapi("ProjectSeoWorkspace");
 
 export type ProjectSeoWorkspace = z.infer<typeof projectSeoWorkspaceSchema>;
-export type SeoOwner =
-  | { kind: "project"; id: string }
-  | { kind: "audit"; id: string };
-export type SeoActor = {
-  owner: SeoOwner;
-  workspaceId: string;
-  userId: string;
-  organizationId: string | null;
-  sokoBotId?: string;
-  privateMetricsAllowed?: boolean;
-};
+export type { SeoActor, SeoOwner } from "./seo-actor";
 export type SeoIndexedPage = z.infer<typeof seoIndexedPageSchema>;
 export type SeoWorkspaceQuery = z.infer<typeof seoWorkspaceQuerySchema>;
 export type RequestSeoAnalysis = z.infer<typeof requestSeoAnalysisSchema>;

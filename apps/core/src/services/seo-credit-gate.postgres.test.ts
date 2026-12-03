@@ -1104,6 +1104,52 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(await debits()).toBe(before + 1);
   });
 
+  it("charges a full audit once that its owner moved from running to awaiting external input before it settled", async () => {
+    await setBalance(1500n);
+    const { taskId } = await requestProjectSeoAnalysis(actor, fullAudit());
+    const app = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    const expectedContext = {
+      ownerId: userId,
+      organizationId: null,
+      workspaceId,
+    };
+    const post = (path: string, body: Record<string, unknown>) =>
+      app.request(
+        `http://localhost/${taskId}/events${path}`,
+        jsonRequest("POST", { expectedContext, ...body }),
+      );
+    expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(201);
+    await prisma.task.update({
+      where: { id: taskId! },
+      data: { status: "AWAITING_EXTERNAL" },
+    });
+    const debits = () =>
+      networkDatabase().transaction.count({
+        where: { userId, amount: { lt: 0 } },
+      });
+    const before = await debits();
+    const body = {
+      status: "COMPLETED",
+      credits: 750,
+      fullAuditCost: {
+        version: 1,
+        gatewayMicroUsd: 0,
+        directModelMicroUsd: 0,
+        dataForSeoMicroUsd: 0,
+        otherApiMicroUsd: 0,
+      },
+    };
+    expect((await post("/seo-settlement-v1", body)).status).toBe(201);
+    expect(await debits()).toBe(before + 1);
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: taskId! } })).status,
+    ).toBe("COMPLETED");
+  });
+
   it("stores the first valid cost detail beside the receipt, drops an invalid one, and never changes the charge", async () => {
     const expectedContext = {
       ownerId: userId,

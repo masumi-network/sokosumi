@@ -316,16 +316,15 @@ export function SeoSetupCard({
               />
             ) : !run ? null : (
               <div className="flex flex-wrap items-center gap-2">
-                {/* The button stays while its check runs, so keyboard focus stays too. */}
+                {/* The button stays while its check runs, so keyboard focus stays too. A check in flight does not hold back another. */}
                 <Button
                   size="sm"
                   variant={setup.check === "next" ? "primary" : "outline"}
                   // Not the disabled attribute: that drops focus from the button.
-                  aria-disabled={setup.check === "running" || undefined}
+                  aria-disabled={!run.ready || undefined}
                   className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
-                    if (setup.check !== "running" && run)
-                      model.openAnalysis(run.kind);
+                    if (run.ready) model.openAnalysis(run.kind);
                   }}
                 >
                   {run?.needsAttention ? (

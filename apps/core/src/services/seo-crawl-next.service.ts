@@ -18,8 +18,11 @@ import type { RequestSeoCrawlNext } from "@/schemas/seo-audit-price.schema";
 import { seoSiteCrawlSchema } from "@/schemas/seo-site-crawl.schema";
 import { isCmoProject, requireNotCmoProject } from "./cmo-cuso.service";
 import {
-  hasActiveSeoAnalysis,
-  requireNoActiveSeoAnalysis,
+  hasLeasedSeoAnalysis,
+  hasOpenCrawlOf,
+  requireSeoDispatchSlot,
+  SEO_CRAWL_OPEN_MESSAGE,
+  SEO_SLOT_LEASE_MS,
 } from "./project-seo-analysis-concurrency";
 import {
   commitSeoMutation,
@@ -43,11 +46,11 @@ const MAX_CRAWLS = 200;
 const PAGE_URLS = z.array(z.string());
 const RETRY = "The crawl request changed. Retry with the same key.";
 /**
- * How long a completed continuation's Report may take to arrive. Until it does, the chain still ends at its parent,
- * so a second request would buy the same pages again. Past both, Sokosumi takes the Report as lost. The first is
- * Web's wait for a check that does not end (SEO_CHECK_STALE_MS), so Web shows no trigger that Core refuses.
+ * How long a completed continuation's Report may take to arrive, beside the check's lease (SEO_SLOT_LEASE_MS). Until
+ * it does, the chain still ends at its parent, so a second request would buy the same pages again. Past both,
+ * Sokosumi takes the Report as lost. The lease is Web's wait for a check that does not end (SEO_CHECK_STALE_MS), so
+ * Web shows no trigger that Core refuses.
  */
-const CHECK_WAIT_MS = 3 * 60 * 60_000;
 const REPORT_WAIT_MS = 15 * 60_000;
 
 export function isSeoCrawlNextEnabled(): boolean {
@@ -146,8 +149,9 @@ export async function seoDispatchInputs(
       (page) => page.url === normalizeSeoUrl(tip.startUrl),
     ) &&
     !(await crawlArriving(prisma, actor)) &&
-    // The sale refuses while any check of the owner runs, also one of a page the view does not show.
-    !(await hasActiveSeoAnalysis(prisma, actor)) &&
+    // The sale refuses while any check of the owner runs within its lease, also one of a page the view does not show.
+    !(await hasLeasedSeoAnalysis(prisma, actor)) &&
+    !(await hasOpenCrawlOf(prisma, actor, tip.snapshotId)) &&
     (await rootInLedger(
       prisma,
       actor,
@@ -194,7 +198,7 @@ export async function requestSeoCrawlNext(
         );
       return commitSeoMutation(tx, previous, hooks);
     }
-    await requireNoActiveSeoAnalysis(tx, actor);
+    await requireSeoDispatchSlot(tx, actor, { humanOneOff: false });
     if (await crawlArriving(tx, actor))
       throw conflict(
         "The last crawl of the next pages has not arrived yet. Wait until it shows, then start the next one.",
@@ -208,6 +212,10 @@ export async function requestSeoCrawlNext(
       throw conflict(
         "A newer crawl goes on from this one. Reload the crawl and start from the newest.",
       );
+    // Refused, not superseded: `updatedAt` moves on Task writes, not on the worker's progress, so a Task past the
+    // lease may still be crawling and would charge when it completes.
+    if (await hasOpenCrawlOf(tx, actor, tip.snapshotId))
+      throw conflict(SEO_CRAWL_OPEN_MESSAGE);
     const executor = await findSeoAnalysisExecutor(actor, tx);
     if (!executor)
       throw conflict("The SEO check service is unavailable in this workspace");
@@ -302,7 +310,11 @@ export async function requestSeoCrawlNext(
   }, RETRY);
 }
 
-/** Whether a completed continuation's Report has not imported yet: its crawl is not yet the chain's tip. */
+/**
+ * Whether a completed or charged continuation's Report has not imported yet: its crawl is not yet the chain's tip. The
+ * settlement receipt counts whatever the Task's status now, from the charge on, as `crawlStepCharged` counts it at
+ * settlement: cancelling or archiving a charged Task cannot sell its pages again.
+ */
 async function crawlArriving(
   tx: Pick<Prisma.TransactionClient, "projectSeoAnalysis" | "task">,
   actor: Pick<SeoActor, "owner">,
@@ -316,11 +328,29 @@ async function crawlArriving(
       status: { not: "completed" },
       taskId: { not: null },
     },
-    select: { taskId: true, createdAt: true },
+    select: { taskId: true, createdAt: true, updatedAt: true, request: true },
   });
+  if (
+    waiting.some((row) => {
+      if (
+        typeof row.request !== "object" ||
+        Array.isArray(row.request) ||
+        row.request?.fullAuditCost === undefined
+      )
+        return false;
+      const charged = row.request.fullAuditChargedAt;
+      // A receipt from before the charge time reads `updatedAt`, as `crawlStepCharged` does.
+      const chargedAt =
+        typeof charged === "string"
+          ? Date.parse(charged)
+          : row.updatedAt.getTime();
+      return chargedAt > now - SEO_SLOT_LEASE_MS;
+    })
+  )
+    return true;
   const young = new Set(
     waiting.flatMap((row) =>
-      row.taskId && row.createdAt.getTime() > now - CHECK_WAIT_MS
+      row.taskId && row.createdAt.getTime() > now - SEO_SLOT_LEASE_MS
         ? [row.taskId]
         : [],
     ),

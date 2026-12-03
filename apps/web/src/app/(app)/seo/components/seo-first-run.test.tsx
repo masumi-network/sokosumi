@@ -680,7 +680,7 @@ describe("SEO audit first run", () => {
     expect(primaryButtons(setup)).toEqual([]);
   });
 
-  it("keeps the first running audit controls visible without starting a second check", async () => {
+  it("keeps the first running audit controls visible, and starts a second check from them", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     workspace.analyses = [
@@ -703,19 +703,15 @@ describe("SEO audit first run", () => {
     });
     const headerRun = runButtons.find((button) => !setup.contains(button));
     expect(headerRun).toBeDefined();
-    for (const button of runButtons) {
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      button.focus();
-      await user.keyboard("{Enter}");
-    }
-    expect(screen.queryByRole("dialog")).toBeNull();
+    for (const button of runButtons)
+      expect(button).not.toHaveAttribute("aria-disabled");
     await user.click(screen.getByRole("button", { name: copy.runMenu.label }));
     expect(
       screen.getByRole("menuitem", { name: /^Light audit/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     expect(
       screen.getByRole("menuitem", { name: /^Custom check/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     await user.click(
       screen.getByRole("menuitem", { name: copy.monitor.create }),
     );
@@ -726,6 +722,9 @@ describe("SEO audit first run", () => {
       }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(headerRun as HTMLElement);
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("explains automatic collection on Traffic once the account is connected", async () => {
@@ -930,7 +929,7 @@ describe("SEO audit first run", () => {
     running.analyses = [check];
     view.rerender(page(setupCard(running)));
     expect(document.activeElement).toBe(button);
-    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toHaveAttribute("aria-disabled");
     expect(screen.getByRole("button", { name: "Check running" })).toBeVisible();
     // Core gives a start time and no progress. A full audit of one page has the time of that page and of the
     // four pages it adds (30 minutes) and the steps after them (20 minutes): the card says the time left, as an
@@ -979,7 +978,7 @@ describe("SEO audit first run", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("starts no second check while one runs: the press opens no form", async () => {
+  it("starts a second check while one runs: the press opens the form", async () => {
     const user = userEvent.setup();
     const workspace = seoTestWorkspace();
     network(workspace);
@@ -1005,7 +1004,7 @@ describe("SEO audit first run", () => {
     network(running);
     render(page(<SeoWorkspace workspace={running} />, "?tab=actions"));
     await user.click(screen.getByRole("button", { name: "Run a check" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("shows the runs of the site over the tabs, and the page of an older run on a press", async () => {
@@ -1277,7 +1276,32 @@ describe("SEO audit first run", () => {
     for (const button of screen.getAllByRole("button", {
       name: copy.runs.queued,
     }))
-      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the setup run closed where no check can start, while one runs", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    workspace.availableActions.canRequestAnalysis = false;
+    workspace.analyses = [
+      {
+        id: "first-audit",
+        kind: "audit_full",
+        status: "running",
+        taskId: null,
+        pageIds: workspace.scope.pageIds,
+        scopeVersion: workspace.scope.version,
+        createdAt: new Date(),
+      },
+    ];
+    network(workspace);
+    await renderWorkspace(workspace);
+    const run = within(screen.getByTestId("seo-setup")).getByRole("button", {
+      name: copy.setup.checkRunningBadge,
+    });
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    await user.click(run);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("ends setup for a filtered view, which keeps the notice", async () => {
