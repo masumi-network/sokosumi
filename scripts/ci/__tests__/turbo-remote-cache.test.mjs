@@ -146,6 +146,25 @@ describe("GitHub OIDC remote cache wiring", () => {
     );
   });
 
+  it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
+    const file = "scripts/network-deploy/child.postgres.test.ts";
+    assert.ok(
+      steps.includes(
+        [
+          "name: Test Network deploy child against PostgreSQL",
+          "        env:",
+          '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "        run: |",
+          `          test -f packages/database/${file}`,
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${file}`,
+        ].join("\n"),
+      ),
+      "Test Packages must run the gated deploy child file and fail on a missing match",
+    );
+  });
+
   it("advisory jobs cover local env, CI config, and agent-db", async () => {
     const test = await readRepoFile(".github", "workflows", "ci.yml");
     assert.match(jobBlock(test, "local-env"), /run: pnpm local-env:test\n/);

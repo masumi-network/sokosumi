@@ -38,7 +38,6 @@ import {
   seoMonitorTooOften,
   seoMonitorWhen,
 } from "./seo-monitor-model";
-import { seoCheckBlocking } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
@@ -159,11 +158,6 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       toast.error(
         t(monitor ? "monitor.unavailable" : "analysis.serviceUnavailable"),
       );
-      return;
-    }
-    // A check can start in another window while this form is open.
-    if (!monitor && seoCheckBlocking(model.data)) {
-      toast.info(t("analysis.alreadyRunning"));
       return;
     }
     try {

@@ -69,7 +69,7 @@
               "values": ["<funded person's Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<funded person's Task>", "1", "0"]
             },
             {
@@ -353,7 +353,7 @@
               ]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<Organization Task>", "1", "0"]
             },
             {
@@ -667,7 +667,7 @@
               "values": ["<ownerless Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<ownerless Task>", "1", "0"]
             },
             {
@@ -971,7 +971,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
@@ -1323,7 +1323,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
@@ -1582,7 +1582,7 @@
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
@@ -1662,7 +1662,7 @@
               "values": ["<refused person's Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<refused person's Task>", "1", "0"]
             },
             {
@@ -1751,7 +1751,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
@@ -1929,7 +1929,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
@@ -2180,7 +2180,7 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
@@ -2441,7 +2441,7 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
@@ -2756,7 +2756,7 @@
               "values": ["<first racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, first first>", "1", "0"]
             },
             {
@@ -2872,7 +2872,7 @@
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
@@ -2968,7 +2968,7 @@
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
@@ -3256,7 +3256,7 @@
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
@@ -3352,7 +3352,7 @@
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
@@ -3444,7 +3444,7 @@
               "values": ["<second racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"public\".\"project_seo_analysis\".\"id\", \"public\".\"project_seo_analysis\".\"kind\", \"public\".\"project_seo_analysis\".\"request\", \"public\".\"project_seo_analysis\".\"auditId\", \"public\".\"project_seo_analysis\".\"projectId\" FROM \"public\".\"project_seo_analysis\" WHERE (\"public\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, second first>", "1", "0"]
             },
             {
@@ -4199,7 +4199,7 @@
               "values": ["<funded person's Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<funded person's Task>", "1", "0"]
             },
             {
@@ -4483,7 +4483,7 @@
               ]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<Organization Task>", "1", "0"]
             },
             {
@@ -4797,7 +4797,7 @@
               "values": ["<ownerless Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<ownerless Task>", "1", "0"]
             },
             {
@@ -5101,7 +5101,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
@@ -5449,7 +5449,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
@@ -5708,7 +5708,7 @@
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
@@ -5788,7 +5788,7 @@
               "values": ["<refused person's Task>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<refused person's Task>", "1", "0"]
             },
             {
@@ -5877,7 +5877,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
@@ -6055,7 +6055,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
@@ -6306,7 +6306,7 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
@@ -6565,7 +6565,7 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
@@ -6878,7 +6878,7 @@
               "values": ["<first racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, first first>", "1", "0"]
             },
             {
@@ -6994,7 +6994,7 @@
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
@@ -7090,7 +7090,7 @@
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, first first>", "1", "0"]
             },
             {
@@ -7374,7 +7374,7 @@
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
@@ -7470,7 +7470,7 @@
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<first racing Task, second first>", "1", "0"]
             },
             {
@@ -7558,7 +7558,7 @@
               "values": ["<second racing Task, second first>", "1", "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<second racing Task, second first>", "1", "0"]
             },
             {

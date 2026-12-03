@@ -40,7 +40,7 @@ import type {
 import { nativeSeoMetricsSchema } from "@/schemas/project-seo-native-metrics.schema";
 import type { SeoLightAuditPrice } from "@/schemas/seo-audit-price.schema";
 import { requestProjectSeoAnalysisBatch } from "./project-seo-analysis-batch";
-import { requireNoActiveSeoAnalysis } from "./project-seo-analysis-concurrency";
+import { requireSeoDispatchSlot } from "./project-seo-analysis-concurrency";
 import {
   seoTaskPacket,
   validateSeoAnalysis,
@@ -97,7 +97,10 @@ async function prepareSeoAnalysis(
 ) {
   requireSeoAnalysisDispatch();
   const humanOneOff =
-    !actor.sokoBotId && !plannedMonitorRun && !requireScheduledExecutor;
+    !actor.sokoBotId &&
+    !actor.automated &&
+    !plannedMonitorRun &&
+    !requireScheduledExecutor;
   if (input.sharedBrief && (!humanOneOff || input.kind !== "audit_full"))
     throw badRequest(
       "Choose the goals to share for each full audit in your own session",
@@ -132,7 +135,7 @@ async function prepareSeoAnalysis(
   }
   if (!requireScheduledExecutor) requireSeoFullAuditPriceApproval(input);
   // A batch checks for an active analysis once, before its first child.
-  if (!batchChild) await requireNoActiveSeoAnalysis(tx, actor);
+  if (!batchChild) await requireSeoDispatchSlot(tx, actor, { humanOneOff });
   const executor = await requireSeoAnalysisExecutor(actor, input, tx);
   if (requireScheduledExecutor && !executor.canSchedule)
     throw conflict(

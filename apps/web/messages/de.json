@@ -1541,8 +1541,8 @@
       "alreadyRegistered": "E-Mail-Adresse bereits registriert"
     },
     "SignInError": {
-      "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X unter „Verbindungen“.",
-      "accountNotLinked": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich zuerst mit deinem Passwort oder einem E-Mail-Code an und verbinde Google oder Microsoft danach unter Verbindungen.",
+      "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X in den Kontoeinstellungen.",
+      "accountNotLinked": "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich zuerst mit deinem Passwort oder einem E-Mail-Code an und verbinde Google oder Microsoft danach in den Kontoeinstellungen.",
       "cancelled": "Die Anmeldung wurde abgebrochen. Wähle, wie du fortfahren möchtest.",
       "generic": "Wir konnten dich nicht anmelden. Bitte versuche es erneut.",
       "expired": "Diese Anmeldung hat zu lange gedauert oder wurde in einem anderen Browser gestartet. Bitte versuche es erneut.",
@@ -6185,7 +6185,8 @@
           "connections": "Verbindungen",
           "yourSokoBot": "Dein Soko Bot",
           "sokoBotsTeam": "Team",
-          "sokoBotNav": "Soko Bot"
+          "sokoBotNav": "Soko Bot",
+          "agentsNav": "Agenten"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -9965,11 +9966,6 @@
         "giveTaskName": "{name} eine Aufgabe geben",
         "startTask": "Aufgabe starten",
         "startTaskName": "Aufgabe starten mit {name}"
-      },
-      "Tabs": {
-        "settings": "Einstellungen",
-        "agents": "Agenten",
-        "label": "Soko Bot und Team"
       }
     },
     "EmailVerificationNotice": {
@@ -15543,7 +15539,6 @@
         "importSitemapHelp": "Bis zu {count} aufgeführte Seiten-URLs werden für dieses Audit freigegeben. Die XML-Datei bleibt auf deinem Gerät.",
         "sitemapReading": "Sitemap wird gelesen…",
         "sitemapInvalid": "Wähle eine XML-Sitemap unter 512 KiB mit öffentlichen Seiten dieser Website.",
-        "alreadyRunning": "Eine Prüfung läuft. Warte auf ihr Ergebnis, bevor du die nächste startest.",
         "noPermission": "Für diese Seiten kann keine Prüfung angefragt werden.",
         "running": "Laufende Prüfungen",
         "requested": "Angefragt",
@@ -16334,8 +16329,8 @@
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
         "checkAttention": "Die Aufgabe wartet auf dich.",
-        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab, um eine neue Prüfung zu starten.",
-        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Eine neue Prüfung kann starten, sobald sie endet.",
+        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
+        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
         "googleTitle": "Suchstatistiken"
       },
@@ -17113,8 +17108,7 @@
       "fixCheck": {
         "action": "Fix prüfen",
         "checking": "Diese Seite wird geprüft",
-        "running": "Eine Prüfung läuft",
-        "checkAttention": "Deine letzte Prüfung wartet in ihrer Aufgabe. Schließe sie ab, um diesen Fix zu prüfen.",
+        "checkAttention": "Deine letzte Prüfung wartet in ihrer Aufgabe.",
         "openCheckTask": "Prüfaufgabe öffnen",
         "queued": "Kostenlose erneute Seitenprüfung angefordert.",
         "help": "Prüft den HTML-Code dieser Seite erneut auf das gemeldete Problem. Kostet 0 Credits.",
@@ -17207,7 +17201,6 @@
         },
         "next": {
           "button": "Crawl the next 500 pages",
-          "busy": "Another check runs now. Wait until it finishes.",
           "title": "Crawl the next 500 pages?",
           "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
           "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",

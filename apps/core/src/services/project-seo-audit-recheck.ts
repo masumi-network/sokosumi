@@ -45,15 +45,71 @@ const pairKey = (pair: Pick<RecheckPair, "pageUrl" | "rowId" | "device">) =>
 const isRead = (check: Check) =>
   check.result === "pass" || check.result === "fired";
 
-function checksByIssue(audit: RecheckAudit) {
+function checksByIssue(payload: PublicSeoPayload) {
   const checks = new Map<string, Check>();
-  for (const check of audit.payload.checks) {
+  for (const check of payload.checks) {
     if (check.outsideSiteMarket) continue;
-    const key = issueIdentity(audit.payload, check);
+    const key = issueIdentity(payload, check);
     if (!checks.has(key)) checks.set(key, check);
   }
   return checks;
 }
+
+/** What an audit read of an issue: its result, and the rule that gave it. */
+export interface IssueRead {
+  result: Check["result"];
+  ruleKey: string | null;
+  rulebookVersion: PublicSeoPayload["rulebookVersion"];
+}
+
+const readOf = (payload: PublicSeoPayload, check: Check): IssueRead => ({
+  result: check.result,
+  ruleKey: check.ruleKey ?? null,
+  rulebookVersion: payload.rulebookVersion,
+});
+
+/** A check's read, or none when the audit could not read the issue. */
+const readIfAny = (payload: PublicSeoPayload, check: Check | undefined) =>
+  check && isRead(check) ? readOf(payload, check) : undefined;
+
+/** Two reads of one issue compare when the same rule gave both. A report from before rule keys: the same rulebook is the same rule. */
+const sameRule = (a: IssueRead, b: IssueRead) =>
+  a.ruleKey && b.ruleKey
+    ? a.ruleKey === b.ruleKey
+    : !a.ruleKey && !b.ruleKey && a.rulebookVersion === b.rulebookVersion;
+
+/** The issues an audit read, each with what it read. */
+export const readIssues = (payload: PublicSeoPayload) =>
+  new Map(
+    [...checksByIssue(payload)].flatMap(([key, check]) =>
+      isRead(check) ? [[key, readOf(payload, check)] as const] : [],
+    ),
+  );
+
+/** Each issue the audits read, with its reads in the audits' order. */
+export function readsByIssue(payloads: Iterable<PublicSeoPayload>) {
+  const reads = new Map<string, IssueRead[]>();
+  for (const payload of payloads)
+    for (const [issue, read] of readIssues(payload))
+      reads.set(issue, [...(reads.get(issue) ?? []), read]);
+  return reads;
+}
+
+/**
+ * Newer audits' reads of an issue supersede a late audit's verdict on it when the newest read by the same rule
+ * found another result, or when the late audit did not read it.
+ */
+export const contradicts = (
+  newer: ReadonlyMap<string, readonly IssueRead[]>,
+  issue: string,
+  late: IssueRead | undefined,
+) => {
+  const reads = newer.get(issue);
+  if (!reads?.length) return false;
+  if (!late) return true;
+  const read = reads.findLast((item) => sameRule(item, late));
+  return !!read && read.result !== late.result;
+};
 
 function outcome(
   baseline: { audit: RecheckAudit; check: Check },
@@ -76,13 +132,10 @@ function outcome(
   )
     return "closed";
   if (after.result !== "fired") return "not_compared";
-  if (before.ruleKey && after.ruleKey)
-    return before.ruleKey === after.ruleKey ? "still_fired" : "not_compared";
-  // A report from before rule keys: the same rulebook is the same rule.
-  return !before.ruleKey &&
-    !after.ruleKey &&
-    baseline.audit.payload.rulebookVersion ===
-      next.audit.payload.rulebookVersion
+  return sameRule(
+    readOf(baseline.audit.payload, before),
+    readOf(next.audit.payload, after),
+  )
     ? "still_fired"
     : "not_compared";
 }
@@ -100,7 +153,9 @@ function actionStatus(pairs: RecheckPair[]): RecheckStatus {
  * What the newer audit `next` says about each action of the earlier audits. A pair's baseline is the newest audit
  * before `next`, from the action's own audit on, that read the rule (pass or fired). The issue identity binds the page,
  * rule, device and market, so a row of another country or language never pairs. `prior` gives an action's stored
- * status: a done action is left out, and a pair an earlier recheck closed stays closed until its rule fires again.
+ * status: a done action is left out, and a pair an earlier recheck closed stays closed until its rule fires again. A
+ * pair whose issue `superseded` names, given what `next` read of it, keeps its stored outcome, as a newer audit read
+ * that issue otherwise.
  */
 export function recheckSeoAuditActions(
   next: RecheckAudit,
@@ -109,12 +164,16 @@ export function recheckSeoAuditActions(
     observationId: string,
     actionId: string,
   ) => PriorRecheck | undefined = () => undefined,
+  superseded: (issue: string, read: IssueRead | undefined) => boolean = () =>
+    false,
 ): ActionRecheck[] {
   const audits = earlier
     .filter((audit) => audit.observedAt < next.observedAt)
     .sort((a, b) => b.observedAt.getTime() - a.observedAt.getTime());
-  const checks = new Map(audits.map((audit) => [audit, checksByIssue(audit)]));
-  const nextChecks = checksByIssue(next);
+  const checks = new Map(
+    audits.map((audit) => [audit, checksByIssue(audit.payload)]),
+  );
+  const nextChecks = checksByIssue(next.payload);
   return audits.flatMap((audit, index) => {
     const findings = new Map(
       audit.payload.findings.map((finding) => [finding.id, finding]),
@@ -124,10 +183,8 @@ export function recheckSeoAuditActions(
     return audit.payload.actions.flatMap((action) => {
       const stored = prior(audit.id, action.id);
       if (stored?.status === "done") return [];
-      const closedBefore = new Map(
-        (stored?.pairs ?? [])
-          .filter((pair) => pair.outcome === "closed")
-          .map((pair) => [pairKey(pair), pair]),
+      const storedPairs = new Map(
+        (stored?.pairs ?? []).map((pair) => [pairKey(pair), pair]),
       );
       const pairs = new Map<string, RecheckPair>();
       for (const id of action.findingIds) {
@@ -154,8 +211,14 @@ export function recheckSeoAuditActions(
               !!item.check && isRead(item.check),
           );
         const after = nextChecks.get(key);
-        // A finding without a device names no one row.
-        if (!finding.device || !baseline || !after) continue;
+        // A finding without a device names no one row. A newer read of the issue supersedes this report on it.
+        if (
+          !finding.device ||
+          !baseline ||
+          !after ||
+          superseded(key, readIfAny(next.payload, after))
+        )
+          continue;
         pair.baselineObservationId = baseline.audit.id;
         pair.baselineObservedAt = baseline.audit.observedAt.toISOString();
         pair.ruleKey = after.ruleKey ?? baseline.check.ruleKey ?? null;
@@ -163,9 +226,16 @@ export function recheckSeoAuditActions(
         pair.checkedObservationId = next.id;
         pair.outcome = outcome(baseline, { audit: next, check: after });
       }
-      const list = [...pairs.values()].map((pair) => {
-        const closed = closedBefore.get(pairKey(pair));
-        return closed && pair.outcome !== "still_fired" ? closed : pair;
+      const list = [...pairs].map(([issue, pair]) => {
+        const before = storedPairs.get(pairKey(pair));
+        if (
+          before &&
+          superseded(issue, readIfAny(next.payload, nextChecks.get(issue)))
+        )
+          return before;
+        return before?.outcome === "closed" && pair.outcome !== "still_fired"
+          ? before
+          : pair;
       });
       return [
         {

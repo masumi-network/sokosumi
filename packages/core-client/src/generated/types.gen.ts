@@ -15568,11 +15568,11 @@ export type SeoAuditSummary = {
     pageCount: number;
     lastCheck: SeoAuditLastCheck | null;
     /**
-     * A check of the Audit holds its check slot: its Task is open and not archived. Any check counts, not only the newest.
+     * A check of the Audit is in flight: its Task is open and not archived. Any check counts, not only the newest. It does not block a new check a person starts.
      */
     hasActiveCheck: boolean;
     /**
-     * A check that holds the slot waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.
+     * A check in flight waits for the reader: Core rejected its report, or its Task waits for credits, an input, an approval, a sign-in or a grant. A Task the reader cannot see counts only through a rejected report.
      */
     activeCheckNeedsAttention: boolean;
     createdAt: Date;

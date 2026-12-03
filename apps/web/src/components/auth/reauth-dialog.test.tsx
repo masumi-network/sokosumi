@@ -584,4 +584,13 @@ describe("ReauthDialog", () => {
       );
     },
   );
+
+  it("keeps the full-size X icon on the reauthentication button", () => {
+    renderDialog([account("twitter")]);
+
+    const xButton = screen.getByRole("button", { name: "continueWithX" });
+    const xSvg = xButton.querySelector("svg");
+    expect(xSvg).toHaveClass("size-5");
+    expect(xSvg).toHaveAttribute("viewBox", "0 0 24 24");
+  });
 });

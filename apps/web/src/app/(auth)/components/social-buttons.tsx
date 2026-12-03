@@ -11,6 +11,7 @@ import {
 } from "react-social-login-buttons";
 import { toast } from "sonner";
 
+import { XIcon } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
 import { ButtonLoadingBar } from "@/components/ui/button-loading-bar";
 import { useConditionalPasskeyAutofill } from "@/hooks/effects/use-conditional-passkey-autofill";
@@ -63,6 +64,7 @@ const socialButtons: Array<{
   key: SocialButtonProviderId;
   name: string;
   Button: React.FC<ComponentProps<typeof GoogleLoginButton>>;
+  icon?: ComponentProps<typeof GoogleLoginButton>["icon"];
 }> = [
   {
     key: "google",
@@ -74,7 +76,7 @@ const socialButtons: Array<{
     name: "Microsoft",
     Button: MicrosoftLoginButton,
   },
-  { key: "twitter", name: "X", Button: XLoginButton },
+  { key: "twitter", name: "X", Button: XLoginButton, icon: XIcon },
 ];
 
 /**
@@ -212,6 +214,7 @@ export default function SocialButtons({
                     : "bg-senary! hover:bg-quinary! border-transparent!",
                 )}
                 align="center"
+                {...(socialButton.icon ? { icon: socialButton.icon } : {})}
                 iconColor={
                   socialButton.key === "twitter" ? "currentColor" : undefined
                 }
