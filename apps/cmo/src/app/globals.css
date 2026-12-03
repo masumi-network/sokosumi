@@ -2408,7 +2408,8 @@ video.draft-media {
 .chunk-failed {
   display: grid;
   justify-items: start;
-  gap: 12px;
+  gap: var(--space-3);
+  /* Outside the app (hiring, or the app itself failed) there is no --page-x. */
   padding: 40px var(--page-x, 48px);
 }
 

@@ -29,6 +29,9 @@ import { SiteStep } from "./site-step";
 import { type OnboardingStep, onboardingStep, STEPS, stepIndex } from "./step";
 import { StepMarkers } from "./step-markers";
 
+/** Stable, like `preloadCmoApp`: `usePreloadWhenIdle` runs again when its `load` changes. */
+const noPreload = () => undefined;
+
 /** The steps the founder can open again once past them; Site only leads to Brand. */
 function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
   if (step === "brand") return overview.brandBrain !== null;
@@ -36,7 +39,6 @@ function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
 }
 
 const POLL_MS = 2_500;
-const noPreload = () => undefined;
 /** A hidden tab still checks in, so coming back shows where Cuso is now. */
 const HIDDEN_POLL_MS = 20_000;
 

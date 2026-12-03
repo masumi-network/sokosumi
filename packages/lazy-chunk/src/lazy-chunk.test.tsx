@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { type ComponentType, lazy } from "react";
+import { type ComponentType, lazy, useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChunkBoundary, lazyChunk, preloadChunk } from "./lazy-chunk.js";
 
@@ -74,6 +74,46 @@ describe("ChunkBoundary", () => {
     render(<Boundary chunk={chunk} />);
     expect(await screen.findByText("Calendar")).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("lazyChunk", () => {
+  it("renders a preloaded chunk in the same pass, without the loading frame", async () => {
+    const load = vi.fn(async () => View);
+    const chunk = lazyChunk(
+      lazy(() => load().then((component) => ({ default: component }))),
+      load,
+    );
+    await chunk.preload();
+
+    render(
+      <ChunkBoundary
+        chunks={[chunk]}
+        loading={<p>Loading</p>}
+        fallback={() => null}
+      >
+        <chunk.Component name="Calendar" />
+      </ChunkBoundary>,
+    );
+    expect(screen.queryByText("Loading")).toBeNull();
+    expect(screen.getByText("Calendar")).toBeTruthy();
+  });
+
+  it("keeps what a mounted view first rendered when a preload lands later", async () => {
+    const mounts = vi.fn();
+    function Counting({ name }: { name: string }) {
+      useEffect(() => mounts(), []);
+      return <p>{name}</p>;
+    }
+    const load = vi.fn(async () => Counting);
+    const chunk = lazyChunk(Counting, load);
+
+    const view = render(<chunk.Component name="Calendar" />);
+    await act(() => chunk.preload());
+    view.rerender(<chunk.Component name="Calendar, again" />);
+
+    expect(screen.getByText("Calendar, again")).toBeTruthy();
+    expect(mounts).toHaveBeenCalledTimes(1);
   });
 });
 

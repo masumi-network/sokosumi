@@ -8,79 +8,58 @@ import type { View } from "../../lib/views";
 // renders on the server and preloads its chunk; the rest warm once the app is idle, or when the owner points at,
 // touches or tabs to a link to them (`ViewLink`).
 // Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered page's chunk.
-const loadCalendar = () =>
-  import("./calendar-page").then((module) => module.CalendarPage);
 const calendar = lazyChunk(
   dynamic(() =>
     import("./calendar-page").then((module) => module.CalendarPage),
   ),
-  loadCalendar,
+  () => import("./calendar-page").then((module) => module.CalendarPage),
 );
-const loadStrategy = () =>
-  import("./strategy-page").then((module) => module.StrategyPage);
 const strategy = lazyChunk(
   dynamic(() =>
     import("./strategy-page").then((module) => module.StrategyPage),
   ),
-  loadStrategy,
+  () => import("./strategy-page").then((module) => module.StrategyPage),
 );
-const loadSeo = () => import("./seo-page").then((module) => module.SeoPage);
 const seo = lazyChunk(
   dynamic(() => import("./seo-page").then((module) => module.SeoPage)),
-  loadSeo,
+  () => import("./seo-page").then((module) => module.SeoPage),
 );
-const loadPictures = () =>
-  import("./pictures-page").then((module) => module.PicturesPage);
 const pictures = lazyChunk(
   dynamic(() =>
     import("./pictures-page").then((module) => module.PicturesPage),
   ),
-  loadPictures,
+  () => import("./pictures-page").then((module) => module.PicturesPage),
 );
-const loadCompetitors = () =>
-  import("./competitors-page").then((module) => module.CompetitorsPage);
 const competitors = lazyChunk(
   dynamic(() =>
     import("./competitors-page").then((module) => module.CompetitorsPage),
   ),
-  loadCompetitors,
+  () => import("./competitors-page").then((module) => module.CompetitorsPage),
 );
-const loadTrends = () =>
-  import("./trends-page").then((module) => module.TrendsPage);
 const trends = lazyChunk(
   dynamic(() => import("./trends-page").then((module) => module.TrendsPage)),
-  loadTrends,
+  () => import("./trends-page").then((module) => module.TrendsPage),
 );
 // Results, Brand Brain, Channels and Settings share one module, so one chunk.
-const loadResults = () =>
-  import("./pages").then((module) => module.ResultsPage);
 const results = lazyChunk(
   dynamic(() => import("./pages").then((module) => module.ResultsPage)),
-  loadResults,
+  () => import("./pages").then((module) => module.ResultsPage),
 );
-const loadResultsLead = () =>
-  import("./pages").then((module) => module.ResultsLead);
 const resultsLead = lazyChunk(
   dynamic(() => import("./pages").then((module) => module.ResultsLead)),
-  loadResultsLead,
+  () => import("./pages").then((module) => module.ResultsLead),
 );
-const loadBrain = () =>
-  import("./pages").then((module) => module.BrandBrainPage);
 const brain = lazyChunk(
   dynamic(() => import("./pages").then((module) => module.BrandBrainPage)),
-  loadBrain,
+  () => import("./pages").then((module) => module.BrandBrainPage),
 );
-const loadChannels = () =>
-  import("./pages").then((module) => module.ChannelsPage);
 const channels = lazyChunk(
   dynamic(() => import("./pages").then((module) => module.ChannelsPage)),
-  loadChannels,
+  () => import("./pages").then((module) => module.ChannelsPage),
 );
-const loadSettings = () =>
-  import("./pages").then((module) => module.SettingsPage);
 const settings = lazyChunk(
   dynamic(() => import("./pages").then((module) => module.SettingsPage)),
-  loadSettings,
+  () => import("./pages").then((module) => module.SettingsPage),
 );
 
 export const CalendarPage = calendar.Component;

@@ -7,6 +7,7 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useState,
 } from "react";
 
 /**
@@ -14,20 +15,30 @@ import {
  * `initial` is the `next/dynamic` component, so a server-rendered view still preloads its chunk. A failed load
  * leaves a lazy component rejected for good, so `reset` swaps in a fresh `React.lazy` of `load`: the next render
  * (a retry, a remount, a navigation back) loads the chunk again. Render it inside a `ChunkBoundary`, which resets
- * its chunks when they fail.
+ * its chunks when they fail. Once `preload` has the chunk, a new instance renders it straight away.
  */
 export function lazyChunk<P extends object>(
   initial: ComponentType<P>,
   load: () => Promise<ComponentType<P>>,
 ): LazyChunk<P> {
   let Current = initial;
+  let loaded: ComponentType<P> | undefined;
   function LazyChunkComponent(props: P) {
-    return <Current {...props} />;
+    // A preloaded chunk renders in this pass, where a lazy component would still suspend for a tick and show the
+    // loading frame. Each instance keeps what it first rendered, so a preload landing later never remounts it.
+    const [Component] = useState(() => loaded ?? Current);
+    return <Component {...props} />;
   }
   return {
     Component: LazyChunkComponent,
-    preload: () => preloadChunk(load),
+    preload: () =>
+      preloadChunk(() =>
+        load().then((component) => {
+          loaded = component;
+        }),
+      ),
     reset() {
+      loaded = undefined;
       Current = lazy(() =>
         load().then((component) => ({ default: component })),
       );
