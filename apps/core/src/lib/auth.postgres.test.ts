@@ -703,24 +703,25 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
 
     it("returns 401 for an invalid, disabled or banned-owner Preprod API key while Preprod is off", async () => {
       expectCoreLog("error", "Failed to validate API key:", 2);
+      const preprodLabel = "soko_preprod_";
       const bannedId = randomUUID();
-      const createdKeys: string[] = [];
-      const storePreprod = async (referenceId: string, enabledKey: boolean) => {
-        const key = `${USER_API_KEY_PREFIXES.preprod}${randomUUID().replaceAll("-", "")}${"d".repeat(32)}`;
+      const createdIds: string[] = [];
+      const storePreprod = async (referenceId: string, enabledRow: boolean) => {
+        const value = `${preprodLabel}${randomUUID().replaceAll("-", "")}${"d".repeat(32)}`;
         const row = await prisma.apikey.create({
           data: {
-            prefix: USER_API_KEY_PREFIXES.preprod,
-            key: keyHash(key),
-            start: key.slice(0, USER_API_KEY_PREFIXES.preprod.length + 6),
+            prefix: preprodLabel,
+            key: keyHash(value),
+            start: value.slice(0, preprodLabel.length + 6),
             referenceId,
-            enabled: enabledKey,
+            enabled: enabledRow,
             rateLimitEnabled: false,
             createdAt: new Date(),
             updatedAt: new Date(),
           },
         });
-        createdKeys.push(row.id);
-        return key;
+        createdIds.push(row.id);
+        return value;
       };
       try {
         await createApiKeyUser({
@@ -733,17 +734,17 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           where: { id: bannedId },
           data: { banned: true },
         });
-        const disabledKey = await storePreprod(apiKeyUserId, false);
-        const bannedKey = await storePreprod(bannedId, true);
+        const disabledCandidate = await storePreprod(apiKeyUserId, false);
+        const bannedCandidate = await storePreprod(bannedId, true);
         for (const candidate of [
-          `${USER_API_KEY_PREFIXES.preprod}${randomUUID()}`,
-          disabledKey,
-          bannedKey,
+          `${preprodLabel}${randomUUID()}`,
+          disabledCandidate,
+          bannedCandidate,
         ]) {
           expect((await requestWithKey(candidate)).status).toBe(401);
         }
       } finally {
-        await prisma.apikey.deleteMany({ where: { id: { in: createdKeys } } });
+        await prisma.apikey.deleteMany({ where: { id: { in: createdIds } } });
         await prisma.user.deleteMany({ where: { id: bannedId } });
       }
     });
