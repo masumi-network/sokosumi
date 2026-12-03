@@ -63,6 +63,10 @@ function createCoreDatabase(): CoreDatabase {
     // testing traffic. shortcut: no measurement; raise it, or give Preprod a
     // smaller pool of its own, if P2024 pool timeouts show up with Preprod on.
     max: 10,
+    // Bounds @vercel/functions' attachDatabasePool waitUntil tail (~5.1 s vs
+    // pg's 10 s default) while keeping connections warm across typical
+    // inter-request gaps without triggering cold-connect churn on fast routes.
+    idleTimeoutMillis: 5_000,
     // Detect dead TCP connections before the next cron invocation (60s).
     // The OS default (~7200s) misses server-side idle-timeout closures.
     keepAlive: true,

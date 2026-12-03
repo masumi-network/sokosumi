@@ -128,6 +128,7 @@ describe("Core database clients", () => {
     }
     expect(mocks.attachDatabasePool).toHaveBeenCalledTimes(1);
     expect(pool.options.max).toBe(10);
+    expect(pool.options.idleTimeoutMillis).toBe(5_000);
   });
 
   it("builds a Network's client on first use and keeps it across a module reload", async () => {
