@@ -38,6 +38,7 @@ import {
 } from "./project-seo-import.service";
 import { SEO_WORKSPACE_EVIDENCE_LIMIT } from "./project-seo-store";
 import { requestSeoCrawlNext } from "./seo-crawl-next.service";
+import { archiveTaskRecord } from "./task-domain-archive";
 
 vi.mock("@/middleware/auth", async (original) => ({
   ...(await original<typeof import("@/middleware/auth")>()),
@@ -870,9 +871,6 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
     [
       "archives",
       async (task: Task) => {
-        const { archiveTaskRecord } = await import(
-          "@/services/task-domain-archive"
-        );
         await prisma.$transaction((tx) => archiveTaskRecord(tx, task));
       },
     ],
