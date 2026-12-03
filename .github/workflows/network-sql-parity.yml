@@ -1,0 +1,55 @@
+name: Network switch SQL parity
+
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [today, split]
+    env:
+      DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
+      DATABASE_URL_UNPOOLED: postgresql://user:password@localhost:5432/sokosumi
+    steps:
+      - name: Start PostgreSQL
+        run: >-
+          nohup docker run --name postgres --publish 5432:5432
+          --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 > /tmp/postgres.log 2>&1 &
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: ./.github/actions/setup
+      - name: Build Core dependencies
+        run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
+      - name: Wait for PostgreSQL
+        run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
+      - name: Apply migrations
+        run: pnpm prisma:migrate:deploy
+      - name: Split the database into shared, mainnet and preprod
+        if: matrix.layout == 'split'
+        env:
+          PSQL: docker exec -i postgres psql
+          PG_DUMP: docker exec postgres pg_dump
+        run: |
+          packages/database/scripts/split-network-layout.sh "$DATABASE_URL"
+          cat >> "$GITHUB_ENV" <<'ENV'
+          DATABASE_SCHEMA_SHARED=shared
+          DATABASE_SCHEMA_MAINNET=mainnet
+          DATABASE_SCHEMA_PREPROD=preprod
+          SPLIT_LAYOUT_RUN=must-pass
+          ENV
+      - name: Check recorded SQL and business results
+        env:
+          PARITY_SQL: "1"
+          RUN_DATABASE_INTEGRATION_TESTS: "true"
+          POSTGRES_TEST_DATABASE_PER_WORKER: "true"
+        run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts

@@ -39,3 +39,19 @@ export function RailWorkspaceCell({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/**
+ * The organization row's twin at the bottom: fixed across the rail and the
+ * sidebar, so the account's face sits at the organization's x. It narrows to
+ * the rail when the sidebar is hidden.
+ */
+export function SidebarAccountRow({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-slot="sidebar-account-row"
+      className="bg-sidebar border-sidebar-border fixed start-0 bottom-0 z-[42] hidden h-12 w-[calc(var(--app-rail-width)+var(--sidebar-width))] items-center border-e border-t px-2 md:flex md:sidebar-hidden:w-(--app-rail-width) md:sidebar-hidden:justify-center md:sidebar-hidden:px-0"
+    >
+      {children}
+    </div>
+  );
+}

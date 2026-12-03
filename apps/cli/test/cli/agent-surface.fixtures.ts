@@ -3622,6 +3622,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"enabled":false}',
     ],
   },
+  "GET /connections": {
+    argv: [...API, "connections", "list"],
+  },
   "GET /soko-bots/me/integrations": {
     argv: [...API, "soko-bots", "my-integrations"],
   },

@@ -182,7 +182,7 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = ["exploreAgents", "taskManager", "schedules"];
+    const primaryOrder = ["sokoBotNav", "taskManager", "schedules"];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -241,12 +241,12 @@ describe("MenuItems", () => {
         <MenuItems />
       </TestQueryProvider>,
     );
-    const link = screen.getByRole("link", { name: "exploreAgents" });
+    const link = screen.getByRole("link", { name: "sokoBotNav" });
     // The icon rides the shared 24px slot, so a nav mark sits on the same
     // axis a room's mark does — and the label after it on the same column.
     const slot = link.querySelector('[data-slot="sidebar-row-slot"]');
     expect(slot?.querySelector("svg")).not.toBeNull();
-    expect(slot?.nextElementSibling).toHaveTextContent("exploreAgents");
+    expect(slot?.nextElementSibling).toHaveTextContent("sokoBotNav");
   });
 });
 
@@ -269,13 +269,14 @@ describe("MenuItems groups", () => {
     searchRef.current = "";
   });
 
-  it("files each destination under its Work, Records, Company or Marketing heading", () => {
+  it("files each destination under its Agents, Records, Company or Marketing heading", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "exploreAgents",
+      "sokoBotNav",
       "taskManager",
       "schedules",
+      "connections",
     ]);
     unmount();
     pathnameRef.current = "/calendar";
@@ -354,14 +355,55 @@ describe("MenuItems groups", () => {
     ).toBeInTheDocument();
   });
 
+  // Soko Bot is current on its own page and on the team's Agents page (its
+  // second tab) with every child route: no Marketplace row exists.
+  it.each([
+    ["/personal-assistant", ""],
+    ["/personal-assistant/bot-1", ""],
+    ["/soko-bots", ""],
+    ["/soko-bots/bot-1", ""],
+    ["/agents", ""],
+    ["/agents", "section=bots"],
+    ["/agents/soko-bots/bot-1", ""],
+    ["/agents/coworkers/c-1", ""],
+  ])("keeps the Soko Bot row current on %s?%s", (path, search) => {
+    pathnameRef.current = path;
+    searchRef.current = search;
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByRole("link", { name: "exploreAgents" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "yourSokoBot" })).toBeNull();
+  });
+
+  it("leaves the Soko Bot row alone on other pages", () => {
+    pathnameRef.current = "/tasks";
+    renderMenu(true, false);
+    expect(
+      screen.getByRole("link", { name: "sokoBotNav" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Connections current under Agents", () => {
+    pathnameRef.current = "/connections";
+    renderMenu(true, false);
+    expect(screen.getByRole("link", { name: "connections" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {
     renderMenu(true, true);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "exploreAgents",
+      "sokoBotNav",
       "taskManager",
       "schedules",
+      "connections",
     ]);
   });
 });
@@ -575,9 +617,9 @@ describe("MenuItems project scope", () => {
     }
     pathnameRef.current = "/tasks";
     renderMenu(true, false);
-    expect(screen.getByRole("link", { name: "exploreAgents" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "href",
-      "/agents",
+      "/personal-assistant",
     );
   });
 
@@ -629,7 +671,6 @@ describe("MenuItems prefetch", () => {
     ["seo", "/seo"],
     ["calendarPage", "/calendar"],
     ["social", "/social"],
-    ["exploreAgents", "/agents"],
     ["contentStudio", "/studio"],
   ])("loads the %s page content on a resting hover", (label, href) => {
     if (["ads", "seo", "social"].includes(label))

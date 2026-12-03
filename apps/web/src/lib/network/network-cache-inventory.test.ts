@@ -543,10 +543,13 @@ src/app/(app)/components/sidebar/components/feature-badges.tsx#useNewBadgeState|
 src/app/(app)/components/sidebar/components/order-sidebar-projects.ts#orderSidebarProjects|map|Map|1
 src/app/(app)/components/use-contact-search-group.ts#useContactSearchGroup|query|useQuery|1
 src/app/(app)/components/use-file-search-group.ts#useFileSearchGroup|query|useQuery|1
-src/app/(app)/connections/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|1
-src/app/(app)/connections/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|2
-src/app/(app)/connections/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|setQueryData|1
-src/app/(app)/connections/components/authorized-clients.tsx#OAuthAuthorizedClients|query|useQuery|1
+src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|1
+src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|cancelQueries|2
+src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients/handleRevoke|query-client|setQueryData|1
+src/app/(app)/account/components/authorized-clients.tsx#OAuthAuthorizedClients|query|useQuery|1
+src/app/(app)/connections/components/connections-list.client.tsx#ConnectionsList|map|Map|1
+src/hooks/effects/use-remember-calendar-view.ts#lastCalendarPath|storage|getItem|1
+src/hooks/effects/use-remember-calendar-view.ts#useRememberCalendarView/<callback>|storage|setItem|1
 src/app/(app)/contacts/components/companies-view.tsx#CompaniesView/refresh|query-client|invalidateQueries|1
 src/app/(app)/contacts/components/companies-view.tsx#CompaniesView/refresh|query-client|invalidateQueries|2
 src/app/(app)/contacts/components/companies-view.tsx#CompaniesView|map|Map|1

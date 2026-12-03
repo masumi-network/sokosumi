@@ -90,24 +90,31 @@ function ScopedMenuItems({
     exact,
     query,
     defaultForHref,
+    alsoActiveOn,
+    hash,
   }: SidebarDestination) {
     const label = t(labelKey);
     // A query row is one view of its page, so a child path is another row.
     const onPath =
       exact || query ? navPathname === href : isPathActive(navPathname, href);
+    const viaOtherPath =
+      alsoActiveOn?.some((path) => isPathActive(navPathname, path)) ?? false;
     // A row with a query is one view of a shared page: current only for its view.
     const isActive =
-      onPath &&
-      (!query ||
-        Object.entries(query).every(
-          ([key, value]) =>
-            searchParams.get(key) === value ||
-            (defaultForHref === true && searchParams.get(key) === null),
-        ));
+      viaOtherPath ||
+      (onPath &&
+        (!query ||
+          Object.entries(query).every(
+            ([key, value]) =>
+              searchParams.get(key) === value ||
+              (defaultForHref === true && searchParams.get(key) === null),
+          )));
     const scoped = hrefFor(href);
-    const target = query
-      ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
-      : scoped;
+    const target = `${
+      query
+        ? `${scoped}${scoped.includes("?") ? "&" : "?"}${new URLSearchParams(query)}`
+        : scoped
+    }${hash ? `#${hash}` : ""}`;
 
     return (
       <SidebarMenuItem key={key}>

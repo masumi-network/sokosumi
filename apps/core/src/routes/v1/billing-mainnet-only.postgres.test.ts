@@ -1,3 +1,11 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  baselineValue,
+  comparingRecordedSql,
+  expectRecordedParity,
+  sqlFieldsFor,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 /**
  * Ticket 28 slice 2: billing refuses Preprod (422 `mainnet_only_feature`) and
  * always acts on Mainnet, while Mainnet requests remain unchanged statement
@@ -1087,6 +1095,7 @@ describe.skipIf(!enabled)(
           });
           const bodyText = await res.text();
           await drainBackground();
+          await inspectParityStatements(recorded.statements);
           out[name] = {
             status: res.status,
             rawHeaders: captureHeaders(res, false),
@@ -1405,16 +1414,76 @@ describe.skipIf(!enabled)(
         "org_credit_spend_head",
       ]);
 
-      expect(Object.keys(noHeader.out).sort()).toEqual(
+      expectRecordedParity(
+        Object.keys(noHeader.out).sort(),
         Object.keys(baseFixture).sort(),
+        { caseName: "recorded billing cases" },
       );
 
-      for (const [name, expected] of Object.entries(baseFixture)) {
+      for (const [name, recordedExpected] of Object.entries(baseFixture)) {
         for (const [modeLabel, runResult] of [
           ["noHeader", noHeader],
           ["mainnetHeader", mainnetHeader],
         ] as const) {
           const observed = runResult.out[name]!;
+          const observedProviders = JSON.parse(
+            JSON.stringify(observed.providers),
+          );
+          const rawJsonStatements = JSON.parse(
+            JSON.stringify(observed.statements),
+          ) as RecordedStatement[];
+          const candidate = {
+            status: observed.status,
+            headers: hasVolatilePlaceholder(recordedExpected.headers)
+              ? normalizeValue(observed.headers, runResult.sessionToken)
+              : observed.rawHeaders,
+            bodyText: hasVolatilePlaceholder(recordedExpected.bodyText)
+              ? normalizeBodyText(observed.bodyText, runResult.sessionToken)
+              : observed.bodyText,
+            providers: hasVolatilePlaceholder(recordedExpected.providers)
+              ? normalizeValue(observedProviders, runResult.sessionToken)
+              : observedProviders,
+            statements: hasVolatilePlaceholder(recordedExpected.statements)
+              ? rawJsonStatements.map((statement) => ({
+                  text: statement.text,
+                  values: normalizeValue(
+                    statement.values,
+                    runResult.sessionToken,
+                  ),
+                }))
+              : rawJsonStatements,
+          } as BaseOperationRecording;
+          if (concurrentReadOps.has(name))
+            candidate.statements.sort((a, b) =>
+              JSON.stringify(a).localeCompare(JSON.stringify(b), "en"),
+            );
+          const expected = baselineValue(
+            new URL("./billing-mainnet-only.base.json", import.meta.url),
+            candidate,
+            [onSplitLayout ? "split" : "today", name],
+          ) as BaseOperationRecording;
+          if (!expected) {
+            expectRecordedParity(candidate, expected, {
+              caseName: `${modeLabel} ${name}`,
+            });
+            continue;
+          }
+          const compared = {
+            ...expected,
+            statements: [...expected.statements],
+          };
+          if (concurrentReadOps.has(name))
+            compared.statements.sort((a, b) =>
+              JSON.stringify(a).localeCompare(JSON.stringify(b), "en"),
+            );
+          expectRecordedParity(candidate, compared, {
+            caseName: `${modeLabel} ${name}`,
+            business: (value) =>
+              withoutRecordedFields(
+                value,
+                sqlFieldsFor("billing-mainnet-only"),
+              ),
+          });
           expect([modeLabel, name, observed.status]).toEqual([
             modeLabel,
             name,
@@ -1454,9 +1523,7 @@ describe.skipIf(!enabled)(
           }
 
           // Provider calls and full arguments (JSON-shaped to match the saved fixture).
-          const observedProviders = JSON.parse(
-            JSON.stringify(observed.providers),
-          );
+
           if (!hasVolatilePlaceholder(expected.providers)) {
             expect([modeLabel, name, observedProviders]).toEqual([
               modeLabel,
@@ -1471,11 +1538,10 @@ describe.skipIf(!enabled)(
             ]).toEqual([modeLabel, name, expected.providers]);
           }
 
+          if (!comparingRecordedSql()) continue;
           // Full observed SQL statements (raw SQL text verbatim, never regex-reduced)
           // and bound values (raw before normalization when deterministic).
-          const rawJsonStatements = JSON.parse(
-            JSON.stringify(observed.statements),
-          ) as RecordedStatement[];
+
           const observedStmts = hasVolatilePlaceholder(expected.statements)
             ? rawJsonStatements.map((s) => ({
                 text: s.text,

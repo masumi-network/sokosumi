@@ -1,4 +1,17 @@
 import { fixtureChargeIds } from "@/test/charge-link";
+import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+  rememberMissingTable,
+} from "@/test/network-statement-invariants";
+import {
+  baselineText,
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 /**
  * A Coworker's three payments (a Task event's charge, an x402 payment, usage)
  * and the Network each is for, on a real PostgreSQL at the HTTP seam, with a
@@ -17,7 +30,7 @@ import { fixtureChargeIds } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
@@ -26,12 +39,13 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { expectCoreLog } from "@/test/core-log";
+import { observeQueryAnswer } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
 /** Statements Core's pool sent: the database client decides what a read is. */
 const sent = vi.hoisted(() => ({
-  statements: 0,
+  statements: [] as { text: string }[],
   observingPause: false,
   pause: [] as { text: string; values: unknown }[],
 }));
@@ -55,7 +69,13 @@ vi.mock("@vercel/functions", async (importOriginal) => {
       pool.on("connect", (client: PoolClient) => {
         const query = client.query.bind(client) as (...a: unknown[]) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
-          sent.statements += 1;
+          const entry = {
+            text:
+              typeof args[0] === "string"
+                ? args[0]
+                : (args[0] as { text: string }).text,
+          };
+          sent.statements.push(entry);
           if (sent.observingPause) {
             const [query, values] = args;
             sent.pause.push(
@@ -64,7 +84,9 @@ vi.mock("@vercel/functions", async (importOriginal) => {
                 : (query as { text: string; values: unknown }),
             );
           }
-          return query(...args);
+          return observeQueryAnswer(query, args, (error) =>
+            rememberMissingTable(entry, error),
+          );
         };
       });
       actual.attachDatabasePool(pool);
@@ -140,7 +162,7 @@ const HEADER = "X-Sokosumi-Network";
 const BASE_FILE = fileURLToPath(
   new URL("./coworker-payment-network.base.json", import.meta.url),
 );
-const recording = process.env.RECORD_COWORKER_PAYMENT_BASE === "true";
+const recording = recordingBaseline();
 
 function recorded(): Record<string, unknown> {
   return existsSync(BASE_FILE)
@@ -158,13 +180,24 @@ function expectAsOnBase(
   now: (base: unknown) => unknown = (base) => base,
 ) {
   if (recording) {
-    writeFileSync(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...recorded(),
+      __recordedOnHead: true,
+      [key]: observed,
+    });
     return;
   }
-  expect(observed).toEqual(now(recorded()[key]));
+  expectRecordedParity(
+    observed,
+    recorded().__recordedOnHead || recorded()[key] === undefined
+      ? recorded()[key]
+      : now(recorded()[key]),
+    {
+      caseName: key,
+      business: (value) =>
+        withoutRecordedFields(value, sqlFieldsFor("coworker-payment-network")),
+    },
+  );
 }
 
 /**
@@ -582,7 +615,7 @@ async function send(
   body: unknown,
   headers: Record<string, string> = {},
 ) {
-  const before = sent.statements;
+  sent.statements.length = 0;
   outside.lowBalanceAlert.mockClear();
   outside.payX402.mockClear();
   const response = await loaded.app.request(`${ORIGIN}${path}`, {
@@ -599,7 +632,11 @@ async function send(
   while (background.length > 0) {
     await Promise.allSettled(background.splice(0));
   }
-  const statements = sent.statements - before;
+  const statements = sent.statements.length;
+  await inspectParityStatements(
+    sent.statements,
+    headers[HEADER] === "preprod" ? "preprod" : "mainnet",
+  );
   // The key's use is written at most once a minute: the world's first request
   // writes it, as recorded. Held fresh after each request, outside the count,
   // so a world whose requests span a minute on a slow runner writes no more.
@@ -1026,15 +1063,17 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
               throw new Error(
                 "Expected the persisted claim to reference its Task event",
               );
-            const expected = readFileSync(
+            const http = JSON.stringify(node.requests, null, 2) + "\n";
+            const canonical = http
+              .replaceAll(task, "<fixture task id>")
+              .replaceAll(claimRow.taskEventId, "<fixture event id>");
+            const expected = baselineText(
               new URL("./masumi-mainnet-task.http.json", import.meta.url),
-              "utf8",
+              canonical,
             )
               .replaceAll("<fixture task id>", task)
               .replaceAll("<fixture event id>", claimRow.taskEventId);
-            expect(JSON.stringify(node.requests, null, 2) + "\n").toBe(
-              expected,
-            );
+            expectRecordedParity(http, expected);
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();
@@ -1881,4 +1920,9 @@ it.runIf(enabled && onSplitLayout)(
     }
   },
   MANY_REQUESTS,
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );
