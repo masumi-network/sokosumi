@@ -13,9 +13,20 @@ import { recordCoreError } from "@/lib/evlog";
 const INVALIDATION_BATCH_SIZE = 25;
 const INVALIDATION_LEASE_MS = 60_000;
 const INVALIDATION_RETRY_BASE_MS = 5_000;
+const INVALIDATION_PERMANENT_AUTH_MAX_ATTEMPTS = 3;
 const INVALIDATION_MAX_ERROR_LENGTH = 1_000;
 const INVALIDATION_RETENTION_DAYS = 7;
 const INVALIDATION_PRUNE_BATCH_SIZE = 1_000;
+
+const ABLY_PERMANENT_AUTH_ERROR_CODES = new Set([
+  40100, // Unauthorized
+  40101, // Invalid credentials
+  40102, // Incompatible credentials
+  40103, // Key revoked
+  40104, // Key disabled
+  40106, // Invalid key format
+  40160, // Capability denied (e.g. "Unauthorized to publish to channel")
+]);
 
 export interface CalendarInvalidationSyncOptions {
   maxBatches?: number;
@@ -29,6 +40,7 @@ export interface CalendarInvalidationSyncResult {
   claimed: number;
   published: number;
   failed: number;
+  permanentlyFailed: number;
 }
 
 function retryDelayMs(attempts: number): number {
@@ -38,6 +50,30 @@ function retryDelayMs(attempts: number): number {
 function errorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.slice(0, INVALIDATION_MAX_ERROR_LENGTH);
+}
+
+function isPermanentAuthorizationError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const code =
+    "code" in error && typeof error.code === "number" ? error.code : null;
+  const statusCode =
+    "statusCode" in error && typeof error.statusCode === "number"
+      ? error.statusCode
+      : null;
+
+  if (code !== null) {
+    if (ABLY_PERMANENT_AUTH_ERROR_CODES.has(code)) {
+      return true;
+    }
+    if (code >= 40300 && code < 40400) {
+      return true;
+    }
+    return false;
+  }
+
+  return statusCode === 401 || statusCode === 403;
 }
 
 function accessRevocation(payload: Prisma.JsonValue): {
@@ -136,7 +172,9 @@ export const calendarInvalidationOutboxService = {
       claimed: 0,
       published: 0,
       failed: 0,
+      permanentlyFailed: 0,
     };
+    let lastPermanentAuthError: unknown = null;
     let batches = 0;
     while (
       options.shouldContinue() &&
@@ -146,6 +184,7 @@ export const calendarInvalidationOutboxService = {
       const candidates = await prisma.calendarInvalidationOutbox.findMany({
         where: {
           publishedAt: null,
+          failedAt: null,
           nextAttemptAt: { lte: now },
           ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
           ...(options.revokedUserId
@@ -190,6 +229,7 @@ export const calendarInvalidationOutboxService = {
             id: candidate.id,
             attempts: candidate.attempts,
             publishedAt: null,
+            failedAt: null,
             nextAttemptAt: { lte: claimedAt },
           },
           data: {
@@ -229,13 +269,15 @@ export const calendarInvalidationOutboxService = {
                   payload: true,
                   attempts: true,
                   publishedAt: true,
+                  failedAt: true,
                 },
               },
             );
             if (
               !invalidation ||
               invalidation.attempts !== attempts ||
-              invalidation.publishedAt !== null
+              invalidation.publishedAt !== null ||
+              invalidation.failedAt !== null
             ) {
               return null;
             }
@@ -295,6 +337,7 @@ export const calendarInvalidationOutboxService = {
             WHERE id = ${readyInvalidation.id}::UUID
               AND attempts = ${attempts}
               AND "publishedAt" IS NULL
+              AND "failedAt" IS NULL
             FOR UPDATE
           `;
               if (lockedRows.length !== 1) {
@@ -312,12 +355,14 @@ export const calendarInvalidationOutboxService = {
                     payload: true,
                     attempts: true,
                     publishedAt: true,
+                    failedAt: true,
                   },
                 });
               if (
                 !invalidation ||
                 invalidation.attempts !== attempts ||
-                invalidation.publishedAt !== null
+                invalidation.publishedAt !== null ||
+                invalidation.failedAt !== null
               ) {
                 return null;
               }
@@ -386,19 +431,48 @@ export const calendarInvalidationOutboxService = {
             });
           // Cancellation uses the email queue; never wait on it while holding
           // the membership fence, which senders acquire from inside that queue.
-          const deliveries = await Promise.allSettled([
-            publication,
-            cancelNotificationEmails(emails, { retryOnFailure: true }),
-          ]);
-          const failure = deliveries.find(
-            (delivery) => delivery.status === "rejected",
-          );
-          if (failure?.status === "rejected") throw failure.reason;
-          const published =
-            deliveries[0]?.status === "fulfilled" && deliveries[0].value;
+          const [publicationResult, emailCancellationResult] =
+            await Promise.allSettled([
+              publication,
+              cancelNotificationEmails(emails, { retryOnFailure: true }),
+            ]);
+          if (emailCancellationResult.status === "rejected") {
+            throw emailCancellationResult.reason;
+          }
+          if (publicationResult.status === "rejected") {
+            const error = publicationResult.reason;
+            if (
+              isPermanentAuthorizationError(error) &&
+              attempts >= INVALIDATION_PERMANENT_AUTH_MAX_ATTEMPTS
+            ) {
+              result.failed += 1;
+              result.permanentlyFailed += 1;
+              lastPermanentAuthError ??= error;
+              await prisma.calendarInvalidationOutbox.updateMany({
+                where: {
+                  id: claimedInvalidation.id,
+                  attempts,
+                  publishedAt: null,
+                  failedAt: null,
+                },
+                data: {
+                  failedAt: new Date(),
+                  lastError: errorMessage(error),
+                },
+              });
+              continue;
+            }
+            throw error;
+          }
+          const published = publicationResult.value;
           if (published) {
             const marked = await prisma.calendarInvalidationOutbox.updateMany({
-              where: { id: readyInvalidation.id, attempts, publishedAt: null },
+              where: {
+                id: readyInvalidation.id,
+                attempts,
+                publishedAt: null,
+                failedAt: null,
+              },
               data: { publishedAt: new Date(), lastError: null },
             });
             if (marked.count !== 1) continue;
@@ -413,6 +487,7 @@ export const calendarInvalidationOutboxService = {
               id: claimedInvalidation.id,
               attempts,
               publishedAt: null,
+              failedAt: null,
             },
             data: {
               nextAttemptAt: new Date(Date.now() + retryDelayMs(attempts)),
@@ -425,6 +500,23 @@ export const calendarInvalidationOutboxService = {
       if (candidates.length < INVALIDATION_BATCH_SIZE) {
         break;
       }
+    }
+
+    if (result.permanentlyFailed > 0) {
+      recordCoreError(
+        {
+          operation: "calendar_invalidation_publish",
+          calendarInvalidation: {
+            permanentlyFailed: result.permanentlyFailed,
+          },
+        },
+        {
+          message: "Calendar invalidation publish permanently rejected by Ably",
+          why: "Ably rejected publishing to Calendar channels with a permanent authorization error",
+          fix: "Grant publish on calendar:* and calendar_control:* to ABLY_PUBLISH_ONLY_KEY, then reset failedAt on calendar_invalidation_outbox rows to replay.",
+          cause: lastPermanentAuthError,
+        },
+      );
     }
 
     await prunePublishedInvalidations();
