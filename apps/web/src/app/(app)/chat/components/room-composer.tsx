@@ -7,6 +7,7 @@ import type {
   ChatSticker,
   DriveFile,
 } from "@sokosumi/core-client";
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
   CHAT_ROOM_MESSAGE_CONTENT_MAX_LENGTH,
   type ChannelLinkTarget,
@@ -22,6 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import {
   type Dispatch,
@@ -61,6 +63,7 @@ import {
 import { StickerPicker } from "@/components/chat/sticker-picker";
 import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { FileChipMiniPreview } from "@/components/ui/file-chip-mini-preview";
@@ -104,7 +107,21 @@ import {
   ROOM_QUOTE_MARKDOWN_CLASSNAME,
   type RoomMentionParticipant,
 } from "./room-helpers";
-import { RoomMessageMarkdown } from "./room-mention-markdown";
+
+// The quote's markdown loads off the first paint: Home's composer shows no
+// quote. Idle warms it, so a quote renders in the click's pass.
+const quoteMarkdown = lazyChunk(
+  dynamic(() =>
+    import("./room-mention-markdown").then(
+      (module) => module.RoomMessageMarkdown,
+    ),
+  ),
+  () =>
+    import("./room-mention-markdown").then(
+      (module) => module.RoomMessageMarkdown,
+    ),
+);
+const RoomMessageMarkdown = quoteMarkdown.Component;
 
 export interface RoomComposerAttachment extends RoomMessageComposerAttachment {
   mediaType: string | null;
@@ -235,21 +252,27 @@ function PendingQuotePreview({
               ROOM_QUOTE_CLAMP_CLASSNAME,
             )}
           >
-            <RoomMessageMarkdown
-              content={quote.snippet}
-              markdownClassName={ROOM_QUOTE_MARKDOWN_CLASSNAME}
-              coworkersById={coworkersById}
-              coworkersBySlug={coworkersBySlug}
-              sokoBotsById={sokoBotsById}
-              sokoBotsBySlug={sokoBotsBySlug}
-              usersById={usersById}
-              usersBySlug={usersBySlug}
-              channelLinks={channelLinks}
-              currentUserId={currentUserId}
-              canOpenHumanDirect={canOpenHumanDirect}
-              onOpenDirectMessage={onOpenDirectMessage}
-              openingDirectParticipantKey={openingDirectParticipantKey}
-            />
+            <ChunkBoundary
+              boundaryName="room-quote-markdown"
+              chunks={[quoteMarkdown]}
+              loading={quote.snippet}
+            >
+              <RoomMessageMarkdown
+                content={quote.snippet}
+                markdownClassName={ROOM_QUOTE_MARKDOWN_CLASSNAME}
+                coworkersById={coworkersById}
+                coworkersBySlug={coworkersBySlug}
+                sokoBotsById={sokoBotsById}
+                sokoBotsBySlug={sokoBotsBySlug}
+                usersById={usersById}
+                usersBySlug={usersBySlug}
+                channelLinks={channelLinks}
+                currentUserId={currentUserId}
+                canOpenHumanDirect={canOpenHumanDirect}
+                onOpenDirectMessage={onOpenDirectMessage}
+                openingDirectParticipantKey={openingDirectParticipantKey}
+              />
+            </ChunkBoundary>
           </div>
         ) : null}
         {quote.attachments.length > 0 ? (
@@ -370,6 +393,7 @@ export function RoomComposer({
   /** Shows the skill button; omit where a send cannot carry skills. */
   onSkillsChange?: (skills: ChatRoomMessageSkill[]) => void;
 }) {
+  usePreloadWhenIdle(quoteMarkdown.preload);
   const isMobile = useIsMobileMedia();
   const t = useTranslations("App.Channels");
   const tToolbar = useTranslations("App.Channels.Toolbar");

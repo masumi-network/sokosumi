@@ -1,7 +1,9 @@
 "use client";
 
+import { lazyChunk } from "@sokosumi/lazy-chunk";
 import { getExtensionFromUrl } from "@sokosumi/utils";
 import { Download, ExternalLink, FileText, XIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -13,7 +15,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DocumentTextPreview } from "@/components/ui/document-text-preview";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
@@ -23,6 +25,22 @@ import {
   pdfEmbedUrl,
   stripForcedDownloadParam,
 } from "@/lib/utils/file-preview";
+
+// The markdown renderer loads when a text document opens, not with every
+// file chip. `dynamic` repeats the `import()` inline: Next reads it there to
+// preload the chunk of a server-rendered view.
+const textPreview = lazyChunk(
+  dynamic(() =>
+    import("@/components/ui/document-text-preview").then(
+      (module) => module.DocumentTextPreview,
+    ),
+  ),
+  () =>
+    import("@/components/ui/document-text-preview").then(
+      (module) => module.DocumentTextPreview,
+    ),
+);
+const DocumentTextPreview = textPreview.Component;
 
 interface DocumentViewerProps {
   /** Shown above the document, such as where a file comes from. */
@@ -79,16 +97,17 @@ function DocumentTextBody({
     return () => controller.abort();
   }, [url]);
 
+  const loading = (
+    <div
+      className="flex size-full items-center justify-center p-6"
+      role="status"
+      aria-label={t("loading")}
+    >
+      <Skeleton className="size-full max-w-2xl rounded-xl" />
+    </div>
+  );
   if (state.status === "loading") {
-    return (
-      <div
-        className="flex size-full items-center justify-center p-6"
-        role="status"
-        aria-label={t("loading")}
-      >
-        <Skeleton className="size-full max-w-2xl rounded-xl" />
-      </div>
-    );
+    return loading;
   }
 
   if (state.status === "error" || state.content === undefined) {
@@ -103,11 +122,17 @@ function DocumentTextBody({
   // The dialog header above already names this file; a second letterhead
   // here read as a nested document.
   return (
-    <DocumentTextPreview
-      title={fileName}
-      content={state.content}
-      showLetterhead={false}
-    />
+    <ChunkBoundary
+      boundaryName="document-text-preview"
+      chunks={[textPreview]}
+      loading={loading}
+    >
+      <DocumentTextPreview
+        title={fileName}
+        content={state.content}
+        showLetterhead={false}
+      />
+    </ChunkBoundary>
   );
 }
 
