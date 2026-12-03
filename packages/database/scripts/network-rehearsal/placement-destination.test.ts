@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates } from "node:tls";
 import { afterEach, expect, it, vi } from "vitest";
+import type { Destination } from "../network-deploy/child.js";
 import { digest } from "./catalog.js";
 import { admitDestination, rehearsalDestination } from "./destination.js";
 
@@ -21,16 +22,6 @@ const preview = {
 };
 
 const host = "ep-test.example.neon.tech";
-// Mirrors childEnvironment/runDeployChild in 18-1a. Replace with the real import once #8967 is on main.
-type DeployChildRole = "shared" | "mainnet" | "preprod";
-type DeployChildDestination =
-  | {
-      transport: "tls";
-      role: DeployChildRole;
-      prismaUrl: string;
-      channelBinding?: "require";
-    }
-  | { transport: "loopback"; role: DeployChildRole };
 
 function deploy(target = direct, settings: NodeJS.ProcessEnv = {}) {
   return admitDestination("deploy", "shared", {
@@ -57,7 +48,7 @@ it("One canonical direct destination feeds both drivers", () => {
   const dest = deploy(target, {
     VERCEL_ENV: "preview",
     DATABASE_URL: target.replace("EP-TEST", "ep-test-pooler"),
-  }) satisfies DeployChildDestination;
+  }) satisfies Destination;
   expect(dest.channelBinding).toBe("require");
   if (dest.transport !== "tls") throw new Error("TLS required");
   expect(dest.pgConfig).toEqual({
