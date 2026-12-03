@@ -167,6 +167,74 @@ describe("createPolarCheckout", () => {
       allow_trial: false,
     });
   });
+
+  it("passes a UUID discount directly as discount_id on checkouts.create", async () => {
+    const discountUuid = "11111111-2222-3333-4444-555555555555";
+    const sent = polarAnswersInTurn([
+      200,
+      {
+        url: "https://polar.example/checkout/uuid",
+        client_secret: "polar_cs_1",
+      },
+    ]);
+
+    const url = await createPolarCheckout({
+      ...input,
+      discountId: discountUuid,
+    });
+
+    expect(url).toBe("https://polar.example/checkout/uuid");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ discount_id: discountUuid });
+  });
+
+  it("applies a coupon code like FREEMONTH via clientUpdate after creating the checkout", async () => {
+    const sent = polarAnswersInTurn(
+      [
+        200,
+        {
+          url: "https://polar.example/checkout/coupon",
+          client_secret: "polar_cs_2",
+        },
+      ],
+      [200, { url: "https://polar.example/checkout/coupon" }],
+    );
+
+    const url = await createPolarCheckout({
+      ...input,
+      discountId: "FREEMONTH",
+    });
+
+    expect(url).toBe("https://polar.example/checkout/coupon");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.body).not.toHaveProperty("discount_id");
+    expect(sent[1]).toEqual({
+      method: "PATCH",
+      path: "/v1/checkouts/client/polar_cs_2",
+      body: { discount_code: "FREEMONTH" },
+    });
+  });
+
+  it("still returns the checkout URL if applying a coupon code fails", async () => {
+    const sent = polarAnswersInTurn(
+      [
+        200,
+        {
+          url: "https://polar.example/checkout/fallback",
+          client_secret: "polar_cs_3",
+        },
+      ],
+      [422, { detail: "Invalid discount code" }],
+    );
+
+    const url = await createPolarCheckout({
+      ...input,
+      discountId: "FREEMONTH",
+    });
+
+    expect(url).toBe("https://polar.example/checkout/fallback");
+    expect(sent).toHaveLength(2);
+  });
 });
 
 /**

@@ -456,6 +456,81 @@ export type UpdateBadgeCampaignRequest = {
     endsAt: Date;
 };
 
+export type AdminCmoWaitlistList = {
+    tableId: string;
+    summary: AdminCmoWaitlistSummary;
+    entries: Array<AdminCmoWaitlistEntry>;
+};
+
+export type AdminCmoWaitlistSummary = {
+    total: number;
+    waitlistCount: number;
+    vipInvitedCount: number;
+    registeredCount: number;
+    totalReferrals: number;
+    cardsDrawnCount: number;
+    xSharedCount: number;
+};
+
+export type AdminCmoWaitlistEntry = {
+    id: string;
+    email: string;
+    name: string | null;
+    website: string | null;
+    status: AdminCmoWaitlistStatus;
+    position: number | null;
+    referralCode: string | null;
+    referredBy: string | null;
+    referralCount: number;
+    cusoCard: string | null;
+    sharedOnX: boolean;
+    bonusSpots: number;
+    totalBoost: number;
+    vipToken: string | null;
+    vipInviteUrl: string | null;
+    referralUrl: string | null;
+    invitedBy: string | null;
+    inviterRole: string | null;
+    inviterAvatar: string | null;
+    vipNote: string | null;
+    claimedUserId: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const AdminCmoWaitlistStatus = {
+    WAITLIST: 'waitlist',
+    VIP_INVITED: 'vip_invited',
+    REGISTERED: 'registered',
+    ARCHIVED: 'archived'
+} as const;
+
+export type AdminCmoWaitlistStatus = typeof AdminCmoWaitlistStatus[keyof typeof AdminCmoWaitlistStatus];
+
+export type CreateAdminCmoWaitlistEntryRequest = {
+    email?: string;
+    name?: string;
+    website?: string;
+    status?: 'waitlist' | 'vip_invited' | 'registered';
+    bonusSpots?: number;
+    invitedBy?: string;
+    inviterRole?: string;
+    inviterAvatar?: string;
+    vipNote?: string;
+};
+
+export type UpdateAdminCmoWaitlistEntryRequest = {
+    name?: string | null;
+    website?: string | null;
+    status?: AdminCmoWaitlistStatus;
+    bonusSpots?: number;
+    invitedBy?: string | null;
+    inviterRole?: string | null;
+    inviterAvatar?: string | null;
+    vipNote?: string | null;
+    generateVipToken?: boolean;
+};
+
 export type AdminOrganizationOption = {
     id: string;
     name: string;
@@ -16866,6 +16941,10 @@ export type CmoOverview = {
          * The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.
          */
         maySkipSubscription: boolean;
+        /**
+         * The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.
+         */
+        vipFreeMonth?: boolean;
     };
     posts: {
         draft: number;
@@ -17697,6 +17776,15 @@ export type CmoSubscriptionPlan = {
      */
     priceAmount: number;
     currency: string;
+};
+
+export type RedeemCmoVipInviteResponse = {
+    redeemed: true;
+    alreadyClaimed: boolean;
+};
+
+export type RedeemCmoVipInviteRequest = {
+    token: string;
 };
 
 export type CmoAdsConnect = {
@@ -22339,6 +22427,370 @@ export type StartAdminBadgeCampaignResponses = {
 };
 
 export type StartAdminBadgeCampaignResponse = StartAdminBadgeCampaignResponses[keyof StartAdminBadgeCampaignResponses];
+
+export type ListAdminCmoWaitlistData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-waitlist';
+};
+
+export type ListAdminCmoWaitlistErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - waitlist table missing
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminCmoWaitlistError = ListAdminCmoWaitlistErrors[keyof ListAdminCmoWaitlistErrors];
+
+export type ListAdminCmoWaitlistResponses = {
+    /**
+     * CMO waitlist summary and entries
+     */
+    200: {
+        data: AdminCmoWaitlistList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminCmoWaitlistResponse = ListAdminCmoWaitlistResponses[keyof ListAdminCmoWaitlistResponses];
+
+export type CreateAdminCmoWaitlistEntryData = {
+    body?: CreateAdminCmoWaitlistEntryRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-waitlist';
+};
+
+export type CreateAdminCmoWaitlistEntryErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - waitlist table missing
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - email already exists
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminCmoWaitlistEntryError = CreateAdminCmoWaitlistEntryErrors[keyof CreateAdminCmoWaitlistEntryErrors];
+
+export type CreateAdminCmoWaitlistEntryResponses = {
+    /**
+     * The created waitlist or VIP invite entry
+     */
+    200: {
+        data: AdminCmoWaitlistEntry;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminCmoWaitlistEntryResponse = CreateAdminCmoWaitlistEntryResponses[keyof CreateAdminCmoWaitlistEntryResponses];
+
+export type DeleteAdminCmoWaitlistEntryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-waitlist/{id}';
+};
+
+export type DeleteAdminCmoWaitlistEntryErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteAdminCmoWaitlistEntryError = DeleteAdminCmoWaitlistEntryErrors[keyof DeleteAdminCmoWaitlistEntryErrors];
+
+export type DeleteAdminCmoWaitlistEntryResponses = {
+    /**
+     * Archived
+     */
+    204: void;
+};
+
+export type DeleteAdminCmoWaitlistEntryResponse = DeleteAdminCmoWaitlistEntryResponses[keyof DeleteAdminCmoWaitlistEntryResponses];
+
+export type UpdateAdminCmoWaitlistEntryData = {
+    body?: UpdateAdminCmoWaitlistEntryRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-waitlist/{id}';
+};
+
+export type UpdateAdminCmoWaitlistEntryErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpdateAdminCmoWaitlistEntryError = UpdateAdminCmoWaitlistEntryErrors[keyof UpdateAdminCmoWaitlistEntryErrors];
+
+export type UpdateAdminCmoWaitlistEntryResponses = {
+    /**
+     * The updated waitlist entry
+     */
+    200: {
+        data: AdminCmoWaitlistEntry;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpdateAdminCmoWaitlistEntryResponse = UpdateAdminCmoWaitlistEntryResponses[keyof UpdateAdminCmoWaitlistEntryResponses];
 
 export type SearchAdminUsersData = {
     body?: never;
@@ -99462,6 +99914,124 @@ export type ListCmoPlansResponses = {
 };
 
 export type ListCmoPlansResponse = ListCmoPlansResponses[keyof ListCmoPlansResponses];
+
+export type RedeemCmoVipInviteData = {
+    body?: RedeemCmoVipInviteRequest;
+    path?: never;
+    query?: never;
+    url: '/cmo/vip-invites/redeem';
+};
+
+export type RedeemCmoVipInviteErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invitation not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invitation already claimed by another account
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RedeemCmoVipInviteError = RedeemCmoVipInviteErrors[keyof RedeemCmoVipInviteErrors];
+
+export type RedeemCmoVipInviteResponses = {
+    /**
+     * VIP invite claimed
+     */
+    200: {
+        data: RedeemCmoVipInviteResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RedeemCmoVipInviteResponse2 = RedeemCmoVipInviteResponses[keyof RedeemCmoVipInviteResponses];
 
 export type ConnectCmoAdsForProjectData = {
     body?: {

@@ -162,13 +162,21 @@ export interface PolarCheckoutInput {
    * the products it applies to in Polar; only plan checkouts take codes.
    */
   allowDiscountCodes: boolean;
+  /** Optional Polar discount ID pre-applied on checkout (e.g. VIP 1 month free). */
+  discountId?: string | undefined;
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Starts a hosted checkout, trial off; returns its URL. */
 export async function createPolarCheckout(
   input: PolarCheckoutInput,
 ): Promise<string> {
-  const checkout = await requirePolar().checkouts.create({
+  const polar = requirePolar();
+  const discount = input.discountId?.trim();
+  const isUuid = Boolean(discount && UUID_PATTERN.test(discount));
+  const checkout = await polar.checkouts.create({
     products: input.productIds,
     customer_id: input.customerId,
     customer_email: input.customerEmail,
@@ -176,8 +184,18 @@ export async function createPolarCheckout(
     success_url: input.returnUrl,
     return_url: input.backUrl,
     allow_discount_codes: input.allowDiscountCodes,
+    ...(isUuid && discount ? { discount_id: discount } : {}),
     allow_trial: false,
   });
+  if (discount && !isUuid && checkout.client_secret) {
+    try {
+      await polar.checkouts.clientUpdate(checkout.client_secret, {
+        discount_code: discount,
+      });
+    } catch {
+      // Keep checkout working if the coupon is capped, expired, or ineligible for this product.
+    }
+  }
   return checkout.url;
 }
 

@@ -1545,8 +1545,8 @@
       "alreadyRegistered": "Email already registered"
     },
     "SignInError": {
-      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X under Connections.",
-      "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft under Connections.",
+      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X in Account Settings.",
+      "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft in Account Settings.",
       "cancelled": "Sign-in was cancelled. Choose how you want to continue.",
       "generic": "We could not log you in. Please try again.",
       "expired": "That sign-in took too long or was started in another browser. Please try again.",
@@ -6189,7 +6189,8 @@
           "connections": "Connections",
           "yourSokoBot": "Your Soko Bot",
           "sokoBotsTeam": "Team",
-          "sokoBotNav": "Soko Bot"
+          "sokoBotNav": "Soko Bot",
+          "agentsNav": "Agents"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -6731,6 +6732,10 @@
           "adEvals": {
             "title": "Ad evals",
             "description": "Compare ad models, judge agreement and training exports."
+          },
+          "cmoWaitlist": {
+            "title": "CMO waitlist",
+            "description": "Track CMO.XYZ waitlist signups, referrals, Cuso cards, and VIP skip-the-waitlist invites."
           }
         }
       },
@@ -8634,6 +8639,89 @@
           "description": "The rest of the page works.",
           "retry": "Try again"
         }
+      },
+      "CmoWaitlist": {
+        "title": "CMO waitlist",
+        "description": "Manage CMO.XYZ waitlist signups, referrals, Cuso card draws, and VIP skip-the-waitlist invites stored in the Sokosumi table.",
+        "loadFailed": "Could not load the CMO waitlist table. Reload to try again.",
+        "Stats": {
+          "total": "Total entries",
+          "waitlist": "Waiting",
+          "vipInvited": "VIP invited",
+          "registered": "Registered",
+          "referrals": "Referrals",
+          "cardsDrawn": "Cards drawn",
+          "xShared": "Shared on X"
+        },
+        "Form": {
+          "title": "Add person or create VIP invite",
+          "description": "Add a founder directly to the waitlist or generate a private skip-the-waitlist link with 1 free month.",
+          "modeWaitlist": "Add to waitlist",
+          "modeVip": "Create VIP invite (1 month free)",
+          "email": "Email",
+          "emailPlaceholder": "founder@company.com",
+          "name": "Name",
+          "namePlaceholder": "Alex",
+          "website": "Website (optional)",
+          "websitePlaceholder": "company.com",
+          "bonusSpots": "Bonus spots",
+          "invitedBy": "Invited by (team member)",
+          "invitedByPlaceholder": "Team member name",
+          "inviterRole": "Team member role",
+          "inviterRolePlaceholder": "Role or title",
+          "inviterAvatar": "Team photo URL",
+          "inviterAvatarPlaceholder": "/assets/patrick-tobler.webp",
+          "vipNote": "Personal note (optional)",
+          "vipNotePlaceholder": "Excited to get Cuso running your marketing.",
+          "submitWaitlist": "Add to waitlist",
+          "submitVip": "Create VIP invite link",
+          "createdVipBanner": "VIP invite ready. Copy and send this private link:",
+          "copyVipLink": "Copy VIP link"
+        },
+        "Filters": {
+          "searchPlaceholder": "Search email, name, website, or code...",
+          "all": "All",
+          "waitlist": "Waiting",
+          "vip_invited": "VIP invited",
+          "registered": "Registered"
+        },
+        "Statuses": {
+          "waitlist": "Waiting",
+          "vip_invited": "VIP invited",
+          "registered": "Registered",
+          "archived": "Archived"
+        },
+        "Table": {
+          "rank": "Rank",
+          "person": "Person",
+          "status": "Status",
+          "referrals": "Referrals",
+          "cuso": "Cuso & X",
+          "links": "Links",
+          "joined": "Joined",
+          "actions": "Actions",
+          "empty": "No waitlist entries match this filter.",
+          "noCard": "Not drawn",
+          "sharedOnX": "Shared on X",
+          "referredBy": "Referred by {code}",
+          "boostTotal": "+{count} boost",
+          "copyVip": "Copy VIP link",
+          "copyRef": "Copy ref link",
+          "promoteVip": "Promote to VIP",
+          "markRegistered": "Mark registered",
+          "boost25": "+25 spots",
+          "archive": "Archive",
+          "invitedByLabel": "Invited by {name}"
+        },
+        "Toasts": {
+          "added": "Entry added to CMO waitlist",
+          "vipCreated": "VIP invite created",
+          "updated": "Waitlist entry updated",
+          "archived": "Entry archived",
+          "copied": "Link copied to clipboard",
+          "copyFailed": "Could not copy link",
+          "actionFailed": "Action failed"
+        }
       }
     },
     "Billing": {
@@ -9918,11 +10006,6 @@
         "giveTaskName": "Give a task to {name}",
         "startTask": "Start a task",
         "startTaskName": "Start a task with {name}"
-      },
-      "Tabs": {
-        "settings": "Settings",
-        "agents": "Agents",
-        "label": "Soko Bot and team"
       }
     },
     "DesignMd": {

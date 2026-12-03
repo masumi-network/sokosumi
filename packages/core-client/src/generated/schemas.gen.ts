@@ -2297,6 +2297,332 @@ export const UpdateBadgeCampaignRequestSchema = {
     ]
 } as const;
 
+export const AdminCmoWaitlistListSchema = {
+    type: 'object',
+    properties: {
+        tableId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        summary: {
+            $ref: '#/components/schemas/AdminCmoWaitlistSummary'
+        },
+        entries: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdminCmoWaitlistEntry'
+            }
+        }
+    },
+    required: [
+        'tableId',
+        'summary',
+        'entries'
+    ]
+} as const;
+
+export const AdminCmoWaitlistSummarySchema = {
+    type: 'object',
+    properties: {
+        total: {
+            type: 'integer'
+        },
+        waitlistCount: {
+            type: 'integer'
+        },
+        vipInvitedCount: {
+            type: 'integer'
+        },
+        registeredCount: {
+            type: 'integer'
+        },
+        totalReferrals: {
+            type: 'integer'
+        },
+        cardsDrawnCount: {
+            type: 'integer'
+        },
+        xSharedCount: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'total',
+        'waitlistCount',
+        'vipInvitedCount',
+        'registeredCount',
+        'totalReferrals',
+        'cardsDrawnCount',
+        'xSharedCount'
+    ]
+} as const;
+
+export const AdminCmoWaitlistEntrySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        website: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/AdminCmoWaitlistStatus'
+        },
+        position: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        referralCode: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        referredBy: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        referralCount: {
+            type: 'integer'
+        },
+        cusoCard: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sharedOnX: {
+            type: 'boolean'
+        },
+        bonusSpots: {
+            type: 'integer'
+        },
+        totalBoost: {
+            type: 'integer'
+        },
+        vipToken: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        vipInviteUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        referralUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        invitedBy: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        inviterRole: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        inviterAvatar: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        vipNote: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        claimedUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'email',
+        'name',
+        'website',
+        'status',
+        'position',
+        'referralCode',
+        'referredBy',
+        'referralCount',
+        'cusoCard',
+        'sharedOnX',
+        'bonusSpots',
+        'totalBoost',
+        'vipToken',
+        'vipInviteUrl',
+        'referralUrl',
+        'invitedBy',
+        'inviterRole',
+        'inviterAvatar',
+        'vipNote',
+        'claimedUserId',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const AdminCmoWaitlistStatusSchema = {
+    type: 'string',
+    enum: [
+        'waitlist',
+        'vip_invited',
+        'registered',
+        'archived'
+    ]
+} as const;
+
+export const CreateAdminCmoWaitlistEntryRequestSchema = {
+    type: 'object',
+    properties: {
+        email: {
+            type: 'string',
+            maxLength: 320,
+            format: 'email'
+        },
+        name: {
+            type: 'string',
+            maxLength: 120
+        },
+        website: {
+            type: 'string',
+            maxLength: 2048
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'waitlist',
+                'vip_invited',
+                'registered'
+            ],
+            default: 'waitlist'
+        },
+        bonusSpots: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 10000,
+            default: 0
+        },
+        invitedBy: {
+            type: 'string',
+            maxLength: 120
+        },
+        inviterRole: {
+            type: 'string',
+            maxLength: 120
+        },
+        inviterAvatar: {
+            type: 'string',
+            maxLength: 2048
+        },
+        vipNote: {
+            type: 'string',
+            maxLength: 500
+        }
+    }
+} as const;
+
+export const UpdateAdminCmoWaitlistEntryRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        website: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2048
+        },
+        status: {
+            $ref: '#/components/schemas/AdminCmoWaitlistStatus'
+        },
+        bonusSpots: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 10000
+        },
+        invitedBy: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        inviterRole: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        inviterAvatar: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2048
+        },
+        vipNote: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        generateVipToken: {
+            type: 'boolean'
+        }
+    }
+} as const;
+
 export const AdminOrganizationOptionSchema = {
     type: 'object',
     properties: {
@@ -70352,6 +70678,10 @@ export const CmoOverviewSchema = {
                 maySkipSubscription: {
                     type: 'boolean',
                     description: 'The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.'
+                },
+                vipFreeMonth: {
+                    type: 'boolean',
+                    description: 'The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.'
                 }
             },
             required: [
@@ -74530,6 +74860,39 @@ export const CmoSubscriptionPlanSchema = {
         'credits',
         'priceAmount',
         'currency'
+    ]
+} as const;
+
+export const RedeemCmoVipInviteResponseSchema = {
+    type: 'object',
+    properties: {
+        redeemed: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        alreadyClaimed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'redeemed',
+        'alreadyClaimed'
+    ]
+} as const;
+
+export const RedeemCmoVipInviteRequestSchema = {
+    type: 'object',
+    properties: {
+        token: {
+            type: 'string',
+            minLength: 4,
+            maxLength: 120
+        }
+    },
+    required: [
+        'token'
     ]
 } as const;
 
@@ -85294,8 +85657,7 @@ export const CreateCalendarEventRequestSchema = {
             example: 'BUSY'
         },
         allDay: {
-            type: 'boolean',
-            default: false
+            type: 'boolean'
         }
     },
     required: [
@@ -85376,8 +85738,7 @@ export const UpdateCalendarEventRequestSchema = {
             example: 'BUSY'
         },
         allDay: {
-            type: 'boolean',
-            default: false
+            type: 'boolean'
         }
     },
     required: [
