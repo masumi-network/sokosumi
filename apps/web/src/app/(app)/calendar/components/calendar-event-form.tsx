@@ -3,11 +3,18 @@
 import type {
   CalendarConnection,
   CalendarTeamPerson,
+  WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { layerStyle } from "@/app/calendar/calendar-model";
+import { hourOf, layerStyle } from "@/app/calendar/calendar-model";
+import {
+  eventMinutes,
+  type FreeSlot,
+  findFreeSlots,
+  unseenPeople,
+} from "@/app/calendar/find-a-time";
 import {
   parseQuickAdd,
   type QuickAddInput,
@@ -24,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { cn } from "@/lib/utils";
 
 const WEEKDAY_NAMES = [
@@ -61,6 +69,10 @@ export interface EventFormProps {
   initial: EventFormValues;
   input: QuickAddInput;
   people: readonly CalendarTeamPerson[];
+  /** What the page read, every person's, and the days it covers: free time is found in them. */
+  entries: readonly WorkspaceCalendarEntry[];
+  range?: { fromDay: string; toDay: string };
+  timeZone: string;
   connections: readonly CalendarConnection[];
   /** Set after the calendar refused the write for want of scope. */
   scopeError: boolean;
@@ -91,6 +103,9 @@ export function CalendarEventForm({
   initial,
   input,
   people,
+  entries,
+  range,
+  timeZone,
   connections,
   scopeError,
   busy,
@@ -101,11 +116,14 @@ export function CalendarEventForm({
   className,
 }: EventFormProps) {
   const t = useTranslations("App.Calendar");
+  const format = useFormatter();
   const [values, setValues] = useState(initial);
   const report = (next: EventFormValues) =>
     onDraftChange?.({ date: next.date, start: next.start, end: next.end });
   const [email, setEmail] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
+  // A typed End is the length meant; the form's own late default is capped at 23:59.
+  const [endByHand, setEndByHand] = useState(false);
   // What the sentence filled last, so a changed sentence may fill again and
   // a hand-set field is kept.
   const [filled, setFilled] = useState<{
@@ -205,6 +223,44 @@ export function CalendarEventForm({
       set("guests", [...values.guests, address]);
     setEmail("");
   }
+  const invited = new Set(values.guests);
+  const guestMembers = members.filter((person) => invited.has(person.email!));
+  const guestIds = guestMembers.map((person) => person.id);
+  const findTime = Boolean(range && !editingId && guestIds.length > 0);
+  const slots =
+    range && findTime
+      ? findFreeSlots({
+          entries,
+          personIds: input.viewerId ? [input.viewerId, ...guestIds] : guestIds,
+          range,
+          today: input.today,
+          nowHour: hourOf(new Date(), timeZone),
+          minutes: eventMinutes(values.start, values.end, endByHand),
+          timeZone,
+        })
+      : [];
+  // Whoever Sokosumi cannot check: no visible meeting, or not on the team.
+  const unseenIds = new Set(
+    unseenPeople(
+      entries,
+      input.viewerId ? [input.viewerId, ...guestIds] : guestIds,
+    ),
+  );
+  const memberEmails = new Set(guestMembers.map((person) => person.email));
+  const viewer = people.find((person) => person.id === input.viewerId);
+  const checkedPeople = viewer ? [viewer, ...guestMembers] : guestMembers;
+  const unchecked = [
+    ...(input.viewerId && unseenIds.has(input.viewerId) ? [t("rail.you")] : []),
+    ...guestMembers
+      .filter((person) => unseenIds.has(person.id))
+      .map((person) => person.name),
+    ...values.guests.filter((guest) => !memberEmails.has(guest)),
+  ];
+  function handlePickSlot(slot: FreeSlot) {
+    const next = { ...values, ...slot };
+    setValues(next);
+    report(next);
+  }
   const landsElsewhere = Boolean(parse && parse.kind !== "meetings");
   const canSave =
     values.title.trim().length > 0 &&
@@ -300,7 +356,10 @@ export function CalendarEventForm({
             <span className="text-muted-foreground">{t("form.end")}</span>
             <Input
               className="h-8"
-              onChange={(event) => set("end", event.target.value)}
+              onChange={(event) => {
+                setEndByHand(true);
+                set("end", event.target.value);
+              }}
               required
               step={900}
               type="time"
@@ -354,25 +413,40 @@ export function CalendarEventForm({
                   className="flex flex-wrap gap-1"
                   data-testid="calendar-event-guests"
                 >
-                  {values.guests.map((guest) => (
-                    <span
-                      className="bg-muted inline-flex h-7 items-center gap-0.5 rounded-full ps-2.5 pe-0 text-xs"
-                      key={guest}
-                    >
-                      {members.find((person) => person.email === guest)?.name ??
-                        guest}
-                      <ChipRemoveButton
-                        aria-label={t("form.removeGuest", { guest })}
-                        className="size-7"
-                        onClick={() =>
-                          set(
-                            "guests",
-                            values.guests.filter((other) => other !== guest),
-                          )
-                        }
-                      />
-                    </span>
-                  ))}
+                  {values.guests.map((guest) => {
+                    const member = guestMembers.find(
+                      (person) => person.email === guest,
+                    );
+                    return (
+                      <span
+                        className={cn(
+                          "bg-muted inline-flex h-7 items-center gap-1 rounded-full pe-0 text-xs",
+                          member ? "ps-1" : "ps-2.5",
+                        )}
+                        key={guest}
+                      >
+                        {member ? (
+                          <span aria-hidden className="inline-flex">
+                            <UserProfileAvatar
+                              image={member.image}
+                              name={member.name}
+                            />
+                          </span>
+                        ) : null}
+                        {member?.name ?? guest}
+                        <ChipRemoveButton
+                          aria-label={t("form.removeGuest", { guest })}
+                          className="size-7"
+                          onClick={() =>
+                            set(
+                              "guests",
+                              values.guests.filter((other) => other !== guest),
+                            )
+                          }
+                        />
+                      </span>
+                    );
+                  })}
                 </div>
               ) : null}
               <Input
@@ -399,6 +473,12 @@ export function CalendarEventForm({
                         onClick={() => addGuest(person.email!)}
                         type="button"
                       >
+                        <span aria-hidden className="inline-flex shrink-0">
+                          <UserProfileAvatar
+                            image={person.image}
+                            name={person.name}
+                          />
+                        </span>
                         <span className="truncate">{person.name}</span>
                         <span className="text-muted-foreground truncate text-xs">
                           {person.email}
@@ -407,6 +487,87 @@ export function CalendarEventForm({
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              <p className="sr-only" role="status">
+                {findTime
+                  ? slots.length > 0
+                    ? t("form.freeFound", { count: slots.length })
+                    : t("form.freeNone")
+                  : ""}
+              </p>
+              {findTime ? (
+                <div
+                  className="border-border grid gap-2 rounded-lg border p-2.5"
+                  data-testid="calendar-find-a-time"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span
+                      aria-hidden
+                      className="flex min-w-0 flex-wrap gap-0.5"
+                      data-testid="calendar-find-a-time-faces"
+                    >
+                      {checkedPeople.map((person) => (
+                        <UserProfileAvatar
+                          image={person.image}
+                          key={person.id}
+                          name={person.name}
+                        />
+                      ))}
+                    </span>
+                    <span
+                      className={cn(
+                        "min-w-0 flex-1 basis-40",
+                        slots.length > 0
+                          ? "font-medium"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {slots.length > 0
+                        ? t("form.freeTitle")
+                        : t("form.freeNone")}
+                    </span>
+                  </div>
+                  {slots.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {slots.map((slot) => (
+                        <button
+                          aria-pressed={
+                            slot.date === values.date &&
+                            slot.start === values.start
+                          }
+                          className="group border-border hover:bg-quinary aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:font-medium h-7 rounded-full border px-2.5 text-xs tabular-nums"
+                          key={`${slot.date}T${slot.start}`}
+                          onClick={() => handlePickSlot(slot)}
+                          type="button"
+                        >
+                          <span className="text-muted-foreground group-aria-pressed:text-foreground">
+                            {`${format.dateTime(
+                              new Date(`${slot.date}T12:00:00Z`),
+                              {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                                timeZone: "UTC",
+                              },
+                            )},`}
+                          </span>
+                          {` ${format.dateTime(
+                            new Date(`${slot.date}T${slot.start}:00Z`),
+                            "time",
+                            { timeZone: "UTC" },
+                          )}`}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {unchecked.length > 0 ? (
+                    <p className="text-muted-foreground leading-4">
+                      {t("form.freeUnseen", {
+                        names: format.list(unchecked, { type: "unit" }),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             <label className="grid gap-1">

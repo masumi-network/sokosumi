@@ -12339,6 +12339,7 @@
         "clearSearch": "Suche leeren"
       },
       "rail": {
+        "manageCalendars": "Kalender verwalten",
         "people": "People",
         "you": "you",
         "viewAs": "View as",
@@ -12561,6 +12562,10 @@
         "deleteBody": "Der Termin wird aus deinem {provider}-Kalender entfernt und Gäste werden informiert. Das lässt sich nicht rückgängig machen.",
         "guestSearch": "Name oder E-Mail hinzufügen",
         "addNotes": "Notizen hinzufügen",
+        "freeTitle": "Keine sichtbaren Konflikte",
+        "freeNone": "In dieser Ansicht sehen wir keine freie Zeit. Probiere ein späteres Datum.",
+        "freeUnseen": "Kalender, die wir nicht sehen: {names}.",
+        "freeFound": "{count, plural, one {# Zeit gefunden} other {# Zeiten gefunden}}",
         "undo": "Rückgängig"
       },
       "show": {

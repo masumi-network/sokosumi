@@ -12339,6 +12339,7 @@
         "clearSearch": "Clear search"
       },
       "rail": {
+        "manageCalendars": "Manage calendars",
         "people": "People",
         "you": "you",
         "viewAs": "View as",
@@ -12561,6 +12562,10 @@
         "deleteBody": "The event is removed from your {provider} calendar and guests are told. This cannot be undone.",
         "guestSearch": "Add a name or e-mail",
         "addNotes": "Add notes",
+        "freeTitle": "No conflicts we can see",
+        "freeNone": "No free time we can see in this view. Try a later date.",
+        "freeUnseen": "Calendars we can't see: {names}.",
+        "freeFound": "{count, plural, one {# time found} other {# times found}}",
         "undo": "Undo"
       },
       "show": {
