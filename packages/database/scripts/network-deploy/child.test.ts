@@ -419,21 +419,33 @@ it(
     let group: number | undefined;
     vi.mocked(processModule.spawn).mockImplementationOnce(
       (_command, _args, options) => {
-        const child = realSpawn("/bin/sleep", ["30"], options);
+        const child = realSpawn("/bin/sh", ["-c", "exit 0"], options);
         group = child.pid;
+        child.once("exit", () => {
+          expect.soft(() => process.emit("SIGQUIT", "SIGQUIT")).not.toThrow();
+        });
         return child;
       },
     );
     const kill = process.kill.bind(process);
-    let groupState: "present" | "exiting" | "absent" = "present";
+    let groupState: "present" | "unreaped" | "reaped" | "absent" = "present";
     const probe = vi
       .spyOn(process, "kill")
       .mockImplementation((pid, signal) => {
+        if (group && pid === -group && signal === "SIGKILL") {
+          // Model cancellation finding the group after its last member exited.
+          throw Object.assign(new Error(), { code: "EPERM" });
+        }
         if (group && pid === -group && signal === 0) {
           // Model a descendant whose pipes closed before the kernel reaped it.
           if (groupState === "present") {
-            groupState = "exiting";
+            groupState = "unreaped";
             return true;
+          }
+          if (groupState === "unreaped") {
+            groupState = "reaped";
+            // Darwin reports EPERM while only a zombie belongs to the group.
+            throw Object.assign(new Error(), { code: "EPERM" });
           }
           groupState = "absent";
         }
@@ -443,7 +455,6 @@ it(
       const result = await runDeployChild({
         ...request,
         artifact: fixture().artifact,
-        timeoutMs: 1,
       });
       expect(result.output).toContain("cancelled");
       expect(groupState).toBe("absent");
@@ -453,6 +464,83 @@ it(
   },
   childDeadline,
 );
+
+it(
+  "rejects on the first unexpected cancellation probe error",
+  async () => {
+    const kill = process.kill.bind(process);
+    let probes = 0;
+    vi.mocked(processModule.spawn).mockImplementationOnce(
+      (_command, _args, options) => {
+        const child = realSpawn("/bin/sleep", ["30"], options);
+        const probe = vi
+          .spyOn(process, "kill")
+          .mockImplementation((pid, signal) => {
+            if (child.pid && pid === -child.pid && signal === 0) {
+              probes++;
+              throw Object.assign(new Error(), { code: "EINVAL" });
+            }
+            return kill(pid, signal);
+          });
+        onTestFinished(() => probe.mockRestore());
+        return child;
+      },
+    );
+    await expect(
+      runDeployChild({
+        ...request,
+        artifact: fixture().artifact,
+        timeoutMs: 1,
+      }),
+    ).rejects.toThrow(/^cancelled group could not be verified$/);
+    expect(probes).toBe(1);
+  },
+  childDeadline,
+);
+
+it("refuses cancellation at the deadline when a descendant survives", async () => {
+  let cancelledAt: number | undefined;
+  vi.mocked(processModule.spawn).mockImplementationOnce(
+    (_command, _args, options) => {
+      const child = realSpawn(
+        "/bin/sh",
+        ["-c", "sleep 60 </dev/null >/dev/null 2>&1 & read -r _"],
+        options,
+      );
+      const group = child.pid;
+      const kill = process.kill.bind(process);
+      const probe = vi
+        .spyOn(process, "kill")
+        .mockImplementation((pid, signal) => {
+          if (group && pid === -group && signal === "SIGKILL") {
+            // Release the launcher while leaving its descendant in the same group.
+            cancelledAt = Date.now();
+            child.stdin?.end();
+            throw Object.assign(new Error(), { code: "EPERM" });
+          }
+          if (group && pid === -group && signal === 0) {
+            kill(pid, 0); // Confirm the real group still exists before modeling EPERM.
+            throw Object.assign(new Error(), { code: "EPERM" });
+          }
+          return kill(pid, signal);
+        });
+      onTestFinished(() => {
+        probe.mockRestore();
+        if (!group) return;
+        try {
+          kill(-group, "SIGKILL");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        }
+      });
+      return child;
+    },
+  );
+  await expect(
+    runDeployChild({ ...request, artifact: fixture().artifact, timeoutMs: 1 }),
+  ).rejects.toThrow(/^cancelled group still present$/);
+  expect(Date.now() - (cancelledAt ?? NaN)).toBeGreaterThanOrEqual(10_000);
+}, 45_000); // Includes the real 10 s verification deadline.
 
 it("preserves the default retry after a CLI warning", async () => {
   const run = vi

@@ -320,6 +320,10 @@ and polling task/coworker events until the grant resolves or the task unparks.
   sets `meta.pagination.total` to `null` and still provides
   `meta.pagination.nextCursor` when there is another page.
 
+Poll with a dedicated Coworker API key. Start with one poll every 15 seconds per
+Coworker and page through available events using `nextCursor`. If Core returns
+HTTP 429, wait at least the number of seconds in `Retry-After` before trying again.
+
 Use `pendingVendorGrantId` on the task (while parked) if you need to show which
 grant is blocking progress; resolve grant details via human-facing settings UI or
 wait for unpark/cancel events.

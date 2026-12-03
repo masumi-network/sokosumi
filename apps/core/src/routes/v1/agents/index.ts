@@ -10,6 +10,7 @@ import mountGetAgentRatingEligibility from "./[id]/ratings/eligibility/get.js";
 import mountPostAgentRating from "./[id]/ratings/post.js";
 import mountGetAgentReviews from "./[id]/reviews/get.js";
 import mountGetMyAgentReview from "./[id]/reviews/me/get.js";
+import mountPostAgentX402Job from "./[id]/x402-jobs/post.js";
 import mountGetAgents from "./get.js";
 
 // GET / is public catalog — cookie-free `'use cache'` consumers need anonymous
@@ -33,6 +34,7 @@ mountPostAgentRating(authedRoutes);
 mountGetAgentInputSchema(authedRoutes);
 mountGetJobsByAgentId(authedRoutes);
 mountPostAgentJob(authedRoutes);
+mountPostAgentX402Job(authedRoutes);
 
 const app = new OpenAPIHono();
 app.route("/", publicRoutes);
