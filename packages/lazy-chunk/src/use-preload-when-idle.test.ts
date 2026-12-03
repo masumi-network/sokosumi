@@ -30,6 +30,7 @@ describe("usePreloadWhenIdle", () => {
     idle[0]?.();
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
 
+    vi.stubGlobal("cancelIdleCallback", undefined);
     unmount();
     expect(cancelIdleCallback).toHaveBeenCalledWith(1);
   });
