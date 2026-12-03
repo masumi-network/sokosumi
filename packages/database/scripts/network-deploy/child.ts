@@ -15,7 +15,7 @@ import {
 } from "./artifact.js";
 import { type ChildExit, childOutcome } from "./output.js";
 
-type Destination =
+export type Destination =
   | {
       transport: "tls";
       prismaUrl: string;
