@@ -118,7 +118,10 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         (m) => m[1],
       );
       assert.equal(links.length, 2, `two Task links in:\n${source}`);
-      assert.match(source, /Send the deck to the bakery \[[^\]]+\]\(\/tasks\//);
+      assert.match(
+        source,
+        /Send the deck to the bakery\s\[[^\]]+\]\(\/tasks\//,
+      );
 
       // The first link opens the matching Draft Task, which links back.
       await page.goto(`${BASE_URL}${links[0]}`);

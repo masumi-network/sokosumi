@@ -46,8 +46,9 @@ describe("openTodos", () => {
 
 describe("linkTodo", () => {
   it("appends the Task link to the line, keeping its text", () => {
+    // A no-break space keeps the link from wrapping onto a line of its own.
     expect(linkTodo("- [ ] Pay rent  ", "SPR-4", "/tasks/abc")).toBe(
-      "- [ ] Pay rent [SPR-4](/tasks/abc)",
+      "- [ ] Pay rent\u00a0[SPR-4](/tasks/abc)",
     );
   });
 });

@@ -90,7 +90,6 @@ export function MakeTasksDialog(props: {
       onOpenChange={(o) => !busy && props.onOpenChange(o)}
     >
       <DialogContent
-        className="max-w-lg"
         showCloseButton={false}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
