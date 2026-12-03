@@ -162,6 +162,8 @@ export interface PolarCheckoutInput {
    * the products it applies to in Polar; only plan checkouts take codes.
    */
   allowDiscountCodes: boolean;
+  /** Optional Polar discount ID pre-applied on checkout (e.g. VIP 1 month free). */
+  discountId?: string | undefined;
 }
 
 /** Starts a hosted checkout, trial off; returns its URL. */
@@ -176,6 +178,7 @@ export async function createPolarCheckout(
     success_url: input.returnUrl,
     return_url: input.backUrl,
     allow_discount_codes: input.allowDiscountCodes,
+    ...(input.discountId ? { discount_id: input.discountId } : {}),
     allow_trial: false,
   });
   return checkout.url;

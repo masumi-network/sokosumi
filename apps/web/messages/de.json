@@ -6532,6 +6532,10 @@
           "adEvals": {
             "title": "Anzeigenbewertungen",
             "description": "Anzeigenmodelle, Bewertungsübereinstimmung und Trainingsexporte vergleichen."
+          },
+          "cmoWaitlist": {
+            "title": "CMO-Warteliste",
+            "description": "CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen verwalten."
           }
         }
       },
@@ -8577,6 +8581,89 @@
           "title": "Der Preprod-Zugang konnte nicht geladen werden.",
           "description": "Der Rest der Seite funktioniert.",
           "retry": "Erneut versuchen"
+        }
+      },
+      "CmoWaitlist": {
+        "title": "CMO-Warteliste",
+        "description": "Verwalte CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen aus der Sokosumi-Tabelle.",
+        "loadFailed": "Die CMO-Warteliste konnte nicht geladen werden. Lade die Seite neu.",
+        "Stats": {
+          "total": "Einträge gesamt",
+          "waitlist": "Warteliste",
+          "vipInvited": "VIP eingeladen",
+          "registered": "Registriert",
+          "referrals": "Empfehlungen",
+          "cardsDrawn": "Karten gezogen",
+          "xShared": "Auf X geteilt"
+        },
+        "Form": {
+          "title": "Person hinzufügen oder VIP-Einladung erstellen",
+          "description": "Füge einen Gründer zur Warteliste hinzu oder erstelle einen persönlichen Skip-the-Waitlist-Link mit 1 Gratismonat.",
+          "modeWaitlist": "Zur Warteliste hinzufügen",
+          "modeVip": "VIP-Einladung erstellen (1 Monat gratis)",
+          "email": "E-Mail",
+          "emailPlaceholder": "founder@company.com",
+          "name": "Name",
+          "namePlaceholder": "Alex",
+          "website": "Website (optional)",
+          "websitePlaceholder": "company.com",
+          "bonusSpots": "Bonus-Plätze",
+          "invitedBy": "Eingeladen von (Teammitglied)",
+          "invitedByPlaceholder": "Patrick Tobler",
+          "inviterRole": "Rolle im Team",
+          "inviterRolePlaceholder": "Co-founder, CMO.XYZ",
+          "inviterAvatar": "Teamfoto-URL",
+          "inviterAvatarPlaceholder": "/assets/patrick-tobler.webp",
+          "vipNote": "Persönliche Nachricht (optional)",
+          "vipNotePlaceholder": "Freue mich, Cuso für dein Marketing zu starten.",
+          "submitWaitlist": "Zur Warteliste hinzufügen",
+          "submitVip": "VIP-Link erstellen",
+          "createdVipBanner": "VIP-Einladung bereit. Kopiere und teile diesen Link:",
+          "copyVipLink": "VIP-Link kopieren"
+        },
+        "Filters": {
+          "searchPlaceholder": "Nach E-Mail, Name, Website oder Code suchen...",
+          "all": "Alle",
+          "waitlist": "Warteliste",
+          "vip_invited": "VIP eingeladen",
+          "registered": "Registriert"
+        },
+        "Statuses": {
+          "waitlist": "Warteliste",
+          "vip_invited": "VIP eingeladen",
+          "registered": "Registriert",
+          "archived": "Archiviert"
+        },
+        "Table": {
+          "rank": "Rang",
+          "person": "Person",
+          "status": "Status",
+          "referrals": "Empfehlungen",
+          "cuso": "Cuso & X",
+          "links": "Links",
+          "joined": "Beigetreten",
+          "actions": "Aktionen",
+          "empty": "Keine Einträge für diesen Filter.",
+          "noCard": "Nicht gezogen",
+          "sharedOnX": "Auf X geteilt",
+          "referredBy": "Empfohlen von {code}",
+          "boostTotal": "+{count} Boost",
+          "copyVip": "VIP-Link kopieren",
+          "copyRef": "Ref-Link kopieren",
+          "promoteVip": "Zu VIP hochstufen",
+          "markRegistered": "Als registriert markieren",
+          "boost25": "+25 Plätze",
+          "archive": "Archivieren",
+          "invitedByLabel": "Eingeladen von {name}"
+        },
+        "Toasts": {
+          "added": "Eintrag zur CMO-Warteliste hinzugefügt",
+          "vipCreated": "VIP-Einladung erstellt",
+          "updated": "Eintrag aktualisiert",
+          "archived": "Eintrag archiviert",
+          "copied": "Link in Zwischenablage kopiert",
+          "copyFailed": "Link konnte nicht kopiert werden",
+          "actionFailed": "Aktion fehlgeschlagen"
         }
       }
     },

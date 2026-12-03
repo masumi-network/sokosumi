@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>You're on the waitlist · CMO.XYZ</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#100f12" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/apple-icon.png" />
+  <link rel="stylesheet" href="/home.css" />
+  <link rel="stylesheet" href="/waitlist-flow.css" />
+  <link rel="stylesheet" href="/cookie-consent.css" />
+  <script src="/legal-theme.js"></script>
+</head>
+<body>
+  <header class="container">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="/" aria-label="CMO.XYZ home">
+        <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+        <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+      </a>
+      <div class="flow-nav-right">
+        <div class="rank-chip" id="rankChip" hidden>
+          <span>Waitlist spot</span>
+          <strong id="rankNum">#1</strong>
+          <span class="rank-delta" id="rankDelta"></span>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <main class="s3-main">
+    <!-- Loading / Empty fallback -->
+    <section class="stage-panel is-active" id="stageLoading">
+      <div class="step-counter">CMO.XYZ Waitlist</div>
+      <h1 class="s3-h1" id="loadingTitle">Loading your spot...</h1>
+      <p class="s3-lead" id="loadingText">Checking your waitlist position with Cuso.</p>
+      <div id="loadingCta" hidden>
+        <a class="cmo-btn" href="/">Join the waitlist</a>
+      </div>
+    </section>
+
+    <!-- STEP 1: One-shot Cuso Capsule Draw -->
+    <section class="stage-panel" id="stage1">
+      <div class="step-counter">Step 1 of 3</div>
+      <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
+      <p class="s3-lead">Open your one-time Cuso capsule to draw your founder card and jump up the waitlist right now.</p>
+      <button type="button" class="hero-capsule" id="capsuleBtn" aria-label="Open my Cuso capsule">
+        <span class="hero-capsule-btn">?</span>
+      </button>
+      <div>
+        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Open my Cuso capsule</button>
+      </div>
+      <div class="s3-subnote">One draw only. No redraws.</div>
+      <p class="flow-err" id="stage1Err" hidden></p>
+    </section>
+
+    <!-- STEP 2: Share Card on X -->
+    <section class="stage-panel" id="stage2">
+      <div class="step-counter" id="s2Meta">Step 2 of 3 · Boost unlocked</div>
+      <h1 class="s3-h1" id="s2Title">You got Lightbulb Cuso.</h1>
+      <p class="s3-lead" id="s2Lead">Share your card on X to jump another <strong>50 spots</strong>.</p>
+      <div class="s3-card-box">
+        <div class="share-card" id="shareCard">
+          <div class="share-card__top">
+            <span class="share-card__brand">CMO.XYZ</span>
+            <span class="share-card__rarity" id="cardRarity">RARE · 9%</span>
+          </div>
+          <div class="share-card__mid">
+            <div>
+              <div class="share-card__num" id="cardPos">WAITLIST #1</div>
+              <div class="share-card__title" id="cardName">Lightbulb Cuso</div>
+              <div class="share-card__trait" id="cardTrait">Ships a 30-day strategy before coffee.</div>
+            </div>
+            <img class="share-card__cuso" id="cardImg" src="/assets/cuso/idea-sticker.svg" alt="Cuso" />
+          </div>
+          <div class="share-card__foot">
+            <span id="cardFoot">I pulled Lightbulb Cuso on CMO.XYZ</span>
+            <span>cmo.xyz</span>
+          </div>
+        </div>
+      </div>
+      <div class="flow-actions">
+        <div class="flow-actions-row">
+          <button type="button" class="cmo-btn cmo-btn--dark" id="shareXBtn" style="min-width:260px;">Share on X (+50 spots)</button>
+          <button type="button" class="cmo-btn" id="downloadCardBtn">Download PNG</button>
+        </div>
+        <button type="button" class="skip-link" id="skipXBtn">Skip for now</button>
+      </div>
+      <p class="flow-err" id="stage2Err" hidden></p>
+    </section>
+
+    <!-- STEP 3: Copy Personal Invite Link -->
+    <section class="stage-panel" id="stage3">
+      <div class="step-counter" id="s3Meta">Step 3 of 3</div>
+      <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. Keep climbing.</h1>
+      <p class="s3-lead">Share your invite link with founder friends. Each person who joins bumps you up <strong>25 spots</strong>.</p>
+      <div class="s3-invite-tray">
+        <div class="s3-invite-inner">
+          <div class="ref-label">Your invite link</div>
+          <div class="ref-box">
+            <code id="refUrl">https://www.cmo.xyz/</code>
+            <button type="button" class="cmo-btn" id="copyRefBtn" style="min-height:38px;padding:0 16px;font-size:13px;">Copy link</button>
+          </div>
+          <div class="s3-foot-meta">
+            <span>Card locked: <strong id="s3CardName">Cuso</strong></span>
+            <span><strong id="s3RefCount">0 friends joined</strong> (+25 each)</span>
+          </div>
+          <div class="flow-actions-row" style="margin-top:16px;justify-content:flex-start;">
+            <button type="button" class="skip-link" id="viewCardAgainBtn">View or download my Cuso card</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="/" aria-label="CMO.XYZ home">
+          <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
+          <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
+        </a>
+        <nav class="footer__links" aria-label="Legal">
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/imprint">Imprint</a>
+          <a href="/dpa">DPA</a>
+          <a href="/ai-act">EU AI Act</a>
+        </nav>
+      </div>
+      <div class="footer__bottom">
+        <span>&copy; 2026 Sumico, Inc.</span>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch color theme">Theme: System</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/home.js"></script>
+  <script src="/waitlist-flow.js"></script>
+  <script src="/cookie-consent.js"></script>
+  <script src="/analytics.js"></script>
+</body>
+</html>

@@ -41,6 +41,7 @@ import type {
   AgentStatus,
   AggregateAdminTaskX402PaymentsByAgentData,
   CreateAdminBadgeCampaignData,
+  CreateAdminCmoWaitlistEntryData,
   CreateAdminVendorData,
   CreateChatRoomMessageRequest,
   CreateChatRoomRequest,
@@ -202,6 +203,7 @@ import type {
   ScheduleNewsletterIssueRequest,
   SubscribeNewsletterRequest,
   UpdateAdminBadgeCampaignData,
+  UpdateAdminCmoWaitlistEntryData,
   UpdateTaskScheduleRequest,
   UpdateTaskScheduleRunRequest,
 } from "@sokosumi/core-client";
@@ -216,6 +218,7 @@ import {
   assignCoworkerDeveloper as coreAssignCoworkerDeveloper,
   claimCoupon as coreClaimCoupon,
   createAdminBadgeCampaign as coreCreateAdminBadgeCampaign,
+  createAdminCmoWaitlistEntry as coreCreateAdminCmoWaitlistEntry,
   createAdminFreeCreditGrant as coreCreateAdminFreeCreditGrant,
   createAdminInvoice as coreCreateAdminInvoice,
   createAdminMatchedChannel as coreCreateAdminMatchedChannel,
@@ -224,6 +227,7 @@ import {
   createCreditCheckoutSession as coreCreateCreditCheckoutSession,
   deleteAdminAgentMetadataOverride as coreDeleteAdminAgentMetadataOverride,
   deleteAdminBadgeCampaign as coreDeleteAdminBadgeCampaign,
+  deleteAdminCmoWaitlistEntry as coreDeleteAdminCmoWaitlistEntry,
   deleteAdminInvoice as coreDeleteAdminInvoice,
   deleteAdminMatchedChannel as coreDeleteAdminMatchedChannel,
   deleteChatsRoomsById as coreDeleteChatsRoomsById,
@@ -429,6 +433,7 @@ import {
   getWorkspacesSocialPosts as coreGetWorkspacesSocialPosts,
   listAdminAgents as coreListAdminAgents,
   listAdminBadgeCampaigns as coreListAdminBadgeCampaigns,
+  listAdminCmoWaitlist as coreListAdminCmoWaitlist,
   listAdminInvoices as coreListAdminInvoices,
   listAdminMatchedChannels as coreListAdminMatchedChannels,
   listAdminOrganizationMembers as coreListAdminOrganizationMembers,
@@ -631,6 +636,7 @@ import {
   unassignAdminOrganizationMemberSeat as coreUnassignAdminOrganizationMemberSeat,
   unassignCoworkerDeveloper as coreUnassignCoworkerDeveloper,
   updateAdminBadgeCampaign as coreUpdateAdminBadgeCampaign,
+  updateAdminCmoWaitlistEntry as coreUpdateAdminCmoWaitlistEntry,
   updateAdminOrganizationMemberRole as coreUpdateAdminOrganizationMemberRole,
   updateProjectCompetitor as coreUpdateProjectCompetitor,
   NoticeKind,
@@ -5934,6 +5940,69 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function listAdminCmoWaitlist() {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreListAdminCmoWaitlist({
+          client,
+          cache: "no-store",
+        }),
+      "Failed to fetch CMO waitlist",
+    );
+
+    return response.data;
+  }
+
+  async function createAdminCmoWaitlistEntry(
+    body: NonNullable<CreateAdminCmoWaitlistEntryData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreCreateAdminCmoWaitlistEntry({
+          client,
+          body,
+          cache: "no-store",
+        }),
+      "Failed to create CMO waitlist entry",
+    );
+
+    return response.data;
+  }
+
+  async function updateAdminCmoWaitlistEntry(
+    id: string,
+    body: NonNullable<UpdateAdminCmoWaitlistEntryData["body"]>,
+  ) {
+    const response = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreUpdateAdminCmoWaitlistEntry({
+          client,
+          path: { id },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to update CMO waitlist entry",
+    );
+
+    return response.data;
+  }
+
+  async function deleteAdminCmoWaitlistEntry(id: string) {
+    await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteAdminCmoWaitlistEntry({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to archive CMO waitlist entry",
+    );
+  }
+
   async function listAdminVendors() {
     return executeCoreOperation(
       getClient,
@@ -7653,6 +7722,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     startAdminBadgeCampaign,
     endAdminBadgeCampaign,
     deleteAdminBadgeCampaign,
+    listAdminCmoWaitlist,
+    createAdminCmoWaitlistEntry,
+    updateAdminCmoWaitlistEntry,
+    deleteAdminCmoWaitlistEntry,
     listAdminVendors,
     createAdminVendor,
     patchAdminVendor,

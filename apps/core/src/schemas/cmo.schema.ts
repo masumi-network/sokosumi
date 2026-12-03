@@ -962,6 +962,12 @@ export const cmoOverviewSchema = z
           .describe(
             "The caller is on CMO_SUBSCRIPTION_SKIP_ALLOWLIST and nothing pays for this Cuso (no active CMO subscription, no Tester credits left): CMO offers to continue without a subscription.",
           ),
+        vipFreeMonth: z
+          .boolean()
+          .optional()
+          .describe(
+            "The caller has a VIP invite and qualifies for the automatic first-month-free Polar discount on monthly plans.",
+          ),
       })
       .describe(
         "Cuso's CMO plan, read from his Project's CMO subscription that has not ended; the plan fields are null without one.",
