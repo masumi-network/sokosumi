@@ -166,7 +166,8 @@ function SeoTrafficContent({
               {t("siteTraffic.noRows")}
             </p>
           ) : retry ? (
-            <div role="status">
+            // A failed read is an error, not progress: a screen reader announces it at once.
+            <div role="alert">
               {t("siteTraffic.failed")}{" "}
               <Button variant="outline" onClick={() => void retry()}>
                 {t("retry")}
