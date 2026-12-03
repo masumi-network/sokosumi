@@ -36,10 +36,7 @@ export function openTodos(text: string): DocumentTodo[] {
   return todos;
 }
 
-/**
- * The line with its Task's link at the end, after a no-break space so the
- * link never wraps onto a line of its own.
- */
+/** The line with its Task's link at the end. */
 export function linkTodo(line: string, label: string, href: string): string {
-  return `${line.trimEnd()}\u00a0[${label}](${href})`;
+  return `${line.trimEnd()} [${label}](${href})`;
 }
