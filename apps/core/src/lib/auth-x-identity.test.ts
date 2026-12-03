@@ -270,6 +270,9 @@ describe("X sign-in", () => {
           accessToken: null,
         },
       ]);
+      expect(await (await client.send("/get-session")).json()).toMatchObject({
+        user: { email, name: "Original" },
+      });
       expect(client.db.user).toHaveLength(1);
       client.cookies.clear();
       for (const [name, value] of jar) client.cookies.set(name, value);
@@ -334,6 +337,14 @@ describe("X sign-in", () => {
         model: "user",
         data: { email, name: "Replacement", emailVerified: true },
       });
+      const deliveries = client.delivered.length;
+      const resend = await send(
+        "/email-otp/send-verification-otp",
+        { email: hint, type: "sign-in" },
+        attempt,
+      );
+      expect(resend.ok).toBe(false);
+      expect(client.delivered).toHaveLength(deliveries);
     }
     if (scenario === "subject taken") {
       const other = await context.adapter.create<

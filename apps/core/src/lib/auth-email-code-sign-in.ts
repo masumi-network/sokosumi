@@ -17,6 +17,7 @@ import { z } from "zod";
 import { resolveSignUpNameBody } from "./auth-user-name";
 import {
   consumeXSignUp,
+  expiredXAttempt,
   expireXSignUpCookie,
   readXLink,
   readXSignUp,
@@ -43,6 +44,11 @@ function linkCodeAdapter(
       : `${link.identifier}:otp:${key}`;
   return {
     ...adapter,
+    findUserByEmail: async (...args) => {
+      const recipient = await adapter.findUserByEmail(...args);
+      if (recipient?.user.id !== link.userId) throw expiredXAttempt();
+      return recipient;
+    },
     findVerificationValue: (key) => adapter.findVerificationValue(scoped(key)),
     consumeVerificationValue: (key) =>
       adapter.consumeVerificationValue(scoped(key)),

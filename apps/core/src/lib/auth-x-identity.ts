@@ -182,7 +182,7 @@ function hashProof(proof: string): string {
   return createHash("sha256").update(proof).digest("hex");
 }
 
-function expiredSignUp(): APIError {
+export function expiredXAttempt(): APIError {
   return new APIError("BAD_REQUEST", { code: "X_SIGN_UP_EXPIRED" });
 }
 
@@ -198,12 +198,12 @@ async function readPending<T>(
     hashProof(proof) !== attempt ||
     !ctx.context.socialProviders.some(({ id }) => id === "twitter")
   ) {
-    throw expiredSignUp();
+    throw expiredXAttempt();
   }
   const identifier = `${X_SIGN_UP_IDENTIFIER_PREFIX}${namespace}${attempt}`;
   const row =
     await ctx.context.internalAdapter.findVerificationValue(identifier);
-  if (!row || row.expiresAt <= new Date()) throw expiredSignUp();
+  if (!row || row.expiresAt <= new Date()) throw expiredXAttempt();
   return { ...schema.parse(JSON.parse(row.value)), identifier };
 }
 
@@ -218,13 +218,13 @@ export async function readXLink(ctx: GenericEndpointContext, attempt: unknown) {
     typeof email !== "string" ||
     (email !== emailHint(link.email) && email.toLowerCase() !== link.email)
   )
-    throw expiredSignUp();
+    throw expiredXAttempt();
   const active = await liveSession(ctx);
   if (
     (active?.session.id ?? null) !== link.sessionId ||
     (active && active.user.id !== link.userId)
   )
-    throw expiredSignUp();
+    throw expiredXAttempt();
   return link;
 }
 
@@ -233,7 +233,7 @@ export async function consumeXSignUp(
   identifier: string,
 ) {
   if (!(await adapter.consumeVerificationValue(identifier))) {
-    throw expiredSignUp();
+    throw expiredXAttempt();
   }
 }
 
@@ -293,7 +293,7 @@ export function xIdentity() {
             // Let the X validation gate offer proof to an unverified local address too.
             // Only this callback's options change. The gate refuses every implicit link.
             if (ctx.context.options.user?.validateUserInfo !== validateXUser)
-              throw expiredSignUp();
+              throw expiredXAttempt();
             return {
               context: {
                 context: {
