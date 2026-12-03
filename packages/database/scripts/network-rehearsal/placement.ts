@@ -1,9 +1,20 @@
 import type { Client } from "pg";
-import { qualified, RehearsalError, sqlState } from "./catalog.js";
+import { qualified, quote, RehearsalError, sqlState } from "./catalog.js";
 
-// Bound checks for the placement record's consumers: every fact is read from
-// PostgreSQL on the caller's one backend, inside the caller's transaction, and
-// stays true until that transaction ends. Nothing here opens or ends one.
+// Bound checks for the placement record's consumers. Protection comes before
+// proof: the caller's one transaction takes the schema locks, then the
+// relation locks, and only then reads. Every read here is one READ COMMITTED
+// statement, so its snapshot begins after the last lock; a repeatable-read
+// snapshot predates the relation locks (the schema lock is itself a query)
+// and is refused. Nothing here opens or ends a transaction.
+//
+// What a lock does not hold is read again inside the statement that depends
+// on it. ACCESS SHARE, all a role with SELECT alone may take, makes a rewrite,
+// a constraint, row-security or rule change, a rename, a move, a drop and
+// becoming a child wait. It does not hold a child attached to the table, a
+// foreign key, a trigger, or a new table in the schema: a read under it is
+// true at its own statement and no later. A writer proves again, in its own
+// transaction, under ACCESS EXCLUSIVE.
 export const placementSchemas = [
   "public",
   "shared",
@@ -20,6 +31,16 @@ export interface BoundRelation {
   rowType: string;
   namespace: string;
   columns: string;
+  /** Its foreign keys in both directions, triggers and inheritance edges. */
+  edges: string;
+  /** The membership hash of its schema. */
+  members: string;
+}
+
+/** What `lockRelations` returns: the only thing a count accepts. A count
+ * cannot see its own lock's age (its statement takes ACCESS SHARE itself). */
+export interface LockedRelation extends BoundRelation {
+  locked: LockMode;
 }
 
 const lockModes = {
@@ -27,6 +48,7 @@ const lockModes = {
   "ROW EXCLUSIVE": "RowExclusiveLock",
   "ACCESS EXCLUSIVE": "AccessExclusiveLock",
 } as const;
+export type LockMode = keyof typeof lockModes;
 
 function refuse(reason: string): never {
   throw new RehearsalError(reason);
@@ -35,11 +57,48 @@ function refuse(reason: string): never {
 const label = ({ schema, name }: Pick<BoundRelation, "schema" | "name">) =>
   `${schema}.${name}`;
 
-// pg_locks is not a snapshot: it shows what this backend holds now.
-const HELD = `FROM pg_catalog.pg_locks l
-  WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
-    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
-      WHERE d.datname = pg_catalog.current_database())`;
+// pg_locks is not a snapshot: it shows what this backend holds now. A backend
+// that runs a statement waits for no lock, so each of its rows is granted.
+const MINE = `l.pid = pg_catalog.pg_backend_pid()
+  AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
+    WHERE d.datname = pg_catalog.current_database())`;
+const HELD = `FROM pg_catalog.pg_locks l WHERE ${MINE}`;
+const SCHEMA_HELD = `${HELD} AND l.locktype = 'object'
+  AND l.mode = 'AccessShareLock' AND l.objsubid = 0
+  AND l.classid = 'pg_catalog.pg_namespace'::pg_catalog.regclass`;
+
+// Catalog tables only, never a catalog function: a table is read through the
+// statement's snapshot, as the rows counted beside it are; a function such as
+// to_regclass or pg_relation_filenode can see a later catalog.
+const MEMBERS = (namespace: string) =>
+  `(SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_array(m.relname, m.oid::text) ORDER BY m.relname COLLATE "C")::text,
+      'UTF8')), 'hex')
+    FROM pg_catalog.pg_class m
+    WHERE m.relkind IN ('r', 'p') AND m.relnamespace = ${namespace})`;
+const EDGES = (oid: string) =>
+  `pg_catalog.md5(pg_catalog.jsonb_build_array(
+    (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(k) ORDER BY k.oid)
+      FROM pg_catalog.pg_constraint k
+      WHERE k.contype = 'f' AND ${oid} IN (k.conrelid, k.confrelid)),
+    (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(g) ORDER BY g.oid)
+      FROM pg_catalog.pg_trigger g WHERE g.tgrelid = ${oid}),
+    (SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(i) ORDER BY i.inhrelid, i.inhparent)
+      FROM pg_catalog.pg_inherits i WHERE ${oid} IN (i.inhrelid, i.inhparent)))::text)`;
+
+/** Refuses a transaction whose reads could predate its locks or hide rows. */
+async function settled(db: Client) {
+  const {
+    rows: [setting],
+  } = await db.query<{ isolation: string; rowSecurity: string }>(
+    `SELECT pg_catalog.current_setting('transaction_isolation') AS isolation,
+       pg_catalog.current_setting('row_security') AS "rowSecurity"`,
+  );
+  if (setting.isolation !== "read committed")
+    refuse("Placement checks read after their locks: READ COMMITTED only.");
+  if (setting.rowSecurity !== "off")
+    refuse("Placement checks need row_security = off.");
+}
 
 /**
  * Takes the four schema-object locks, in order, and proves them. A table lock
@@ -47,6 +106,7 @@ const HELD = `FROM pg_catalog.pg_locks l
  * transaction. `recorded` are the namespace OIDs the caller trusts.
  */
 export async function lockSchemas(db: Client, recorded?: Namespaces) {
+  await settled(db);
   const locked = {} as Namespaces;
   for (const schema of placementSchemas) {
     try {
@@ -62,9 +122,7 @@ export async function lockSchemas(db: Client, recorded?: Namespaces) {
     }
   }
   const { rows } = await db.query<{ oid: string }>(
-    `SELECT l.objid::text AS oid ${HELD} AND l.locktype = 'object'
-       AND l.mode = 'AccessShareLock' AND l.objsubid = 0
-       AND l.classid = 'pg_catalog.pg_namespace'::pg_catalog.regclass`,
+    `SELECT l.objid::text AS oid ${SCHEMA_HELD}`,
   );
   const held = new Set(rows.map(({ oid }) => oid));
   for (const schema of placementSchemas) {
@@ -76,22 +134,24 @@ export async function lockSchemas(db: Client, recorded?: Namespaces) {
   return locked;
 }
 
-/**
- * Reads what each named table is and refuses any shape whose `ONLY` read or
- * wipe would miss or hide rows: anything but a permanent ordinary table, row
- * security, a rule, and an inheritance or partition edge in either direction.
- */
-export async function inventory(
+async function read(
   db: Client,
   tables: Pick<BoundRelation, "schema" | "name">[],
+  mode?: LockMode,
 ) {
-  const { rows } = await db.query<BoundRelation & { refusal: string | null }>(
+  await settled(db);
+  const { rows } = await db.query<
+    BoundRelation & { refusal: string | null; held: boolean }
+  >(
     `SELECT w.schema, w.name, c.oid::text AS oid, c.reltype::text AS "rowType",
        n.oid::text AS namespace,
        (SELECT md5(pg_catalog.string_agg(pg_catalog.concat_ws(' ', a.attnum, a.attname,
            a.atttypid, a.atttypmod, a.attcollation, a.attnotnull), ',' ORDER BY a.attnum))
          FROM pg_catalog.pg_attribute a
          WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
+       ${EDGES("c.oid")} AS edges, ${MEMBERS("n.oid")} AS members,
+       EXISTS (SELECT ${HELD} AND l.locktype = 'relation' AND l.mode = $3
+         AND l.relation = c.oid) AND EXISTS (SELECT ${SCHEMA_HELD} AND l.objid = n.oid) AS held,
        CASE WHEN c.oid IS NULL THEN 'is missing'
          WHEN c.relkind <> 'r' THEN 'is not an ordinary table'
          WHEN c.relpersistence <> 'p' THEN 'is not permanent'
@@ -105,7 +165,11 @@ export async function inventory(
      LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = w.schema
      LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = w.name
      ORDER BY w.position`,
-    [tables.map(({ schema }) => schema), tables.map(({ name }) => name)],
+    [
+      tables.map(({ schema }) => schema),
+      tables.map(({ name }) => name),
+      mode ? lockModes[mode] : null,
+    ],
   );
   return rows.map(({ refusal, ...relation }) =>
     refusal ? refuse(`${label(relation)} ${refusal}.`) : relation,
@@ -113,16 +177,31 @@ export async function inventory(
 }
 
 /**
- * Locks an inventory in a fixed order and proves that each name is, live, the
- * relation that was inventoried. The inventory may be this transaction's
- * snapshot or one recorded earlier: a table replaced or exchanged in between
- * takes the lock under the old name and is refused here.
+ * Reads what each named table is and refuses any shape whose `ONLY` read or
+ * wipe would miss or hide rows: anything but a permanent ordinary table, row
+ * security, a rule, and an inheritance or partition edge in either direction.
+ * Read before the locks, it proves nothing yet: `lockRelations` does.
+ */
+export async function inventory(
+  db: Client,
+  tables: Pick<BoundRelation, "schema" | "name">[],
+): Promise<BoundRelation[]> {
+  return (await read(db, tables)).map(({ held: _, ...relation }) => relation);
+}
+
+/**
+ * Locks an inventory in a fixed order, then reads it again, in a statement
+ * that begins after the last lock, and refuses any difference from the
+ * inventory or a name this backend holds no lock on. The inventory may come
+ * from this transaction or from an earlier one. Needs `lockSchemas` first.
  */
 export async function lockRelations(
   db: Client,
   relations: BoundRelation[],
-  mode: keyof typeof lockModes,
-) {
+  mode: LockMode,
+): Promise<LockedRelation[]> {
+  if (!Object.hasOwn(lockModes, mode)) refuse("Unsupported lock mode.");
+  await settled(db);
   const name = (relation: BoundRelation) =>
     qualified(relation.schema, relation.name);
   const ordered = relations.toSorted((a, b) =>
@@ -135,38 +214,26 @@ export async function lockRelations(
       refuse(`${label(relation)} cannot be locked: ${sqlState(error)}.`);
     }
   }
-  // to_regclass reads the live catalog, also under a repeatable-read snapshot.
-  const { rows } = await db.query<{ oid: string | null; held: boolean }>(
-    `SELECT pg_catalog.to_regclass(w.name)::oid::text AS oid,
-       EXISTS (SELECT ${HELD} AND l.locktype = 'relation' AND l.mode = $2
-         AND l.relation = pg_catalog.to_regclass(w.name)) AS held
-     FROM unnest($1::text[]) WITH ORDINALITY AS w(name, position) ORDER BY w.position`,
-    [ordered.map(name), lockModes[mode]],
-  );
-  // Read committed sees a drift of shape or columns since the inventory here.
-  const live = await inventory(db, ordered);
+  const live = await read(db, ordered, mode);
   for (const [index, relation] of ordered.entries()) {
     if (
-      rows[index].oid !== relation.oid ||
-      !rows[index].held ||
-      (["oid", "rowType", "namespace", "columns"] as const).some(
+      !live[index].held ||
+      // The membership hash holds every name and OID of the schema.
+      (["columns", "edges", "members"] as const).some(
         (field) => live[index][field] !== relation[field],
       )
     )
       refuse(`${label(relation)} is not the relation that was inventoried.`);
   }
+  return relations.map((relation) => ({ ...relation, locked: mode }));
 }
 
 /** Per schema, a hash of its tables' names and OIDs: it survives a rewrite and
  * changes when a table enters, leaves or is exchanged. */
 export async function membership(db: Client, namespaces: Namespaces) {
-  const { rows } = await db.query<{ namespace: string; hash: string }>(
-    `SELECT c.relnamespace::text AS namespace,
-       pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.string_agg(
-         c.relname || '/' || c.oid, ',' ORDER BY c.relname COLLATE "C"), 'UTF8')), 'hex') AS hash
-     FROM pg_catalog.pg_class c
-     WHERE c.relkind IN ('r', 'p') AND c.relnamespace::text = ANY($1)
-     GROUP BY c.relnamespace`,
+  await settled(db);
+  const { rows } = await db.query<{ namespace: string; hash: string | null }>(
+    `SELECT n::text AS namespace, ${MEMBERS("n")} AS hash FROM unnest($1::oid[]) AS n`,
     [Object.values(namespaces)],
   );
   const hashes = new Map(rows.map(({ namespace, hash }) => [namespace, hash]));
@@ -178,33 +245,62 @@ export async function membership(db: Client, namespaces: Namespaces) {
   ) as Namespaces;
 }
 
+/** Refuses a set that a foreign key outside it points into: wiping the set
+ * would leave those rows without their parents. */
+export async function refuseOutsideReferences(
+  db: Client,
+  relations: BoundRelation[],
+) {
+  await settled(db);
+  const { rows } = await db.query(
+    `SELECT FROM pg_catalog.pg_constraint k WHERE k.contype = 'f'
+       AND k.confrelid = ANY($1::oid[]) AND NOT k.conrelid = ANY($1::oid[])`,
+    [relations.map(({ oid }) => oid)],
+  );
+  if (rows.length) refuse("A foreign key outside the set points into it.");
+}
+
 /**
- * Counts rows of a bound relation, per `key` when one is given. The one-row
- * left join returns the relation's row type even when nothing matches, so a
- * zero is a read of the inventoried heap and never a view or another table
- * under its name. `predicate` and `key` are SQL over the alias `r`.
+ * Counts rows of a locked relation: those whose `where` columns equal the
+ * given values, per value of the `by` column when one is given. Columns are
+ * quoted identifiers and values are bound. The one-row left join returns the
+ * relation's row type even when nothing matches, so a zero is a read of the
+ * inventoried heap and never a view or another table under its name. The same
+ * statement reads again what the lock may not hold.
  */
 export async function boundCounts(
   db: Client,
-  relation: BoundRelation,
-  predicate = "true",
-  values: unknown[] = [],
-  key = "NULL",
+  relation: LockedRelation,
+  { where = {}, by }: { where?: Record<string, string>; by?: string } = {},
 ) {
-  const { rows } = await db.query<{
-    type: string;
-    key: string | null;
-    count: string;
-  }>(
-    `SELECT pg_catalog.pg_typeof(r)::oid::text AS type, (${key})::text AS key,
-       count(r.tableoid)::text AS count
-     FROM (SELECT 1) one
-     LEFT JOIN ONLY ${qualified(relation.schema, relation.name)} r ON ${predicate}
-     GROUP BY 1, 2 ORDER BY 2`,
-    values,
+  await settled(db);
+  const on = Object.keys(where).map(
+    (column, index) => `r.${quote(column)} = $${index + 4}`,
   );
+  const { rows } = await db
+    .query<{
+      type: string;
+      key: string | null;
+      count: string;
+      current: boolean;
+    }>(
+      `SELECT pg_catalog.pg_typeof(r)::oid::text AS type,
+         ${by ? `r.${quote(by)}::text` : "NULL"} AS key, count(r.tableoid)::text AS count,
+         s.current
+       FROM (SELECT ${EDGES("$1::oid")} = $2 AND ${MEMBERS(`(SELECT c.relnamespace
+             FROM pg_catalog.pg_class c WHERE c.oid = $1::oid)`)} = $3 AS current) s
+       LEFT JOIN ONLY ${qualified(relation.schema, relation.name)} r
+         ON ${on.join(" AND ") || "true"}
+       GROUP BY 1, 2, s.current ORDER BY 2`,
+      [relation.oid, relation.edges, relation.members, ...Object.values(where)],
+    )
+    .catch((error) =>
+      refuse(`${label(relation)} cannot be counted: ${sqlState(error)}.`),
+    );
   if (!rows.length || rows.some(({ type }) => type !== relation.rowType))
     refuse(`${label(relation)} did not return its own row type.`);
+  if (!rows[0].current)
+    refuse(`${label(relation)} changed since its inventory.`);
   return rows
     .filter(({ count }) => count !== "0")
     .map(({ key, count }) => ({ key, count: Number(count) }));
@@ -222,49 +318,77 @@ export async function heapFilenodes(
   return new Map(rows.map(({ oid, filenode }) => [oid, filenode]));
 }
 
+export interface Wipe {
+  /** Heaps and schema membership as they were before the first write. */
+  filenodes: Awaited<ReturnType<typeof heapFilenodes>>;
+  namespaces: Namespaces;
+  members: Namespaces;
+  wiped: BoundRelation[];
+  written: BoundRelation[];
+}
+
 /**
  * The wipe contract, checked after the writes and before COMMIT: exactly the
  * `wiped` tables hold ACCESS EXCLUSIVE and have a new heap, exactly the
  * `written` tables hold ROW EXCLUSIVE (a DELETE that matched nothing still
- * takes it), and every other heap in `before` is the one it was. The caller
- * rolls back on a refusal.
+ * takes it), no table holds another write or definition lock, no relation
+ * this transaction locked is gone, every other heap in `filenodes` is the one
+ * it was, and no table entered or left a schema. The caller rolls back on a
+ * refusal, and calls `refuseOutsideReferences` under its ACCESS EXCLUSIVE
+ * locks before the TRUNCATE.
  */
 export async function wipeWitness(
   db: Client,
-  before: Awaited<ReturnType<typeof heapFilenodes>>,
-  wiped: BoundRelation[],
-  written: BoundRelation[],
+  { filenodes, namespaces, members, wiped, written }: Wipe,
 ) {
-  const { rows } = await db.query<{ oid: string; mode: string }>(
-    `SELECT l.relation::text AS oid, l.mode ${HELD} AND l.locktype = 'relation'
-       AND l.mode IN ('AccessExclusiveLock', 'RowExclusiveLock')
-       AND EXISTS (SELECT FROM pg_catalog.pg_class c
-         WHERE c.oid = l.relation AND c.relkind IN ('r', 'p')
-           AND c.relnamespace <> 'pg_catalog'::pg_catalog.regnamespace)`,
+  await settled(db);
+  // A relation dropped here keeps its lock and loses its pg_class row.
+  const { rows } = await db.query<{
+    oid: string;
+    mode: string;
+    gone: boolean;
+  }>(
+    `SELECT l.relation::text AS oid, l.mode, c.oid IS NULL AS gone
+     FROM pg_catalog.pg_locks l LEFT JOIN pg_catalog.pg_class c ON c.oid = l.relation
+     WHERE ${MINE} AND l.locktype = 'relation'
+       AND l.mode NOT IN ('AccessShareLock', 'RowShareLock')
+       AND (c.oid IS NULL OR c.relkind IN ('r', 'p')
+         AND c.relnamespace <> 'pg_catalog'::pg_catalog.regnamespace)`,
   );
-  const exactly = (mode: string, relations: BoundRelation[]) =>
-    JSON.stringify(
-      rows
-        .filter((row) => row.mode === mode)
-        .map(({ oid }) => oid)
-        .toSorted(),
-    ) === JSON.stringify(relations.map(({ oid }) => oid).toSorted());
-  if (!exactly("AccessExclusiveLock", wiped))
-    refuse("The wipe did not lock exactly its targets.");
-  if (!exactly("RowExclusiveLock", written))
-    refuse("The cleanup did not lock exactly its tables.");
+  if (rows.some(({ gone }) => gone))
+    refuse("The wipe's transaction dropped a relation.");
+  // A wiped table holds ACCESS EXCLUSIVE (TRUNCATE adds a SHARE lock of its
+  // own); any other table holds ROW EXCLUSIVE alone, and only if written.
   const emptied = new Set(wiped.map(({ oid }) => oid));
+  const cleaned = new Set(written.map(({ oid }) => oid));
+  const taken = (mode: string) =>
+    new Set(rows.filter((row) => row.mode === mode).map(({ oid }) => oid));
+  const exclusive = taken("AccessExclusiveLock");
+  const writing = taken("RowExclusiveLock");
+  if (
+    [...emptied].some((oid) => !exclusive.has(oid)) ||
+    [...cleaned].some((oid) => !writing.has(oid)) ||
+    rows.some(
+      ({ oid, mode }) =>
+        !emptied.has(oid) && !(cleaned.has(oid) && mode === "RowExclusiveLock"),
+    )
+  )
+    refuse("The wipe did not lock exactly its targets and cleanup tables.");
   const after = await heapFilenodes(
     db,
-    [...before.keys()].map((oid) => ({ oid })),
+    [...filenodes.keys()].map((oid) => ({ oid })),
   );
   for (const relation of wiped) {
-    const [was, now] = [before.get(relation.oid), after.get(relation.oid)];
+    const [was, now] = [filenodes.get(relation.oid), after.get(relation.oid)];
     if (!was || !now || was === now)
       refuse(`${label(relation)} was not given a new heap.`);
   }
-  for (const [oid, was] of before) {
+  for (const [oid, was] of filenodes) {
     if (!emptied.has(oid) && (!was || after.get(oid) !== was))
       refuse("A heap outside the wipe changed.");
   }
+  if (
+    JSON.stringify(await membership(db, namespaces)) !== JSON.stringify(members)
+  )
+    refuse("A table entered or left a schema during the wipe.");
 }

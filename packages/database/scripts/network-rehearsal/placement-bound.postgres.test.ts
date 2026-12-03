@@ -10,6 +10,7 @@ import {
   lockRelations,
   lockSchemas,
   membership,
+  refuseOutsideReferences,
   wipeWitness,
 } from "./placement.js";
 
@@ -32,6 +33,8 @@ const kept = [
   table("shared", "sync_metadata"),
   table("shared", "Lock"),
   table("public", "anchor"),
+  // Preprod's own ledger stays: it is no wipe target.
+  table("preprod", "ledger"),
 ];
 const untouched = {
   mainnet: [{ id: "sentinel", note: "mainnet" }],
@@ -93,6 +96,9 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       CREATE TABLE preprod.c (id text PRIMARY KEY, "pId" text REFERENCES preprod.p);
       CREATE TABLE preprod.empty (id serial PRIMARY KEY, note text);
       CREATE TABLE preprod.loose (note text);
+      CREATE TABLE preprod.ledger (migration text);
+      CREATE TABLE mainnet.extra (id text);
+      INSERT INTO preprod.ledger VALUES ('applied');
       INSERT INTO mainnet.p VALUES ('sentinel', 'mainnet');
       INSERT INTO mainnet.c VALUES ('sentinel', 'sentinel');
       INSERT INTO preprod.p VALUES ('a', 'x'), ('b', 'x'), ('c', NULL);
@@ -135,7 +141,8 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       settled = true;
     });
     statement.catch(() => {});
-    while (!settled) {
+    const deadline = Date.now() + 20_000;
+    while (!settled && Date.now() < deadline) {
       const waiting = await admin.query(
         "SELECT FROM pg_catalog.pg_locks WHERE pid = $1 AND NOT granted",
         [rows[0].pid],
@@ -153,8 +160,19 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
         (SELECT count(*)::int FROM public.anchor) AS receipts`)
     ).rows[0];
 
+  // The only transaction the checks accept: read committed, row security off.
+  const begin = (db: Client, mode = "") =>
+    db.query(`BEGIN ${mode}; SET LOCAL row_security = off`);
+  const asReader = async (db: Client) => {
+    await begin(db, "READ ONLY");
+    await db.query(`SET LOCAL ROLE ${quote(reader)}`);
+  };
+  const fresh = async (db: Client, name: string) =>
+    (await db.query(`SELECT count(*)::int AS count FROM ONLY ${name}`)).rows[0]
+      .count;
+
   async function record(db: Client) {
-    await db.query("BEGIN");
+    await begin(db);
     const namespaces = await lockSchemas(db);
     const relations = await inventory(db, [...targets, ...kept]);
     const members = await membership(db, namespaces);
@@ -164,7 +182,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
 
   it("refuses the old public layout before reading a table", async () => {
     const db = await connect(new URL(databaseUrl!).pathname.slice(1));
-    await db.query("BEGIN");
+    await begin(db);
     await expect(lockSchemas(db)).rejects.toThrow(
       "Schema shared cannot be bound",
     );
@@ -175,7 +193,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     const { namespaces } = await record(db);
     await db.query(`ALTER SCHEMA mainnet RENAME TO spare;
       ALTER SCHEMA preprod RENAME TO mainnet; ALTER SCHEMA spare RENAME TO preprod`);
-    await db.query("BEGIN");
+    await begin(db);
     await expect(lockSchemas(db, namespaces)).rejects.toThrow(RehearsalError);
     await db.query("ROLLBACK");
     expect(await sentinels(db, "preprod")).toEqual(untouched);
@@ -191,11 +209,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     async (schema, holder, release, ddl) => {
       const database = await copy();
       const [a, b] = [await connect(database), await connect(database)];
-      await a.query(
-        holder === "reader"
-          ? `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL ROLE ${quote(reader)}`
-          : "BEGIN",
-      );
+      await (holder === "reader" ? asReader(a) : begin(a));
       const namespaces = await lockSchemas(a);
       const change = await blocked(b, ddl);
       expect(change.waited).toBe(true);
@@ -222,7 +236,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   it("Restoring the names cannot mask the wrong write", async () => {
     const database = await copy();
     const [a, b] = [await connect(database), await connect(database)];
-    await a.query("BEGIN");
+    await begin(a);
     await lockSchemas(a);
     const [target] = await inventory(a, [table("preprod", "p")]);
     await lockRelations(a, [target], "ROW EXCLUSIVE");
@@ -252,7 +266,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     const was = await record(db);
     await db.query(`ALTER TABLE mainnet.p SET SCHEMA public;
       ALTER TABLE preprod.p SET SCHEMA mainnet; ALTER TABLE public.p SET SCHEMA preprod`);
-    await db.query("BEGIN");
+    await begin(db);
     const namespaces = await lockSchemas(db, was.namespaces);
     const now = await membership(db, namespaces);
     expect([now.public, now.shared]).toEqual([
@@ -274,7 +288,11 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     const before = await heapFilenodes(db, was.relations);
     await db.query("VACUUM FULL mainnet.p");
     await db.query("CLUSTER preprod.p USING p_pkey");
-    await db.query("BEGIN");
+    // A rewriting ALTER TABLE that keeps the column's type.
+    await db.query(
+      "ALTER TABLE preprod.empty ALTER COLUMN note TYPE text USING note || ''",
+    );
+    await begin(db);
     const namespaces = await lockSchemas(db, was.namespaces);
     await lockRelations(db, was.relations, "ACCESS SHARE");
     expect(await membership(db, namespaces)).toEqual(was.members);
@@ -283,6 +301,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       ({ oid }) => before.get(oid) !== after.get(oid),
     );
     expect(rewritten.map(({ schema, name }) => `${schema}.${name}`)).toEqual([
+      "preprod.empty",
       "preprod.p",
       "mainnet.p",
     ]);
@@ -291,7 +310,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   it("Catalog snapshot and later table lock must name the same relation", async () => {
     const database = await copy();
     const [a, b] = [await connect(database), await connect(database)];
-    await a.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await begin(a, "READ ONLY");
     await lockSchemas(a);
     const snapshot = await inventory(a, [table("preprod", "empty")]);
     await b.query(`DROP TABLE preprod.empty;
@@ -299,35 +318,224 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     await expect(lockRelations(a, snapshot, "ACCESS SHARE")).rejects.toThrow(
       "is not the relation that was inventoried",
     );
-    // The snapshot still shows the dropped table; only the live lock tells.
-    expect(await inventory(a, [table("preprod", "empty")])).toEqual(snapshot);
+  });
+
+  it("A rewrite between inventory and lock leaves the count a fresh session's", async () => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    await asReader(a);
+    await lockSchemas(a);
+    const found = await inventory(a, [table("preprod", "loose")]);
+    // Same columns, same OID, same row type, a new heap.
+    const before = await heapFilenodes(b, found);
+    await b.query(
+      "ALTER TABLE preprod.loose ALTER COLUMN note TYPE text USING note || ''",
+    );
+    expect(await heapFilenodes(b, found)).not.toEqual(before);
+    const [loose] = await lockRelations(a, found, "ACCESS SHARE");
+    expect(await boundCounts(a, loose)).toEqual([
+      { key: null, count: await fresh(b, "preprod.loose") },
+    ]);
+    expect(await fresh(b, "preprod.loose")).toBe(1);
+  });
+
+  it("Row security committed after the schema locks refuses", async () => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    const was = await record(b);
+    await asReader(a);
+    await lockSchemas(a);
+    await b.query(`CREATE POLICY hide ON preprod.p USING (false);
+      ALTER TABLE preprod.p ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE preprod.p FORCE ROW LEVEL SECURITY`);
+    await expect(inventory(a, [table("preprod", "p")])).rejects.toThrow(
+      "preprod.p has row security",
+    );
+    await expect(
+      lockRelations(a, was.relations, "ACCESS SHARE"),
+    ).rejects.toThrow("preprod.p has row security");
+    expect(await fresh(b, "preprod.p")).toBe(3);
+  });
+
+  it.each(["REPEATABLE READ", "SERIALIZABLE"])(
+    "refuses %s: its snapshot can predate the locks",
+    async (isolation) => {
+      const db = await connect(tiny);
+      const was = await record(db);
+      await begin(db, `ISOLATION LEVEL ${isolation} READ ONLY`);
+      for (const call of [
+        () => lockSchemas(db),
+        () => inventory(db, targets),
+        () => lockRelations(db, was.relations, "ACCESS SHARE"),
+        () => membership(db, was.namespaces),
+        () => refuseOutsideReferences(db, was.relations),
+        () => boundCounts(db, { ...was.relations[0], locked: "ACCESS SHARE" }),
+      ])
+        await expect(call()).rejects.toThrow("READ COMMITTED only");
+    },
+  );
+
+  it("refuses a transaction that row security could filter", async () => {
+    const db = await connect(tiny);
+    await db.query("BEGIN; SET LOCAL row_security = on");
+    await expect(lockSchemas(db)).rejects.toThrow("row_security = off");
+  });
+
+  it("refuses schema locks that end with their statement", async () => {
+    const db = await connect(tiny);
+    await db.query("SET row_security = off");
+    await expect(lockSchemas(db)).rejects.toThrow(
+      "Schema public has no granted lock witness",
+    );
+  });
+
+  it("refuses relation locks without schema locks, and SQL in place of a name", async () => {
+    const db = await connect(tiny);
+    const { relations } = await record(db);
+    const p = relations[2];
+    await begin(db);
+    await expect(lockRelations(db, [p], "ACCESS SHARE")).rejects.toThrow(
+      "is not the relation that was inventoried",
+    );
+    await db.query("ROLLBACK");
+    await begin(db);
+    await lockSchemas(db);
+    await expect(
+      lockRelations(db, [p], "SHARE; DROP TABLE preprod.p" as "ACCESS SHARE"),
+    ).rejects.toThrow("Unsupported lock mode");
+    const [locked] = await lockRelations(db, [p], "ACCESS SHARE");
+    expect(await boundCounts(db, locked)).toEqual([{ key: null, count: 3 }]);
+    // A column is one quoted identifier: this one does not exist.
+    await expect(
+      boundCounts(db, locked, { where: { "id IS NOT NULL OR r.id": "a" } }),
+    ).rejects.toThrow("preprod.p cannot be counted");
   });
 
   it("Empty and hidden rows have different outcomes", async () => {
     const db = await connect(tiny);
-    await db.query("BEGIN");
+    await begin(db);
     await lockSchemas(db);
-    const [p, empty, loose] = await inventory(db, [
-      table("preprod", "p"),
-      table("preprod", "empty"),
-      table("preprod", "loose"),
-    ]);
+    const [p, empty, loose] = await lockRelations(
+      db,
+      await inventory(db, [
+        table("preprod", "p"),
+        table("preprod", "empty"),
+        table("preprod", "loose"),
+      ]),
+      "ACCESS SHARE",
+    );
     expect(await boundCounts(db, empty)).toEqual([]);
-    expect(await boundCounts(db, p, "r.id = $1", ["none"])).toEqual([]);
+    expect(await boundCounts(db, p, { where: { id: "none" } })).toEqual([]);
+    expect(await boundCounts(db, p, { where: { id: "a", note: "x" } })).toEqual(
+      [{ key: null, count: 1 }],
+    );
     expect(await boundCounts(db, loose)).toEqual([{ key: null, count: 1 }]);
     expect(await boundCounts(db, p)).toEqual([{ key: null, count: 3 }]);
-    expect(await boundCounts(db, p, "true", [], "r.note")).toEqual([
+    expect(await boundCounts(db, p, { by: "note" })).toEqual([
       { key: "x", count: 2 },
       { key: null, count: 1 },
     ]);
-    expect(await boundCounts(db, empty, "true", [], "r.id")).toEqual([]);
+    expect(await boundCounts(db, empty, { by: "id" })).toEqual([]);
     // The same names with the rows out of sight: a zero would read as empty.
     await db.query(`ALTER TABLE preprod.loose RENAME TO loose_rows;
       CREATE TABLE preprod.loose (note text);
       ALTER TABLE preprod.p RENAME TO p_rows;
       CREATE VIEW preprod.p AS SELECT * FROM preprod.p_rows WHERE false`);
-    await expect(boundCounts(db, loose)).rejects.toThrow(RehearsalError);
-    await expect(boundCounts(db, p)).rejects.toThrow();
+    await expect(boundCounts(db, loose)).rejects.toThrow(
+      "did not return its own row type",
+    );
+    await expect(boundCounts(db, p)).rejects.toThrow(RehearsalError);
+  });
+
+  // What ACCESS SHARE does not hold is read again by every count.
+  it.for([
+    ["a child", "CREATE TABLE mainnet.kid () INHERITS (preprod.p)", true],
+    [
+      "an inbound foreign key",
+      "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p)",
+      true,
+    ],
+    [
+      "a trigger",
+      `CREATE TRIGGER late BEFORE UPDATE ON preprod.p FOR EACH ROW
+         EXECUTE FUNCTION suppress_redundant_updates_trigger()`,
+      true,
+    ],
+    [
+      // PostgreSQL 18: a key without the triggers an enforced one brings.
+      "an unenforced inbound foreign key",
+      "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p NOT ENFORCED)",
+      true,
+    ],
+    ["a new table in the schema", "CREATE TABLE preprod.late (id int)", false],
+  ] as const)(
+    "%s commits under ACCESS SHARE and the next count refuses",
+    async ([name, ddl, exclusiveHolds], { skip }) => {
+      for (const mode of ["ACCESS SHARE", "ACCESS EXCLUSIVE"] as const) {
+        const database = await copy();
+        const [a, b] = [await connect(database), await connect(database)];
+        const {
+          rows: [{ server_version_num: version }],
+        } = await a.query("SHOW server_version_num");
+        skip(name.startsWith("an unenforced") && Number(version) < 180000);
+        await (mode === "ACCESS SHARE" ? asReader(a) : begin(a));
+        await lockSchemas(a);
+        const [p] = await lockRelations(
+          a,
+          await inventory(a, [table("preprod", "p")]),
+          mode,
+        );
+        expect(await boundCounts(a, p)).toEqual([{ key: null, count: 3 }]);
+        const change = await blocked(b, ddl);
+        expect(change.waited).toBe(
+          mode === "ACCESS EXCLUSIVE" && exclusiveHolds,
+        );
+        if (change.waited) {
+          expect(await boundCounts(a, p)).toEqual([{ key: null, count: 3 }]);
+          await a.query("ROLLBACK");
+          await change.statement;
+          continue;
+        }
+        await change.statement;
+        await expect(boundCounts(a, p)).rejects.toThrow(
+          "preprod.p changed since its inventory",
+        );
+        await a.query("ROLLBACK");
+        expect(await fresh(b, "preprod.p")).toBe(3);
+      }
+    },
+  );
+
+  it("A foreign key from outside the wipe set refuses the plan", async () => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    const plan = async () => {
+      await asReader(a);
+      try {
+        await lockSchemas(a);
+        const set = await lockRelations(
+          a,
+          await inventory(a, targets),
+          "ACCESS SHARE",
+        );
+        // preprod.c references preprod.p inside the set: that key is fine.
+        await refuseOutsideReferences(a, set);
+        return await boundCounts(a, set[2]);
+      } finally {
+        await a.query("ROLLBACK");
+      }
+    };
+    expect(await plan()).toEqual([{ key: null, count: 3 }]);
+    await b.query(
+      "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p)",
+    );
+    await expect(plan()).rejects.toThrow(
+      "A foreign key outside the set points into it",
+    );
+    await b.query(
+      "ALTER TABLE mainnet.outside DROP CONSTRAINT outside_id_fkey",
+    );
+    expect(await plan()).toEqual([{ key: null, count: 3 }]);
   });
 
   it.each([
@@ -396,12 +604,23 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       "is not the relation that was inventoried",
       "ALTER TABLE preprod.p ADD COLUMN network text",
     ],
+    [
+      "an added foreign key",
+      "is not the relation that was inventoried",
+      "ALTER TABLE preprod.c ADD FOREIGN KEY (id) REFERENCES preprod.p",
+    ],
+    [
+      "an added trigger",
+      "is not the relation that was inventoried",
+      `CREATE TRIGGER late BEFORE UPDATE ON preprod.p FOR EACH ROW
+         EXECUTE FUNCTION suppress_redundant_updates_trigger()`,
+    ],
   ])(
     "Wipe set cannot include descendants or outside references: %s",
     async (_, refusal, ddl) => {
       const db = await connect(tiny);
       const was = await record(db);
-      await db.query("BEGIN");
+      await begin(db);
       await db.query(ddl);
       await lockSchemas(db, was.namespaces);
       await expect(
@@ -413,68 +632,94 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   );
 
   it("Wipe witnesses distinguish intended heaps even for zero rows", async () => {
-    const db = await connect(await copy());
-    const wipe = async (truncate: string, cleanup: string, setup = "") => {
-      await db.query("BEGIN");
+    const database = await copy();
+    const [db, other] = [await connect(database), await connect(database)];
+    const preprod = "ONLY preprod.c, ONLY preprod.empty, ONLY preprod.p";
+    const wipe = async (
+      truncate = preprod,
+      cleanup = "shared.sync_metadata",
+      during = "",
+      session = db,
+    ) => {
+      await begin(db);
       try {
-        await db.query(setup);
-        await lockSchemas(db);
+        const namespaces = await lockSchemas(db);
         const wiped = await inventory(db, targets);
         const others = await inventory(db, kept);
         await lockRelations(db, wiped, "ACCESS EXCLUSIVE");
-        const before = await heapFilenodes(db, [...wiped, ...others]);
+        // Proved again here, under the lock that makes a new key wait.
+        await refuseOutsideReferences(db, wiped);
+        const before = {
+          filenodes: await heapFilenodes(db, [...wiped, ...others]),
+          namespaces,
+          members: await membership(db, namespaces),
+          wiped,
+          written: others.filter(({ name }) =>
+            ["sync_metadata", "anchor"].includes(name),
+          ),
+        };
         await db.query(`TRUNCATE ${truncate} CONTINUE IDENTITY RESTRICT`);
         await db.query(`DELETE FROM ONLY ${cleanup} WHERE key = 'absent'`);
         await db.query("INSERT INTO public.anchor VALUES ('receipt')");
-        const written = others.filter(({ name }) =>
-          ["sync_metadata", "anchor"].includes(name),
-        );
-        await wipeWitness(db, before, wiped, written);
+        await session.query(during);
+        await wipeWitness(db, before);
         await db.query("COMMIT");
-        return { wiped, others, before };
+        return { wiped, others, before: before.filenodes };
       } catch (error) {
         await db.query("ROLLBACK");
         throw error;
       }
     };
-    const preprod = "ONLY preprod.c, ONLY preprod.empty, ONLY preprod.p";
     // Each refusal has one witness that tells: a cleanup on the other shared
     // heap changes no heap, so only its lock does; a target left out keeps
-    // its lock, so only its heap does. Then a misbound target, and an outside
-    // reference PostgreSQL refuses itself.
+    // its lock, so only its heap does. Then a misbound target, a table this
+    // transaction drops or creates, and one another session creates or rewrites.
     await expect(wipe(preprod, 'shared."Lock"')).rejects.toThrow(
-      "The cleanup did not lock exactly its tables",
+      "The wipe did not lock exactly its targets and cleanup tables",
+    );
+    await expect(wipe("ONLY preprod.c, ONLY preprod.empty")).rejects.toThrow(
+      "preprod.p was not given a new heap",
+    );
+    await expect(wipe("ONLY mainnet.c, ONLY mainnet.p")).rejects.toThrow(
+      RehearsalError,
     );
     await expect(
-      wipe("ONLY preprod.c, ONLY preprod.empty", "shared.sync_metadata"),
-    ).rejects.toThrow("preprod.p was not given a new heap");
+      wipe(preprod, undefined, "DROP TABLE mainnet.extra"),
+    ).rejects.toThrow("The wipe's transaction dropped a relation");
     await expect(
-      wipe("ONLY mainnet.c, ONLY mainnet.p", "shared.sync_metadata"),
-    ).rejects.toThrow(RehearsalError);
+      wipe(preprod, undefined, "CREATE TABLE preprod.own (id int)"),
+    ).rejects.toThrow(
+      "The wipe did not lock exactly its targets and cleanup tables",
+    );
     await expect(
-      wipe(
-        preprod,
-        "shared.sync_metadata",
-        "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p)",
-      ),
-    ).rejects.toThrow();
+      wipe(preprod, undefined, "CREATE TABLE preprod.late (id int)", other),
+    ).rejects.toThrow("A table entered or left a schema during the wipe");
+    await other.query("DROP TABLE preprod.late");
+    await expect(
+      wipe(preprod, undefined, "VACUUM FULL mainnet.p", other),
+    ).rejects.toThrow("A heap outside the wipe changed");
+    // A key committed before the wipe, from a table outside the set.
+    await other.query(
+      "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p)",
+    );
+    await expect(wipe()).rejects.toThrow(
+      "A foreign key outside the set points into it",
+    );
+    await other.query("DROP TABLE mainnet.outside");
     expect(await sentinels(db)).toEqual(untouched);
-    expect(await boundCounts(db, (await inventory(db, targets))[2])).toEqual([
-      { key: null, count: 3 },
-    ]);
+    expect(await fresh(db, "preprod.p")).toBe(3);
+    expect(await fresh(db, "mainnet.extra")).toBe(0);
 
-    const { wiped, others, before } = await wipe(
-      preprod,
-      "shared.sync_metadata",
-    );
+    const { wiped, others, before } = await wipe();
     const after = await heapFilenodes(db, [...wiped, ...others]);
     for (const { oid } of wiped) {
       expect(after.get(oid)).toBeTruthy();
       expect(after.get(oid)).not.toBe(before.get(oid));
     }
     for (const { oid } of others) expect(after.get(oid)).toBe(before.get(oid));
-    for (const relation of wiped)
-      expect(await boundCounts(db, relation)).toEqual([]);
+    for (const { schema, name } of wiped)
+      expect(await fresh(db, `${schema}.${name}`)).toBe(0);
+    expect(await fresh(db, "preprod.ledger")).toBe(1);
     expect(await sentinels(db)).toEqual({ ...untouched, receipts: 1 });
     expect(
       (await db.query("SELECT nextval('preprod.empty_id_seq')::int AS next"))
