@@ -71,6 +71,19 @@ interface Props {
   readOnly?: boolean;
 }
 
+/**
+ * The read view in the editor's numbers, so the swap moves nothing: the same
+ * sizes, line heights and top spacing as `documentTheme`, and blank lines
+ * between paragraphs as 28px.
+ */
+const READ_VIEW_TYPE =
+  "[&_h1]:!m-0 [&_h1]:!pt-2 [&_h1]:!text-[34px] [&_h1]:!leading-10 [&_h1]:!font-[650] [&_h1]:!tracking-[-0.02em] [&_h1]:!mb-7 " +
+  "[&_h2]:!m-0 [&_h2]:!pt-5 [&_h2]:!text-2xl [&_h2]:!leading-8 [&_h2]:!font-semibold [&_h2]:!mb-7 " +
+  "[&_h3]:!m-0 [&_h3]:!pt-3 [&_h3]:!text-xl [&_h3]:!leading-7 [&_h3]:!font-semibold [&_h3]:!mb-7 " +
+  "[&_p]:!m-0 [&_p]:!mb-7 [&_p]:!text-[17px] [&_p]:!leading-7 " +
+  "[&_li]:!text-[17px] [&_li]:!leading-7 [&_li]:!m-0 [&_ul]:!mb-7 [&_ol]:!mb-7 [&_ul]:!m-0 [&_ol]:!m-0 " +
+  "[&_blockquote]:!my-0 [&_blockquote]:!mb-7";
+
 /** A long file paints its opening only; the editor, which draws what is on screen, takes over. */
 const READ_VIEW_CHARS = 20_000;
 function readViewText(text: string): string {
@@ -417,7 +430,7 @@ export function DocumentPage(props: Props) {
           <div
             role="toolbar"
             aria-label={t("formatting")}
-            className="mx-auto flex max-w-[720px] items-center gap-0.5 overflow-x-auto px-3 py-1 transition-opacity duration-150 data-[quiet=true]:opacity-60"
+            className="-mx-2 flex items-center gap-0.5 overflow-x-auto px-0 py-1 transition-opacity sm:mx-auto sm:max-w-[736px] duration-150 data-[quiet=true]:opacity-60"
             data-quiet={typing}
           >
             {(
@@ -478,7 +491,7 @@ export function DocumentPage(props: Props) {
         </div>
       )}
 
-      <div className="flex flex-1 justify-center gap-12 px-4 pt-6 pb-24 sm:px-6">
+      <div className="flex flex-1 justify-center gap-12 px-0 pt-6 pb-24 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
           <input
             value={title}
@@ -497,7 +510,7 @@ export function DocumentPage(props: Props) {
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
-            <div data-testid="document-read-view">
+            <div data-testid="document-read-view" className={READ_VIEW_TYPE}>
               <Markdown>{readViewText(props.initialText)}</Markdown>
             </div>
           )}
