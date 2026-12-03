@@ -1,8 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTask } from "@/lib/actions/task/action";
+import type { DocumentTodo } from "@/lib/documents/document-todos";
 import messages from "../../../messages/en.json";
 import { MakeTasksDialog } from "./make-tasks-dialog";
 
@@ -16,9 +18,22 @@ const todos = [
   { line: 5, text: "Draft the budget" },
 ];
 
-function renderDialog() {
+function created(name: string, identifier: string | null = null) {
+  return {
+    ok: true as const,
+    value: { taskId: `id-${name}`, name, identifier },
+  };
+}
+
+function renderDialog(
+  overrides: {
+    isStillOpen?: (todo: DocumentTodo) => boolean;
+    persist?: () => Promise<void>;
+  } = {},
+) {
   const onCreated = vi.fn();
   const onOpenChange = vi.fn();
+  const persist = overrides.persist ?? vi.fn(async () => {});
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MakeTasksDialog
@@ -27,25 +42,26 @@ function renderDialog() {
         todos={todos}
         documentId="doc-1"
         documentName="Kickoff"
+        isStillOpen={overrides.isStillOpen ?? (() => true)}
         onCreated={onCreated}
+        persist={persist}
+        onCloseFocus={vi.fn()}
       />
     </NextIntlClientProvider>,
   );
-  return { onCreated, onOpenChange };
+  return { onCreated, onOpenChange, persist };
 }
 
 describe("MakeTasksDialog", () => {
-  beforeEach(() => vi.mocked(createTask).mockReset());
+  beforeEach(() => {
+    vi.mocked(createTask).mockReset();
+    vi.mocked(toast.success).mockReset();
+  });
 
-  it("creates a Draft Task for each ticked to-do and links each one", async () => {
-    vi.mocked(createTask).mockImplementation(async (params) => ({
-      ok: true,
-      value: {
-        taskId: `id-${params?.name}`,
-        name: params?.name ?? "",
-        identifier: null,
-      },
-    }));
+  it("creates a private Draft Task for each ticked to-do and links each one", async () => {
+    vi.mocked(createTask).mockImplementation(async (params) =>
+      created(params?.name ?? ""),
+    );
     const { onCreated, onOpenChange } = renderDialog();
 
     await userEvent.click(
@@ -57,10 +73,12 @@ describe("MakeTasksDialog", () => {
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(createTask).toHaveBeenCalledTimes(2);
+    // Private: the Document may be shared with fewer people than the workspace.
     expect(createTask).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "Send the deck",
         status: "DRAFT",
+        visibility: "PRIVATE",
         description:
           "Send the deck\n\nFrom the document [Kickoff](/documents/doc-1)",
       }),
@@ -73,15 +91,12 @@ describe("MakeTasksDialog", () => {
 
   it("stops at the first failure and links only the Tasks that exist", async () => {
     vi.mocked(createTask)
-      .mockResolvedValueOnce({
-        ok: true,
-        value: { taskId: "t1", name: "Send the deck", identifier: "SPR-7" },
-      })
+      .mockResolvedValueOnce(created("Send the deck", "SPR-7"))
       .mockResolvedValueOnce({
         ok: false,
         error: { kind: "forbidden" } as never,
       });
-    const { onCreated, onOpenChange } = renderDialog();
+    const { onCreated, onOpenChange, persist } = renderDialog();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
@@ -89,6 +104,73 @@ describe("MakeTasksDialog", () => {
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(createTask).toHaveBeenCalledTimes(2);
-    expect(onCreated.mock.calls).toEqual([[todos[0], "SPR-7", "/tasks/t1"]]);
+    expect(onCreated.mock.calls).toEqual([
+      [todos[0], "SPR-7", "/tasks/id-Send the deck"],
+    ]);
+    // The link to the Task that exists is kept before the dialog closes.
+    expect(persist).toHaveBeenCalled();
+  });
+
+  it("skips a to-do that got its Task since the dialog opened", async () => {
+    vi.mocked(createTask).mockImplementation(async (params) =>
+      created(params?.name ?? ""),
+    );
+    const { onCreated, onOpenChange } = renderDialog({
+      isStillOpen: (todo) => todo.text !== "Send the deck",
+    });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
+    );
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(createTask).not.toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Send the deck" }),
+    );
+    expect(onCreated).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves the linked document before it offers to leave", async () => {
+    vi.mocked(createTask).mockImplementation(async (params) =>
+      created(params?.name ?? ""),
+    );
+    let saved!: () => void;
+    const persist = vi.fn(
+      () => new Promise<void>((resolve) => (saved = resolve)),
+    );
+    const { onOpenChange } = renderDialog({ persist });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
+    );
+
+    await waitFor(() => expect(persist).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    saved();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("announces progress and offers no untranslated Close button", async () => {
+    let finish!: () => void;
+    vi.mocked(createTask).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(created("Send the deck"));
+        }),
+    );
+    renderDialog();
+
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Creating 0 of 3…");
+    finish();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Creating 1 of 3…"),
+    );
   });
 });

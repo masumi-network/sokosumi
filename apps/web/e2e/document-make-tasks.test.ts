@@ -94,17 +94,38 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await dialog
         .getByRole("button", { name: "Create 2 Draft Tasks" })
         .click();
-      await page.getByText("2 Draft Tasks created").waitFor();
-      await dialog.waitFor({ state: "hidden" });
-
-      // Only the unticked to-do is left; the other two now link their Task.
-      await page.getByRole("button", { name: "Make 1 Task" }).waitFor();
-      await page.getByText("Saved").waitFor();
-      await shot(page, size, "2-linked");
-
-      await page.goto(`${BASE_URL}/tasks`);
+      // Leave at once through the toast: the links must already be kept.
+      await page.getByRole("button", { name: "Open tasks" }).click();
+      await page.waitForURL(`${BASE_URL}/tasks`);
       await page.getByText("Send the deck to the bakery").first().waitFor();
       await page.getByText("Draft the spring budget").first().waitFor();
+      assert.equal(
+        await page.getByText("Ask about delivery days").count(),
+        0,
+        "the unticked to-do made no Task",
+      );
+
+      // After a reload the document still links both Tasks, and only the
+      // unticked to-do is left to convert.
+      await page.goBack();
+      await page.waitForURL(/\/documents\//);
+      await page.reload();
+      await page.getByRole("button", { name: "Make 1 Task" }).waitFor();
+      await shot(page, size, "2-linked");
+      await page.getByRole("button", { name: "Source" }).click();
+      const source = await page.locator(".cm-content").innerText();
+      const links = [...source.matchAll(/\]\((\/tasks\/[^)]+)\)/g)].map(
+        (m) => m[1],
+      );
+      assert.equal(links.length, 2, `two Task links in:\n${source}`);
+      assert.match(source, /Send the deck to the bakery \[[^\]]+\]\(\/tasks\//);
+
+      // The first link opens the matching Draft Task, which links back.
+      await page.goto(`${BASE_URL}${links[0]}`);
+      await page
+        .getByRole("heading", { name: "Send the deck to the bakery" })
+        .waitFor();
+      await page.getByRole("link", { name: "kickoff" }).waitFor();
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

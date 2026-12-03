@@ -22,6 +22,23 @@ describe("openTodos", () => {
     ).toEqual([{ line: 2, text: "Pay rent" }]);
   });
 
+  it("keeps a code block open until its own fence closes it", () => {
+    const text = [
+      "~~~markdown",
+      "```",
+      "- [ ] example inside a tilde fence",
+      "```",
+      "~~~",
+      "````",
+      "```",
+      "```` not a closing fence",
+      "- [ ] still inside the four-backtick fence",
+      "````",
+      "- [ ] Real to-do",
+    ].join("\n");
+    expect(openTodos(text)).toEqual([{ line: 11, text: "Real to-do" }]);
+  });
+
   it("skips empty checkboxes and checkboxes inside code blocks", () => {
     expect(openTodos("- [ ] \n```\n- [ ] not a todo\n```")).toEqual([]);
   });

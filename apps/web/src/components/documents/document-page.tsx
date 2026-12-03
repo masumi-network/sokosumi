@@ -140,6 +140,9 @@ export function DocumentPage(props: Props) {
   const [share, setShare] = useState(false);
   // The open to-dos when Make Tasks was opened; null while closed.
   const [makeTasks, setMakeTasks] = useState<DocumentTodo[] | null>(null);
+  // A fresh dialog (ticks, progress) each time it opens.
+  const [makeTasksKey, setMakeTasksKey] = useState(0);
+  const makeTasksButton = useRef<HTMLButtonElement>(null);
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
   );
@@ -331,8 +334,13 @@ export function DocumentPage(props: Props) {
           insert: linkTodo(line.text, label, href),
         },
       });
+      // Kept now, not on the debounced timers: the user may leave right away.
+      const next = view.state.sliceDoc();
+      latest.current.text = next;
+      setText(next);
+      void saveDraft(draft, next);
     },
-    [],
+    [draft],
   );
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
   const label = {
@@ -526,7 +534,12 @@ export function DocumentPage(props: Props) {
                 variant="ghost"
                 size="sm"
                 className="h-8 text-muted-foreground"
-                onClick={() => setMakeTasks(todos)}
+                ref={makeTasksButton}
+                onClick={() => {
+                  // The live text, not the debounced copy.
+                  setMakeTasks(openTodos(getText()));
+                  setMakeTasksKey((k) => k + 1);
+                }}
               >
                 <ListTodo className="size-4" />
                 {t("makeTasks.button", { count: todos.length })}
@@ -616,16 +629,26 @@ export function DocumentPage(props: Props) {
         <span className="hidden sm:inline">{t("hint")}</span>
       </footer>
 
-      {makeTasks ? (
-        <MakeTasksDialog
-          open
-          onOpenChange={(o) => !o && setMakeTasks(null)}
-          todos={makeTasks}
-          documentId={props.id}
-          documentName={title || props.name}
-          onCreated={linkCreatedTask}
-        />
-      ) : null}
+      <MakeTasksDialog
+        key={makeTasksKey}
+        open={makeTasks !== null}
+        onOpenChange={(o) => !o && setMakeTasks(null)}
+        todos={makeTasks ?? []}
+        isStillOpen={(todo) =>
+          openTodos(getText()).some((x) => x.text === todo.text)
+        }
+        persist={async () => {
+          if (dirty.current) await flush();
+        }}
+        onCloseFocus={() =>
+          makeTasksButton.current?.isConnected
+            ? makeTasksButton.current.focus()
+            : editor.current?.focus()
+        }
+        documentId={props.id}
+        documentName={title || props.name}
+        onCreated={linkCreatedTask}
+      />
 
       <DriveShareDialog
         store={store}

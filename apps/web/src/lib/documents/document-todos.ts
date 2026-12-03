@@ -10,10 +10,25 @@ const TASK_LINK = /\]\(\/tasks\//;
 /** Open checkbox lines that have no Task yet, outside code blocks. */
 export function openTodos(text: string): DocumentTodo[] {
   const todos: DocumentTodo[] = [];
-  let fenced = false;
+  // The open fence ("```", "~~~~"…): only the same character, at least as
+  // long and alone on its line, closes it (CommonMark).
+  let fence = "";
   text.split("\n").forEach((raw, i) => {
-    if (/^\s*(```|~~~)/.test(raw)) fenced = !fenced;
-    const match = fenced ? null : OPEN.exec(raw);
+    const marker = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (marker && !fence) {
+      fence = marker[1];
+      return;
+    }
+    if (
+      marker &&
+      marker[1][0] === fence[0] &&
+      marker[1].length >= fence.length &&
+      !marker[2].trim()
+    ) {
+      fence = "";
+      return;
+    }
+    const match = fence ? null : OPEN.exec(raw);
     if (match && !TASK_LINK.test(raw)) {
       todos.push({ line: i + 1, text: match[1] });
     }

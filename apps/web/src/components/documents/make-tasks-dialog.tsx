@@ -19,9 +19,10 @@ import { createTask } from "@/lib/actions/task/action";
 import type { DocumentTodo } from "@/lib/documents/document-todos";
 
 /**
- * Turns a Document's open to-dos into Draft Tasks, one at a time. Each Task's
- * link goes into the document as soon as it exists, so a retry after a
- * failure skips the lines that already have one.
+ * Turns a Document's open to-dos into private Draft Tasks, one at a time.
+ * Each Task's link goes into the document as soon as it exists, and the
+ * document is saved before the dialog closes, so a retry after a failure
+ * skips the lines that already have one.
  */
 export function MakeTasksDialog(props: {
   open: boolean;
@@ -29,7 +30,13 @@ export function MakeTasksDialog(props: {
   todos: DocumentTodo[];
   documentId: string;
   documentName: string;
+  /** Read from the live editor: false once the line has a Task. */
+  isStillOpen(todo: DocumentTodo): boolean;
   onCreated(todo: DocumentTodo, label: string, href: string): void;
+  /** Saves the linked text; resolves once it is kept. */
+  persist(): Promise<void>;
+  /** The Make Tasks button is gone once every to-do has a Task. */
+  onCloseFocus(): void;
 }) {
   const t = useTranslations("App.Documents.makeTasks");
   const router = useRouter();
@@ -42,13 +49,17 @@ export function MakeTasksDialog(props: {
     let made = 0;
     setDone(0);
     for (const todo of picked) {
+      if (!props.isStillOpen(todo)) continue;
       const res = await createTask({
         name: todo.text,
         description: `${todo.text}\n\n${t("source")} [${props.documentName}](/documents/${props.documentId})`,
         assigneeId: null,
         status: TaskStatus.DRAFT,
+        // The Document may be shared with fewer people than the workspace.
+        visibility: "PRIVATE",
       }).catch(() => null);
       if (!res?.ok) {
+        await props.persist();
         toast.error(t("failed", { count: made }));
         props.onOpenChange(false);
         return;
@@ -61,6 +72,7 @@ export function MakeTasksDialog(props: {
       made += 1;
       setDone(made);
     }
+    await props.persist();
     props.onOpenChange(false);
     toast.success(t("created", { count: made }), {
       action: { label: t("openTasks"), onClick: () => router.push("/tasks") },
@@ -72,7 +84,14 @@ export function MakeTasksDialog(props: {
       open={props.open}
       onOpenChange={(o) => !busy && props.onOpenChange(o)}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="max-w-lg"
+        showCloseButton={false}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          props.onCloseFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
@@ -99,6 +118,9 @@ export function MakeTasksDialog(props: {
             </li>
           ))}
         </ul>
+        <p role="status" className="sr-only">
+          {busy ? t("creating", { done: done ?? 0, count: picked.length }) : ""}
+        </p>
         <DialogFooter>
           <Button
             variant="ghost"

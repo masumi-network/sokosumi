@@ -11191,7 +11191,7 @@
       "makeTasks": {
         "button": "{count, plural, one {# Aufgabe erstellen} other {# Aufgaben erstellen}}",
         "title": "Aufgaben aus diesem Dokument erstellen",
-        "description": "Jedes offene To-do wird zu einer Aufgabe im Entwurf. Seine Zeile im Dokument erhält einen Link zur Aufgabe.",
+        "description": "Jedes offene To-do wird zu einer privaten Aufgabe im Entwurf. Seine Zeile im Dokument erhält einen Link zur Aufgabe.",
         "source": "Aus dem Dokument",
         "taskLink": "Aufgabe",
         "cancel": "Abbrechen",
