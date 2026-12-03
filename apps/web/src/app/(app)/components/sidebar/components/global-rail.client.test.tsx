@@ -19,10 +19,15 @@ import {
 import { NAV_DESTINATIONS, NAV_GROUPS } from "./sidebar-sections";
 
 let pathname = "/chat/rooms/test";
+const { pushMock, searchRef } = vi.hoisted(() => ({
+  pushMock: vi.fn(),
+  searchRef: { current: "" },
+}));
 let mobile = false;
 let compact = false;
 
 beforeEach(() => {
+  pushMock.mockClear();
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
@@ -39,7 +44,11 @@ afterEach(() => vi.restoreAllMocks());
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ prefetch: vi.fn() }),
+  useRouter: () => ({ prefetch: vi.fn(), push: pushMock }),
+  useSearchParams: () => new URLSearchParams(searchRef.current),
+}));
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@/hooks/effects/use-mobile", () => ({ useIsMobile: () => mobile }));
@@ -240,4 +249,20 @@ it("gives every group a 16px glyph, Agents the bot", () => {
       expect(icon).toHaveClass("lucide-bot");
     }
   }
+});
+
+it("opens the Calendar at once, on the view last used, when its rail icon is clicked", () => {
+  localStorage.setItem("sokosumi.calendar.view", "month");
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "groups.calendar" }));
+  expect(pushMock).toHaveBeenCalledWith("/calendar?view=month");
+  localStorage.removeItem("sokosumi.calendar.view");
+  fireEvent.click(screen.getByRole("button", { name: "groups.calendar" }));
+  expect(pushMock).toHaveBeenLastCalledWith("/calendar");
+});
+
+it("only opens the list for the other groups", () => {
+  render(<Fixture />);
+  fireEvent.click(screen.getByRole("button", { name: "groups.records" }));
+  expect(pushMock).not.toHaveBeenCalled();
 });

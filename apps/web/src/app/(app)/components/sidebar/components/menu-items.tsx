@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, Suspense, useState } from "react";
@@ -15,9 +14,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarRowSlot,
   useSidebar,
 } from "@/components/ui/sidebar";
@@ -30,7 +26,6 @@ import {
   SidebarSectionContent,
   SidebarSectionTrigger,
 } from "@/components/ui/sidebar-section";
-import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
 import { cn } from "@/lib/utils";
 import { isPathActive } from "@/lib/utils/is-path-active";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
@@ -40,11 +35,7 @@ import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-import {
-  AGENTS_ROUTE,
-  NAV_DESTINATIONS,
-  type SidebarDestination,
-} from "./sidebar-sections";
+import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -160,36 +151,6 @@ function ScopedMenuItems({
             </RestingIntentLink>
           </SheetClose>
         </SidebarMenuButton>
-        {key === "soko-bots" && isActive ? (
-          <SidebarMenuSub>
-            {[
-              { href: SOKO_BOT_ROUTE, label: t("yourSokoBot") },
-              {
-                href: `${AGENTS_ROUTE}?section=bots#agents-soko-bots`,
-                label: t("sokoBotsTeam"),
-              },
-            ].map((sub) => {
-              const subActive =
-                sub.href === SOKO_BOT_ROUTE
-                  ? isPathActive(navPathname, SOKO_BOT_ROUTE)
-                  : !isPathActive(navPathname, SOKO_BOT_ROUTE);
-              return (
-                <SidebarMenuSubItem key={sub.href}>
-                  <SidebarMenuSubButton asChild isActive={subActive}>
-                    <SheetClose asChild>
-                      <Link
-                        href={sub.href}
-                        aria-current={subActive ? "page" : undefined}
-                      >
-                        <span>{sub.label}</span>
-                      </Link>
-                    </SheetClose>
-                  </SidebarMenuSubButton>
-                </SidebarMenuSubItem>
-              );
-            })}
-          </SidebarMenuSub>
-        ) : null}
       </SidebarMenuItem>
     );
   }

@@ -1,15 +1,21 @@
 "use client";
 
 import { MessageCircle, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 import { useChatTabUnreadPresence } from "@/app/chat/components/use-chat-tab-unread-presence";
+import { useProjectScope } from "@/app/components/project-scope/use-project-scope";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { Button } from "@/components/ui/button";
 import { SheetClose } from "@/components/ui/sheet";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useCloseCompactSidebarOnNavigation } from "@/hooks/effects/use-close-compact-sidebar-on-navigation";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import {
+  lastCalendarPath,
+  useRememberCalendarView,
+} from "@/hooks/effects/use-remember-calendar-view";
 import { cn } from "@/lib/utils";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import { NAV_GROUPS, sidebarSection } from "./sidebar-sections";
@@ -36,7 +42,11 @@ function RailControls({ mobile }: { mobile: boolean }) {
   const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
   const { open, openMobile, setOpen, isCompact } = useSidebar();
-  const currentSection = sidebarSection(useNavPathname());
+  const navPathname = useNavPathname();
+  const currentSection = sidebarSection(navPathname);
+  const router = useRouter();
+  const { hrefFor } = useProjectScope();
+  useRememberCalendarView(navPathname, useSearchParams().get("view"));
   useCloseCompactSidebarOnNavigation(!mobile && isCompact, setOpen);
   useEventListener(
     !mobile && isCompact && open ? "document" : null,
@@ -117,6 +127,9 @@ function RailControls({ mobile }: { mobile: boolean }) {
                 }
                 selectSection?.(id);
                 if (!mobile && !open) setOpen(true);
+                // Calendar is one page: the icon opens it, on the view last used.
+                if (id === "calendar" && !mobile)
+                  router.push(hrefFor(lastCalendarPath()));
                 if (event.detail === 0) {
                   requestAnimationFrame(() => {
                     const panel = document.querySelector(

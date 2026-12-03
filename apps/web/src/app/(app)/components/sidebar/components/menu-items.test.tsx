@@ -182,7 +182,7 @@ describe("MenuItems", () => {
       (element) => element.textContent ?? "",
     );
 
-    const primaryOrder = ["exploreAgents", "taskManager", "schedules"];
+    const primaryOrder = ["sokoBotNav", "taskManager", "schedules"];
     const positions = primaryOrder.map((label) =>
       menuLabels.findIndex((text) => text.includes(label)),
     );
@@ -241,12 +241,12 @@ describe("MenuItems", () => {
         <MenuItems />
       </TestQueryProvider>,
     );
-    const link = screen.getByRole("link", { name: "exploreAgents" });
+    const link = screen.getByRole("link", { name: "sokoBotNav" });
     // The icon rides the shared 24px slot, so a nav mark sits on the same
     // axis a room's mark does — and the label after it on the same column.
     const slot = link.querySelector('[data-slot="sidebar-row-slot"]');
     expect(slot?.querySelector("svg")).not.toBeNull();
-    expect(slot?.nextElementSibling).toHaveTextContent("exploreAgents");
+    expect(slot?.nextElementSibling).toHaveTextContent("sokoBotNav");
   });
 });
 
@@ -273,8 +273,7 @@ describe("MenuItems groups", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBot",
-      "exploreAgents",
+      "sokoBotNav",
       "taskManager",
       "schedules",
       "connections",
@@ -356,39 +355,34 @@ describe("MenuItems groups", () => {
     ).toBeInTheDocument();
   });
 
-  // Soko Bots and Marketplace are two views of the Agents page and of its
-  // child routes; exactly one of them is current on each route.
+  // Soko Bot is current on its own page and on the team's Agents page (its
+  // second tab) with every child route: no Marketplace row exists.
   it.each([
-    ["/personal-assistant", "", "sokoBot"],
-    ["/personal-assistant/bot-1", "", "sokoBot"],
-    ["/soko-bots", "", "sokoBot"],
-    ["/soko-bots/bot-1", "", "sokoBot"],
-    ["/agents/soko-bots/bot-1", "", "sokoBot"],
-    ["/agents", "section=bots", "sokoBot"],
-    ["/agents", "", "exploreAgents"],
-    ["/agents", "section=marketplace", "exploreAgents"],
-    ["/agents/coworkers/c-1", "", "exploreAgents"],
-  ])("makes the right Agents row current on %s?%s", (path, search, current) => {
+    ["/personal-assistant", ""],
+    ["/personal-assistant/bot-1", ""],
+    ["/soko-bots", ""],
+    ["/soko-bots/bot-1", ""],
+    ["/agents", ""],
+    ["/agents", "section=bots"],
+    ["/agents/soko-bots/bot-1", ""],
+    ["/agents/coworkers/c-1", ""],
+  ])("keeps the Soko Bot row current on %s?%s", (path, search) => {
     pathnameRef.current = path;
     searchRef.current = search;
     renderMenu(true, false);
-    for (const name of ["sokoBot", "exploreAgents"]) {
-      const link = screen.getByRole("link", { name });
-      if (name === current)
-        expect(link).toHaveAttribute("aria-current", "page");
-      else expect(link).not.toHaveAttribute("aria-current");
-    }
-  });
-
-  it("shows the bot sub-navigation under Soko Bots only", () => {
-    pathnameRef.current = "/personal-assistant";
-    renderMenu(true, false);
-    expect(screen.getByRole("link", { name: "yourSokoBot" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "aria-current",
       "page",
     );
+    expect(screen.queryByRole("link", { name: "exploreAgents" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "yourSokoBot" })).toBeNull();
+  });
+
+  it("leaves the Soko Bot row alone on other pages", () => {
+    pathnameRef.current = "/tasks";
+    renderMenu(true, false);
     expect(
-      screen.getByRole("link", { name: "sokoBotsTeam" }),
+      screen.getByRole("link", { name: "sokoBotNav" }),
     ).not.toHaveAttribute("aria-current");
   });
 
@@ -406,8 +400,7 @@ describe("MenuItems groups", () => {
     renderMenu(true, true);
 
     expect(destinationsUnder("groups.work")).toEqual([
-      "sokoBot",
-      "exploreAgents",
+      "sokoBotNav",
       "taskManager",
       "schedules",
       "connections",
@@ -624,9 +617,9 @@ describe("MenuItems project scope", () => {
     }
     pathnameRef.current = "/tasks";
     renderMenu(true, false);
-    expect(screen.getByRole("link", { name: "exploreAgents" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "sokoBotNav" })).toHaveAttribute(
       "href",
-      "/agents?section=marketplace#agents-marketplace",
+      "/personal-assistant",
     );
   });
 
@@ -678,7 +671,6 @@ describe("MenuItems prefetch", () => {
     ["seo", "/seo"],
     ["calendarPage", "/calendar"],
     ["social", "/social"],
-    ["exploreAgents", "/agents?section=marketplace#agents-marketplace"],
     ["contentStudio", "/studio"],
   ])("loads the %s page content on a resting hover", (label, href) => {
     if (["ads", "seo", "social"].includes(label))

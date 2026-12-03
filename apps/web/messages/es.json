@@ -6172,7 +6172,8 @@
           "tables": "Tablas",
           "connections": "Conexiones",
           "yourSokoBot": "Tu Soko Bot",
-          "sokoBotsTeam": "Equipo"
+          "sokoBotsTeam": "Equipo",
+          "sokoBotNav": "Soko Bot"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -9864,6 +9865,11 @@
         "giveTaskName": "Dar una tarea a {name}",
         "startTask": "Iniciar una tarea",
         "startTaskName": "Iniciar una tarea con {name}"
+      },
+      "Tabs": {
+        "settings": "Ajustes",
+        "agents": "Agentes",
+        "label": "Soko Bot y equipo"
       }
     },
     "EmailVerificationNotice": {

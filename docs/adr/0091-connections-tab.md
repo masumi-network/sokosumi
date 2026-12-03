@@ -25,3 +25,8 @@ Connect flows lived in four places: the Soko Bot's integrations, Social, SEO and
 - **Accounts and Soko Bots.** `GET /connections` returns, per connection, `accounts` (label, avatar, projects) and `bots` (name, avatar). A Composio account is the owner's personal bot's. A social, SEO or ad account is usable by the owner's personal bot, the Soko Bots of the account's projects and the workspace's own Soko Bots. This is a rule of this read, not a stored grant: no table says which Soko Bot may use a project's social account.
 - **What the catalog hides.** Toolkits without Composio-managed one-click auth, `composio` itself, TikTok (Zernio) and ad providers (Project ad accounts). `hiddenToolkits` in the response lists them with the reason. Nothing is widened.
 - **Account row.** The account row at the bottom of the sidebar is the organization row's twin: same 32 px pill, 20 px face, padding and hover, fixed across the rail and the sidebar so its face has the organization's x.
+
+## v6
+
+- **One Soko Bot row, two tabs.** The Agents group rows are Soko Bot, Tasks, Schedules, Connections. "Soko Bot" opens your personal bot's settings (`/personal-assistant`, which is also where a bot is created); a Settings / Agents tab switch at the top of that page and of `/agents` leads between your bot and the team's Agents page. The row is current on both. The Marketplace row is gone: it linked to `/agents#agents-marketplace`, a section of the Agents page (bots, coworkers, marketplace), so the marketplace stays reachable on the Agents tab.
+- **Calendar rail icon navigates.** The Calendar group's rail icon opens `/calendar` on the view last used (kept in `localStorage`), as well as the panel. The other rail icons only open their panel.

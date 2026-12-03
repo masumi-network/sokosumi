@@ -24,7 +24,6 @@ import {
   ScrollText,
   SearchCheck,
   Share2,
-  Store,
   Table2,
   Users,
 } from "lucide-react";
@@ -81,37 +80,17 @@ interface NavDestination extends MenuItemConfig {
 export const AGENTS_ROUTE = "/agents";
 
 export const NAV_DESTINATIONS = [
-  // The Agents page holds the bots, the coworkers and the marketplace. Each
-  // row is one view of it (`?section=`); a plain `/agents` is the marketplace.
-  // A bot's own pages make the Soko Bots row current, and its sub-navigation
-  // sits under it (docs/adr/0091-connections-tab.md).
+  // Your own Soko Bot's settings. Its tabs lead on to the team's Agents
+  // page (and that page holds the marketplace), so the row is current on both
+  // (docs/adr/0091-connections-tab.md).
   {
-    key: "soko-bots",
-    href: AGENTS_ROUTE,
-    query: { section: "bots" },
-    hash: "agents-soko-bots",
-    alsoActiveOn: [
-      SOKO_BOT_ROUTE,
-      SOKO_BOTS_ROUTE,
-      `${AGENTS_ROUTE}/soko-bots`,
-    ],
-    labelKey: "sokoBot",
+    key: "soko-bot",
+    href: SOKO_BOT_ROUTE,
+    alsoActiveOn: [AGENTS_ROUTE, SOKO_BOTS_ROUTE],
+    labelKey: "sokoBotNav",
     Icon: BotMessageSquare,
     feature: AnnouncedFeature.SOKO_BOTS,
     group: "work",
-  },
-  {
-    key: "explore-agents",
-    href: AGENTS_ROUTE,
-    query: { section: "marketplace" },
-    defaultForHref: true,
-    alsoActiveOn: [`${AGENTS_ROUTE}/coworkers`],
-    hash: "agents-marketplace",
-    labelKey: "exploreAgents",
-    Icon: Store,
-    feature: AnnouncedFeature.AGENTS,
-    group: "work",
-    prefetchContent: true,
   },
   {
     key: "task-manager",
@@ -303,8 +282,10 @@ export type SidebarSection = NavGroup | "chats";
 export function sidebarSection(pathname: string): SidebarSection | null {
   if (pathname === "/") return "chats";
   if (isPathActive(pathname, "/chat")) return "chats";
-  // The bot's console is a page of Agents, not of the chat list.
+  // The bot's console and the team's Agents page are pages of Agents, not of
+  // the chat list.
   if (isPathActive(pathname, SOKO_BOT_ROUTE)) return "work";
+  if (isPathActive(pathname, AGENTS_ROUTE)) return "work";
 
   if (isPathActive(pathname, "/projects")) return "work";
   // A shared bot's console opens from its Agents profile.
