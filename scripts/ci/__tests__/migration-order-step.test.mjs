@@ -79,3 +79,18 @@ describe("the Test Packages migration step", () => {
     assert.doesNotMatch(test, /\b(skip|only|todo|fails)\s*:/);
   });
 });
+
+it("runs Network switch SQL parity only nightly and on manual dispatch", async () => {
+  const workflow = await readFile(
+    path.join(repoRoot, ".github/workflows/network-sql-parity.yml"),
+    "utf8",
+  );
+  assert.match(
+    workflow,
+    /^        run: pnpm --filter @sokosumi\/core exec tsx scripts\/check-parity-run\.mts$/m,
+  );
+  assert.equal(
+    workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
+    '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',
+  );
+});

@@ -6,7 +6,6 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/task-x402-payment-headers-purge/get.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { Hono } from "hono";
 import type { Pool } from "pg";
@@ -22,6 +21,13 @@ import {
 } from "vitest";
 import type { Network } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  baselineValue,
+  expectRecordedParity,
+  sqlFieldsFor,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   holdCommit,
@@ -220,6 +226,7 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
           const response = await runPurge();
           return [response.status, await response.json()];
         });
+        await inspectParityStatements(log);
         const record = {
           outcome,
           sql: log.map(({ text, values }) => ({ text, values })),
@@ -229,19 +236,28 @@ describe.skipIf(!enabled)("GET /sync/task-x402-payment-headers-purge", () => {
           monitor: state.checkIn.mock.calls,
         };
         const raw = JSON.stringify(record);
-        const owner = log[4]?.values[1];
+        const owner = log
+          .flatMap((entry) => entry.values)
+          .find(
+            (value) =>
+              typeof value === "string" &&
+              value.startsWith("test-instance-id:"),
+          );
         expect(owner).toMatch(/^test-instance-id:[0-9a-f-]{36}$/);
         expect(record.locks).toHaveLength(1);
         const stable = raw
           .replaceAll(record.locks[0].id, "<lock id>")
           .replaceAll(String(owner), "<owner token>");
-        expect(JSON.parse(stable)).toEqual(
-          JSON.parse(
-            readFileSync(
-              new URL("./purge-mainnet.base.json", import.meta.url),
-              "utf8",
-            ),
+        expectRecordedParity(
+          JSON.parse(stable),
+          baselineValue(
+            new URL("./purge-mainnet.base.json", import.meta.url),
+            JSON.parse(stable),
           ),
+          {
+            business: (value) =>
+              withoutRecordedFields(value, sqlFieldsFor("purge-mainnet")),
+          },
         );
       } finally {
         vi.useRealTimers();

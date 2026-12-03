@@ -24,6 +24,15 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
+import {
+  expectPendingMissingTableUsed,
+  inspectParityStatements,
+  rememberMissingTable,
+} from "@/test/network-statement-invariants";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { baseFile, plain, statements, thrown } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
@@ -120,7 +129,7 @@ const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 
 const base = baseFile(
   fileURLToPath(new URL("./refund.base.json", import.meta.url)),
-  process.env.RECORD_CREDIT_REFUND_BASE === "true",
+  recordingBaseline(),
   // No debit is written: every statement is compared as recorded.
   { debitMoved: false },
 );
@@ -800,6 +809,7 @@ async function observe(
       call.end = new Date();
     }
   });
+  await inspectParityStatements(sentWithProbe);
   const log = sentWithProbe.filter(({ text }) => text !== HELD_BACKEND_SQL);
   // Every refund reads its record first, its id bound: an observation
   // without that read recorded nothing, even while recording.
@@ -1121,8 +1131,10 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           base.expectAsOnBase(caseKey, observed);
         }
         if (onSplitLayout && (kind === "seam" || kind === "job")) {
-          expect(sameOnBothLayouts(observed)).toEqual(
+          expectRecordedParity(
+            sameOnBothLayouts(observed),
             sameOnBothLayouts(recordedOnToday(caseKey)),
+            { caseName: caseKey },
           );
         }
       };
@@ -1906,4 +1918,37 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
   },
+);
+
+it.runIf(enabled && onSplitLayout).each([
+  ['SELECT id FROM "shared"."Job"', "shared.Job", "Cannot classify statement"],
+  [
+    'SELECT j.id FROM "shared"."task_x402_payment" t, "preprod"."Job" j WHERE j.id = t.id',
+    "shared.task_x402_payment",
+    "mainnet statement reaches preprod.Job",
+  ],
+])(
+  "rejects a failed Mainnet statement that also reaches the wrong table: %s",
+  async (text, missing, reason) => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    try {
+      const entry = { text };
+      await client
+        .query(entry.text)
+        .catch((error: unknown) => rememberMissingTable(entry, error));
+      expect(entry).toHaveProperty(
+        "missingTableError",
+        `relation "${missing}" does not exist`,
+      );
+      await expect(inspectParityStatements([entry])).rejects.toThrow(reason);
+    } finally {
+      await client.end();
+    }
+  },
+);
+
+it.runIf(enabled && onSplitLayout)(
+  "still needs its missing Task x402 table exception",
+  expectPendingMissingTableUsed,
 );
