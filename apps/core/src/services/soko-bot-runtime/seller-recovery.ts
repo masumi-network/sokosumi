@@ -40,6 +40,27 @@ export function createSellerReservationMarker(
   };
 }
 
+export function matchesSellerReservation(
+  stored: string | null | undefined,
+  tool: "hire_agent" | "provide_job_input",
+  proposal: unknown,
+): boolean {
+  if (!stored) return false;
+  try {
+    const marker = JSON.parse(
+      stored,
+    ) as Partial<SellerReservationMarker> | null;
+    return (
+      marker?.version === SELLER_RESERVATION_MARKER_VERSION &&
+      typeof marker.attemptId === "string" &&
+      marker.attemptId.length > 0 &&
+      marker.proposalHash === sellerProposalHash(tool, proposal)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function serializeSellerReservationMarker(
   marker: SellerReservationMarker,
   error?: unknown,
