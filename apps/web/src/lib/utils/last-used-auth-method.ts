@@ -1,6 +1,7 @@
 export type LastUsedAuthMethod =
   | "google"
   | "microsoft"
+  | "twitter"
   | "passkey"
   | "email-otp"
   | "email";
@@ -8,7 +9,7 @@ export type LastUsedAuthMethod =
 /** The methods with a button of their own beside the email. */
 export type ProviderAuthMethod = Extract<
   LastUsedAuthMethod,
-  "google" | "microsoft" | "passkey"
+  "google" | "microsoft" | "twitter" | "passkey"
 >;
 
 export function parseLastUsedAuthMethod(
@@ -17,6 +18,7 @@ export function parseLastUsedAuthMethod(
   if (
     value === "google" ||
     value === "microsoft" ||
+    value === "twitter" ||
     value === "passkey" ||
     value === "email-otp" ||
     value === "email"

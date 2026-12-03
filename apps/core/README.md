@@ -42,6 +42,8 @@ pnpm --filter core start
 
 Configuration is validated at startup with Zod (`src/config/env.ts`). Copy `apps/core/.env.example` to `.env` and fill in values.
 
+Set `X_CLIENT_ID` and `X_CLIENT_SECRET` on Core to enable X sign-in and sign-up. The [X sign-in setup wizard](../../scripts/setup-x-sign-in.sh) configures the app, callback URLs and Vercel environments. See [ADR 0091](../../docs/adr/0091-x-sign-in-requires-a-confirmed-email.md) for email confirmation and linking behavior.
+
 ### Automatic ad evaluations
 
 `AD_EVALS_ENABLED=true` enables background evaluation of newly settled curated-model images. It defaults to `false`; `AD_EVALS_PAUSED=true` is the kill switch. Both flags are checked again before the judge call. Changing deployment configuration takes a redeploy.

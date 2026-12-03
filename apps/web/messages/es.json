@@ -64,6 +64,7 @@
       "continueWithEmail": "Envíame un código",
       "continueWithGoogle": "Continuar con Google",
       "continueWithMicrosoft": "Continuar con Microsoft",
+      "continueWithX": "Continuar con X",
       "description": "Tu sesión es demasiado antigua para este cambio. Inicia sesión de nuevo para continuar.",
       "emailCodeError": "No pudimos enviar el código. Inténtalo de nuevo.",
       "noMethod": "Confirma primero tu dirección de correo y vuelve a intentarlo.",
@@ -1529,7 +1530,18 @@
     "OAuthClient": {
       "backTo": "Volver a {client}"
     },
+    "XEmailSignUp": {
+      "title": "Verifica tu correo para continuar con X",
+      "description": "Introduce un correo para tu cuenta de Sokosumi. Te enviaremos un código de verificación.",
+      "verify": "Verificar correo",
+      "changeEmail": "Cambiar correo",
+      "expired": "Este registro con X ha caducado. Vuelve a empezar con X para obtener un código nuevo.",
+      "restart": "Volver a empezar",
+      "signIn": "Iniciar sesión",
+      "alreadyRegistered": "Correo ya registrado"
+    },
     "SignInError": {
+      "xAccountExists": "Este correo ya tiene una cuenta de Sokosumi. Inicia sesión con tu método habitual y conecta X en Conexiones.",
       "accountNotLinked": "Este correo ya tiene una cuenta. Inicia sesión primero con tu contraseña o con un código por correo y luego conecta Google o Microsoft en Conexiones.",
       "cancelled": "Se canceló el inicio de sesión. Elige cómo quieres continuar.",
       "generic": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
@@ -6536,6 +6548,10 @@
           "adEvals": {
             "title": "Evaluaciones de anuncios",
             "description": "Compara modelos de anuncios, concordancia del evaluador y exportaciones para entrenamiento."
+          },
+          "cmoWaitlist": {
+            "title": "Lista de espera CMO",
+            "description": "Gestiona registros de la lista de espera de CMO.XYZ, referidos, cartas Cuso e invitaciones VIP."
           }
         }
       },
@@ -8582,6 +8598,89 @@
           "description": "El resto de la página funciona.",
           "retry": "Reintentar"
         }
+      },
+      "CmoWaitlist": {
+        "title": "Lista de espera CMO",
+        "description": "Gestiona registros de la lista de espera de CMO.XYZ, referidos, cartas Cuso e invitaciones VIP en la tabla de Sokosumi.",
+        "loadFailed": "No se pudo cargar la lista de espera de CMO. Recarga para intentarlo de nuevo.",
+        "Stats": {
+          "total": "Total",
+          "waitlist": "En espera",
+          "vipInvited": "VIP invitados",
+          "registered": "Registrados",
+          "referrals": "Referidos",
+          "cardsDrawn": "Cartas sacadas",
+          "xShared": "Compartido en X"
+        },
+        "Form": {
+          "title": "Añadir persona o crear invitación VIP",
+          "description": "Añade una persona a la lista de espera o genera un enlace privado para saltar la lista con 1 mes gratis.",
+          "modeWaitlist": "Añadir a la lista",
+          "modeVip": "Crear invitación VIP (1 mes gratis)",
+          "email": "Correo electrónico",
+          "emailPlaceholder": "founder@company.com",
+          "name": "Nombre",
+          "namePlaceholder": "Alex",
+          "website": "Sitio web (opcional)",
+          "websitePlaceholder": "company.com",
+          "bonusSpots": "Puestos extra",
+          "invitedBy": "Invitado por (miembro del equipo)",
+          "invitedByPlaceholder": "Nombre del miembro del equipo",
+          "inviterRole": "Rol en el equipo",
+          "inviterRolePlaceholder": "Rol o cargo",
+          "inviterAvatar": "URL de foto del equipo",
+          "inviterAvatarPlaceholder": "/assets/patrick-tobler.webp",
+          "vipNote": "Nota personal (opcional)",
+          "vipNotePlaceholder": "Con ganas de poner a Cuso a llevar tu marketing.",
+          "submitWaitlist": "Añadir a la lista",
+          "submitVip": "Crear enlace VIP",
+          "createdVipBanner": "Invitación VIP lista. Copia y envía este enlace privado:",
+          "copyVipLink": "Copiar enlace VIP"
+        },
+        "Filters": {
+          "searchPlaceholder": "Buscar por correo, nombre, web o código...",
+          "all": "Todos",
+          "waitlist": "En espera",
+          "vip_invited": "VIP invitados",
+          "registered": "Registrados"
+        },
+        "Statuses": {
+          "waitlist": "En espera",
+          "vip_invited": "VIP invitado",
+          "registered": "Registrado",
+          "archived": "Archivado"
+        },
+        "Table": {
+          "rank": "Posición",
+          "person": "Persona",
+          "status": "Estado",
+          "referrals": "Referidos",
+          "cuso": "Cuso y X",
+          "links": "Enlaces",
+          "joined": "Fecha",
+          "actions": "Acciones",
+          "empty": "Ningún registro coincide con este filtro.",
+          "noCard": "Sin carta",
+          "sharedOnX": "Compartido en X",
+          "referredBy": "Referido por {code}",
+          "boostTotal": "+{count} puestos",
+          "copyVip": "Copiar VIP",
+          "copyRef": "Copiar ref",
+          "promoteVip": "Promover a VIP",
+          "markRegistered": "Marcar registrado",
+          "boost25": "+25 puestos",
+          "archive": "Archivar",
+          "invitedByLabel": "Invitado por {name}"
+        },
+        "Toasts": {
+          "added": "Registro añadido a la lista de espera",
+          "vipCreated": "Invitación VIP creada",
+          "updated": "Registro actualizado",
+          "archived": "Registro archivado",
+          "copied": "Enlace copiado",
+          "copyFailed": "No se pudo copiar el enlace",
+          "actionFailed": "Error al guardar"
+        }
       }
     },
     "Billing": {
@@ -8825,6 +8924,7 @@
         }
       },
       "SocialAccounts": {
+        "xLinkEmailRequired": "Verifica tu correo de Sokosumi antes de conectar X.",
         "title": "Inicio de sesión",
         "description": "Usa estas cuentas para iniciar sesión.",
         "connected": "{provider} está conectado",

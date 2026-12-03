@@ -14,6 +14,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
+import { hasCmoVipTableAccess } from "@/helpers/cmo-waitlist";
 import { isOnEmailAllowlist } from "@/helpers/email-allowlist";
 import { getUserWorkspace } from "@/helpers/user-workspaces";
 import { databaseNow } from "@/lib/db/database-now";
@@ -820,9 +821,14 @@ export async function mayHireCuso(userId: string): Promise<boolean> {
   // Each hire's research and plan are free, and anyone can register an
   // unverified address at a listed domain. Gates new hires only: a person's
   // existing Cusos open whatever this says.
-  return await isOnEmailAllowlist(userId, getEnv().CMO_HIRE_ALLOWLIST, {
-    requireVerifiedEmail: true,
-  });
+  if (
+    await isOnEmailAllowlist(userId, getEnv().CMO_HIRE_ALLOWLIST, {
+      requireVerifiedEmail: true,
+    })
+  ) {
+    return true;
+  }
+  return await hasCmoVipTableAccess(userId);
 }
 
 /**

@@ -333,6 +333,7 @@ export function OnboardingFlow({
             strategy={overview.approvedStrategy ?? overview.strategy}
             onCheckout={actions.startPlanCheckout}
             skip={skip}
+            vipFreeMonth={overview.billing.vipFreeMonth === true}
             onShowPlans={() => {
               setConfirming(false);
               window.history.replaceState(null, "", "/");

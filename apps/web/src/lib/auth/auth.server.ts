@@ -44,6 +44,7 @@ export interface OAuthClientPublic {
 
 const CORE_GET_SESSION_PATH = "/auth/get-session";
 const CORE_LIST_ACCOUNTS_PATH = "/auth/list-accounts";
+const CORE_SOCIAL_PROVIDERS_PATH = "/auth/social-providers";
 const CORE_EMAIL_CHANGE_STATUS_PATH = "/auth/email-change/status";
 const CORE_GET_OAUTH_CLIENT_PUBLIC_PATH = "/auth/oauth2/public-client";
 // Anything but a boolean reads as absent, which the consent page treats as
@@ -370,6 +371,15 @@ export async function getEmailChangeStatus(): Promise<
     { failureLogMessage: "Failed to fetch email change status from Core" },
   );
 }
+
+export const isXSignInEnabled = cache(async (): Promise<boolean> => {
+  const result = await fetchCoreAuth<{ twitter: boolean }>(
+    CORE_SOCIAL_PROVIDERS_PATH,
+    new Headers(),
+    { sentryIgnoreHttpStatuses: [404] },
+  );
+  return result.isOk() && result.value?.twitter === true;
+});
 
 const getCachedOAuthClientPublic = cache(
   async (

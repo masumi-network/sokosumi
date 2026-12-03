@@ -7,6 +7,7 @@ import { type ComponentProps, useCallback, useState } from "react";
 import {
   GoogleLoginButton,
   MicrosoftLoginButton,
+  XLoginButton,
 } from "react-social-login-buttons";
 import { toast } from "sonner";
 
@@ -33,6 +34,7 @@ interface SocialButtonsProps {
   returnUrl?: string;
   lastUsedMethod?: LastUsedAuthMethod | null;
   showPasskey?: boolean;
+  xSignInEnabled?: boolean | undefined;
   /** Which intent the provider buttons report to Vercel Analytics. */
   eventType?: "signIn" | "signUp";
   /** Another sign-in is starting, e.g. with the email; every button waits. */
@@ -72,6 +74,7 @@ const socialButtons: Array<{
     name: "Microsoft",
     Button: MicrosoftLoginButton,
   },
+  { key: "twitter", name: "X", Button: XLoginButton },
 ];
 
 /**
@@ -92,6 +95,7 @@ export default function SocialButtons({
   returnUrl,
   lastUsedMethod,
   showPasskey,
+  xSignInEnabled,
   eventType,
   disabled,
   onPendingChange,
@@ -177,45 +181,50 @@ export default function SocialButtons({
 
   return (
     <div className="flex flex-col gap-3">
-      {socialButtons.map((socialButton) => {
-        const isLastUsed = lastUsedMethod === socialButton.key;
-        const isPending = pendingMethod === socialButton.key;
+      {socialButtons
+        .filter(({ key }) => key !== "twitter" || xSignInEnabled)
+        .map((socialButton) => {
+          const isLastUsed = lastUsedMethod === socialButton.key;
+          const isPending = pendingMethod === socialButton.key;
 
-        return (
-          <div
-            className={cn(
-              "group/provider relative flex flex-col",
-              // The provider button is third-party, so it cannot take
-              // `loading`: draw the same bar over it and keep its logo.
-              isPending && "text-foreground overflow-hidden rounded-md",
-            )}
-            aria-busy={isPending || undefined}
-            key={socialButton.key}
-          >
-            {isLastUsed && <LastUsedBadge label={t("lastUsed")} />}
-            <socialButton.Button
-              onClick={() => handleClick(socialButton.key)}
-              // The pending one stays enabled, so it keeps focus and full
-              // contrast; handleClick already ignores clicks while waiting.
-              disabled={isWaiting && !isPending}
+          return (
+            <div
               className={cn(
-                "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
-                isPending && "cursor-progress!",
-                isLastUsed
-                  ? "border-border! bg-muted! hover:bg-quinary!"
-                  : "bg-senary! hover:bg-quinary! border-transparent!",
+                "group/provider relative flex flex-col",
+                // The provider button is third-party, so it cannot take
+                // `loading`: draw the same bar over it and keep its logo.
+                isPending && "text-foreground overflow-hidden rounded-md",
               )}
-              align="center"
-              text={t("continueWith", { provider: socialButton.name })}
-            />
-            {isPending && (
-              <ButtonLoadingBar
-                label={t("continueWith", { provider: socialButton.name })}
+              aria-busy={isPending || undefined}
+              key={socialButton.key}
+            >
+              {isLastUsed && <LastUsedBadge label={t("lastUsed")} />}
+              <socialButton.Button
+                onClick={() => handleClick(socialButton.key)}
+                // The pending one stays enabled, so it keeps focus and full
+                // contrast; handleClick already ignores clicks while waiting.
+                disabled={isWaiting && !isPending}
+                className={cn(
+                  "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
+                  isPending && "cursor-progress!",
+                  isLastUsed
+                    ? "border-border! bg-muted! hover:bg-quinary!"
+                    : "bg-senary! hover:bg-quinary! border-transparent!",
+                )}
+                align="center"
+                iconColor={
+                  socialButton.key === "twitter" ? "currentColor" : undefined
+                }
+                text={t("continueWith", { provider: socialButton.name })}
               />
-            )}
-          </div>
-        );
-      })}
+              {isPending && (
+                <ButtonLoadingBar
+                  label={t("continueWith", { provider: socialButton.name })}
+                />
+              )}
+            </div>
+          );
+        })}
       {showPasskey && (
         <div className="group/provider relative flex flex-col">
           {lastUsedMethod === "passkey" && (
