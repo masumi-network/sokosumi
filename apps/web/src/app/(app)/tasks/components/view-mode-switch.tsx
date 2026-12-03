@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useCallback, useId } from "react";
+import { TASKS_TOOLBAR_BUTTON_CLASS } from "@/app/tasks/constants";
 import {
   parseTasksSort,
   TASKS_SORT_VALUES,
@@ -27,6 +28,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import useIsClient from "@/hooks/use-is-client";
 import type { TasksDensity } from "@/lib/ui-preferences/tasks-density";
+import { cn } from "@/lib/utils";
 
 /** One group of the menu: a rule above it and room around it. */
 const VIEW_MENU_SECTION_CLASS = "space-y-2.5 border-t pt-4";
@@ -101,7 +103,11 @@ export function ViewModeSwitch({
           ref={triggerRef}
           variant="outline"
           size="sm"
-          className="shrink-0 hit-area"
+          className={cn(
+            // Icon only: a 40px square beside the 40px search field.
+            "shrink-0 hit-area min-w-10 @2xl/page-toolbar:min-w-0",
+            TASKS_TOOLBAR_BUTTON_CLASS,
+          )}
           aria-label={labels.button}
           title={labels.button}
         >
