@@ -1,5 +1,7 @@
 import { MemberRole } from "@sokosumi/database";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
@@ -92,6 +94,7 @@ const PERSONAL_DIRECT_ID = "550e8400-e29b-41d4-a716-446655440088";
 
 function createApp(organizationId: string | null) {
   const app = new OpenAPIHonoWithAuth();
+  app.onError(errorHandler);
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", {
@@ -244,6 +247,25 @@ describe("GET /chats/rooms", () => {
     expect((await response).status).toBe(200);
     expect(pageReads).toBe(1);
     expect(totalReads).toBe(1);
+  });
+
+  it("denies a non-member even when the active room page finds a room", async () => {
+    memberFindUniqueMock.mockResolvedValue(null);
+    roomFindManyMock.mockResolvedValue([guestRoomRow()]);
+    roomCountMock.mockResolvedValue(1);
+
+    const response = await createApp(ORG_ID).request("/");
+    const body = await response.json();
+
+    expect(roomFindManyMock).toHaveBeenCalledOnce();
+    expect(response.status).toBe(403);
+    expect(body).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.ORGANIZATION_MEMBERSHIP_REQUIRED,
+      message: "You are not a member of this organization",
+    });
+    expect(body).not.toHaveProperty("data");
+    expect(body.meta).not.toHaveProperty("pagination");
+    expect(queryRawUnsafeMock).not.toHaveBeenCalled();
   });
 
   it("uses the page roster for the viewer's pin and mute", async () => {
