@@ -1,12 +1,13 @@
+import type { CalendarTeamPerson } from "@sokosumi/core-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats, type HourCycle } from "@/i18n/time-format";
 import { meetingEntry } from "@/test/calendar-entries";
 import messages from "../../../../../messages/en.json";
 import { CalendarEventForm } from "./calendar-event-form";
 
-const people = [
+const people: CalendarTeamPerson[] = [
   { id: "me", name: "Me", image: null, email: "me@example.com" },
   { id: "ana", name: "Ana Example", image: null, email: "ana@example.com" },
   { id: "ben", name: "Ben Example", image: null, email: "ben@example.com" },
@@ -23,8 +24,20 @@ const meBusy = meetingEntry(
   "2026-12-07T13:00:00.000Z",
 );
 
+// Loads every image URL, synchronously, so the Avatar shows the picture.
+class LoadedImage {
+  naturalWidth = 100;
+  complete = true;
+  addEventListener() {}
+  removeEventListener() {}
+  set src(_value: string) {}
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
 function renderForm({
   guests,
+  team = people,
   entries = [anaBusy],
   range = { fromDay: "2026-12-07", toDay: "2026-12-08" },
   start = "15:00",
@@ -37,6 +50,7 @@ function renderForm({
   start?: string;
   end?: string;
   hourCycle?: HourCycle;
+  team?: CalendarTeamPerson[];
 }) {
   const onDraftChange = vi.fn();
   render(
@@ -65,7 +79,7 @@ function renderForm({
         onClose={vi.fn()}
         onDraftChange={onDraftChange}
         onSubmit={vi.fn()}
-        people={people}
+        people={team}
         range={range ?? undefined}
         scopeError={false}
         timeZone="UTC"
@@ -110,11 +124,23 @@ describe("CalendarEventForm find a time", () => {
     expect(first.className).toContain("aria-pressed:border-foreground");
   });
 
-  it("shows a face for you and each teammate guest", () => {
-    renderForm({ guests: ["ana@example.com", "kim@outside.example"] });
-    expect(screen.getByTestId("calendar-find-a-time-faces")).toHaveTextContent(
-      /^MA$/,
+  it("shows a face for you and each teammate guest, with their picture", () => {
+    vi.stubGlobal("Image", LoadedImage);
+    renderForm({
+      guests: ["ana@example.com", "kim@outside.example"],
+      team: people.map((person) =>
+        person.id === "ana"
+          ? { ...person, image: "https://example.com/ana.png" }
+          : person,
+      ),
+    });
+    const faces = screen.getByTestId("calendar-find-a-time-faces");
+    expect(faces.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://example.com/ana.png",
     );
+    expect(faces.querySelectorAll("[data-slot=avatar]")).toHaveLength(2);
+    expect(faces).toHaveTextContent(/^MA$/);
   });
 
   it("names the host and outside guests it cannot check", () => {

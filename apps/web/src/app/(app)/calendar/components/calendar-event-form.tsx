@@ -500,15 +500,14 @@ export function CalendarEventForm({
                   className="border-border grid gap-2 rounded-lg border p-2.5"
                   data-testid="calendar-find-a-time"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span
                       aria-hidden
-                      className="inline-flex shrink-0"
+                      className="flex min-w-0 flex-wrap gap-0.5"
                       data-testid="calendar-find-a-time-faces"
                     >
-                      {checkedPeople.map((person, index) => (
+                      {checkedPeople.map((person) => (
                         <UserProfileAvatar
-                          className={cn(index > 0 && "ms-0.5")}
                           image={person.image}
                           key={person.id}
                           name={person.name}
