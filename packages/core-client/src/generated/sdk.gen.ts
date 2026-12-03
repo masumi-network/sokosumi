@@ -2310,7 +2310,7 @@ export const getContactsByIdActivity = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Documents in Files that tag this contact with an @ mention (a link to `/contacts?contact={id}`), newest edit first, at most 50.
+ * Documents in Files that tag this contact with an @ mention (the link `[@Name](/contacts?contact={id})`; a bare URL does not count), newest edit first, at most 50.
  * Lists only files the caller may open. A save shows here once Files has read it, usually within a minute.
  */
 export const getContactsByIdDocuments = <ThrowOnError extends boolean = false>(options: Options<GetContactsByIdDocumentsData, ThrowOnError>): RequestResult<GetContactsByIdDocumentsResponses, GetContactsByIdDocumentsErrors, ThrowOnError> => (options.client ?? client).get<GetContactsByIdDocumentsResponses, GetContactsByIdDocumentsErrors, ThrowOnError>({
