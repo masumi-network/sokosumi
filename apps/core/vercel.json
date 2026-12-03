@@ -1,8 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "hono",
+  "outputDirectory": "dist",
   "installCommand": "pnpm install --frozen-lockfile --filter @sokosumi/core...",
   "buildCommand": "pnpm vercel-build",
   "ignoreCommand": "node ../../scripts/ci/vercel-ignore.mjs @sokosumi/core",
+  "env": {
+    "NODE_OPTIONS": "--enable-source-maps"
+  },
   "git": {
     "deploymentEnabled": {
       "*": false,
@@ -11,11 +16,24 @@
     }
   },
   "functions": {
+    "index.js": {
+      "maxDuration": 300
+    },
     "dist/index.js": {
+      "includeFiles": "{dist/*.js.map,dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+    },
+    "api/sync.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{dist/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
+      "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
     }
   },
+  "routes": [
+    {
+      "src": "^/(sync(?:/.*)?)$",
+      "dest": "/api/sync",
+      "transforms": [{ "type": "request.path", "op": "set", "args": "/$1" }]
+    }
+  ],
   "relatedProjects": [
     "prj_q93ayf8IpLM1QNdnlBZw02jMoTyC",
     "prj_DsK6SqWjSU47g7O3unja5h4jtxMk"

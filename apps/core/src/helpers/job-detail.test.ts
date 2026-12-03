@@ -12,7 +12,7 @@ function vercelMaxDurationMs() {
   const vercel = JSON.parse(
     readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"),
   ) as { functions: Record<string, { maxDuration: number }> };
-  return (vercel.functions["dist/index.js"]?.maxDuration ?? 0) * 1000;
+  return (vercel.functions["index.js"]?.maxDuration ?? 0) * 1000;
 }
 
 describe("CORE_REQUEST_LIMIT_MS", () => {

@@ -58,7 +58,7 @@ async function searchConsoleState(
   if (access === undefined) return notConnected("not_connected");
   if (access === null) return notConnected("limited_audit");
   if (
-    !getComposio() ||
+    !(await getComposio()) ||
     integrationFixtureMode() ||
     !(await canReadPrivateSeoMetrics(actor, tx))
   )

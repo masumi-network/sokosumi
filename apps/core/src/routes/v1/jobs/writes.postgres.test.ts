@@ -5151,9 +5151,11 @@ async function runRenameSchedule(
   const newName = `Renamed during ${schedule}`;
   const hold = () => new Promise((resolve) => setTimeout(resolve, holdMs));
   let renameLog: ObservedLog = [];
+  // Pool exhaustion exercises pg's actual checkout deadline.
+  const compressTimers = holdMs < 1000 && schedule !== "poolExhausted";
   const observeRename = <T>(call: () => Promise<T>) =>
     observing(() =>
-      compressedTimers.run(holdMs < 1000 ? TIMER_COMPRESSION : 1, () =>
+      compressedTimers.run(compressTimers ? TIMER_COMPRESSION : 1, () =>
         inFlow("renamer", call),
       ),
     ).then(({ outcome, log }) => {
@@ -5541,6 +5543,7 @@ async function runRenameSchedule(
         // one; it gets one once they are given back. Called as `patch.ts`
         // calls it, past the access check, which needs connections too.
         const { jobInclude } = await import("@sokosumi/database");
+        const { errorHandler } = await import("@/helpers/error-handler");
         const { renameJobReturningDetailsOnSplit } = await import(
           "@/helpers/job-detail"
         );
@@ -5553,25 +5556,25 @@ async function runRenameSchedule(
           Array.from({ length: pool.options.max ?? 10 }, () => pool.connect()),
         );
         const scope = world.createNetworkScope(target.network);
-        const renaming = observeRename(() =>
-          (onSplitLayout
-            ? renameJobReturningDetailsOnSplit(scope, jobId, newName)
-            : scope.networkDb.job.update({
+        const renameApp = new Hono();
+        renameApp.onError(errorHandler);
+        renameApp.patch("/v1/jobs/:id", async (c) => {
+          const job = onSplitLayout
+            ? await renameJobReturningDetailsOnSplit(scope, jobId, newName)
+            : await scope.networkDb.job.update({
                 where: { id: jobId },
                 data: { name: newName },
                 include: jobInclude,
-              })
-          ).then(
-            (job) => ({
-              status: 200,
-              body: JSON.stringify({ data: job.name }),
-            }),
-            (error: unknown) => ({
-              status: 500,
-              body: JSON.stringify(thrownPrismaError(error)),
-            }),
-          ),
-        );
+              });
+          return c.json({ data: job.name });
+        });
+        const renaming = observeRename(async () => {
+          const response = await renameApp.request(`/v1/jobs/${jobId}`, {
+            method: "PATCH",
+          });
+          record.retryAfter = response.headers.get("Retry-After");
+          return { status: response.status, body: await response.text() };
+        });
         for (let attempt = 0; pool.waitingCount === 0; attempt += 1) {
           if (attempt === 400) throw new Error("The rename never waited");
           await new Promise((resolve) => setTimeout(resolve, 25));
@@ -5604,6 +5607,18 @@ async function runRenameSchedule(
       })),
     });
     renameRaceTrace[`${target.network}:${schedule}:${holdMs}`] = record;
+
+    if (schedule === "poolExhausted" && holdMs >= 5_000) {
+      expect(record.poolWaitingAtRelease).toBe(0);
+      expect(renamed.status, renamed.body).toBe(503);
+      expect(record.retryAfter).toBe("5");
+      expect(JSON.parse(renamed.body)).toMatchObject({
+        kind: "database_pool_checkout_timeout",
+      });
+      expect(transaction).toBeUndefined();
+      expect(stored).toMatchObject({ name: "Edited while waiting" });
+      return;
+    }
 
     // One transaction on one backend: BEGIN, the UPDATE, the reads, COMMIT.
     // Prisma's update rolls back when the Job is gone, before any read.

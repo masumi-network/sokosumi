@@ -5,7 +5,7 @@
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"role\", \"public\".\"user\".\"banned\", \"public\".\"user\".\"banExpires\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
     "SELECT \"public\".\"vendor_grant\".\"id\" FROM \"public\".\"vendor_grant\" WHERE ((\"public\".\"vendor_grant\".\"vendorId\" = $1 AND \"public\".\"vendor_grant\".\"workspaceId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
     "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"userId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1, \"requestCount\" = (\"public\".\"apikey\".\"requestCount\" + $2) WHERE (\"public\".\"apikey\".\"id\" = $3 AND (\"public\".\"apikey\".\"lastRequest\" > $4 AND \"public\".\"apikey\".\"requestCount\" < $5)) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
+    "UPDATE \"public\".\"apikey\" SET \"lastRequest\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "UPDATE \"public\".\"apikey\" SET \"updatedAt\" = $1 WHERE (\"public\".\"apikey\".\"id\" = $2 AND 1=1) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "BEGIN",
     "ROLLBACK",
@@ -17,12 +17,11 @@
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1,$2,$3) OFFSET $4",
     "SELECT COUNT(\"public\".\"UserAgentRating\".\"rating\") AS \"_count$rating\", \"public\".\"UserAgentRating\".\"rating\" FROM \"public\".\"UserAgentRating\" WHERE (\"public\".\"UserAgentRating\".\"agentId\" = $1 AND \"public\".\"UserAgentRating\".\"isHidden\" = $2) GROUP BY \"public\".\"UserAgentRating\".\"rating\" OFFSET $3",
     "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1,$2) OFFSET $3",
-    "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
     "SELECT \"public\".\"UserAgentRating\".\"id\", \"public\".\"UserAgentRating\".\"createdAt\", \"public\".\"UserAgentRating\".\"updatedAt\", \"public\".\"UserAgentRating\".\"rating\", \"public\".\"UserAgentRating\".\"comment\", \"public\".\"UserAgentRating\".\"isHidden\", \"public\".\"UserAgentRating\".\"userId\", \"public\".\"UserAgentRating\".\"agentId\" FROM \"public\".\"UserAgentRating\" WHERE ((\"public\".\"UserAgentRating\".\"userId\" = $1 AND \"public\".\"UserAgentRating\".\"agentId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
     "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"Job\".\"id\" FROM \"public\".\"Job\" LEFT JOIN \"public\".\"jobPurchase\" AS \"j1\" ON (\"j1\".\"jobId\") = (\"public\".\"Job\".\"id\") LEFT JOIN \"public\".\"jobPurchase\" AS \"j2\" ON (\"j2\".\"jobId\") = (\"public\".\"Job\".\"id\") WHERE (\"public\".\"Job\".\"ownerId\" = $1 AND \"public\".\"Job\".\"agentId\" = $2 AND EXISTS(SELECT \"t0\".\"jobId\" FROM \"public\".\"jobEvent\" AS \"t0\" WHERE (\"t0\".\"status\" IN (CAST($3::text AS \"public\".\"AgentJobStatus\"),CAST($4::text AS \"public\".\"AgentJobStatus\")) AND (\"public\".\"Job\".\"id\") = (\"t0\".\"jobId\") AND \"t0\".\"jobId\" IS NOT NULL)) AND (((\"j1\".\"onChainStatus\" IS NULL AND (\"j1\".\"id\" IS NOT NULL)) AND \"public\".\"Job\".\"jobType\" = CAST($5::text AS \"public\".\"JobType\")) OR (\"j2\".\"onChainStatus\" NOT IN (CAST($6::text AS \"public\".\"OnChainJobStatus\"),CAST($7::text AS \"public\".\"OnChainJobStatus\"),CAST($8::text AS \"public\".\"OnChainJobStatus\")) AND (\"j2\".\"id\" IS NOT NULL)))) OFFSET $9) AS \"sub\"",
+    "SELECT \"cursorId\" FROM \"public\".\"sync_metadata\" WHERE \"key\" = $1 LIMIT 1",
     "INSERT INTO \"public\".\"UserAgentRating\" (\"id\",\"createdAt\",\"updatedAt\",\"rating\",\"comment\",\"isHidden\",\"userId\",\"agentId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (\"userId\",\"agentId\") DO UPDATE SET \"rating\" = $9, \"comment\" = $10, \"updatedAt\" = $11 WHERE ((\"public\".\"UserAgentRating\".\"userId\" = $12 AND \"public\".\"UserAgentRating\".\"agentId\" = $13) AND 1=1) RETURNING \"public\".\"UserAgentRating\".\"id\", \"public\".\"UserAgentRating\".\"createdAt\", \"public\".\"UserAgentRating\".\"updatedAt\", \"public\".\"UserAgentRating\".\"rating\", \"public\".\"UserAgentRating\".\"comment\", \"public\".\"UserAgentRating\".\"isHidden\", \"public\".\"UserAgentRating\".\"userId\", \"public\".\"UserAgentRating\".\"agentId\"",
     "COMMIT",
-    "UPDATE \"public\".\"apikey\" SET \"requestCount\" = $1, \"lastRequest\" = $2 WHERE (\"public\".\"apikey\".\"id\" = $3 AND \"public\".\"apikey\".\"lastRequest\" <= $4) RETURNING \"public\".\"apikey\".\"id\", \"public\".\"apikey\".\"configId\", \"public\".\"apikey\".\"name\", \"public\".\"apikey\".\"start\", \"public\".\"apikey\".\"prefix\", \"public\".\"apikey\".\"key\", \"public\".\"apikey\".\"referenceId\", \"public\".\"apikey\".\"refillInterval\", \"public\".\"apikey\".\"refillAmount\", \"public\".\"apikey\".\"lastRefillAt\", \"public\".\"apikey\".\"enabled\", \"public\".\"apikey\".\"rateLimitEnabled\", \"public\".\"apikey\".\"rateLimitTimeWindow\", \"public\".\"apikey\".\"rateLimitMax\", \"public\".\"apikey\".\"requestCount\", \"public\".\"apikey\".\"remaining\", \"public\".\"apikey\".\"lastRequest\", \"public\".\"apikey\".\"expiresAt\", \"public\".\"apikey\".\"createdAt\", \"public\".\"apikey\".\"updatedAt\", \"public\".\"apikey\".\"permissions\", \"public\".\"apikey\".\"metadata\"",
     "SELECT \"public\".\"Category\".\"id\", \"public\".\"Category\".\"createdAt\", \"public\".\"Category\".\"updatedAt\", \"public\".\"Category\".\"name\", \"public\".\"Category\".\"slug\", \"public\".\"Category\".\"description\", \"public\".\"Category\".\"image\", \"public\".\"Category\".\"icon\", \"public\".\"Category\".\"styles\", \"public\".\"Category\".\"priority\" FROM \"public\".\"Category\" WHERE EXISTS(SELECT \"t0\".\"B\" FROM \"public\".\"_AgentCategory\" AS \"t0\" INNER JOIN \"public\".\"Agent\" AS \"j0\" ON (\"j0\".\"id\") = (\"t0\".\"A\") LEFT JOIN \"public\".\"AgentMetadataOverride\" AS \"j1\" ON (\"j1\".\"agentId\") = (\"j0\".\"id\") LEFT JOIN \"public\".\"AgentPricing\" AS \"j3\" ON (\"j3\".\"id\") = (\"j0\".\"pricingId\") LEFT JOIN \"public\".\"AgentFixedPricing\" AS \"j4\" ON (\"j4\".\"id\") = (\"j3\".\"agentFixedPricingId\") WHERE (\"j0\".\"status\" = CAST($1::text AS \"public\".\"AgentStatus\") AND \"j0\".\"isShown\" = $2 AND \"j0\".\"type\" = CAST($3::text AS \"public\".\"AgentEntryType\") AND \"j0\".\"paymentType\" IN (CAST($4::text AS \"public\".\"PaymentType\"),CAST($5::text AS \"public\".\"PaymentType\"),CAST($6::text AS \"public\".\"PaymentType\")) AND (\"j0\".\"apiBaseUrl\" IS NOT NULL OR (\"j1\".\"apiBaseUrl\" IS NOT NULL AND (\"j1\".\"id\" IS NOT NULL))) AND ((NOT (\"j0\".\"paymentType\" = CAST($7::text AS \"public\".\"PaymentType\") OR \"j0\".\"blockchainIdentifier\"::text LIKE ($8 || '%'))) OR (\"j0\".\"blockchainIdentifier\"::text LIKE ($9 || '%') AND EXISTS(SELECT \"t2\".\"agentId\" FROM \"public\".\"AgentPaymentSource\" AS \"t2\" WHERE (\"t2\".\"chain\" = $10 AND \"t2\".\"network\" = $11 AND \"t2\".\"paymentSourceType\" = $12 AND \"t2\".\"address\" = $13 AND (\"j0\".\"id\") = (\"t2\".\"agentId\") AND \"t2\".\"agentId\" IS NOT NULL)))) AND (\"j3\".\"pricingType\" <> CAST($14::text AS \"public\".\"PricingType\") AND (\"j3\".\"pricingType\" = CAST($15::text AS \"public\".\"PricingType\") OR (\"j3\".\"pricingType\" = CAST($16::text AS \"public\".\"PricingType\") AND (NOT EXISTS(SELECT \"t5\".\"agentFixedPricingId\" FROM \"public\".\"UnitValue\" AS \"t5\" WHERE ((NOT \"t5\".\"unit\" IN ($17,$18)) AND (\"j4\".\"id\") = (\"t5\".\"agentFixedPricingId\") AND \"t5\".\"agentFixedPricingId\" IS NOT NULL)) AND EXISTS(SELECT \"t6\".\"agentFixedPricingId\" FROM \"public\".\"UnitValue\" AS \"t6\" WHERE (\"t6\".\"unit\" IN ($19,$20) AND (\"j4\".\"id\") = (\"t6\".\"agentFixedPricingId\") AND \"t6\".\"agentFixedPricingId\" IS NOT NULL)) AND (\"j4\".\"id\" IS NOT NULL)))) AND (\"j3\".\"id\" IS NOT NULL)) AND (\"public\".\"Category\".\"id\") = (\"t0\".\"B\") AND \"t0\".\"B\" IS NOT NULL)) ORDER BY \"public\".\"Category\".\"priority\" ASC, \"public\".\"Category\".\"name\" ASC OFFSET $21"
   ],
   "results": [
@@ -116,7 +115,7 @@
     {
       "status": 200,
       "body": "{\"data\":{\"distribution\":{\"1\":0,\"2\":0,\"3\":0,\"4\":0,\"5\":0},\"ratingsWithComments\":[]},\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\"}}",
-      "count": 11,
+      "count": 10,
       "transactions": [],
       "outside": [
         [11, 1],
@@ -124,7 +123,6 @@
         [12, 1],
         [1, 1],
         [13, 1],
-        [17, 1],
         [2, 1],
         [4, 1],
         [15, 1],
@@ -156,7 +154,7 @@
       "outside": [
         [11, 1],
         [0, 1],
-        [18, 1],
+        [17, 1],
         [1, 1],
         [13, 1],
         [2, 1],
@@ -174,7 +172,7 @@
       "outside": [
         [11, 1],
         [0, 1],
-        [18, 1],
+        [17, 1],
         [1, 1],
         [13, 1],
         [2, 1],
@@ -191,7 +189,7 @@
       "outside": [
         [11, 1],
         [0, 1],
-        [18, 1],
+        [17, 1],
         [1, 1],
         [13, 1],
         [2, 1],
@@ -228,7 +226,7 @@
         [13, 1],
         [2, 1],
         [4, 1],
-        [19, 1],
+        [18, 1],
         [5, 1],
         [6, 1]
       ]
@@ -246,7 +244,7 @@
         [2, 1],
         [3, 1],
         [4, 1],
-        [19, 1],
+        [18, 1],
         [5, 1],
         [6, 1]
       ]
@@ -263,7 +261,7 @@
         [13, 1],
         [2, 1],
         [4, 1],
-        [19, 1],
+        [18, 1],
         [5, 1],
         [6, 1]
       ]
@@ -292,7 +290,7 @@
         [
           [7, []],
           [0, ["0"]],
-          [13, ["cardano-v2-rail-readiness", "1", "0"]],
+          [19, ["cardano-v2-rail-readiness"]],
           [
             11,
             [
@@ -322,7 +320,7 @@
             ]
           ],
           [
-            19,
+            18,
             [
               "<user-ineligible>",
               "<agent-avail>",
@@ -348,7 +346,7 @@
         [
           [7, []],
           [0, ["0"]],
-          [13, ["cardano-v2-rail-readiness", "1", "0"]],
+          [19, ["cardano-v2-rail-readiness"]],
           [
             11,
             [
@@ -397,7 +395,7 @@
         [
           [7, []],
           [0, ["0"]],
-          [13, ["cardano-v2-rail-readiness", "1", "0"]],
+          [19, ["cardano-v2-rail-readiness"]],
           [
             11,
             [
@@ -427,7 +425,7 @@
             ]
           ],
           [
-            19,
+            18,
             [
               "<user-eligible>",
               "<agent-avail>",
@@ -478,7 +476,7 @@
         [
           [7, []],
           [0, ["0"]],
-          [13, ["cardano-v2-rail-readiness", "1", "0"]],
+          [19, ["cardano-v2-rail-readiness"]],
           [
             11,
             [
@@ -508,7 +506,7 @@
             ]
           ],
           [
-            19,
+            18,
             [
               "<user-eligible>",
               "<agent-avail>",
@@ -542,14 +540,14 @@
           [21, []]
         ]
       ],
-      "outside": [[1, 1], [2, 1], [4, 1], [22, 1], [6, 1]]
+      "outside": [[1, 1], [2, 1], [4, 1], [5, 1], [6, 1]]
     },
     {
       "status": 200,
       "body": "{\"data\":[{\"id\":\"<cat-p0-alpha>\",\"name\":\"Alpha <run>\",\"slug\":\"alpha-0-<run>\",\"description\":null,\"image\":null,\"icon\":null,\"priority\":0,\"styles\":null},{\"id\":\"<cat-p0-beta>\",\"name\":\"Beta <run>\",\"slug\":\"beta-0-<run>\",\"description\":null,\"image\":null,\"icon\":null,\"priority\":0,\"styles\":null},{\"id\":\"<cat-p1-alpha>\",\"name\":\"Alpha <run>\",\"slug\":\"alpha-1-<run>\",\"description\":null,\"image\":null,\"icon\":null,\"priority\":1,\"styles\":null}],\"meta\":{\"timestamp\":\"2026-11-27T12:00:00.000Z\",\"requestId\":\"catalog-pr2-request\"}}",
       "count": 3,
       "transactions": [],
-      "outside": [[23, 1], [0, 1], [13, 1]]
+      "outside": [[22, 1], [0, 1], [13, 1]]
     },
     {
       "status": 200,

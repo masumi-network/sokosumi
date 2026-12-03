@@ -1,6 +1,6 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { Activity, type RefObject, StrictMode, useLayoutEffect } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAuthSessionProbeLifecycle } from "./use-auth-session-probe-lifecycle";
 
@@ -22,18 +22,86 @@ function createTrackedRef<T>(initial: T): {
   return { ref, writes };
 }
 
+// The browser's idle queue, run by hand.
+const idle = new Map<number, () => void>();
+let nextIdleHandle = 0;
+function runIdle() {
+  act(() => {
+    const callbacks = [...idle.values()];
+    idle.clear();
+    for (const callback of callbacks) callback();
+  });
+}
+
 describe("useAuthSessionProbeLifecycle", () => {
-  it("runs probe in passive phase and invalidates an in-flight probe on unmount", async () => {
+  beforeEach(() => {
+    idle.clear();
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      nextIdleHandle += 1;
+      idle.set(nextIdleHandle, callback);
+      return nextIdleHandle;
+    });
+    vi.stubGlobal("cancelIdleCallback", (handle: number) => {
+      idle.delete(handle);
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("probes once the browser is idle, off the page's first load", () => {
     const mountedRef: RefObject<boolean> = { current: false };
     const probeGenerationRef: RefObject<number> = { current: 0 };
     const siblingLayoutSetup: boolean[] = [];
+    const probe = vi.fn(() => {
+      expect(mountedRef.current).toBe(true);
+    });
+
+    function Probe() {
+      useAuthSessionProbeLifecycle(mountedRef, probeGenerationRef, probe);
+      useLayoutEffect(() => {
+        siblingLayoutSetup.push(mountedRef.current);
+      }, []);
+      return null;
+    }
+
+    render(<Probe />);
+    // Passive effect runs after layout effects.
+    expect(siblingLayoutSetup).toEqual([false]);
+    expect(mountedRef.current).toBe(true);
+    expect(probe).not.toHaveBeenCalled();
+
+    runIdle();
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a probe still waiting for idle when the guard unmounts", () => {
+    const mountedRef: RefObject<boolean> = { current: false };
+    const probeGenerationRef: RefObject<number> = { current: 0 };
+    const probe = vi.fn();
+
+    function Probe() {
+      useAuthSessionProbeLifecycle(mountedRef, probeGenerationRef, probe);
+      return null;
+    }
+
+    const { unmount } = render(<Probe />);
+    unmount();
+    runIdle();
+
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("invalidates an in-flight probe on unmount", async () => {
+    const mountedRef: RefObject<boolean> = { current: false };
+    const probeGenerationRef: RefObject<number> = { current: 0 };
     const siblingLayoutCleanup: boolean[] = [];
     const onAfterResolve = vi.fn();
 
     let resolveRequest!: () => void;
     let pendingRequest: Promise<void> | undefined;
     const probe = vi.fn(() => {
-      expect(mountedRef.current).toBe(true);
       const generation = ++probeGenerationRef.current;
       pendingRequest = new Promise<void>((resolve) => {
         resolveRequest = resolve;
@@ -47,19 +115,17 @@ describe("useAuthSessionProbeLifecycle", () => {
 
     function Probe() {
       useAuthSessionProbeLifecycle(mountedRef, probeGenerationRef, probe);
-      useLayoutEffect(() => {
-        siblingLayoutSetup.push(mountedRef.current);
-        return () => {
+      useLayoutEffect(
+        () => () => {
           siblingLayoutCleanup.push(mountedRef.current);
-        };
-      }, []);
+        },
+        [],
+      );
       return null;
     }
 
     const { unmount } = render(<Probe />);
-    // Passive effect runs after layout effects.
-    expect(siblingLayoutSetup).toEqual([false]);
-    expect(mountedRef.current).toBe(true);
+    runIdle();
     expect(probe).toHaveBeenCalledTimes(1);
     expect(probeGenerationRef.current).toBe(1);
 
@@ -75,7 +141,7 @@ describe("useAuthSessionProbeLifecycle", () => {
     expect(onAfterResolve).not.toHaveBeenCalled();
   });
 
-  it("invalidates on Activity hide, re-probes on reveal, and counts exact StrictMode writes", () => {
+  it("probes once per mount and reveal under StrictMode, as in production", () => {
     const mounted = createTrackedRef(false);
     const probeGeneration = createTrackedRef(0);
     const siblingLayoutOnReveal: boolean[] = [];
@@ -104,10 +170,10 @@ describe("useAuthSessionProbeLifecycle", () => {
     );
     expect(mounted.writes).toEqual([true, false, true]);
     expect(probeGeneration.writes).toEqual([1]);
-    expect(mounted.ref.current).toBe(true);
-    expect(probeGeneration.ref.current).toBe(1);
-    expect(probe).toHaveBeenCalledTimes(2);
     expect(siblingLayoutOnReveal).toEqual([false, false]);
+    // StrictMode's replay cancels the first run's idle probe.
+    runIdle();
+    expect(probe).toHaveBeenCalledTimes(1);
 
     // Rerendering while visible with the same probe does not re-run the effect.
     rerender(
@@ -117,9 +183,9 @@ describe("useAuthSessionProbeLifecycle", () => {
         </Activity>
       </StrictMode>,
     );
+    runIdle();
     expect(mounted.writes).toEqual([true, false, true]);
-    expect(probeGeneration.writes).toEqual([1]);
-    expect(probe).toHaveBeenCalledTimes(2);
+    expect(probe).toHaveBeenCalledTimes(1);
 
     rerender(
       <StrictMode>
@@ -129,10 +195,9 @@ describe("useAuthSessionProbeLifecycle", () => {
       </StrictMode>,
     );
     expect(mounted.ref.current).toBe(false);
-    expect(probeGeneration.ref.current).toBe(2);
-    expect(mounted.writes).toEqual([true, false, true, false]);
     expect(probeGeneration.writes).toEqual([1, 2]);
-    expect(probe).toHaveBeenCalledTimes(2);
+    runIdle();
+    expect(probe).toHaveBeenCalledTimes(1);
 
     rerender(
       <StrictMode>
@@ -142,7 +207,6 @@ describe("useAuthSessionProbeLifecycle", () => {
       </StrictMode>,
     );
     expect(mounted.ref.current).toBe(true);
-    expect(probeGeneration.ref.current).toBe(3);
     // Passive restore happens after sibling layout effects on Activity reveal.
     expect(siblingLayoutOnReveal).toEqual([false, false, false, false]);
     expect(mounted.writes).toEqual([
@@ -155,19 +219,11 @@ describe("useAuthSessionProbeLifecycle", () => {
       true,
     ]);
     expect(probeGeneration.writes).toEqual([1, 2, 3]);
-    expect(probe).toHaveBeenCalledTimes(4);
+    runIdle();
+    expect(probe).toHaveBeenCalledTimes(2);
 
     unmount();
-    expect(mounted.writes).toEqual([
-      true,
-      false,
-      true,
-      false,
-      true,
-      false,
-      true,
-      false,
-    ]);
+    expect(mounted.writes.at(-1)).toBe(false);
     expect(probeGeneration.writes).toEqual([1, 2, 3, 4]);
   });
 
@@ -183,10 +239,12 @@ describe("useAuthSessionProbeLifecycle", () => {
     }
 
     const { rerender, unmount } = render(<Probe probe={probeA} />);
+    runIdle();
     expect(probeA).toHaveBeenCalledTimes(1);
     expect(probeGenerationRef.current).toBe(0);
 
     rerender(<Probe probe={probeB} />);
+    runIdle();
     expect(mountedRef.current).toBe(true);
     expect(probeGenerationRef.current).toBe(1);
     expect(probeB).toHaveBeenCalledTimes(1);

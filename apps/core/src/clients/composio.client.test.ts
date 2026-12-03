@@ -1593,7 +1593,7 @@ describe("getComposio", () => {
     vi.stubGlobal("fetch", fetchSpy);
     try {
       const { getComposio } = await import("@/clients/composio.client");
-      expect(getComposio()).not.toBeNull();
+      expect(await getComposio()).not.toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

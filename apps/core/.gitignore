@@ -1,5 +1,6 @@
 # deps
 dist/
+dist-sync/
 node_modules/
 .vercel
 fixtures/soko-bot-integrations/

@@ -24,11 +24,6 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
-import {
-  combinePdfs,
-  PdfLimitError,
-  UnreadablePdfError,
-} from "@/services/drive-pdf-combine.service";
 import { contentDispositionFor } from "@/services/file-content.service";
 
 /** All sources together; pdf-lib holds them in memory at once. */
@@ -215,6 +210,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       }),
     );
 
+    const { combinePdfs, PdfLimitError, UnreadablePdfError } = await import(
+      "@/services/drive-pdf-combine.service"
+    );
     let combined: Awaited<ReturnType<typeof combinePdfs>>;
     try {
       combined = await combinePdfs(sources);

@@ -145,7 +145,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
         ),
       );
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 
@@ -163,7 +163,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
       });
       return ok(c, connectSokoBotIntegrationResponseSchema.parse(result));
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 
@@ -193,7 +193,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
         }),
       );
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 
@@ -210,7 +210,7 @@ export function mountSokoBotIntegrationByIdRoutes(app: OpenAPIHonoWithAuth) {
       });
       return ok(c, { disconnected: true as const });
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

@@ -1,6 +1,9 @@
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -56,6 +59,8 @@ function SearchTrigger() {
 }
 
 describe("HistorySearchDialogProvider", () => {
+  beforeAll(nextDynamicLoaded);
+
   beforeEach(() => {
     document.body.innerHTML = "";
   });

@@ -6,7 +6,7 @@ import { initSentry } from "@/lib/sentry";
 // A route can read configuration during import, before the entry point runs.
 getEnv();
 getEnv();
-initSentry();
+await initSentry();
 if (!(await flush(5000))) throw new Error("First Sentry flush timed out");
-initSentry();
+await initSentry();
 if (!(await close(5000))) throw new Error("Second Sentry flush timed out");

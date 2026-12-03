@@ -279,7 +279,7 @@ interface RenamedJobRelations {
 const TRANSACTION_DATES = { createdAt: true, updatedAt: true } as const;
 
 /**
- * Core's request limit: `maxDuration` of `dist/index.js` in
+ * Core's request limit: `maxDuration` of the Hono `index.js` function in
  * `apps/core/vercel.json`, in milliseconds (`job-detail.test.ts` fails if the
  * two differ). Vercel ends a request at that age, so a transaction deadline
  * this long, armed during the request, never fires before the platform ends

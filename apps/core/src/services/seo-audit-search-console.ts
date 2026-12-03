@@ -118,7 +118,7 @@ export async function checkAuditSearchConsole(
   requestedProperty?: string,
   expectedConnectionVersion?: string,
 ): Promise<AuditSearchConsoleProof> {
-  if (integrationFixtureMode() || !getComposio()) throw unavailable();
+  if (integrationFixtureMode() || !(await getComposio())) throw unavailable();
   if (!(await canReadPrivateSeoMetrics(actor))) throw unavailable();
   const integration = await resolveAuditIntegration(() =>
     resolveSeoStatisticsIntegration(actor, "search_console"),

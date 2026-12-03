@@ -1,4 +1,3 @@
-import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
 
 /**
@@ -33,6 +32,7 @@ export async function watermarkPdf(
   bytes: Uint8Array,
   text: string,
 ): Promise<Uint8Array> {
+  const { degrees, PDFDocument, rgb, StandardFonts } = await import("pdf-lib");
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   for (const page of pdf.getPages()) {
