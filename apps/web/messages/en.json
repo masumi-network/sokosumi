@@ -10257,7 +10257,7 @@
         "connectedBy": "Connected by {name}",
         "connectedAs": "Connected as {account}",
         "teammate": "A teammate",
-        "showInCalendar": "Show in Calendar",
+        "showInCalendar": "Show in calendar",
         "useLines": {
           "soko-bot": "Reads it when you ask",
           "calendar": "Shows your events",
@@ -11808,7 +11808,7 @@
         "lastRead": "Connected · read {when}",
         "connectedTools": "Connected",
         "manage": "Manage",
-        "manageInConnections": "Manage in Connections"
+        "manageInConnections": "Manage in connections"
       },
       "Schedules": {
         "builtIn": "Built-in",
