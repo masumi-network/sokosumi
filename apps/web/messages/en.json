@@ -1541,8 +1541,8 @@
       "alreadyRegistered": "Email already registered"
     },
     "SignInError": {
-      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X under Connections.",
-      "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft under Connections.",
+      "xAccountExists": "This email already has a Sokosumi account. Sign in with your usual method, then connect X in Account Settings.",
+      "accountNotLinked": "This email already has an account. Log in with your password or an email code first, then connect Google or Microsoft in Account Settings.",
       "cancelled": "Sign-in was cancelled. Choose how you want to continue.",
       "generic": "We could not log you in. Please try again.",
       "expired": "That sign-in took too long or was started in another browser. Please try again.",

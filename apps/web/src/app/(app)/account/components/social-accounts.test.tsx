@@ -52,6 +52,11 @@ describe("SocialAccounts", () => {
       error: null,
     } as Awaited<ReturnType<typeof authClient.linkSocial>>);
     setup([], true);
+    const xRow = screen.getByText("X is not connected").closest("div");
+    const xSvg = xRow?.querySelector("svg");
+    expect(xSvg).toHaveAttribute("width", "26px");
+    expect(xSvg).toHaveAttribute("height", "26px");
+    expect(xSvg).toHaveAttribute("viewBox", "-4 -4 32 32");
     await userEvent.click(screen.getByRole("button", { name: "Connect X" }));
     const callbackURL = new URL("/account", window.location.origin).href;
     expect(authClient.linkSocial).toHaveBeenCalledWith({
