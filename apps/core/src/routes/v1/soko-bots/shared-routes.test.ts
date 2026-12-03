@@ -275,10 +275,15 @@ describe("shared Soko Bot routes", () => {
         userId: null,
         viewerCanManage: false,
       });
-      expect(getStateMock).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, {
-        kind: "id",
-        sokoBotId: BOT_ID,
-      });
+      expect(getStateMock).toHaveBeenCalledWith(
+        USER_ID,
+        WORKSPACE_ID,
+        {
+          kind: "id",
+          sokoBotId: BOT_ID,
+        },
+        { userId: USER_ID },
+      );
     });
 
     it("hides a bot the caller cannot reach", async () => {

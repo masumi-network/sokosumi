@@ -102,24 +102,17 @@ export function isPostgresLockTimeout(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
   }
-  const code = (error as { code?: unknown }).code;
-  const pgCode = (
-    error as {
-      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
-    }
-  ).meta?.driverAdapterError?.cause?.originalCode;
-  if (code === "55P03" || pgCode === "55P03") {
-    return true;
-  }
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof (error as { message?: unknown }).message === "string"
-        ? (error as { message: string })?.message
-        : "";
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: {
+      code?: unknown;
+      driverAdapterError?: { cause?: { originalCode?: unknown } };
+    };
+  };
   return (
-    /\b55P03\b/.test(message) ||
-    message.includes("canceling statement due to lock timeout")
+    code === "55P03" ||
+    meta?.code === "55P03" ||
+    meta?.driverAdapterError?.cause?.originalCode === "55P03"
   );
 }
 

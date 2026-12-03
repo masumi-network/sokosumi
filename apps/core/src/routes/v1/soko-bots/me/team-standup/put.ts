@@ -81,16 +81,12 @@ async function handle(
       })
     : { count: 0 };
   if (updated.count === 0) throw notFound("Create a Soko Bot first");
-  const viewer = preprodViewerFromAuth(auth);
-  const refreshed =
-    viewer === null
-      ? await getSokoBotState(
-          auth.userId,
-          workspace.workspaceId,
-          selector,
-          null,
-        )
-      : await getSokoBotState(auth.userId, workspace.workspaceId, selector);
+  const refreshed = await getSokoBotState(
+    auth.userId,
+    workspace.workspaceId,
+    selector,
+    preprodViewerFromAuth(auth),
+  );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }
 

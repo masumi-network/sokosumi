@@ -13,7 +13,6 @@ import {
 import { buildChatMessagePreview } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
-import { admittedPreprodGeneration } from "@/helpers/preprod-control";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { databaseNow } from "@/lib/db/database-now";
@@ -29,7 +28,7 @@ import {
   serializableTransaction,
 } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";
-import { isPreprodOn, type Network } from "@/lib/network";
+import type { Network } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   MAIL_TRIAGE_GUIDE,
@@ -45,7 +44,10 @@ import {
   type RhythmScopeBot,
   rhythmTaskScope,
 } from "@/lib/soko-bot/rhythm-task-scope";
-import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import {
+  admittedTaskPreprodFilter,
+  INVOLVING_DELEGATION,
+} from "@/lib/soko-bot/task-involvement";
 import { listChatOpenLoops } from "@/services/chat-signal-views.service";
 import { calendarPeopleBlock } from "@/services/contacts-context.service";
 import { raiseBlock } from "@/services/fundraising-brief.service";
@@ -333,31 +335,14 @@ export async function findAttentionItems(
   });
   const since = new Date(bot.now.getTime() - 30 * 24 * HOUR_MS);
   const scope = rhythmTaskScope(bot);
-  const filterPreprod = isPreprodOn() && !networkUsesSharedSchema();
-  const openPreprodGeneration = filterPreprod
-    ? await admittedPreprodGeneration().catch(() => null)
-    : null;
+  const { delegationWhere } =
+    await admittedTaskPreprodFilter("soko_bot_proactive");
   const delegated = await prisma.sokoBotDelegation.findMany({
     where: {
       taskId: { not: null },
       createdAt: { gte: since },
       ...INVOLVING_DELEGATION,
-      ...(filterPreprod
-        ? {
-            OR: [
-              { network: "mainnet" },
-              { network: null },
-              ...(openPreprodGeneration !== null
-                ? [
-                    {
-                      network: "preprod",
-                      preprodGeneration: openPreprodGeneration,
-                    },
-                  ]
-                : []),
-            ],
-          }
-        : {}),
+      ...delegationWhere,
       // Work done for a teammate is the teammate's to chase, not the owner's.
       // A shared bot's work is all the team's, whoever asked.
       turn: {

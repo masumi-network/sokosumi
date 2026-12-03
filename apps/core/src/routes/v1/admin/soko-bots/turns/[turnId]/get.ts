@@ -33,16 +33,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const auth = requireAdminAuthContext(c.var.authContext);
     const { turnId } = c.req.valid("param");
     try {
-      const viewer = preprodViewerFromAuth(auth);
-      const turn =
-        viewer === null
-          ? await sokoBotControlPlane.getTurn(
-              auth.userId,
-              turnId,
-              undefined,
-              null,
-            )
-          : await sokoBotControlPlane.getTurn(auth.userId, turnId);
+      const turn = await sokoBotControlPlane.getTurn(
+        auth.userId,
+        turnId,
+        undefined,
+        preprodViewerFromAuth(auth),
+      );
       c.header("Cache-Control", "no-store");
       return ok(c, redactAdminPresentation(sokoBotTurnSchema.parse(turn)));
     } catch (error) {

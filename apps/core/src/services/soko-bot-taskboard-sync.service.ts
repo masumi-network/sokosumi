@@ -1,22 +1,21 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { createError } from "evlog";
-import { admittedPreprodGeneration } from "@/helpers/preprod-control";
+import { reportPreprodControlUnavailableOnce } from "@/helpers/preprod-control";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   SOKO_BOT_OWNER_NAME_SELECT,
   type SokoBotOwnerNameSource,
 } from "@/helpers/soko-bot-owner";
-import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
-import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotSelfStarter } from "@/lib/soko-bot/acting-user";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import { rhythmTaskScope } from "@/lib/soko-bot/rhythm-task-scope";
 import { SYSTEM_TURN_ROUTES } from "@/lib/soko-bot/system-routes";
 import {
+  admittedTaskPreprodFilter,
   commentNamesBot,
   INVOLVING_DELEGATION,
 } from "@/lib/soko-bot/task-involvement";
@@ -160,6 +159,14 @@ export class SokoBotTaskboardSyncService {
   async syncTaskboard(
     input: SokoBotTaskboardSyncInput,
   ): Promise<SokoBotTaskboardSyncResult> {
+    return reportPreprodControlUnavailableOnce(() =>
+      this.runSyncTaskboard(input),
+    );
+  }
+
+  private async runSyncTaskboard(
+    input: SokoBotTaskboardSyncInput,
+  ): Promise<SokoBotTaskboardSyncResult> {
     const result: SokoBotTaskboardSyncResult = {
       bots: 0,
       woken: 0,
@@ -244,27 +251,9 @@ export class SokoBotTaskboardSyncService {
       update: {},
     });
     const scope = rhythmTaskScope(bot);
-    const filterPreprod = isPreprodOn() && !networkUsesSharedSchema();
-    const openPreprodGeneration = filterPreprod
-      ? await admittedPreprodGeneration().catch(() => null)
-      : null;
-    const admittedDelegationWhere: Prisma.SokoBotDelegationWhereInput =
-      filterPreprod
-        ? {
-            OR: [
-              { network: "mainnet" },
-              { network: null },
-              ...(openPreprodGeneration !== null
-                ? [
-                    {
-                      network: "preprod",
-                      preprodGeneration: openPreprodGeneration,
-                    },
-                  ]
-                : []),
-            ],
-          }
-        : {};
+    const { delegationWhere, taskWhere } = await admittedTaskPreprodFilter(
+      "soko_bot_taskboard_sync",
+    );
     const readTaskPage = (cursor?: string | null) =>
       prisma.task.findMany({
         where: {
@@ -282,7 +271,7 @@ export class SokoBotTaskboardSyncService {
                   sokoBotDelegations: {
                     some: {
                       ...INVOLVING_DELEGATION,
-                      ...admittedDelegationWhere,
+                      ...delegationWhere,
                       turn: { sokoBotId: bot.id },
                     },
                   },
@@ -298,24 +287,7 @@ export class SokoBotTaskboardSyncService {
                   : []),
               ],
             },
-            ...(filterPreprod
-              ? [
-                  {
-                    NOT: {
-                      AND: [
-                        {
-                          sokoBotDelegations: { some: { network: "preprod" } },
-                        },
-                        {
-                          sokoBotDelegations: {
-                            none: admittedDelegationWhere,
-                          },
-                        },
-                      ],
-                    },
-                  },
-                ]
-              : []),
+            ...(taskWhere ? [taskWhere] : []),
             scope.visible,
           ],
         },
@@ -330,7 +302,7 @@ export class SokoBotTaskboardSyncService {
           sokoBotDelegations: {
             where: {
               ...INVOLVING_DELEGATION,
-              ...admittedDelegationWhere,
+              ...delegationWhere,
               turn: { sokoBotId: bot.id },
             },
             take: 1,

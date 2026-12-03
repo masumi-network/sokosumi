@@ -496,20 +496,10 @@ function filterListSchedulesResult(
   return changed ? nextObj : result;
 }
 
-interface ExtraToolCallRow {
-  turnId: string;
-  toolCallId: string;
-  capability: string;
-  targetId: string | null;
-  input: unknown;
-  result: unknown;
-}
-
 function projectTurnWithoutPreprod<T>(
   turn: T,
   delegations: readonly DisplayDelegation[],
   mainnetLinks: ReadonlyMap<string, string>,
-  extraToolCalls: readonly ExtraToolCallRow[],
 ): T {
   if (!isRecord(turn)) return turn;
   const turnIsPreprod = turn.network === "preprod";
@@ -528,18 +518,6 @@ function projectTurnWithoutPreprod<T>(
       if (mJobId) mainnetJobIds.add(mJobId);
     } else if (d.network === "preprod" && d.jobLink?.jobId) {
       preprodJobIds.add(d.jobLink.jobId);
-    }
-  }
-
-  for (const extra of extraToolCalls) {
-    if (byToolCallId.get(extra.toolCallId) === "preprod") {
-      collectPreprodJobIdsFromTool(
-        extra.capability,
-        extra.targetId,
-        extra.input,
-        extra.result,
-        preprodJobIds,
-      );
     }
   }
 
@@ -1037,34 +1015,25 @@ export async function filterBotPendingDecisions<
     }[];
   },
 ): Promise<P[]> {
+  if (!isPreprodOn()) return decisions;
   const jobDecisions = decisions.filter((pd) =>
     JOB_DECISION_TOOLS.has(pd.toolName),
   );
   if (jobDecisions.length === 0) return decisions;
-  if (!isPreprodOn() && networkUsesSharedSchema() && !options?.knownTurns) {
-    return decisions;
-  }
 
   const allowed =
     options?.allowedPreprodWorkspaces ??
-    (isPreprodOn()
-      ? await authorizedPreprodWorkspaces(options?.viewer, [workspaceId])
-      : new Set<string>());
-  if (isPreprodOn() && allowed.has(workspaceId)) return decisions;
+    (await authorizedPreprodWorkspaces(options?.viewer, [workspaceId]));
+  if (allowed.has(workspaceId)) return decisions;
 
   const turnById = new Map(
     (options?.knownTurns ?? []).map((t) => [t.id, t] as const),
   );
-  const missingTurnIds =
-    !isPreprodOn() && networkUsesSharedSchema()
-      ? []
-      : [
-          ...new Set(
-            jobDecisions
-              .map((pd) => pd.turnId)
-              .filter((id) => !turnById.has(id)),
-          ),
-        ];
+  const missingTurnIds = [
+    ...new Set(
+      jobDecisions.map((pd) => pd.turnId).filter((id) => !turnById.has(id)),
+    ),
+  ];
 
   if (missingTurnIds.length > 0) {
     const rows = await prisma.sokoBotTurn.findMany({
@@ -1204,7 +1173,6 @@ export async function withDelegationJobIds<
     allowedPreprodWorkspaces.has(turn.workspaceId);
 
   const links = new Map<string, string>();
-  const extraToolCallsByTurn = new Map<string, ExtraToolCallRow[]>();
   if (!networkUsesSharedSchema()) {
     for (const network of networksThatAreOn()) {
       const ids = turns.flatMap((turn) =>
@@ -1223,44 +1191,6 @@ export async function withDelegationJobIds<
         WHERE l.network = ${network} AND l."delegationId" = ANY(${ids}::uuid[])`;
       for (const row of rows) links.set(row.delegationId, row.jobId);
     }
-
-    const extraTurnIds: string[] = [];
-    const extraToolCallIds = new Set<string>();
-    for (const turn of turns) {
-      if (canReadPreprod(turn) || turn.network === "preprod" || !turn.id) {
-        continue;
-      }
-      const loadedCallIds = new Set(
-        (turn.toolCalls ?? []).flatMap((c) =>
-          isRecord(c) && typeof c.toolCallId === "string" ? [c.toolCallId] : [],
-        ),
-      );
-      let needed = false;
-      for (const d of turn.delegations ?? []) {
-        if (
-          d.network === "preprod" &&
-          typeof d.toolCallId === "string" &&
-          !loadedCallIds.has(d.toolCallId)
-        ) {
-          extraToolCallIds.add(d.toolCallId);
-          needed = true;
-        }
-      }
-      if (needed) extraTurnIds.push(turn.id);
-    }
-    if (extraTurnIds.length > 0 && extraToolCallIds.size > 0) {
-      const rows = await prisma.$queryRaw<ExtraToolCallRow[]>`
-        SELECT "turnId", "toolCallId", "capability", "targetId", "input", "result"
-        FROM ${sharedTable("soko_bot_tool_call")}
-        WHERE "turnId" = ANY(${extraTurnIds}::uuid[])
-          AND "toolCallId" = ANY(${[...extraToolCallIds]}::text[])
-      `;
-      for (const row of rows) {
-        const list = extraToolCallsByTurn.get(row.turnId) ?? [];
-        list.push(row);
-        extraToolCallsByTurn.set(row.turnId, list);
-      }
-    }
   }
 
   return turns.map((turn) => {
@@ -1268,12 +1198,7 @@ export async function withDelegationJobIds<
     const cleanedTurn =
       allowPreprod || !turnNeedsPreprodCheck(turn)
         ? turn
-        : projectTurnWithoutPreprod(
-            turn,
-            turn.delegations ?? [],
-            links,
-            turn.id ? (extraToolCallsByTurn.get(turn.id) ?? []) : [],
-          );
+        : projectTurnWithoutPreprod(turn, turn.delegations ?? [], links);
     const visibleDelegations = allowPreprod
       ? cleanedTurn.delegations
       : cleanedTurn.delegations?.filter((row) => row.network !== "preprod");

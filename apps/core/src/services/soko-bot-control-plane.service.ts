@@ -5882,41 +5882,41 @@ export class SokoBotControlPlane {
     }
     const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
     const botTurns = bot.turns ?? [];
-    const botPendingDecisions = bot.pendingDecisions ?? [];
-    const turnById = new Map(botTurns.map((t) => [t.id, t]));
-    const jobDecisions = botPendingDecisions.filter(
-      (pd) =>
-        pd.toolName === "hire_agent" || pd.toolName === "provide_job_input",
-    );
-    const needsTopLevelCheck =
-      isPreprodOn() &&
-      jobDecisions.some((pd) => {
+    let allowedPreprodWorkspaces: ReadonlySet<string> = new Set();
+    let pendingDecisions = bot.pendingDecisions;
+    if (isPreprodOn()) {
+      const turnById = new Map(botTurns.map((t) => [t.id, t]));
+      const jobDecisions = (bot.pendingDecisions ?? []).filter(
+        (pd) =>
+          pd.toolName === "hire_agent" || pd.toolName === "provide_job_input",
+      );
+      const needsTopLevelCheck = jobDecisions.some((pd) => {
         const t = turnById.get(pd.turnId);
         if (!t || t.network === "preprod") return true;
         return t.delegations?.some((d) => d.network === "preprod") ?? false;
       });
-    const turnPreprodWorkspaces = isPreprodOn()
-      ? botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId)
-      : [];
-    const workspaceIdsToCheck = [
-      ...turnPreprodWorkspaces,
-      ...(needsTopLevelCheck ? [bot.workspaceId] : []),
-    ];
-    const allowedPreprodWorkspaces =
-      workspaceIdsToCheck.length > 0
-        ? await authorizedPreprodWorkspaces(viewer, workspaceIdsToCheck)
-        : new Set<string>();
+      const workspaceIdsToCheck = [
+        ...botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId),
+        ...(needsTopLevelCheck ? [bot.workspaceId] : []),
+      ];
+      if (workspaceIdsToCheck.length > 0) {
+        allowedPreprodWorkspaces = await authorizedPreprodWorkspaces(
+          viewer,
+          workspaceIdsToCheck,
+        );
+      }
+      if (pendingDecisions) {
+        pendingDecisions = await filterBotPendingDecisions(
+          pendingDecisions,
+          bot.workspaceId,
+          { viewer, allowedPreprodWorkspaces, knownTurns: botTurns },
+        );
+      }
+    }
     const projectedTurns = await withDelegationJobIds(botTurns, {
       viewer,
       allowedPreprodWorkspaces,
     });
-    const pendingDecisions = bot.pendingDecisions
-      ? await filterBotPendingDecisions(bot.pendingDecisions, bot.workspaceId, {
-          viewer,
-          allowedPreprodWorkspaces,
-          knownTurns: botTurns,
-        })
-      : bot.pendingDecisions;
     return redactAdminPresentation({
       ...bot,
       pendingDecisions,

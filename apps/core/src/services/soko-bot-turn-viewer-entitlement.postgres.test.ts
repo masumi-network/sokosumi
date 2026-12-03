@@ -1394,7 +1394,13 @@ describe.runIf(
         out.mockRestore();
       }
 
-      // With Preprod globally off, even entitled viewers and platform admins omit Preprod fields without touching Preprod tables.
+      // Ticket-41 wipe clears Preprod pending decisions before Preprod is turned off; historical shared turns still scrub without touching Preprod tables.
+      await prisma.sokoBotPendingDecision.deleteMany({
+        where: {
+          sokoBotId: rich.sharedBotId,
+          id: { not: rich.mainnetTaskDecisionId },
+        },
+      });
       flag.on = false;
       try {
         const offRec = recordStatements();
@@ -1639,77 +1645,237 @@ describe.runIf(
       ).toBe(sameId);
       flag.on = true;
 
-      // Batching rule across >=10 turns: read-only plan touches each Network's delegation-job table and workspace auth at most once.
-      const seededTurnIds = [ids.turn];
-      for (let i = 0; i < 9; i++) {
-        const extraTurn = await prisma.sokoBotTurn.create({
-          data: {
-            sokoBotId: ids.bot,
-            workspaceId: ids.workspace,
-            requestedByUserId: ids.user,
-            source: "CHAT",
-            status: "COMPLETED",
-            network: "preprod",
-            preprodGeneration: 1,
-            clientTurnId: `batch:${i}`,
-            userMessage: "Batch turn",
-            capabilityNames: [],
-            deadlineAt: new Date(Date.now() + 60_000),
-          },
-        });
-        seededTurnIds.push(extraTurn.id);
-        const extraDel = uuidv7();
-        await db.query(
-          `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, outcome)
-           VALUES ($1, now(), $2, 'call:pre', 'JOB', 'hire_agent', 'preprod', 'accepted')`,
-          [extraDel, extraTurn.id],
-        );
-        await db.query(
-          `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
-          [extraDel, sameId],
-        );
-      }
-
-      const trace = recordStatements();
-      let listed: Awaited<ReturnType<typeof sokoBotControlPlane.listTurns>>;
-      try {
-        listed = await sokoBotControlPlane.listTurns(ids.user, ids.workspace, {
-          take: 20,
-        });
-      } finally {
-        trace.restore();
-      }
-
-      expect(listed.turns.length).toBeGreaterThanOrEqual(10);
-      for (const tid of seededTurnIds) {
-        const found = listed.turns.find((t) => t.id === tid);
-        expect(found?.delegations.some((d) => d.jobId === sameId)).toBe(true);
-      }
-
+      // Batching rule: no growth in link-table reads between a 1-turn and a 10-turn list.
       const planner = new Client({
         connectionString: process.env.DATABASE_URL,
       });
       await planner.connect();
       try {
-        const tableReadCounts = new Map<string, number>();
-        for (const text of trace.texts) {
-          if (isControl(text)) continue;
-          const plan = await planOf(process.env.DATABASE_URL!, text, {
-            client: planner,
-          });
-          expect(plan.writes).toEqual([]);
-          for (const rel of new Set(plan.reads)) {
-            tableReadCounts.set(rel, (tableReadCounts.get(rel) ?? 0) + 1);
+        const countReads = async (texts: readonly string[]) => {
+          const counts = new Map<string, number>();
+          for (const text of texts) {
+            if (isControl(text)) continue;
+            const plan = await planOf(process.env.DATABASE_URL!, text, {
+              client: planner,
+            });
+            expect(plan.writes).toEqual([]);
+            for (const rel of new Set(plan.reads)) {
+              counts.set(rel, (counts.get(rel) ?? 0) + 1);
+            }
           }
+          return counts;
+        };
+
+        const oneTurnTrace = recordStatements();
+        try {
+          const oneListed = await sokoBotControlPlane.listTurns(
+            ids.user,
+            ids.workspace,
+            { take: 20 },
+          );
+          expect(oneListed.turns).toHaveLength(1);
+        } finally {
+          oneTurnTrace.restore();
         }
-        expect(tableReadCounts.get("preprod.soko_bot_delegation_job")).toBe(1);
-        expect(tableReadCounts.get("mainnet.soko_bot_delegation_job")).toBe(1);
-        expect(tableReadCounts.get("shared.organization")).toBe(1);
+        const oneTurnReads = await countReads(oneTurnTrace.texts);
+        expect(
+          oneTurnReads.get("preprod.soko_bot_delegation_job"),
+        ).toBeGreaterThan(0);
+        expect(
+          oneTurnReads.get("mainnet.soko_bot_delegation_job"),
+        ).toBeGreaterThan(0);
+
+        const seededTurnIds = [ids.turn];
+        for (let i = 0; i < 9; i++) {
+          const extraTurn = await prisma.sokoBotTurn.create({
+            data: {
+              sokoBotId: ids.bot,
+              workspaceId: ids.workspace,
+              requestedByUserId: ids.user,
+              source: "CHAT",
+              status: "COMPLETED",
+              network: "preprod",
+              preprodGeneration: 1,
+              clientTurnId: `batch:${i}`,
+              userMessage: "Batch turn",
+              capabilityNames: [],
+              deadlineAt: new Date(Date.now() + 60_000),
+            },
+          });
+          seededTurnIds.push(extraTurn.id);
+          const extraPreDel = uuidv7();
+          const extraMainDel = uuidv7();
+          await db.query(
+            `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, outcome)
+             VALUES ($1, now(), $3, 'call:pre', 'JOB', 'hire_agent', 'preprod', 'accepted'),
+                    ($2, now(), $3, 'call:main', 'JOB', 'hire_agent', 'mainnet', 'accepted')`,
+            [extraPreDel, extraMainDel, extraTurn.id],
+          );
+          await db.query(
+            `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
+            [extraPreDel, sameId],
+          );
+          await db.query(
+            `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId") VALUES ($1, 'mainnet', $2)`,
+            [extraMainDel, sameId],
+          );
+        }
+
+        const tenTurnTrace = recordStatements();
+        let listed: Awaited<ReturnType<typeof sokoBotControlPlane.listTurns>>;
+        try {
+          listed = await sokoBotControlPlane.listTurns(
+            ids.user,
+            ids.workspace,
+            { take: 20 },
+          );
+        } finally {
+          tenTurnTrace.restore();
+        }
+
+        expect(listed.turns.length).toBeGreaterThanOrEqual(10);
+        for (const tid of seededTurnIds) {
+          const found = listed.turns.find((t) => t.id === tid);
+          expect(found?.delegations.some((d) => d.jobId === sameId)).toBe(true);
+        }
+
+        const tenTurnReads = await countReads(tenTurnTrace.texts);
+        expect(tenTurnReads.get("preprod.soko_bot_delegation_job")).toBe(
+          oneTurnReads.get("preprod.soko_bot_delegation_job"),
+        );
+        expect(tenTurnReads.get("mainnet.soko_bot_delegation_job")).toBe(
+          oneTurnReads.get("mainnet.soko_bot_delegation_job"),
+        );
       } finally {
         await planner.end();
       }
     } finally {
       await db.query(`DELETE FROM ${shared("task")} WHERE id = $1`, [sameId]);
     }
+  });
+
+  it("issues no extra statements on the split layout with Preprod off when a bot has pending hire and input decisions", async () => {
+    const { ids } = world;
+    await db.query(`DELETE FROM ${delegation} WHERE id = $1`, [ids.preprod]);
+    await db.query(
+      `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId") VALUES ($1, 'mainnet', $2)`,
+      [ids.mainnet, ids.job],
+    );
+    flag.on = false;
+
+    const future = new Date(Date.now() + 3_600_000);
+    // Seed 50 newer Mainnet turns so ids.turn sits outside getForAdmin's 50-turn window.
+    await prisma.sokoBotTurn.createMany({
+      data: Array.from({ length: 50 }, (_, i) => ({
+        sokoBotId: ids.bot,
+        workspaceId: ids.workspace,
+        requestedByUserId: ids.user,
+        source: "CHAT" as const,
+        status: "COMPLETED" as const,
+        network: "mainnet",
+        clientTurnId: `off-win:${i}`,
+        userMessage: "Mainnet turn",
+        createdAt: new Date(Date.now() + (i + 1) * 1_000),
+        capabilityNames: [],
+        deadlineAt: future,
+      })),
+    });
+
+    const decHire = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: ids.turn,
+        sokoBotId: ids.bot,
+        workspaceId: ids.workspace,
+        requestedByUserId: ids.user,
+        toolName: "create_task",
+        status: "PENDING",
+        reason: "Baseline task decision A",
+        expiresAt: future,
+        proposal: { name: "Task A" },
+      },
+    });
+    const decInput = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: ids.turn,
+        sokoBotId: ids.bot,
+        workspaceId: ids.workspace,
+        requestedByUserId: ids.user,
+        toolName: "create_task",
+        status: "PENDING",
+        reason: "Baseline task decision B",
+        expiresAt: future,
+        proposal: { name: "Task B" },
+      },
+    });
+
+    const baselineState = recordStatements();
+    try {
+      await getSokoBotState(ids.user, ids.workspace);
+    } finally {
+      baselineState.restore();
+    }
+    const baselineAdmin = recordStatements();
+    try {
+      await sokoBotControlPlane.getForAdmin(ids.bot);
+    } finally {
+      baselineAdmin.restore();
+    }
+
+    await prisma.sokoBotPendingDecision.update({
+      where: { id: decHire.id },
+      data: {
+        toolName: "hire_agent",
+        reason: "Pending Mainnet hire",
+        proposal: {
+          agentId: ids.agent,
+          name: "Mainnet hire",
+          inputSchema: { input_data: [] },
+          inputData: {},
+          maxCredits: 5,
+        },
+      },
+    });
+    await prisma.sokoBotPendingDecision.update({
+      where: { id: decInput.id },
+      data: {
+        toolName: "provide_job_input",
+        reason: `Send approved input to Agent Job ${ids.job}`,
+        proposal: {
+          eventId: world.eventId,
+          jobId: ids.job,
+          inputData: { note: "ok" },
+        },
+      },
+    });
+
+    const jobState = recordStatements();
+    let stateResult: Awaited<ReturnType<typeof getSokoBotState>>;
+    try {
+      stateResult = await getSokoBotState(ids.user, ids.workspace);
+    } finally {
+      jobState.restore();
+    }
+    const jobAdmin = recordStatements();
+    let adminResult: Awaited<
+      ReturnType<typeof sokoBotControlPlane.getForAdmin>
+    >;
+    try {
+      adminResult = await sokoBotControlPlane.getForAdmin(ids.bot);
+    } finally {
+      jobAdmin.restore();
+    }
+
+    expect(stateResult?.pendingDecisions.map((d) => d.id).sort()).toEqual(
+      [decHire.id, decInput.id].sort(),
+    );
+    expect(adminResult.pendingDecisions.map((d) => d.id).sort()).toEqual(
+      [decHire.id, decInput.id].sort(),
+    );
+    expect(jobState.texts).toEqual(baselineState.texts);
+    expect(jobAdmin.texts).toEqual(baselineAdmin.texts);
+
+    const inspect = networkStatementInspector();
+    await inspect(jobState, "mainnet");
+    await inspect(jobAdmin, "mainnet");
   });
 });

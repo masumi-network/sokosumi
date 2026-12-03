@@ -1,16 +1,16 @@
 import { sokoBotTaskSummaryPrompt } from "@sokosumi/soko-bot";
-import { admittedPreprodGeneration } from "@/helpers/preprod-control";
-import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { tryUseLogger } from "@/lib/evlog";
-import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   SYSTEM_TURN_ROUTES,
   TASK_SUMMARY_CLIENT_TURN_PREFIX,
 } from "@/lib/soko-bot/system-routes";
-import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import {
+  admittedTaskPreprodFilter,
+  INVOLVING_DELEGATION,
+} from "@/lib/soko-bot/task-involvement";
 import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   SokoBotBusyError,
@@ -83,23 +83,17 @@ export async function startTaskSummaryTurn(input: {
   )
     return "covered";
 
-  if (isPreprodOn() && !networkUsesSharedSchema()) {
-    const preprodOnly = await prisma.task.findFirst({
-      where: {
-        id: input.task.id,
-        sokoBotDelegations: { some: { network: "preprod" } },
-        NOT: {
-          sokoBotDelegations: {
-            some: { OR: [{ network: "mainnet" }, { network: null }] },
-          },
-        },
-      },
+  const { taskWhere } = await admittedTaskPreprodFilter(
+    "task_interest_summary",
+  );
+  if (
+    taskWhere &&
+    !(await prisma.task.findFirst({
+      where: { id: input.task.id, ...taskWhere },
       select: { id: true },
-    });
-    if (preprodOnly) {
-      const openGen = await admittedPreprodGeneration().catch(() => null);
-      if (openGen === null) return "deferred";
-    }
+    }))
+  ) {
+    return "deferred";
   }
 
   const gate = await proactiveGate(input.sokoBotId);

@@ -66,18 +66,14 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       ? authContext
       : requireUserAuthContext(authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
-    const viewer = isUserAuthContext(authContext)
-      ? preprodViewerFromAuth(authContext)
-      : null;
-    const bot =
-      viewer === null
-        ? await getSokoBotState(
-            auth.userId,
-            workspace.workspaceId,
-            ME_SOKO_BOT,
-            null,
-          )
-        : await getSokoBotState(auth.userId, workspace.workspaceId);
+    const bot = await getSokoBotState(
+      auth.userId,
+      workspace.workspaceId,
+      ME_SOKO_BOT,
+      isUserAuthContext(authContext)
+        ? preprodViewerFromAuth(authContext)
+        : null,
+    );
     if (
       isSokoBotAuthContext(authContext) &&
       bot?.id !== authContext.sokoBotId
@@ -109,16 +105,12 @@ export function mountById(app: OpenAPIHonoWithAuth) {
     const auth = requireUserAuthContext(c.var.authContext);
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
     const selector = sokoBotIdSelector(c.req.valid("param"));
-    const viewer = preprodViewerFromAuth(auth);
-    const bot =
-      viewer === null
-        ? await getSokoBotState(
-            auth.userId,
-            workspace.workspaceId,
-            selector,
-            null,
-          )
-        : await getSokoBotState(auth.userId, workspace.workspaceId, selector);
+    const bot = await getSokoBotState(
+      auth.userId,
+      workspace.workspaceId,
+      selector,
+      preprodViewerFromAuth(auth),
+    );
     if (!bot) throw notFound("Soko Bot not found");
     return ok(c, sokoBotStateSchema.parse({ sokoBot: mapBot(bot) }));
   });

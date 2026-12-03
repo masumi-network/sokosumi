@@ -1,5 +1,6 @@
 import { TaskStatus } from "@sokosumi/database";
 import { ssrfSafeFetch } from "@sokosumi/net";
+import type { RuntimeEvent } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
 import { Hono } from "hono";
 import { Client } from "pg";
@@ -15,6 +16,7 @@ import {
 } from "vitest";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import mountSyncEvents from "@/routes/sync/soko-bot-events/get";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
@@ -22,6 +24,9 @@ import {
   SOKO_EVENTS_SYNC_KEY,
   SokoBotEventsSyncService,
 } from "@/services/soko-bot-events-sync.service";
+import { findAttentionItems } from "@/services/soko-bot-proactive.service";
+import { SokoBotTaskboardSyncService } from "@/services/soko-bot-taskboard-sync.service";
+import { syncTaskInterest } from "@/services/task-interest-delivery.service";
 import { expectCoreLog } from "@/test/core-log";
 import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
@@ -46,6 +51,13 @@ vi.mock("@/helpers/job-purchase-registration", () => ({
 vi.mock("@/helpers/billing-notifications", async (original) => ({
   ...(await original<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: async () => {},
+}));
+vi.mock("@/lib/ably/client", async () =>
+  (await import("@/test/ably-client")).fakeAblyClientModule(),
+);
+vi.mock("@/lib/soko-bot/route-outcome", async (original) => ({
+  ...(await original<typeof import("@/lib/soko-bot/route-outcome")>()),
+  logSokoBotRouteOutcome: async () => {},
 }));
 
 const flag = vi.hoisted(() => ({
@@ -929,7 +941,7 @@ describe.runIf(
     }
   });
 
-  it("wakes Mainnet Tasks while Preprod is paused or at a new generation and withholds every Preprod Task, Task+Job dual, Job, and taskboard wake until open", async () => {
+  it("wakes Mainnet Tasks while Preprod is paused or at a new generation and withholds every Preprod Task, Task+Job dual, and Job wake until open", async () => {
     const preprodDb = createNetworkScope("preprod").networkDb;
     const cleanups: Array<() => Promise<unknown>> = [];
 
@@ -1340,6 +1352,511 @@ describe.runIf(
       await prisma.task.deleteMany({
         where: { id: { in: [mainnetTask.task.id, preprodTask.task.id] } },
       });
+    }
+  });
+
+  function stubBilledInMemoryRuntime() {
+    const runtime = getSokoBotRuntime();
+    const sessions = new Map<string, string>();
+    const createSpy = vi
+      .spyOn(runtime, "createSession")
+      .mockImplementation(async (input) => {
+        const sessionId = `session_${uuidv7()}`;
+        sessions.set(sessionId, input.message);
+        return {
+          sessionId,
+          runtimeVersion: "in-memory",
+          acceptedAt: new Date().toISOString(),
+        };
+      });
+    const streamSpy = vi
+      .spyOn(runtime, "streamEvents")
+      .mockImplementation(async function* (input) {
+        const message = sessions.get(input.sessionId);
+        if (message === undefined) return;
+        const at = new Date().toISOString();
+        const events: Array<Omit<RuntimeEvent, "meta">> = [
+          { type: "session.started", data: { sessionId: input.sessionId } },
+          { type: "turn.started", data: { turnId: `turn_${uuidv7()}` } },
+          { type: "message.received", data: { message } },
+          {
+            type: "step.completed",
+            data: {
+              modelId: "anthropic/claude-haiku-4.5",
+              usage: { inputTokens: 200, outputTokens: 100, costUsd: 0.02 },
+            },
+          },
+          {
+            type: "message.completed",
+            data: { message: "Nothing to add.", finishReason: "stop" },
+          },
+          { type: "turn.completed", data: {} },
+          { type: "session.waiting", data: {} },
+        ];
+        for (
+          let index = Math.max(0, input.startIndex);
+          index < events.length;
+          index += 1
+        ) {
+          yield {
+            startIndex: index,
+            event: {
+              ...events[index]!,
+              meta: { id: `evt_${uuidv7()}`, at },
+            },
+          };
+        }
+      });
+    return () => {
+      createSpy.mockRestore();
+      streamSpy.mockRestore();
+    };
+  }
+
+  async function setPreprodControlState(pause: string, generation: string) {
+    await db.query(
+      `UPDATE ${shared("sync_metadata")} SET "cursorId" = $1 WHERE key = 'network-pause:preprod'`,
+      [pause],
+    );
+    await db.query(
+      `UPDATE ${shared("sync_metadata")} SET "cursorId" = $1 WHERE key = 'network-generation:preprod'`,
+      [generation],
+    );
+  }
+
+  async function prepareBotForRealEventTurns() {
+    const mainnetDb = createNetworkScope("mainnet").networkDb;
+    await prisma.sokoBotTurn.update({
+      where: { id: world.ids.turn },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+    const topUp = 100_000n * 10_000_000_000n;
+    await mainnetDb.transaction.create({
+      data: {
+        userId: world.ids.user,
+        amount: topUp,
+        sourceCreditBucket: {
+          create: {
+            userId: world.ids.user,
+            amount: topUp,
+            expiresAt: new Date(Date.now() + 86_400_000),
+          },
+        },
+      },
+    });
+    await prisma.sokoBot.update({
+      where: { id: world.ids.bot },
+      data: {
+        name: "Atlas",
+        proactivePaused: false,
+        proactiveDailyLimit: 100,
+      },
+    });
+    return {
+      countEventTurns: () =>
+        prisma.sokoBotTurn.findMany({
+          where: { sokoBotId: world.ids.bot, source: "EVENT" },
+          select: {
+            id: true,
+            status: true,
+            clientTurnId: true,
+            userMessage: true,
+          },
+        }),
+      countDebits: () =>
+        mainnetDb.transaction.count({
+          where: { userId: world.ids.user, amount: { lt: 0n } },
+        }),
+      cleanupBotTurns: async () => {
+        await mainnetDb.sokoBotSchedule.deleteMany({
+          where: { sokoBotId: world.ids.bot },
+        });
+        await prisma.chatRoom.deleteMany({
+          where: { createdByUserId: world.ids.user },
+        });
+        await db.query(
+          `DELETE FROM ${shared("sync_metadata")} WHERE key IN ('soko-taskboard-bots-v2', $1)`,
+          [`soko-taskboard-v2:${world.ids.bot}`],
+        );
+      },
+    };
+  }
+
+  it("gates taskboard wakes on open Preprod at the matching generation with zero turns or charges otherwise", async () => {
+    const restoreRuntime = stubBilledInMemoryRuntime();
+    const { countEventTurns, countDebits, cleanupBotTurns } =
+      await prepareBotForRealEventTurns();
+    await prisma.sokoBot.update({
+      where: { id: world.ids.bot },
+      data: { followWholeBoard: true },
+    });
+
+    const oneHourAgo = new Date(Date.now() - 3_600_000);
+    const tenMinAgo = new Date(Date.now() - 600_000);
+    const oneMinAgo = new Date(Date.now() - 60_000);
+    await prisma.syncMetadata.upsert({
+      where: { key: "soko-taskboard-bots-v2" },
+      create: {
+        key: "soko-taskboard-bots-v2",
+        createdAt: oneHourAgo,
+        lastSyncedAt: oneHourAgo,
+      },
+      update: { cursorId: null, createdAt: oneHourAgo },
+    });
+    await prisma.syncMetadata.upsert({
+      where: { key: `soko-taskboard-v2:${world.ids.bot}` },
+      create: {
+        key: `soko-taskboard-v2:${world.ids.bot}`,
+        createdAt: oneHourAgo,
+        lastSyncedAt: oneHourAgo,
+      },
+      update: { cursorId: null, createdAt: oneHourAgo },
+    });
+
+    const taskTb = await prisma.task.create({
+      data: {
+        workspaceId: world.ids.workspace,
+        ownerId: world.ids.user,
+        name: "Preprod Taskboard Mention",
+        status: TaskStatus.RUNNING,
+        visibility: "PUBLIC",
+        updatedAt: oneMinAgo,
+      },
+    });
+    const delId = uuidv7();
+    await db.query(
+      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+       VALUES ($1, $2, $3, 'call:tb-gate', 'TASK', 'create_task', 'preprod', 1, $4, 'accepted')`,
+      [delId, tenMinAgo, world.ids.turn, taskTb.id],
+    );
+    await prisma.sokoBotTaskWatch.create({
+      data: {
+        sokoBotId: world.ids.bot,
+        taskId: taskTb.id,
+        lastSeenEventAt: tenMinAgo,
+        lastSeenStatus: "RUNNING",
+      },
+    });
+    await prisma.taskEvent.create({
+      data: {
+        taskId: taskTb.id,
+        userId: other.ids.user,
+        comment: "@Atlas please check this Preprod board comment",
+        createdAt: oneMinAgo,
+      },
+    });
+
+    const runBoard = async () => {
+      await prisma.syncMetadata.updateMany({
+        where: {
+          key: {
+            in: [
+              "soko-taskboard-bots-v2",
+              `soko-taskboard-v2:${world.ids.bot}`,
+            ],
+          },
+        },
+        data: { cursorId: null },
+      });
+      return new SokoBotTaskboardSyncService().syncTaskboard({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+      });
+    };
+
+    try {
+      // 1. Paused at generation 1 -> no turn, no charge
+      await setPreprodControlState("paused", "1");
+      expect((await runBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 2. Closed (unreadable control row) -> warn logged once (operation name only), no turn, no charge
+      const warns = expectCoreLog(
+        "warn",
+        "Could not read the Preprod pause and generation",
+        1,
+      );
+      await setPreprodControlState("open", "not-a-count");
+      expect((await runBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+      expect(warns[0]?.event.operation).toBe("soko_bot_taskboard_sync");
+      expect(warns[0]?.event.sokoBot).toBeUndefined();
+
+      // 3. Open at another generation (2 != 1) -> no turn, no charge
+      await setPreprodControlState("open", "2");
+      expect((await runBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 4. Open at matching generation (1 == 1) -> turn starts and charges
+      await setPreprodControlState("open", "1");
+      expect((await runBoard()).woken).toBe(1);
+      const turns = await countEventTurns();
+      expect(turns).toHaveLength(1);
+      expect(turns[0]?.status).toBe("COMPLETED");
+      expect(turns[0]?.userMessage).toContain(taskTb.id);
+      expect(turns[0]?.userMessage).toContain(
+        "@Atlas please check this Preprod board comment",
+      );
+      expect(await countDebits()).toBe(1);
+    } finally {
+      restoreRuntime();
+      await db.query(`DELETE FROM ${delegation} WHERE id = $1`, [delId]);
+      await prisma.task.deleteMany({ where: { id: taskTb.id } });
+      await cleanupBotTurns();
+    }
+  });
+
+  it("gates proactive attention wakes on open Preprod at the matching generation with zero turns or charges otherwise", async () => {
+    const restoreRuntime = stubBilledInMemoryRuntime();
+    const { countEventTurns, countDebits, cleanupBotTurns } =
+      await prepareBotForRealEventTurns();
+    await prisma.sokoBot.update({
+      where: { id: world.ids.bot },
+      data: { followWholeBoard: false },
+    });
+
+    const fourHoursAgo = new Date(Date.now() - 4 * 3_600_000);
+    const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000);
+    const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000);
+    await prisma.syncMetadata.upsert({
+      where: { key: "soko-taskboard-bots-v2" },
+      create: {
+        key: "soko-taskboard-bots-v2",
+        createdAt: fourHoursAgo,
+        lastSyncedAt: fourHoursAgo,
+      },
+      update: { cursorId: null, createdAt: fourHoursAgo },
+    });
+    await prisma.syncMetadata.upsert({
+      where: { key: `soko-taskboard-v2:${world.ids.bot}` },
+      create: {
+        key: `soko-taskboard-v2:${world.ids.bot}`,
+        createdAt: fourHoursAgo,
+        lastSyncedAt: fourHoursAgo,
+      },
+      update: { cursorId: null, createdAt: fourHoursAgo },
+    });
+
+    const staleTask = await prisma.task.create({
+      data: {
+        workspaceId: world.ids.workspace,
+        ownerId: world.ids.user,
+        name: "Unhandled Preprod Failure",
+        status: TaskStatus.FAILED,
+        visibility: "PUBLIC",
+        updatedAt: twoHoursAgo,
+      },
+    });
+    const failedEvent = await prisma.taskEvent.create({
+      data: {
+        taskId: staleTask.id,
+        status: TaskStatus.FAILED,
+        comment: "Worker exited",
+        createdAt: twoHoursAgo,
+      },
+    });
+    // Already seen on the taskboard cursor so only proactive findAttentionItems can wake the bot.
+    await prisma.sokoBotTaskWatch.create({
+      data: {
+        sokoBotId: world.ids.bot,
+        taskId: staleTask.id,
+        lastSeenEventAt: twoHoursAgo,
+        lastSeenEventId: failedEvent.id,
+        lastSeenStatus: "FAILED",
+      },
+    });
+    const delId = uuidv7();
+    await db.query(
+      `INSERT INTO ${delegation} (id, "updatedAt", "createdAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+       VALUES ($1, $2, $2, $3, 'call:pro-gate', 'TASK', 'create_task', 'preprod', 1, $4, 'accepted')`,
+      [delId, threeHoursAgo, world.ids.turn, staleTask.id],
+    );
+
+    const runProactiveViaBoard = async () => {
+      await prisma.syncMetadata.updateMany({
+        where: {
+          key: {
+            in: [
+              "soko-taskboard-bots-v2",
+              `soko-taskboard-v2:${world.ids.bot}`,
+            ],
+          },
+        },
+        data: { cursorId: null },
+      });
+      return new SokoBotTaskboardSyncService().syncTaskboard({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+      });
+    };
+
+    try {
+      // 1. Paused at generation 1 -> no turn, no charge
+      await setPreprodControlState("paused", "1");
+      expect((await runProactiveViaBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 2. Closed (unreadable control row) -> warn logged (operation name only), no turn, no charge
+      const warns = expectCoreLog(
+        "warn",
+        "Could not read the Preprod pause and generation",
+        2,
+      );
+      await setPreprodControlState("open", "not-a-count");
+      expect(
+        await findAttentionItems({
+          id: world.ids.bot,
+          userId: world.ids.user,
+          projectId: null,
+          workspaceId: world.ids.workspace,
+          followWholeBoard: false,
+          now: new Date(),
+          cutoverAt: fourHoursAgo,
+        }),
+      ).toEqual([]);
+      expect((await runProactiveViaBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+      expect(warns[0]?.event.operation).toBe("soko_bot_proactive");
+      expect(warns[0]?.event.sokoBot).toBeUndefined();
+
+      // 3. Open at another generation (2 != 1) -> no turn, no charge
+      await setPreprodControlState("open", "2");
+      expect((await runProactiveViaBoard()).woken).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 4. Open at matching generation (1 == 1) -> proactive attention turn starts and charges
+      await setPreprodControlState("open", "1");
+      expect((await runProactiveViaBoard()).woken).toBe(1);
+      const turns = await countEventTurns();
+      expect(turns).toHaveLength(1);
+      expect(turns[0]?.status).toBe("COMPLETED");
+      expect(turns[0]?.userMessage).toContain(staleTask.id);
+      expect(turns[0]?.userMessage).toContain("Needs attention");
+      expect(await countDebits()).toBe(1);
+    } finally {
+      restoreRuntime();
+      await db.query(`DELETE FROM ${delegation} WHERE id = $1`, [delId]);
+      await prisma.sokoBotNudge.deleteMany({
+        where: { sokoBotId: world.ids.bot },
+      });
+      await prisma.task.deleteMany({ where: { id: staleTask.id } });
+      await cleanupBotTurns();
+    }
+  });
+
+  it("gates follower Task completion summaries through startTaskSummaryTurn on open Preprod at the matching generation", async () => {
+    const restoreRuntime = stubBilledInMemoryRuntime();
+    const { countEventTurns, countDebits, cleanupBotTurns } =
+      await prepareBotForRealEventTurns();
+
+    const t0 = new Date(Date.now() - 5 * 60_000);
+    if (t0.getUTCMinutes() % 15 === 0) t0.setUTCMinutes(t0.getUTCMinutes() + 1);
+    const summaryTask = await prisma.task.create({
+      data: {
+        workspaceId: world.ids.workspace,
+        ownerId: world.ids.user,
+        name: "Preprod Completed Deliverable",
+        status: TaskStatus.COMPLETED,
+        visibility: "PUBLIC",
+      },
+    });
+    await prisma.taskFollower.create({
+      data: {
+        taskId: summaryTask.id,
+        userId: world.ids.user,
+        createdAt: new Date(t0.getTime() - 60_000),
+      },
+    });
+    const delId = uuidv7();
+    await db.query(
+      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+       VALUES ($1, $2, $3, 'call:sum-gate', 'TASK', 'create_task', 'preprod', 1, $4, 'accepted')`,
+      [delId, t0, world.ids.turn, summaryTask.id],
+    );
+    await prisma.taskEvent.create({
+      data: {
+        taskId: summaryTask.id,
+        status: TaskStatus.COMPLETED,
+        sokoBotId: world.ids.bot,
+        comment: "Completed Preprod deliverable",
+        createdAt: t0,
+      },
+    });
+
+    const stepClock = (stepHours: number) => {
+      const next = new Date(t0.getTime() + stepHours * 65 * 60_000);
+      if (next.getUTCMinutes() % 15 === 0) {
+        next.setUTCMinutes(next.getUTCMinutes() + 1);
+      }
+      return next;
+    };
+
+    try {
+      // 1. Paused at generation 1 -> deferred, no turn, no charge
+      await setPreprodControlState("paused", "1");
+      const pausedRes = await syncTaskInterest({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        now: stepClock(0),
+      });
+      expect(pausedRes.sent).toBe(0);
+      expect(pausedRes.deferred).toBeGreaterThanOrEqual(1);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 2. Closed (unreadable control row) -> warn logged once (operation name only), no turn, no charge
+      const warns = expectCoreLog(
+        "warn",
+        "Could not read the Preprod pause and generation",
+        1,
+      );
+      await setPreprodControlState("open", "not-a-count");
+      const closedRes = await syncTaskInterest({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        now: stepClock(1),
+      });
+      expect(closedRes.sent).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+      expect(warns[0]?.event.operation).toBe("task_interest_summary");
+      expect(warns[0]?.event.task).toBeUndefined();
+
+      // 3. Open at another generation (2 != 1) -> deferred, no turn, no charge
+      await setPreprodControlState("open", "2");
+      const staleRes = await syncTaskInterest({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        now: stepClock(2),
+      });
+      expect(staleRes.sent).toBe(0);
+      expect(await countEventTurns()).toHaveLength(0);
+      expect(await countDebits()).toBe(0);
+
+      // 4. Open at matching generation (1 == 1) -> summary turn starts and charges
+      await setPreprodControlState("open", "1");
+      const openRes = await syncTaskInterest({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        now: stepClock(3),
+      });
+      expect(openRes.sent).toBe(1);
+      const turns = await countEventTurns();
+      expect(turns).toHaveLength(1);
+      expect(turns[0]?.status).toBe("COMPLETED");
+      expect(turns[0]?.clientTurnId).toMatch(/^task-interest:/);
+      expect(await countDebits()).toBe(1);
+    } finally {
+      restoreRuntime();
+      await db.query(`DELETE FROM ${delegation} WHERE id = $1`, [delId]);
+      await prisma.task.deleteMany({ where: { id: summaryTask.id } });
+      await cleanupBotTurns();
     }
   });
 });

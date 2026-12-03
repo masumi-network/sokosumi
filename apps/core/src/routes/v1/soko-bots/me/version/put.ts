@@ -71,16 +71,12 @@ async function handle(
   } catch (error) {
     mapControlPlaneError(error);
   }
-  const viewer = preprodViewerFromAuth(auth);
-  const refreshed =
-    viewer === null
-      ? await getSokoBotState(
-          auth.userId,
-          workspace.workspaceId,
-          selector,
-          null,
-        )
-      : await getSokoBotState(auth.userId, workspace.workspaceId, selector);
+  const refreshed = await getSokoBotState(
+    auth.userId,
+    workspace.workspaceId,
+    selector,
+    preprodViewerFromAuth(auth),
+  );
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }
 
