@@ -113437,6 +113437,10 @@ export type GetCoworkersMeEventsData = {
          * Number of items to return (max 100)
          */
         limit?: number;
+        /**
+         * Include the exact event count (default true). Set to false for polling with nextCursor.
+         */
+        includeTotal?: 'true' | 'false';
     };
     url: '/coworkers/me/events';
 };
@@ -113500,7 +113504,24 @@ export type GetCoworkersMeEventsResponses = {
         meta: {
             timestamp: Date;
             requestId: string;
-            pagination: PaginationMetadata;
+            pagination: {
+                /**
+                 * Cursor for the current page
+                 */
+                cursor: string | null;
+                /**
+                 * Number of items returned
+                 */
+                limit: number;
+                /**
+                 * Cursor for the next page
+                 */
+                nextCursor: string | null;
+                /**
+                 * Total number of items, or null when includeTotal is false
+                 */
+                total: number | null;
+            };
         };
     };
 };

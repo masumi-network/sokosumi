@@ -409,9 +409,10 @@ describe.runIf(enabled)("Task event readers", () => {
     undefined,
     "reader-count-event-a",
     "reader-count-event-b-hidden",
+    "reader-count-event-c",
     "missing-cursor",
   ])(
-    "matches Prisma cursor pagination and exact totals for %s",
+    "returns the same rows and cursors with and without totals for %s",
     async (cursor) => {
       const where = {
         task: {
@@ -448,6 +449,25 @@ describe.runIf(enabled)("Task event readers", () => {
         total,
         nextCursor: rows.length === 2 ? rows[0]?.id : null,
       });
+
+      params.set("includeTotal", "false");
+      statements.length = 0;
+      const pollResponse = await world.request(
+        `/coworkers/me/events?${params}`,
+        world.coworkerToken,
+      );
+      expect(pollResponse.status).toBe(200);
+      const pollBody = await pollResponse.json();
+      expect(pollBody.data).toEqual(body.data);
+      expect(pollBody.meta.pagination).toEqual({
+        ...body.meta.pagination,
+        total: null,
+      });
+      expect(
+        statements.filter(
+          ({ text }) => /count\(/i.test(text) && text.includes('"taskEvent"'),
+        ),
+      ).toEqual([]);
     },
   );
 

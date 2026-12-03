@@ -921,7 +921,9 @@ test("runtime events pages with --limit and --cursor", async () => {
     ],
     f.dependencies,
   );
-  assert.deepEqual(paths, ["/v1/coworkers/me/events?limit=50&cursor=evt+9"]);
+  assert.deepEqual(paths, [
+    "/v1/coworkers/me/events?limit=50&cursor=evt+9&includeTotal=false",
+  ]);
 });
 
 test("runtime receipt without a Coworker points a person to tasks receipt (SOKD-467)", async () => {
