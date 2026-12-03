@@ -161,10 +161,65 @@ function view(
 const LABEL_TTL_MS = 60 * 60 * 1000;
 const labels = new Map<string, { at: number; value: string | null }>();
 
+const IDENTITY_KEYS = [
+  "email",
+  "user_email",
+  "email_address",
+  "username",
+  "user_name",
+  "screen_name",
+  "handle",
+  "login",
+  "preferred_username",
+  "display_name",
+  "full_name",
+  "team_name",
+  "workspace",
+  "name",
+];
+const SECRET_KEY = /token|secret|password|key|credential|authorization|code/i;
+/** Parts of the response that name the toolkit or the auth setup, not the person. */
+const NOT_THE_ACCOUNT = new Set([
+  "toolkit",
+  "auth_config",
+  "authConfig",
+  "deprecated",
+]);
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * The most telling identity string in a Composio connected account: an e-mail
+ * first, then a handle or profile name, searched through the response and
+ * never through anything that looks like a secret.
+ */
+function identityIn(value: unknown): string | null {
+  const strings: { key: string; value: string }[] = [];
+  const walk = (node: unknown, key: string, depth: number) => {
+    if (depth > 4 || node === null || node === undefined) return;
+    if (typeof node === "string") {
+      if (!SECRET_KEY.test(key) && node.length > 0 && node.length < 120)
+        strings.push({ key: key.toLowerCase(), value: node });
+      return;
+    }
+    if (typeof node !== "object") return;
+    for (const [k, v] of Object.entries(node as Record<string, unknown>))
+      if (!NOT_THE_ACCOUNT.has(k)) walk(v, k, depth + 1);
+  };
+  walk(value, "", 0);
+  const email = strings.find((s) => EMAIL.test(s.value));
+  if (email) return email.value;
+  for (const key of IDENTITY_KEYS) {
+    const hit = strings.find((s) => s.key === key && !/^https?:/.test(s.value));
+    if (hit) return hit.value;
+  }
+  return null;
+}
+
 /**
  * The outside account behind a Composio connection, once an hour per account:
- * the Google e-mail for Google toolkits, otherwise whatever identity the
- * connected account carries. Null when the provider shares none.
+ * the Google e-mail for Google toolkits, otherwise (or when Google shares
+ * none) whatever identity the connected account carries. Null when the
+ * provider shares none.
  */
 async function composioAccountLabel(
   provider: string,
@@ -182,24 +237,12 @@ async function composioAccountLabel(
           executorUserId: composioEntityId(sokoBotId),
         })
       )?.email ?? null;
-  } else {
+  }
+  if (!value) {
     try {
-      const account = (await getComposio()?.connectedAccounts.get(
-        composioAccountId,
-      )) as { state?: { val?: Record<string, unknown> } } | undefined;
-      const val = account?.state?.val ?? {};
-      const found = [
-        "email",
-        "user_email",
-        "username",
-        "login",
-        "team_name",
-        "workspace",
-        "name",
-      ]
-        .map((key) => val[key])
-        .find((v) => typeof v === "string" && v.length > 0);
-      value = typeof found === "string" ? found : null;
+      value = identityIn(
+        await getComposio()?.connectedAccounts.get(composioAccountId),
+      );
     } catch {
       value = null;
     }

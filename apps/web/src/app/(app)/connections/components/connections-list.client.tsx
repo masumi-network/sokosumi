@@ -412,7 +412,9 @@ function ConnectionTile({
   const accountLine =
     (connected || reconnect) && !team && first ? (
       <span className="flex min-w-0 items-center gap-1.5">
-        <AccountFace account={first} className="size-4" />
+        {first.label ? (
+          <AccountFace account={first} className="size-4" />
+        ) : null}
         <span className="truncate">
           {first.label ?? t("accountHidden")}
           {more > 0 ? ` · ${t("moreAccounts", { count: more })}` : ""}
@@ -549,8 +551,15 @@ function Detail({
                     className="border-border flex flex-col gap-2 border-b py-2 text-sm"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <AccountFace account={a} className="size-6" />
-                      <span className="truncate font-medium">
+                      {a.label ? (
+                        <AccountFace account={a} className="size-6" />
+                      ) : null}
+                      <span
+                        className={cn(
+                          "truncate",
+                          a.label ? "font-medium" : "text-muted-foreground",
+                        )}
+                      >
                         {a.label ?? t("accountHidden")}
                       </span>
                     </span>

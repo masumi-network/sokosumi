@@ -10,9 +10,12 @@ const m = vi.hoisted(() => ({
   identity: vi.fn(),
   user: vi.fn(),
   catalog: vi.fn(),
+  composioGet: vi.fn(),
 }));
 
-vi.mock("@/clients/composio.client", () => ({ getComposio: () => null }));
+vi.mock("@/clients/composio.client", () => ({
+  getComposio: () => ({ connectedAccounts: { get: m.composioGet } }),
+}));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     seoConnection: { findMany: m.seo },
@@ -57,6 +60,10 @@ const social = (o: object) => ({
 describe("listConnections", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    m.composioGet.mockResolvedValue({
+      toolkit: { name: "LinkedIn", slug: "linkedin" },
+      state: { val: { access_token: "secret", username: "pat-li" } },
+    });
     m.manage.mockResolvedValue(false);
     m.identity.mockResolvedValue({ email: "me@acme.com" });
     m.user.mockResolvedValue([{ id: "u2", name: "Ada" }]);
@@ -104,6 +111,16 @@ describe("listConnections", () => {
           name: "Gmail",
           logoUrl: null,
           status: "FAILED",
+          connectedAt: null,
+        },
+        {
+          id: "row-3",
+          composioAccountId: "ca-3",
+          sokoBotId: "bot-1",
+          provider: "linkedin",
+          name: "LinkedIn",
+          logoUrl: null,
+          status: "ACTIVE",
           connectedAt: null,
         },
         {
@@ -227,7 +244,11 @@ describe("listConnections", () => {
       "Launcher",
       "Other",
     ]);
-    expect(find(connections, "linkedin")?.status).toBe("needs_reconnect");
+    expect(
+      connections.find(
+        (c) => c.provider === "linkedin" && c.source === "social",
+      )?.status,
+    ).toBe("needs_reconnect");
     expect(find(connections, "search_console")).toMatchObject({
       status: "connected",
       accountLabel: "a@b.co",
@@ -239,6 +260,31 @@ describe("listConnections", () => {
     const calendar = find(connections, "googlecalendar");
     expect(calendar?.accounts[0]?.label).toBe("me@acme.com");
     expect(calendar?.accounts[0]?.bots.map((b) => b.name)).toEqual(["Joseph"]);
+  });
+
+  it("fills the account from the Composio account's identity, never a secret or the toolkit name", async () => {
+    m.identity.mockResolvedValue(null);
+    const integration = (provider: string, id: string) => ({
+      id,
+      composioAccountId: `fresh-${id}`,
+      sokoBotId: "bot-1",
+      provider,
+      name: provider,
+      logoUrl: null,
+      status: "ACTIVE",
+      connectedAt: null,
+    });
+    m.bot.mockResolvedValue({
+      configured: true,
+      integrations: [
+        integration("googlecalendar", "r1"),
+        integration("linkedin", "r2"),
+      ],
+    });
+    const { connections } = await listConnections("u1", "w1");
+    // Google shares nothing, so the connected account's own identity is used
+    expect(find(connections, "googlecalendar")?.accountLabel).toBe("pat-li");
+    expect(find(connections, "linkedin")?.accounts[0]?.label).toBe("pat-li");
   });
 
   it("reads only the caller's own rows for a member", async () => {

@@ -30,9 +30,9 @@ export interface AgentTileProps {
 const STRETCHED_LINK_CLASS =
   "text-foreground min-w-0 truncate font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
 
-// A card that opens a panel: a long name is cut, never wrapped, beside a status.
+// A card that opens a panel: a long name takes a second line beside a status.
 const OPEN_BUTTON_CLASS =
-  "text-foreground min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
+  "text-foreground line-clamp-2 min-w-0 text-left font-medium break-words outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-['']";
 
 /**
  * The one card of the Agents page: Soko Bots, Coworkers and marketplace

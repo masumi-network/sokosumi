@@ -10231,7 +10231,7 @@
         "serviceNote": "Sokosumi accede a estas cuentas. Tus Soko Bots y funciones las leen; cada tarjeta dice cuáles.",
         "agentTitle": "Conecta tu agente a Sokosumi",
         "agentNote": "La otra dirección: tu propio agente accede a Sokosumi mediante el servidor MCP.",
-        "accountHidden": "Nombre de cuenta no compartido",
+        "accountHidden": "Cuenta conectada",
         "moreAccounts": "+{count} más",
         "accounts": "{count, plural, one {Cuenta} other {# cuentas}}",
         "sokoBots": "Soko Bots que pueden usarla",
