@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "hono",
+  "regions": ["fra1"],
   "outputDirectory": "dist",
   "installCommand": "pnpm install --frozen-lockfile --filter @sokosumi/core...",
   "buildCommand": "pnpm vercel-build",
