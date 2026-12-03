@@ -11191,7 +11191,7 @@
       "makeTasks": {
         "button": "{count, plural, one {Make # Task} other {Make # Tasks}}",
         "title": "Make Tasks from this document",
-        "description": "Each open to-do becomes a private Draft Task. Its line in the document gets a link to the Task.",
+        "description": "Each open to-do becomes a {private, select, true {private Draft Task} other {Draft Task}}. Its line in the document gets a link to the Task.",
         "source": "From the document",
         "taskLink": "Task",
         "cancel": "Cancel",

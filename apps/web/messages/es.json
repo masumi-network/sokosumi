@@ -11191,7 +11191,7 @@
       "makeTasks": {
         "button": "{count, plural, one {Crear # tarea} other {Crear # tareas}}",
         "title": "Crear tareas a partir de este documento",
-        "description": "Cada pendiente abierto se convierte en una tarea privada en borrador. Su línea en el documento recibe un enlace a la tarea.",
+        "description": "Cada pendiente abierto se convierte en una {private, select, true {tarea privada en borrador} other {tarea en borrador}}. Su línea en el documento recibe un enlace a la tarea.",
         "source": "Del documento",
         "taskLink": "Tarea",
         "cancel": "Cancelar",

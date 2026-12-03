@@ -30,6 +30,12 @@ export function MakeTasksDialog(props: {
   todos: DocumentTodo[];
   documentId: string;
   documentName: string;
+  /**
+   * An organization's Document may be shared with fewer people than the
+   * workspace (a data room, say), so its Tasks are private. Core has no
+   * private Tasks in a personal workspace.
+   */
+  inOrganization: boolean;
   /** Read from the live editor: false once the line has a Task. */
   isStillOpen(todo: DocumentTodo): boolean;
   onCreated(todo: DocumentTodo, label: string, href: string): void;
@@ -55,8 +61,7 @@ export function MakeTasksDialog(props: {
         description: `${todo.text}\n\n${t("source")} [${props.documentName}](/documents/${props.documentId})`,
         assigneeId: null,
         status: TaskStatus.DRAFT,
-        // The Document may be shared with fewer people than the workspace.
-        visibility: "PRIVATE",
+        ...(props.inOrganization ? { visibility: "PRIVATE" as const } : {}),
       }).catch(() => null);
       if (!res?.ok) {
         await props.persist();
@@ -94,7 +99,9 @@ export function MakeTasksDialog(props: {
       >
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
+          <DialogDescription>
+            {t("description", { private: String(props.inOrganization) })}
+          </DialogDescription>
         </DialogHeader>
         <ul className="-mx-2 max-h-[50dvh] overflow-y-auto">
           {props.todos.map((todo) => (

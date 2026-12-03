@@ -29,6 +29,7 @@ function renderDialog(
   overrides: {
     isStillOpen?: (todo: DocumentTodo) => boolean;
     persist?: () => Promise<void>;
+    inOrganization?: boolean;
   } = {},
 ) {
   const onCreated = vi.fn();
@@ -42,6 +43,7 @@ function renderDialog(
         todos={todos}
         documentId="doc-1"
         documentName="Kickoff"
+        inOrganization={overrides.inOrganization ?? true}
         isStillOpen={overrides.isStillOpen ?? (() => true)}
         onCreated={onCreated}
         persist={persist}
@@ -87,6 +89,28 @@ describe("MakeTasksDialog", () => {
       [todos[0], "Task", "/tasks/id-Send the deck"],
       [todos[2], "Task", "/tasks/id-Draft the budget"],
     ]);
+  });
+
+  it("leaves visibility alone in a personal workspace, where Core has no private Tasks", async () => {
+    vi.mocked(createTask).mockImplementation(async (params) =>
+      created(params?.name ?? ""),
+    );
+    const { onOpenChange } = renderDialog({ inOrganization: false });
+
+    expect(
+      screen.getByText(
+        "Each open to-do becomes a Draft Task. Its line in the document gets a link to the Task.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create 3 Draft Tasks" }),
+    );
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(createTask).toHaveBeenCalledTimes(3);
+    for (const [params] of vi.mocked(createTask).mock.calls) {
+      expect(params).not.toHaveProperty("visibility");
+    }
   });
 
   it("stops at the first failure and links only the Tasks that exist", async () => {

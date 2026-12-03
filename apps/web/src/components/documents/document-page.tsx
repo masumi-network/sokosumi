@@ -138,8 +138,9 @@ export function DocumentPage(props: Props) {
     setConflictState(v);
   };
   const [share, setShare] = useState(false);
-  // The open to-dos when Make Tasks was opened; null while closed.
-  const [makeTasks, setMakeTasks] = useState<DocumentTodo[] | null>(null);
+  // The to-dos Make Tasks opened with; kept while the dialog animates out.
+  const [makeTasks, setMakeTasks] = useState<DocumentTodo[]>([]);
+  const [makeTasksOpen, setMakeTasksOpen] = useState(false);
   // A fresh dialog (ticks, progress) each time it opens.
   const [makeTasksKey, setMakeTasksKey] = useState(0);
   const makeTasksButton = useRef<HTMLButtonElement>(null);
@@ -539,6 +540,7 @@ export function DocumentPage(props: Props) {
                   // The live text, not the debounced copy.
                   setMakeTasks(openTodos(getText()));
                   setMakeTasksKey((k) => k + 1);
+                  setMakeTasksOpen(true);
                 }}
               >
                 <ListTodo className="size-4" />
@@ -631,9 +633,9 @@ export function DocumentPage(props: Props) {
 
       <MakeTasksDialog
         key={makeTasksKey}
-        open={makeTasks !== null}
-        onOpenChange={(o) => !o && setMakeTasks(null)}
-        todos={makeTasks ?? []}
+        open={makeTasksOpen}
+        onOpenChange={setMakeTasksOpen}
+        todos={makeTasks}
         isStillOpen={(todo) =>
           openTodos(getText()).some((x) => x.text === todo.text)
         }
@@ -647,6 +649,7 @@ export function DocumentPage(props: Props) {
         }
         documentId={props.id}
         documentName={title || props.name}
+        inOrganization={props.organizationId !== null}
         onCreated={linkCreatedTask}
       />
 
