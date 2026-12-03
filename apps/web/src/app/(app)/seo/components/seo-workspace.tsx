@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import {
   ArrowUpRight,
   Bot,
@@ -16,7 +16,6 @@ import {
   RotateCw,
   Settings2,
 } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -69,148 +68,25 @@ import {
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import { seoChannelLabel } from "./seo-traffic-model";
+import {
+  preloadOnControlIntent,
+  preloadSeoTab,
+  preloadSeoTabsInTurn,
+  SEO_DIALOG_CHUNK,
+  SEO_TAB_CHUNKS,
+  SeoActions,
+  SeoAnalysisDialog,
+  SeoBriefDialog,
+  SeoEditDialog,
+  SeoHealth,
+  SeoImproveDialog,
+  SeoPageChangeDialog,
+  SeoRankings,
+  SeoStatisticsDialog,
+  SeoTraffic,
+} from "./seo-workspace-chunks";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
-import { type SeoDialog, useSeoWorkspace } from "./use-seo-workspace";
-
-// The Agent tab is the default view and stays in this chunk. The other tabs and every dialog load on their own
-// chunks: a tab named in the URL still renders on the server and preloads its chunk, the rest warm once the page
-// is idle, or when the reader points at a tab.
-// Each `dynamic` keeps its `import()` inline, where Next reads it to preload a server-rendered view's chunk.
-const traffic = lazyChunk(
-  dynamic(() => import("./seo-traffic").then((module) => module.SeoTraffic)),
-  () => import("./seo-traffic").then((module) => module.SeoTraffic),
-);
-const rankings = lazyChunk(
-  dynamic(() => import("./seo-rankings").then((module) => module.SeoRankings)),
-  () => import("./seo-rankings").then((module) => module.SeoRankings),
-);
-const actions = lazyChunk(
-  dynamic(() => import("./seo-actions").then((module) => module.SeoActions)),
-  () => import("./seo-actions").then((module) => module.SeoActions),
-);
-const health = lazyChunk(
-  dynamic(() => import("./seo-overview").then((module) => module.SeoHealth)),
-  () => import("./seo-overview").then((module) => module.SeoHealth),
-);
-const briefDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
-  ),
-  () => import("./seo-brief-dialog").then((module) => module.SeoBriefDialog),
-);
-const editDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
-  ),
-  () => import("./seo-edit-dialog").then((module) => module.SeoEditDialog),
-);
-const analysisDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
-  ),
-  () =>
-    import("./seo-analysis-dialog").then((module) => module.SeoAnalysisDialog),
-);
-const pageChangeDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-page-change-dialog").then(
-      (module) => module.SeoPageChangeDialog,
-    ),
-  ),
-  () =>
-    import("./seo-page-change-dialog").then(
-      (module) => module.SeoPageChangeDialog,
-    ),
-);
-const statisticsDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-statistics-dialog").then(
-      (module) => module.SeoStatisticsDialog,
-    ),
-  ),
-  () =>
-    import("./seo-statistics-dialog").then(
-      (module) => module.SeoStatisticsDialog,
-    ),
-);
-const improveDialog = lazyChunk(
-  dynamic(() =>
-    import("./seo-improve").then((module) => module.SeoImproveDialog),
-  ),
-  () => import("./seo-improve").then((module) => module.SeoImproveDialog),
-);
-const SeoTraffic = traffic.Component;
-const SeoRankings = rankings.Component;
-const SeoActions = actions.Component;
-const SeoHealth = health.Component;
-const SeoBriefDialog = briefDialog.Component;
-const SeoEditDialog = editDialog.Component;
-const SeoAnalysisDialog = analysisDialog.Component;
-const SeoPageChangeDialog = pageChangeDialog.Component;
-const SeoStatisticsDialog = statisticsDialog.Component;
-const SeoImproveDialog = improveDialog.Component;
-
-const SEO_TAB_CHUNKS = {
-  agent: [],
-  traffic: [traffic],
-  rankings: [rankings],
-  actions: [actions, health],
-} satisfies Record<SeoTab, { preload: () => unknown; reset: () => void }[]>;
-const SEO_DIALOG_CHUNKS = [
-  briefDialog,
-  editDialog,
-  analysisDialog,
-  pageChangeDialog,
-  statisticsDialog,
-  improveDialog,
-];
-
-function preloadSeoTab(tab: SeoTab) {
-  for (const chunk of SEO_TAB_CHUNKS[tab]) void chunk.preload();
-}
-
-/** Idle time warms the other tabs, one chunk after another, so the warm-up never crowds the reader's first tap. */
-async function preloadSeoTabsInTurn() {
-  for (const tab of SEO_TABS)
-    for (const chunk of SEO_TAB_CHUNKS[tab]) await chunk.preload();
-}
-
-const SEO_DIALOG_CHUNK: Record<
-  NonNullable<SeoDialog>,
-  (typeof SEO_DIALOG_CHUNKS)[number]
-> = {
-  brief: briefDialog,
-  page: editDialog,
-  scope: editDialog,
-  edit_scope: editDialog,
-  keyword: editDialog,
-  edit_keyword: editDialog,
-  competitor: editDialog,
-  analysis: analysisDialog,
-  monitor: analysisDialog,
-  page_change: pageChangeDialog,
-  statistics: statisticsDialog,
-  improve: improveDialog,
-};
-
-let seoDialogsPreloaded = false;
-/** A reader reaching for a control may open a dialog: its chunks load then, one after another, once a page. */
-async function preloadSeoDialogs() {
-  if (seoDialogsPreloaded) return;
-  seoDialogsPreloaded = true;
-  for (const chunk of SEO_DIALOG_CHUNKS) await chunk.preload();
-}
-
-const SEO_CONTROL_SELECTOR = "button, a, [role=menuitem], [role=tab]";
-
-/** Pointer, touch or focus on any control of the workspace (its menus too: React events cross portals). */
-function preloadOnControlIntent(event: { target: EventTarget }) {
-  if (
-    event.target instanceof Element &&
-    event.target.closest(SEO_CONTROL_SELECTOR)
-  )
-    void preloadSeoDialogs();
-}
+import { useSeoWorkspace } from "./use-seo-workspace";
 
 /** A load faster than this shows no skeleton at all. */
 const SKELETON_DELAY_MS = 150;
