@@ -24,6 +24,7 @@
     },
     "api/sync.mjs": {
       "maxDuration": 300,
+      "regions": ["fra1"],
       "includeFiles": "{dist-sync/*.js.map,dist-sync/soko-bot-runner.mjs,node_modules/pdfjs-dist/legacy/build/**}"
     }
   },
