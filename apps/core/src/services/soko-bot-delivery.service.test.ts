@@ -322,6 +322,50 @@ describe("durable delivery", () => {
     },
   );
 
+  it("suppresses a completed scheduled turn with NO_NEW_INFO and releases pending nudges without touching chat turns", async () => {
+    mocks.turn.mockResolvedValue(
+      turn({
+        source: "SCHEDULE",
+        status: "COMPLETED",
+        finalAnswer: "Keine neuen Marketingänderungen seit dem letzten Check.",
+      }),
+    );
+    await enqueueSokoBotDelivery(prisma, "turn", {
+      suppressReason: "NO_NEW_INFO",
+    });
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SUPPRESSED",
+          reason: "NO_NEW_INFO",
+        }),
+      }),
+    );
+    expect(mocks.nudge).toHaveBeenCalledWith({
+      where: { pendingTurnId: "turn" },
+      data: { pendingTurnId: null, nextCheckAt: expect.any(Date) },
+    });
+
+    // Chat replies are never suppressed by NO_NEW_INFO.
+    mocks.upsertDelivery.mockClear();
+    mocks.turn.mockResolvedValue(
+      turn({
+        source: "CHAT",
+        chatResponseMessageId: "msg-1",
+        status: "COMPLETED",
+        finalAnswer: "Still waiting on their reply.",
+      }),
+    );
+    await enqueueSokoBotDelivery(prisma, "turn", {
+      suppressReason: "NO_NEW_INFO",
+    });
+    expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ status: "PENDING", reason: null }),
+      }),
+    );
+  });
+
   it("delivers a background run that failed, so the owner hears it stopped", async () => {
     mocks.turn.mockResolvedValue(
       turn({

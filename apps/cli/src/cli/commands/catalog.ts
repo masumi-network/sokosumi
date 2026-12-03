@@ -2720,6 +2720,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /soko-bots/{sokoBotId}/team-standup",
   },
   {
+    command: "connections list",
+    usage: "",
+    operation: "GET /connections",
+  },
+  {
     command: "soko-bots my-integrations",
     usage: "",
     operation: "GET /soko-bots/me/integrations",

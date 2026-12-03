@@ -18,13 +18,17 @@ export const CMO_PLAN_CREDITS_KEPT = 0.3;
 
 /**
  * What one piece of a month costs at most, in credits, before it is made: a
- * picture 4 (Muse Image is 1; prod averaged 2.9 a picture job over the 14
- * days to 2026-11-25, with remakes on stronger models), a short video 14, a
- * five-second video 21, and a talking video its longest script with the
- * site behind the presenter, B-roll and music.
+ * picture 8 from the 3-alternative picker (`PICK_MODELS` in Core: 2 x Muse
+ * Image at 1 credit + 1 x MAI-Image 2.7 at 5 credits = 7 image credits on
+ * square/portrait/4:3 frames, or 3 x 1 = 3 on wide/tall frames, plus ~1 credit
+ * for vision style checks, side-by-side pick, and amortized GPT Image 2.6
+ * 21-credit remakes when none pass; `CMO_PLAN_CREDITS_KEPT` holds another 30%
+ * for Cuso's own turns and remakes), a short video 14, a five-second video 21,
+ * and a talking video its longest script with the site behind the presenter,
+ * B-roll and music.
  */
 export const CMO_PIECE_CREDITS = {
-  picture: 4,
+  picture: 8,
   shortVideo: 14,
   video: 21,
   talkingVideo: creditsPerTalkingVideoCents(

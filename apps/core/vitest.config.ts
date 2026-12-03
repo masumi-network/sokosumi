@@ -24,6 +24,7 @@ process.env.PGOPTIONS ??= "-c TimeZone=UTC";
  * exclude; the filter then narrows the run. Directory filters do not.
  */
 const optInPostgresFiles = [
+  "src/services/admin-seo-alert-handled.postgres.test.ts",
   "src/services/admin-seo-alerts.postgres.test.ts",
   "src/services/project-seo.postgres.test.ts",
   "src/services/project-seo-page-changes.postgres.test.ts",
@@ -242,6 +243,10 @@ export default defineConfig({
           // itself: `src/test/reset-per-file.ts`. Shuffled file order makes
           // a file that leans on another's leftovers fail.
           isolate: optInDbRun,
+          // Measured, not padding: of 4,199 PostgreSQL cases, the slowest on the
+          // default limit took 24.8 s with +10 ms added per statement; 2x that.
+          // CI is about +2 ms. Explicit per-case limits stay as they are.
+          ...(optInDbRun ? { testTimeout: 50_000 } : {}),
           setupFiles: [
             ...(optInDbRun ? [] : ["src/test/reset-per-file.ts"]),
             "src/test/setup.ts",

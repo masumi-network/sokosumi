@@ -2987,6 +2987,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "List the skills installed on your personal Soko Bot.",
   },
   {
+    name: "connections_list",
+    operation: "GET /connections",
+    description:
+      "List every outside account you can connect (mail, calendar, social, SEO, ads, other tools) with its status and the features that read it. A person connects them in Sokosumi Web.",
+  },
+  {
     name: "soko_bots_my_integrations",
     operation: "GET /soko-bots/me/integrations",
     description:

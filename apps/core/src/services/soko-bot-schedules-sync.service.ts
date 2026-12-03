@@ -34,6 +34,11 @@ import {
   SokoBotRuntimeUnavailableError,
 } from "@/lib/soko-bot/runtime-errors";
 import {
+  buildCustomSchedulePrompt,
+  readLastDeliveredScheduleMessage,
+  stripCustomSchedulePromptFraming,
+} from "@/lib/soko-bot/schedule-novelty";
+import {
   finishStaleSchedule,
   isTemporaryScheduleRefusal,
   type ScheduledTurnProvenance,
@@ -1214,12 +1219,43 @@ export class SokoBotSchedulesSyncService {
           ? await resolvePinnedOwnerSchedulePolicy({
               schedule,
               // Pin room permissions strictly from the saved occurrence prompt
-              // (never live `schedule.prompt` if a historical row had none).
-              occurrencePrompt: run.prompt,
+              // (never live `schedule.prompt` if a historical row had none, and
+              // never Core's appended custom-schedule framing / last update).
+              occurrencePrompt:
+                run.prompt === null
+                  ? null
+                  : stripCustomSchedulePromptFraming(run.prompt),
               occurrenceCreatedAt: run.createdAt ?? null,
               revoked: scheduleRevoked,
             })
           : null;
+        if (!schedule.systemKey) {
+          const lastDelivered = await readLastDeliveredScheduleMessage(
+            scope,
+            schedule.id,
+          );
+          message = buildCustomSchedulePrompt({
+            schedulePrompt: message,
+            lastDelivered,
+          });
+          // Preserve legacy null-prompt rows (`expectedPrompt: null`), and keep
+          // non-null run prompts equal to `message` under the claimed lease so
+          // a stalled worker cannot clobber a reclaiming worker's prompt.
+          if (run.prompt !== null) {
+            const updated = await (
+              sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
+            ).sokoBotScheduleRun.updateMany({
+              where: {
+                id: run.id,
+                status: "CLAIMED",
+                attempt: run.attempt,
+                leaseToken: run.leaseToken,
+              },
+              data: { prompt: message },
+            });
+            if (updated.count === 0) return "deferred";
+          }
+        }
         const started = await sokoBotControlPlane.startTurn({
           ...provenance,
           userId: actingUserId,

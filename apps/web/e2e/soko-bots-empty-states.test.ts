@@ -33,8 +33,13 @@ async function openSokoBots(page: Page, name: string) {
   if (name === "tablet" && (await showSidebar.isVisible())) {
     await showSidebar.click();
   }
-  await page.getByRole("link", { name: "Soko Bots" }).first().click();
-  await page.waitForURL(`${BASE_URL}/soko-bots`);
+  // The Soko Bot row opens your bot; its Agents tab leads to the team's page.
+  await page
+    .getByRole("link", { name: "Soko Bot", exact: true })
+    .first()
+    .click();
+  await page.getByRole("link", { name: "Agents", exact: true }).first().click();
+  await page.waitForURL(`${BASE_URL}/agents`);
 }
 
 for (const { name, isMobile, ...viewport } of PROJECTS) {

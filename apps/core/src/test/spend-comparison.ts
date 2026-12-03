@@ -21,9 +21,19 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
+import { rememberMissingTable } from "./network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "./parity-baseline";
+import { renumberRecordedIds } from "./recorded-fields";
 import { onSplitLayout } from "./split-layout";
 
 interface SentStatement {
@@ -103,6 +113,28 @@ export function holdCommit(
   };
 }
 
+export function observeQueryAnswer(
+  query: (...args: unknown[]) => unknown,
+  args: unknown[],
+  answered: (error?: unknown) => void,
+): unknown {
+  // A query with a callback (the pool's own `query`) is answered when
+  // the callback runs; one without returns a promise.
+  const last = args.at(-1);
+  if (typeof last === "function") {
+    args[args.length - 1] = (...results: unknown[]) => {
+      answered(results[0]);
+      return (last as (...r: unknown[]) => unknown)(...results);
+    };
+  }
+  const result = query(...args);
+  if (result instanceof Promise) {
+    // A derived promise: the caller still gets the original and its error.
+    result.then(() => answered(), answered);
+  }
+  return result;
+}
+
 /** Records what each new connection of the pool sends while observing. */
 export function observePool(pool: Pool): void {
   pool.on("connect", (client: PoolClient) => {
@@ -150,21 +182,10 @@ export function observePool(pool: Pool): void {
           entry.answered ??= ++sent.ticks;
           pending?.delete(index);
         };
-        // A query with a callback (the pool's own `query`) is answered when
-        // the callback runs; one without returns a promise.
-        const last = args.at(-1);
-        if (typeof last === "function") {
-          args[args.length - 1] = (...results: unknown[]) => {
-            answered();
-            return (last as (...r: unknown[]) => unknown)(...results);
-          };
-        }
-        const result = query(...args);
-        if (result instanceof Promise) {
-          // A derived promise: the caller still gets the original and its error.
-          result.then(answered, answered);
-        }
-        return result;
+        return observeQueryAnswer(query, args, (error) => {
+          rememberMissingTable(entry, error);
+          answered();
+        });
       }
       return query(...args);
     };
@@ -525,34 +546,55 @@ export function baseFile(
         same,
     ): void {
       if (recording) {
-        writeFileSync(
-          path,
-          `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-        );
+        writeRecordedBaseline(path, {
+          ...recorded(),
+          __recordedOnHead: true,
+          [key]: observed,
+        });
         return;
       }
-      const base = recorded()[key] as Observed | undefined;
-      if (!base) throw new Error(`The base file has no case "${key}"`);
-      const now = observed as Observed;
-      expect({
-        ...now,
-        statements: {
-          ...now.statements,
-          transactions: rewrite(now.statements.transactions),
-        },
-      }).toEqual({
-        ...base,
-        statements: {
-          ...base.statements,
-          transactions: expectedNow(
-            debitMoved
-              ? rewrite(base.statements.transactions).map(
-                  withTheDebitAsWrittenNow,
-                )
-              : rewrite(base.statements.transactions),
+      const cases = recorded();
+      const base = cases[key] as Observed | undefined;
+      const options = {
+        caseName: key,
+        business: (value: unknown) =>
+          renumberRecordedIds(
+            withoutRecordedFields(
+              value,
+              sqlFieldsFor(basename(path, ".base.json")),
+            ),
           ),
+      };
+      if (!base || !comparingRecordedSql()) {
+        expectRecordedParity(observed, base, options);
+        return;
+      }
+      const now = observed as Observed;
+      const recordedOnHead = cases.__recordedOnHead === true;
+      const actualTransactions = rewrite(now.statements.transactions);
+      const rewritten = rewrite(base.statements.transactions);
+      const expectedTransactions = recordedOnHead
+        ? rewritten
+        : expectedNow(
+            debitMoved ? rewritten.map(withTheDebitAsWrittenNow) : rewritten,
+          );
+      expectRecordedParity(
+        {
+          ...now,
+          statements: {
+            ...now.statements,
+            transactions: actualTransactions,
+          },
         },
-      });
+        {
+          ...base,
+          statements: {
+            ...base.statements,
+            transactions: expectedTransactions,
+          },
+        },
+        options,
+      );
     },
   };
 }

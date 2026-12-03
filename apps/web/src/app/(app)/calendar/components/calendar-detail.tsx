@@ -63,6 +63,7 @@ export interface DetailActions {
 const PROVIDER_NAME = {
   googlecalendar: "Google Calendar",
   outlook: "Outlook",
+  sokosumi: "Sokosumi calendar",
 } as const;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -199,6 +200,11 @@ export function CalendarDetail({
             <Row label={t("detail.calendar")}>
               {PROVIDER_NAME[ownMeeting.provider]}
             </Row>
+            {ownMeeting.provider === "sokosumi" && ownMeeting.visibility ? (
+              <Row label={t("detail.visibleTo")}>
+                {t(`visibility.${ownMeeting.visibility}_hint`)}
+              </Row>
+            ) : null}
           </>
         ) : person ? (
           <Row label={t("detail.person")}>
@@ -271,11 +277,13 @@ export function CalendarDetail({
               >
                 {t("detail.duplicate")}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => actions.onHideMeeting(ownMeeting)}
-              >
-                {t("detail.hideOne")}
-              </DropdownMenuItem>
+              {ownMeeting.provider === "sokosumi" ? null : (
+                <DropdownMenuItem
+                  onSelect={() => actions.onHideMeeting(ownMeeting)}
+                >
+                  {t("detail.hideOne")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => actions.onDeleteMeeting(ownMeeting)}

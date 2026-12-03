@@ -22,7 +22,7 @@
  * a second transaction in the statements.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -34,6 +34,15 @@ import {
   it,
   vi,
 } from "vitest";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 
 interface SentStatement {
   connection: number;
@@ -172,7 +181,7 @@ const SMALLEST_CREDITS = 1e-10;
 const BASE_FILE = fileURLToPath(
   new URL("./post-spend.base.json", import.meta.url),
 );
-const recording = process.env.RECORD_COWORKER_USAGE_SPEND_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 /**
  * Recorded on today's layout. The split layout names other schemas, which
  * `statements` writes as today's, and is compared with the same base.
@@ -409,23 +418,34 @@ function expectAsOnBase(
   const key = `${layout}: ${name}`;
   if (recording) {
     expect(onSplitLayout, "record on today's layout").toBe(false);
-    writeFileSync(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, {
+      ...recorded(),
+      __recordedOnHead: true,
+      [key]: observed,
+    });
     return;
   }
   const base = recorded()[key] as Observed | undefined;
-  expect(base, `no base recorded for "${key}"`).toBeDefined();
-  if (!base) return;
-  expect(observed).toEqual(
-    now({
-      ...base,
-      statements: {
-        ...base.statements,
-        transactions: base.statements.transactions.map(asWrittenNow),
-      },
-    }),
+  if (!base) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return;
+  }
+  expectRecordedParity(
+    observed,
+    !comparingRecordedSql() || recorded().__recordedOnHead
+      ? base
+      : now({
+          ...base,
+          statements: {
+            ...base.statements,
+            transactions: base.statements.transactions.map(asWrittenNow),
+          },
+        }),
+    {
+      caseName: key,
+      business: (value) =>
+        withoutRecordedFields(value, sqlFieldsFor("post-spend")),
+    },
   );
 }
 
@@ -791,6 +811,9 @@ async function drainBackground() {
  * One request, or several at once: the answers, the statements they sent,
  * what they sent outside the database, and the rows they left.
  */
+const injectedConflict =
+  "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'could not serialize access due to read/write dependencies among transactions'; END $$";
+
 async function observe(payer: Payer, run: () => Promise<unknown>) {
   outside.email.mockClear();
   outside.publish.mockClear();
@@ -807,6 +830,9 @@ async function observe(payer: Payer, run: () => Promise<unknown>) {
   } finally {
     sent.observing = false;
   }
+  await inspectParityStatements(
+    sent.log.filter(({ text }) => text !== injectedConflict),
+  );
   const ended = Date.now();
   const left = await rows(payer);
   // Before `plain` turns every time into `<time>`: a debit is one instant, its
@@ -1385,9 +1411,7 @@ describe.skipIf(!enabled)(
             "prepareConsumption",
           ).mockImplementationOnce(
             async (_network, _user, _org, _cents, tx) => {
-              await tx.$executeRawUnsafe(
-                "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'could not serialize access due to read/write dependencies among transactions'; END $$",
-              );
+              await tx.$executeRawUnsafe(injectedConflict);
               throw new Error("The raised conflict did not throw");
             },
           );

@@ -71,6 +71,7 @@ export function StudioLightbox({
   savingHeadline,
   onHeadlineChange,
   onEditWithAssistant,
+  onEditWithAssistantIntent,
   editWithAssistantLabel,
   onRegenerate,
   onSchedule,
@@ -116,6 +117,7 @@ export function StudioLightbox({
   savingHeadline?: boolean;
   onHeadlineChange?: (asset: StudioAsset, headline: string) => void;
   onEditWithAssistant?: (asset: StudioAsset) => void;
+  onEditWithAssistantIntent?: () => void;
   editWithAssistantLabel?: string;
   /** Absent on a CMO Project, like every other Studio write. */
   onRegenerate?: (asset: StudioAsset) => void;
@@ -315,6 +317,10 @@ export function StudioLightbox({
               {onEditWithAssistant && !isVideoAsset(single) ? (
                 <Button
                   onClick={() => onEditWithAssistant(single)}
+                  onFocus={onEditWithAssistantIntent}
+                  onPointerDown={onEditWithAssistantIntent}
+                  onPointerEnter={onEditWithAssistantIntent}
+                  onTouchStart={onEditWithAssistantIntent}
                   size="sm"
                   type="button"
                   variant="secondary"

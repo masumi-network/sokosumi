@@ -17,7 +17,8 @@
  * both processes, RELEASE_OVERLAP_LINKS (`true` for a release that writes the
  * link, `false` for one that does not), and RELEASE_OVERLAP_OUT for each
  * process's answers. Today's layout only, the database itself, no per-worker
- * copy.
+ * copy. For two link-only releases, RELEASE_OVERLAP_DROPPED=true also tests
+ * the retired catalog on both public and split layouts.
  *
  * The gate table is there before either process starts: two processes that
  * both create it can collide on its row type (`23505`). Once, by whoever
@@ -31,7 +32,7 @@ import "@hono/zod-openapi";
 import { writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { onSplitLayout } from "@/test/split-layout";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 vi.hoisted(() => {
   vi.stubEnv("NETWORK", "Mainnet");
@@ -113,12 +114,17 @@ import {
 
 const enabled =
   ROLE !== undefined &&
-  !onSplitLayout &&
+  (!onSplitLayout || process.env.RELEASE_OVERLAP_COLUMN === "false") &&
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 
 const CASE_TIMEOUT = 120_000;
 const answers: Record<string, unknown> = {};
+const names = testSchemaNames();
+const eventsTable = `"${names.DATABASE_SCHEMA_SHARED}"."taskEvent"`;
+const historyTable = `"${names.DATABASE_SCHEMA_SHARED}".history`;
+const linksTable = `"${names.DATABASE_SCHEMA_MAINNET}".task_event_charge`;
+let hasEventDebit: boolean;
 
 async function step(name: string, value = "") {
   await prisma.$executeRawUnsafe(
@@ -201,15 +207,15 @@ function eventsOf(taskId: string) {
     {
       id: string;
       cents: string;
-      debit: string | null;
+      debit?: string | null;
       network: string | null;
       linked: boolean;
       linkedDebit: string | null;
     }[]
   >(
-    `SELECT e.id, e.cents::text AS cents, e."transactionId" AS debit, e.network,
+    `SELECT e.id, e.cents::text AS cents, ${hasEventDebit ? 'e."transactionId" AS debit,' : ""} e.network,
             c."taskEventId" IS NOT NULL AS linked, c."transactionId" AS "linkedDebit"
-       FROM "taskEvent" e LEFT JOIN task_event_charge c ON c."taskEventId" = e.id
+       FROM ${eventsTable} e LEFT JOIN ${linksTable} c ON (c."taskEventId",c.network)=(e.id,e.network)
       WHERE e."taskId" = $1 ORDER BY e."createdAt", e.id`,
     taskId,
   );
@@ -218,13 +224,21 @@ function eventsOf(taskId: string) {
 const historyAmount = async (taskId: string) =>
   (
     await prisma.$queryRawUnsafe<{ amount: string | null }[]>(
-      `SELECT amount::text AS amount FROM history WHERE kind = 'TASK' AND "entityId" = $1`,
+      `SELECT amount::text AS amount FROM ${historyTable} WHERE kind = 'TASK' AND "entityId" = $1`,
       taskId,
     )
   )[0]?.amount;
 
 describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
   beforeAll(async () => {
+    const [catalog] = await prisma.$queryRawUnsafe<{ present: boolean }[]>(
+      `SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid=$1::regclass
+       AND attname='transactionId' AND NOT attisdropped) AS present`,
+      eventsTable,
+    );
+    hasEventDebit = catalog.present;
+    if (process.env.RELEASE_OVERLAP_DROPPED === "true")
+      expect(hasEventDebit).toBe(false);
     if (ROLE === "holder") {
       const key = await createCoworkerKey();
       const row = await prisma.coworker.findFirstOrThrow({
@@ -275,7 +289,7 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
       const taskId = await task("charged by one release");
       await charge(taskId, 3);
       const [row] = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(
-        `SELECT to_jsonb(h) - 'id' - 'entityId' - 'sortAt' AS row FROM history h
+        `SELECT to_jsonb(h) - 'id' - 'entityId' - 'sortAt' AS row FROM ${historyTable} h
           WHERE kind = 'TASK' AND "entityId" = $1`,
         taskId,
       );
@@ -371,7 +385,11 @@ describe.runIf(enabled)(`two releases charging at once, ${ROLE}`, () => {
         const expected = process.env.RELEASE_OVERLAP_COLUMN
           ? await stepped("receipt-" + event.id)
           : event.debit;
-        expect(event.debit).toBe(writerSetsColumn === "true" ? expected : null);
+        if (hasEventDebit)
+          expect(event.debit).toBe(
+            writerSetsColumn === "true" ? expected : null,
+          );
+        else expect(event).not.toHaveProperty("debit");
         // A link names its event's debit.
         if (event.linked) expect(event.linkedDebit).toBe(expected);
       }

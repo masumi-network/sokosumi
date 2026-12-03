@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 
 import type { Page } from "playwright";
 
+import { createMailbox } from "./mailbox.ts";
+
 const MAIL_API = "https://api.mail.tm";
 
 async function mail(path: string, init: RequestInit = {}, token?: string) {
@@ -130,4 +132,25 @@ export async function signUpWithOrganization(
       (url.pathname === "/" || url.pathname === "/chat"),
   );
   return inviteLink;
+}
+
+/** Signs a new teammate up through the invite link and joins the Organization. */
+export async function joinByInviteLink(page: Page, inviteLink: string) {
+  const mailbox = await createMailbox();
+  await page.goto(inviteLink);
+  await page.getByRole("button", { name: "Create an account" }).click();
+  await page
+    .getByRole("button", { name: "Reject non-essential" })
+    .click({ timeout: 15_000 })
+    .catch(() => {});
+  await page.locator('[data-testid="auth-field-email"]').fill(mailbox.address);
+  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByRole("textbox", { name: "First name" }).fill("Jonas");
+  await page.getByRole("textbox", { name: "Last name" }).fill("Weber");
+  await page
+    .getByRole("textbox", { name: "Code from the email" })
+    .fill(await mailbox.nextCode());
+  await page.getByRole("button", { name: "Register" }).click();
+  await page.getByRole("button", { name: /^Join / }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/join"));
 }

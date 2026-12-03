@@ -209,6 +209,8 @@ export function useSeoConnection(
     busyRef.current = true;
     setBusy("resume");
     setError(null);
+    let refresh = false;
+    let closed = false;
     try {
       const result = await finalizeSeoStatisticsAction({
         ...actor,
@@ -217,13 +219,25 @@ export function useSeoConnection(
       });
       if (!alive.current) return;
       if (!result.ok) {
+        const key = seoConnectionErrorKey(result.error);
+        // Google ended this approval: Core closes it, and the control offers a new connection.
+        closed = key === "consentFailed";
         setError(
-          t(seoConnectionErrorKey(result.error), {
-            provider: status.data?.name ?? provider,
-          }),
+          t(
+            closed
+              ? "approvalEnded"
+              : key === "activationPending"
+                ? "notReadyYet"
+                : key,
+            { provider: status.data?.name ?? provider },
+          ),
         );
+        // The attempt can have expired, or another window can have finished it.
+        refresh = true;
         return;
       }
+      // A status read from an earlier retry must not bring back the pending approval.
+      await queryClient.cancelQueries({ queryKey, exact: true });
       queryClient.setQueryData(queryKey, result.value);
       // Before the wait: the new status can remove this control from the view.
       onConnected?.();
@@ -238,6 +252,27 @@ export function useSeoConnection(
     } finally {
       busyRef.current = false;
       if (alive.current) setBusy(null);
+      // After busy clears: a button that the new status swaps in is enabled, so it keeps focus.
+      // The closed approval leaves the cache too, so a failed refresh cannot offer its retry again.
+      if (closed)
+        queryClient.setQueryData(queryKey, (current: typeof status.data) =>
+          current?.pendingConnectionId === connectionId
+            ? { ...current, canResume: false }
+            : current,
+        );
+      if (refresh)
+        void status.refetch().then(({ data }) => {
+          // An account in view, or an attempt that can no longer resume, ends the retry's error.
+          // An ended approval keeps its error: the control alone does not say what happened.
+          const resumable =
+            data?.canResume && data.pendingConnectionId === connectionId;
+          if (
+            alive.current &&
+            !closed &&
+            (data?.status === "connected" || !resumable)
+          )
+            setError(null);
+        });
     }
   }
   async function disconnect() {

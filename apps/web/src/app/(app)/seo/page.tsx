@@ -17,7 +17,7 @@ import english from "../../../../messages/en.json";
 import { SeoAuditIndex } from "./components/seo-audit-index";
 import { SEO_AUDIT_LIST_PAGE_MAX } from "./components/seo-audit-status";
 import { SeoPageError } from "./components/seo-page-error";
-import { SeoWorkspace } from "./components/seo-workspace";
+import { LazySeoWorkspace } from "./components/seo-workspace-entry";
 import { SeoWorkspaceSwitchDialog } from "./components/seo-workspace-switch-dialog";
 import { seoHrefWithout, seoIndexHref } from "./seo-href";
 import { seoLoadErrorStatus } from "./seo-load-error-model";
@@ -112,7 +112,10 @@ export default async function SeoPage({
     // The audit ID selects its data. Navigation keeps the project the reader selected.
     const results = (
       <SearchablePageContent key={workspace.auditId ?? workspace.projectId}>
-        <SeoWorkspace workspace={workspace} listProjectId={projectId ?? null} />
+        <LazySeoWorkspace
+          workspace={workspace}
+          listProjectId={projectId ?? null}
+        />
       </SearchablePageContent>
     );
     return (

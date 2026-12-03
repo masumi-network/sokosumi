@@ -3,6 +3,7 @@ import "server-only";
 import type {
   AddedSokoBotMcpServer,
   AddSokoBotMcpServerRequest,
+  Connections,
   CreateScopedSokoBotRequest,
   CreateSokoBotRequest,
   CreateSokoBotScheduleRequest,
@@ -196,6 +197,11 @@ export const sokoBotService = {
 
   async getTeam(): Promise<SokoBotTeam> {
     const response = await coreClient.getSokoBotTeam();
+    return response.data;
+  },
+
+  async listConnections(): Promise<Connections> {
+    const response = await coreClient.listConnections();
     return response.data;
   },
 

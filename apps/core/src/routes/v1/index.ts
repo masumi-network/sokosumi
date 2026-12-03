@@ -19,6 +19,7 @@ import checkoutRouter from "./checkout/index.js";
 import cmoRouter from "./cmo/index.js";
 import companyRouter from "./company/index.js";
 import composioRouter from "./composio/index.js";
+import connectionsRouter from "./connections/index.js";
 import contactListsRouter from "./contact-lists/index.js";
 import contactsRouter from "./contacts/index.js";
 import couponsRouter from "./coupons/index.js";
@@ -133,6 +134,7 @@ const apiCors = cors({
   allowHeaders: [
     "Content-Type",
     "Authorization",
+    "If-Match",
     "X-Request-Id",
     "X-Organization-Slug",
     "X-Context-User-Id",
@@ -192,6 +194,7 @@ app.route("/composio", composioRouter);
 app.route("/contact-lists", contactListsRouter);
 app.route("/contacts", contactsRouter);
 app.route("/coupons", couponsRouter);
+app.route("/connections", connectionsRouter);
 app.route("/credit-costs", creditCostsRouter);
 app.route("/developer", developerRouter);
 app.route("/drive", driveRouter);

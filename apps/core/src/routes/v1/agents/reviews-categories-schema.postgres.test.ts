@@ -1,8 +1,17 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  expectRecordedParity,
+  fieldsInEachCase,
+  recordingBaseline,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 // Recorded on origin/main at 48866eb2b, with the same routes, seed and clock.
 // RECORD_AGENT_CATALOG_PR2_BASE=true writes the public-layout recording.
 import "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -126,7 +135,7 @@ const v2Policy = "a".repeat(56);
 const v2Address = "addr_test1_pr2_v2_contract";
 const readinessKey = "cardano-v2-rail-readiness";
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_AGENT_CATALOG_PR2_BASE === "true";
+const recording = recordingBaseline() && !onSplitLayout;
 
 function replaceLabels(text: string, labels: ReadonlyMap<string, string>) {
   let out = text;
@@ -641,9 +650,10 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         log: readonly { connection: number; text: string; values: unknown[] }[],
         extra?: unknown,
       ) {
-        expect(log.length, `${label}/${header} must run SQL`).toBeGreaterThan(
-          0,
-        );
+        if (comparingRecordedSql())
+          expect(log.length, `${label}/${header} must run SQL`).toBeGreaterThan(
+            0,
+          );
         const grouped = statements(log);
         const record = {
           status,
@@ -697,6 +707,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
             await Promise.all(state.work.splice(0));
             return { status: response.status, body };
           });
+          await inspectParityStatements(log);
           if ("threw" in outcome) {
             throw new Error(JSON.stringify(outcome.threw));
           }
@@ -888,6 +899,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           await Promise.all(state.work.splice(0));
           return { status: response.status, body };
         });
+        await inspectParityStatements(createObs.log);
         if ("threw" in createObs.outcome) {
           throw new Error(JSON.stringify(createObs.outcome.threw));
         }
@@ -930,6 +942,7 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           await Promise.all(state.work.splice(0));
           return { status: response.status, body };
         });
+        await inspectParityStatements(updateObs.log);
         if ("threw" in updateObs.outcome) {
           throw new Error(JSON.stringify(updateObs.outcome.threw));
         }
@@ -960,7 +973,8 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
           ["rating-write/create", createObs, createOutcome, createdRow],
           ["rating-write/update", updateObs, updateOutcome, updatedRow],
         ] as const) {
-          expect(obs.log.length, `${label}/${header}`).toBeGreaterThan(0);
+          if (comparingRecordedSql())
+            expect(obs.log.length, `${label}/${header}`).toBeGreaterThan(0);
           const grouped = statements(obs.log);
           const record = {
             status: outcome.status,
@@ -1050,10 +1064,16 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       } as RecordedSnapshot;
       if (recording) {
         expect(onSplitLayout).toBe(false);
-        writeFileSync(path, `${JSON.stringify(result, null, 2)}\n`);
+        writeRecordedBaseline(path, result);
       } else {
         const base = JSON.parse(readFileSync(path, "utf8")) as RecordedSnapshot;
-        expect(expandRecorded(result)).toEqual(expectedFromBase(base));
+        expectRecordedParity(expandRecorded(result), expectedFromBase(base), {
+          business: (value) =>
+            withoutRecordedFields(
+              value,
+              fieldsInEachCase("reviews-categories-schema-mainnet"),
+            ),
+        });
       }
 
       // Allowed behaviour change: naming Preprod while Preprod is off returns

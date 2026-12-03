@@ -839,7 +839,7 @@ describe.skipIf(!enabled).each(["Mainnet", "Preprod"])(
         });
       const before = {
         "/v1/agents":
-          "Content-Type,Authorization,X-Request-Id,X-Organization-Slug,X-Context-User-Id,X-Context-Organization-Id,x-sokosumi-web-build-version",
+          "Content-Type,Authorization,If-Match,X-Request-Id,X-Organization-Slug,X-Context-User-Id,X-Context-Organization-Id,x-sokosumi-web-build-version",
         "/auth/get-session": "Content-Type,Authorization,x-captcha-response",
         // The newsletter sign-up has a CORS config of its own.
         "/v1/public/newsletters/fixture/subscribe": "Content-Type",

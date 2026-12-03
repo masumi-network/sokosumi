@@ -290,8 +290,8 @@ describe.runIf(ON_POSTGRES)("Network trigger bodies", () => {
             );
             // An event's id is its debit's here.
             await db.query(
-              `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", "transactionId", network)
-               VALUES ($2, now(), $1, $2, $3)`,
+              `INSERT INTO shared."taskEvent" (id, "updatedAt", "taskId", network)
+               VALUES ($2, now(), $1, $3)`,
               [task, charge, network],
             );
             for (const [schema, cents] of [

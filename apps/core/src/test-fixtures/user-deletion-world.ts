@@ -134,6 +134,7 @@ export interface DeletionWorld {
 export async function seedDeletionWorld(
   tx: Tx,
   networks: readonly Network[],
+  stage: "current" | "pre-drop" = "current",
 ): Promise<DeletionWorld> {
   const id = namedIds();
   const ada = id("ada");
@@ -407,7 +408,7 @@ export async function seedDeletionWorld(
       id: id(`event.charged.${name}`),
       updatedAt: AT,
       taskId: id("task.bob"),
-      transactionId,
+      ...(stage === "pre-drop" && { transactionId }),
       network: tag ?? "mainnet",
     });
     await insertRow(tx, netTable(tag ?? "mainnet", "task_event_charge"), {

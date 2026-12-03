@@ -23,6 +23,7 @@ import {
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
 import { MonthProgressContent } from "../month-progress-status";
+import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
 
@@ -68,6 +69,7 @@ export function TodayPage({
             <button
               type="button"
               className="button button-ghost button-small"
+              {...viewIntent("results")}
               onClick={() => open("results")}
             >
               Results
@@ -104,6 +106,7 @@ export function TodayPage({
           <button
             type="button"
             className="button button-ghost button-small"
+            {...viewIntent("calendar")}
             onClick={() => open("calendar")}
           >
             Whole month
@@ -159,6 +162,7 @@ function NeedsYouList({
               className={
                 index === 0 ? "button" : "button button-secondary button-small"
               }
+              {...viewIntent(item.entryId ? "calendar" : item.view)}
               onClick={() =>
                 item.entryId ? openEntry(item.entryId) : open(item.view)
               }
@@ -308,6 +312,7 @@ export function WeekStrip({
                       type="button"
                       // A short window shows two a day; the third gives way.
                       className={`week-post net-${channelTone(entry.channel)}${!isOpen && index === SHORT_SHOWS ? " week-post-extra" : ""}`}
+                      {...viewIntent("calendar")}
                       onClick={() => openEntry(entry.id)}
                       aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
                     >

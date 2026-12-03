@@ -11,6 +11,8 @@ export async function SeoAlertSummary() {
         period: "30",
         page: 1,
         view: "counts",
+        // A handled alert needs no attention.
+        state: "open",
       });
     return (
       <div className="flex flex-wrap gap-2">

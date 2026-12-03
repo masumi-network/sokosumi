@@ -10,6 +10,7 @@ import { requireBot } from "@/services/soko-bot-integration-connection.service";
 
 const INTEGRATION_SELECT = {
   id: true,
+  composioAccountId: true,
   provider: true,
   name: true,
   logoUrl: true,
@@ -25,6 +26,10 @@ export interface SokoBotIntegrationList {
 }
 
 export interface SokoBotIntegrationView {
+  /** Internal, for Core readers only: the route's schema drops them. */
+  id?: string;
+  composioAccountId?: string;
+  sokoBotId?: string;
   provider: string;
   name: string;
   logoUrl: string | null;
@@ -64,6 +69,9 @@ export async function listSokoBotIntegrationsForBot(
   const connected: SokoBotIntegrationView[] = rows.map((row) => {
     const known = getSokoBotIntegrationProvider(row.provider);
     return {
+      id: row.id,
+      composioAccountId: row.composioAccountId,
+      sokoBotId,
       provider: row.provider,
       name: row.name ?? known?.name ?? row.provider,
       logoUrl: row.logoUrl ?? known?.logoUrl ?? composioLogoUrl(row.provider),

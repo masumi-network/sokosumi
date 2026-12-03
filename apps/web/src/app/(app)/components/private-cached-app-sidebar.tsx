@@ -5,9 +5,6 @@ import Sidebar from "./sidebar";
 import PersonalAssistantNav from "./sidebar/components/personal-assistant-nav";
 import { SidebarChatListSkeleton } from "./sidebar/components/sidebar-chat-list-skeleton";
 import { SidebarChatList } from "./sidebar-chat-list.client";
-import SidebarDeferredAccount, {
-  SidebarAccountChipFallback,
-} from "./sidebar-deferred-account";
 import WorkspaceSwitcherMenu from "./workspace-switcher/workspace-switcher-menu.client";
 
 interface PrivateCachedAppSidebarProps {
@@ -27,7 +24,6 @@ interface PrivateCachedAppSidebarProps {
 export default function PrivateCachedAppSidebar({
   sessionUser,
   activeOrganizationId,
-  adminMenuEnabled,
   newsletterEnabled,
   companyManage,
 }: PrivateCachedAppSidebarProps) {
@@ -47,15 +43,6 @@ export default function PrivateCachedAppSidebar({
           <PrivateCachedSidebarRooms
             userId={sessionUser.id}
             activeOrganizationId={activeOrganizationId}
-          />
-        </Suspense>
-      }
-      accountFooter={
-        <Suspense fallback={<SidebarAccountChipFallback />}>
-          <SidebarDeferredAccount
-            sessionUser={sessionUser}
-            activeOrganizationId={activeOrganizationId}
-            adminMenuEnabled={adminMenuEnabled}
           />
         </Suspense>
       }

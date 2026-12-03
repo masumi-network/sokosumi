@@ -110,37 +110,65 @@ export function concurrencyOf(log: readonly Sent[]) {
     });
 }
 
+const qualifiedPlanners = new WeakSet<Client>();
+
 /**
  * What PostgreSQL plans for a statement: the tables it writes and reads, and
  * each write's operation.
  */
-export async function planOf(url: string, text: string) {
-  const client = new Client({ connectionString: url });
-  await client.connect();
+export async function planOf(
+  url: string,
+  text: string,
+  {
+    requireQualified = false,
+    client: suppliedClient,
+  }: { requireQualified?: boolean; client?: Client } = {},
+) {
+  const client = suppliedClient ?? new Client({ connectionString: url });
+  if (!suppliedClient) await client.connect();
   try {
+    if (requireQualified && !qualifiedPlanners.has(client)) {
+      await client.query("SET search_path TO ''");
+      qualifiedPlanners.add(client);
+    }
+    // PREPARE in extended protocol rejects multiple commands without binding the inner parameters.
+    const query = {
+      text: `PREPARE __sokosumi_plan_check AS ${text}`,
+      queryMode: "extended",
+    };
+    await client.query(query);
+    await client.query("DEALLOCATE __sokosumi_plan_check");
     const { rows } = await client.query(
       `EXPLAIN (GENERIC_PLAN, VERBOSE, FORMAT JSON) ${text}`,
     );
     const writes: string[] = [];
     const reads: string[] = [];
     const modifies: { operation: string; table: string }[] = [];
-    const walk = (plan: Record<string, unknown>) => {
+    const locks: string[] = [];
+    const walk = (plan: Record<string, unknown>, locked = false) => {
+      locked ||= plan["Node Type"] === "LockRows";
       const relation = plan["Relation Name"];
       if (typeof relation === "string") {
         const name = `${String(plan.Schema)}.${relation}`;
+        if (locked) locks.push(name);
         if (plan["Node Type"] === "ModifyTable") {
           writes.push(name);
           modifies.push({ operation: String(plan.Operation), table: name });
         } else reads.push(name);
       }
       for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
-        walk(child);
+        walk(child, locked);
     };
     for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
       walk(entry.Plan as Record<string, unknown>);
-    return { writes, reads, modifies };
+    return { writes, reads, modifies, locks };
+  } catch (cause) {
+    throw new Error(
+      `Cannot plan SQL: send one preparable statement at a time. ${String(cause)}`,
+      { cause },
+    );
   } finally {
-    await client.end();
+    if (!suppliedClient) await client.end();
   }
 }
 
