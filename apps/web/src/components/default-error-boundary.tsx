@@ -6,7 +6,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
-interface DefaultErrorBoundaryProps {
+export interface DefaultErrorBoundaryProps {
   children: ReactNode;
   fallback?: ReactNode;
   /**
@@ -37,20 +37,7 @@ class DefaultErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // Previously a no-op: the fallback (e.g. chat's "Chat Error" card) showed
-    // the user nothing and reported nothing, so a render throw in one room was
-    // undiagnosable. Send the error, the caught component stack, and any
-    // caller context (the room id) to Sentry and the console instead.
-    const boundaryName = this.props.boundaryName ?? "default";
-    const context = this.props.context;
-    if (typeof console !== "undefined") {
-      console.error(`[${boundaryName}-error-boundary]`, error, context ?? {});
-    }
-    Sentry.captureException(error, {
-      tags: { errorBoundary: boundaryName },
-      contexts: { react: { componentStack: errorInfo.componentStack ?? "" } },
-      ...(context ? { extra: context } : {}),
-    });
+    reportBoundaryError(error, errorInfo, this.props);
     this.props.onError?.(error, errorInfo);
   }
 
@@ -71,7 +58,34 @@ class DefaultErrorBoundary extends Component<
 
 export default DefaultErrorBoundary;
 
-function DefaultErrorBoundaryError({ onRetry }: { onRetry: () => void }) {
+/** Reports an error a boundary caught, named after the boundary and with its context. */
+export function reportBoundaryError(
+  error: Error,
+  errorInfo: ErrorInfo,
+  {
+    boundaryName = "default",
+    context,
+  }: Pick<DefaultErrorBoundaryProps, "boundaryName" | "context">,
+) {
+  // Previously a no-op: the fallback (e.g. chat's "Chat Error" card) showed
+  // the user nothing and reported nothing, so a render throw in one room was
+  // undiagnosable. Send the error, the caught component stack, and any
+  // caller context (the room id) to Sentry and the console instead.
+  if (typeof console !== "undefined") {
+    console.error(`[${boundaryName}-error-boundary]`, error, context ?? {});
+  }
+  Sentry.captureException(error, {
+    tags: { errorBoundary: boundaryName },
+    contexts: { react: { componentStack: errorInfo.componentStack ?? "" } },
+    ...(context ? { extra: context } : {}),
+  });
+}
+
+export function DefaultErrorBoundaryError({
+  onRetry,
+}: {
+  onRetry: () => void;
+}) {
   const t = useTranslations("Components.DefaultErrorBoundary");
 
   return (

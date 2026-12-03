@@ -2,6 +2,7 @@ import { setHistoricalEventDebit } from "@/test/charge-link";
 import "@hono/zod-openapi";
 
 import { readFileSync } from "node:fs";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCreditsToCents, seoFullAuditPrice } from "@sokosumi/utils";
 import { afterAll, beforeAll, expect, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
@@ -335,6 +336,13 @@ export function readerFixture(large = false) {
       });
       await prisma.task.deleteMany({ where: { id: { in: ids } } });
     }
+    // Collect statistics after seeding and pruning, before any reader can plan against this fixture.
+    await prisma.$executeRaw`ANALYZE
+      ${sharedTable("workspace")}, ${sharedTable("organization")},
+      ${sharedTable("project_seo_analysis")}, ${sharedTable("seo_audit")},
+      ${sharedTable("project")}, ${sharedTable("task")}, ${sharedTable("taskEvent")},
+      ${netTable("mainnet", "task_event_charge")}, ${netTable("mainnet", "Transaction")},
+      ${sharedTable("seo_connection")}, ${sharedTable("project_seo_observation")}`;
   }, 120_000);
   afterAll(async () => {
     if (record) await removeMade(record);

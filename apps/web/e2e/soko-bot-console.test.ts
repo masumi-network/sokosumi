@@ -60,7 +60,7 @@ async function openAgents(page: Page, name: string) {
     );
     await tapUntil(page, () => agents.click({ timeout: 10_000 }), agentsUrl);
   } else if (name === "tablet") {
-    const work = nav.getByRole("button", { name: "Work" });
+    const work = nav.getByRole("button", { name: "Agents" });
     await tapUntil(
       page,
       async () => {
@@ -71,7 +71,14 @@ async function openAgents(page: Page, name: string) {
       agentsUrl,
     );
   } else {
-    await page.getByRole("link", { name: "Soko Bots" }).first().click();
+    await page
+      .getByRole("link", { name: "Soko Bot", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("link", { name: "Agents", exact: true })
+      .first()
+      .click();
     await page.waitForURL(agentsUrl);
   }
 }
@@ -115,7 +122,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
                   document
                     .querySelector('nav[aria-label="Main navigation"]')
                     ?.querySelector('[aria-current="location"]')
-                    ?.textContent?.trim() === "Work",
+                    ?.textContent?.trim() === "Agents",
                 null,
                 { timeout: 10_000 },
               )

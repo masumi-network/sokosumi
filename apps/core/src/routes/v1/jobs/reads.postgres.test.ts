@@ -1,3 +1,13 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  baselineValue,
+  expectRecordedParity,
+  recordedWriteSkeleton,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 import "@hono/zod-openapi";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -37,7 +47,7 @@ vi.mock("@/lib/drive-blob", async (load) => ({
 }));
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const recording = process.env.RECORD_JOB_READS_BASE === "true";
+const recording = recordingBaseline();
 const basePath = new URL("./reads.base.json", import.meta.url);
 const tracePath = process.env.JOB_READS_TRACE_PATH;
 
@@ -481,6 +491,7 @@ async function call(
       });
       return { status: response.status, body: await response.text() };
     });
+    await inspectParityStatements(log, network);
     if ("threw" in outcome) throw new Error(JSON.stringify(outcome.threw));
     return {
       ...outcome,
@@ -681,28 +692,53 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             parallel: digest(
               statements.map((statement) => JSON.stringify(statement)).sort(),
             ),
+            writeSkeleton: recordedWriteSkeleton(statements, digest),
           },
         ]),
       );
       if (recording) {
-        writeFileSync(basePath, `${JSON.stringify(evidence, null, 2)}\n`);
+        // The comparison already allows independent read order; store its stable multiset digest.
+        const stable = Object.fromEntries(
+          Object.entries(evidence).map(([name, value]) => [
+            name,
+            { ...value, ordered: value.parallel },
+          ]),
+        );
+        writeRecordedBaseline(basePath, stable);
         return;
       }
       const baseline = JSON.parse(
         readFileSync(basePath, "utf8"),
       ) as typeof evidence;
-      expect(Object.keys(evidence)).toEqual(Object.keys(baseline));
+      expectRecordedParity(Object.keys(evidence), Object.keys(baseline), {
+        caseName: "recorded Job-read cases",
+      });
       for (const [name, value] of Object.entries(evidence)) {
         const expected = baseline[name];
+        if (!expected) {
+          expectRecordedParity(value, expected, { caseName: name });
+          continue;
+        }
         if (value.ordered === expected.ordered) {
-          expect(value, name).toEqual(expected);
+          expectRecordedParity(value, expected, {
+            caseName: name,
+            part: "SQL list / bindings / order",
+            business: (value) =>
+              withoutRecordedFields(value, sqlFieldsFor("reads")),
+          });
         } else {
           // Prisma sends independent relation queries in parallel. Their
           // relative wire order varies even between two requests to the base.
-          expect({ ...value, ordered: undefined }, name).toEqual({
-            ...expected,
-            ordered: undefined,
-          });
+          expectRecordedParity(
+            { ...value, ordered: undefined },
+            { ...expected, ordered: undefined },
+            {
+              caseName: name,
+              part: "SQL list / bindings / order",
+              business: (value) =>
+                withoutRecordedFields(value, sqlFieldsFor("reads")),
+            },
+          );
         }
       }
     },
@@ -725,6 +761,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         });
         return withTaskResponseJobs(task, scope);
       });
+      await inspectParityStatements(log);
       expect(outcome).toMatchObject({
         jobs: expect.arrayContaining([expect.objectContaining({ id: twin })]),
       });
@@ -737,8 +774,20 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         .filter(({ text }) => text !== emptyTaskChargeRead.text)
         .map((statement) => JSON.stringify(statement))
         .sort();
-      expect(digest(statements)).toBe(
-        "a12d89d2a2c7dcfce4abc10752ce9ad33cc85240320e761bec743cb9196898ff",
+      expectRecordedParity(
+        { businessChecked: true, statements: digest(statements) },
+        {
+          businessChecked: true,
+          statements: baselineValue(
+            new URL("./reads-original-task.base.json", import.meta.url),
+            digest(statements),
+            sqlFieldsFor("reads-original-task"),
+          ),
+        },
+        {
+          caseName: "original Task Job include",
+          part: "SQL list / bindings / order",
+        },
       );
     },
   );
@@ -766,8 +815,10 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
       for (const [name, [path, headers, status]] of Object.entries(cases)) {
         const answer = await call(path, headers, "mainnet");
         expect(answer.status, `${name}: ${answer.body}`).toBe(status);
-        expect(digest(answer.body), name).toBe(
+        expectRecordedParity(
+          digest(answer.body),
           baseline[`${name} mainnet`].body,
+          { caseName: name },
         );
         before.set(name, answer.body);
       }

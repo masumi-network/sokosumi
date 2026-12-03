@@ -20,7 +20,6 @@ model TaskEvent {
   workspaceId   String    @db.Uuid
   workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network       String?
-  transactionId String?
 
   @@unique([id, network], map: "taskEvent_id_network_key")
   @@map("taskEvent")
@@ -42,8 +41,6 @@ model SokoBotDelegation {
   workspaceId String    @db.Uuid
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network     String?
-  jobId       String?
-
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
   @@map("soko_bot_delegation")
 }

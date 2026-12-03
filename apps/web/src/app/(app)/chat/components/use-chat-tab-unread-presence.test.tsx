@@ -22,6 +22,10 @@ vi.mock("@/app/components/project-scope/use-project-scope", () => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
+}));
+vi.mock("@/app/components/project-scope/use-project-scope", () => ({
+  useProjectScope: () => ({ hrefFor: (href: string) => href }),
 }));
 
 vi.mock("next-intl", () => ({

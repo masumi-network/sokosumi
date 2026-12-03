@@ -1,5 +1,6 @@
 "use client";
 
+import { scheduleWhenIdle } from "@sokosumi/lazy-chunk";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent } from "react";
 
@@ -61,18 +62,7 @@ export function useWarmLikelyPages(hrefFor: (href: string) => string): void {
     }
     const interval = window.setInterval(warm, WARM_INTERVAL_MS);
     // The page the reader opened loads first; the likely pages wait for idle.
-    const cancelFirstWarm =
-      typeof window.requestIdleCallback === "function"
-        ? (() => {
-            const handle = window.requestIdleCallback(warm, {
-              timeout: FIRST_WARM_TIMEOUT_MS,
-            });
-            return () => window.cancelIdleCallback(handle);
-          })()
-        : (() => {
-            const timeout = window.setTimeout(warm, FIRST_WARM_TIMEOUT_MS);
-            return () => window.clearTimeout(timeout);
-          })();
+    const cancelFirstWarm = scheduleWhenIdle(warm, FIRST_WARM_TIMEOUT_MS);
 
     return () => {
       for (const event of ACTIVITY_EVENTS) {

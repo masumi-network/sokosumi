@@ -5,7 +5,7 @@ import {
 } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
 import { auditSitemapInput } from "@/lib/seo/audit-sitemap-input";
-import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import { selectedModules } from "@/lib/seo/seo-task-summary";
 import {
   hasValidSeoLightAuditScope,
@@ -49,7 +49,7 @@ export function seoTaskPacket(
   if (
     input.kind === "audit_full" &&
     price &&
-    new Set(pageUrls.map(seoPageComparisonKey)).size !== pageUrls.length
+    new Set(pageUrls.map(seoPageIdentityKey)).size !== pageUrls.length
   )
     throw badRequest(
       "Select each audit page once, including equivalent URL encodings",

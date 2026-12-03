@@ -14,7 +14,8 @@ const workspace = {
     id: true,
     organizationId: true,
     userId: true,
-    organization: { select: { slug: true } },
+    organization: { select: { slug: true, name: true } },
+    user: { select: { name: true } },
   },
 } as const;
 
@@ -36,12 +37,16 @@ async function readItem(
   const home = auditId
     ? await prisma.seoAudit.findUnique({
         where: { id: auditId },
-        select: { workspace },
+        select: {
+          workspace,
+          name: true,
+          project: { select: { websiteUrl: true } },
+        },
       })
     : projectId
       ? await prisma.project.findUnique({
           where: { id: projectId },
-          select: { workspace },
+          select: { workspace, name: true, websiteUrl: true },
         })
       : null;
   const owner = auditId
@@ -50,6 +55,10 @@ async function readItem(
       ? ({ kind: "project", id: projectId } as const)
       : null;
   if (!home || !owner || !ownerId) return [];
+  const person = await prisma.user.findUnique({
+    where: { id: ownerId },
+    select: { name: true },
+  });
   const { actions } = await getProjectSeoWorkspace(
     {
       owner,
@@ -71,7 +80,14 @@ async function readItem(
       workspaceId: home.workspace.id,
       workspaceOrganizationSlug: home.workspace.organization?.slug ?? null,
       workspaceUserId: home.workspace.userId,
+      workspaceName:
+        home.workspace.organization?.name ?? home.workspace.user?.name ?? null,
+      auditName: home.name,
+      siteUrl:
+        ("websiteUrl" in home ? home.websiteUrl : home.project?.websiteUrl) ??
+        null,
       userId: ownerId,
+      userName: person?.name ?? null,
       actions: actions.flatMap(({ id, pageUrl, title, impact }) =>
         impact ? [{ id, pageUrl, title, impact }] : [],
       ),

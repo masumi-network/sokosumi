@@ -1601,3 +1601,33 @@ describe("getComposio", () => {
     }
   });
 });
+
+describe("getComposioConnectedAccount", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    getEnvMock.mockReturnValue({
+      COMPOSIO_API_BASE_URL: "https://backend.composio.dev",
+      COMPOSIO_API_KEY: "test-composio-key",
+    });
+  });
+
+  it("reads the nested status when the top-level one is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          id: "ca_google",
+          status: "",
+          state: { status: "ACTIVE" },
+          toolkit: { slug: "google_analytics" },
+          auth_config: { id: "ac_google" },
+        }),
+      ),
+    );
+    const { getComposioConnectedAccount } = await import("./composio.client");
+    await expect(
+      getComposioConnectedAccount("ca_google"),
+    ).resolves.toMatchObject({ status: "ACTIVE" });
+  });
+});

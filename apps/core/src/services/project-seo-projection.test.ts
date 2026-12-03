@@ -1611,6 +1611,26 @@ describe("stored SEO workspace projections", () => {
     expect(projection.analyses[0].taskId).toBeNull();
     expect(JSON.stringify(projection)).not.toContain(hiddenTaskId);
   });
+  it("shows the source Task of an imported report only to a reader who can open it", () => {
+    const input = fixture();
+    const sourceTaskId = randomUUID();
+    const row = observation(
+      input,
+      parsePublicSeoArtifact(focusedReport()),
+      "2026-11-01T12:00:00Z",
+    );
+    row.sourceTaskId = sourceTaskId;
+    input.observations = [row];
+    const hidden = projectSeoProjection(input);
+    expect(hidden.observations[0].sourceTaskId).toBeNull();
+    expect(JSON.stringify(hidden)).not.toContain(sourceTaskId);
+    input.tasks = [{ id: sourceTaskId, status: "COMPLETED", completedAt: now }];
+    const shown = projectSeoProjection(input);
+    expect(shown.observations[0].sourceTaskId).toBe(sourceTaskId);
+    expect(
+      shown.timeline.find((event) => event.observationId === row.id)?.taskId,
+    ).toBe(sourceTaskId);
+  });
   it("shows a keyword's conversion estimate and feature, and null for a row without one", () => {
     const { input, original } = actionFixture();
     const raw = legacyReport();

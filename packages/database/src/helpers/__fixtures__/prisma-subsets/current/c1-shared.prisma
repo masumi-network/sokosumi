@@ -26,8 +26,6 @@ model TaskEvent {
   workspaceId   String           @db.Uuid
   workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network       String?
-  transactionId String?
-  transaction   Transaction?     @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull) @ignore
   charge        TaskEventCharge? @ignore
 
   @@unique([id, network], map: "taskEvent_id_network_key")
@@ -51,8 +49,6 @@ model SokoBotDelegation {
   workspaceId String                @db.Uuid
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   network     String?
-  jobId       String?
-  job         Job?                  @relation("DelegationOldJob", fields: [jobId], references: [id], onDelete: SetNull) @ignore
   jobLink     SokoBotDelegationJob? @ignore
 
   @@unique([id, network], map: "soko_bot_delegation_id_network_key")
@@ -73,7 +69,6 @@ model Job {
   kind               NetworkJobKind         @default(PAID)
   transactionId      String?                @unique
   transaction        Transaction?           @relation("TransactionJob", fields: [transactionId], references: [id], onDelete: SetNull)
-  sokoBotDelegations SokoBotDelegation[]    @relation("DelegationOldJob")
   delegationJobs     SokoBotDelegationJob[]
 
   @@ignore
@@ -85,7 +80,6 @@ model Transaction {
   amountCents      BigInt
   job              Job?              @relation("TransactionJob")
   taskEventCharges TaskEventCharge[]
-  taskEvents       TaskEvent[]       @relation("TransactionTaskEvent")
   competitorCheck  CompetitorCheck?  @relation("TransactionCompetitorCheck")
 
   @@ignore

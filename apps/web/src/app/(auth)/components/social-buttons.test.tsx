@@ -142,9 +142,26 @@ function createDeferred<T>() {
 vi.mock("react-social-login-buttons", () => ({
   GoogleLoginButton: MockSocialButton,
   MicrosoftLoginButton: MockSocialButton,
+  XLoginButton: MockSocialButton,
 }));
 
 describe("SocialButtons", () => {
+  it.each(["signIn", "signUp"] as const)(
+    "shows X on %s only when Core configures it",
+    async (eventType) => {
+      const { rerender } = render(<SocialButtons eventType={eventType} />);
+      expect(
+        screen.queryByRole("button", { name: "continue-with-X" }),
+      ).not.toBeInTheDocument();
+      rerender(<SocialButtons eventType={eventType} xSignInEnabled />);
+      await userEvent.click(
+        screen.getByRole("button", { name: "continue-with-X" }),
+      );
+      expect(mockSocialSignIn).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "twitter" }),
+      );
+    },
+  );
   beforeEach(() => {
     mockSocialSignIn.mockReset();
     mockSocialSignIn.mockResolvedValue({});

@@ -99,6 +99,7 @@ vi.mock("@/auth/components/oauth-hand-back", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/auth/auth.server", () => ({
+  isXSignInEnabled: async () => false,
   getSession: () => getSessionMock(),
   getOAuthClientPublic: (clientId: string) =>
     getOAuthClientPublicMock(clientId),
@@ -306,6 +307,7 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
       prefilledEmail: "invited@example.com",
       invitationId: "inv_1",
       lastUsedMethod: null,
+      xSignInEnabled: false,
     });
   });
 

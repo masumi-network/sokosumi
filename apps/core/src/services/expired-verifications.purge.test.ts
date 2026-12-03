@@ -25,6 +25,7 @@ describe("purgeExpiredVerifications", () => {
       where: {
         OR: [
           { identifier: { startsWith: "captcha-pass:" } },
+          { identifier: { startsWith: "x-sign-up:" } },
           { identifier: { startsWith: "sign-up-conversion:" } },
           { identifier: { startsWith: "sign-up-conversion-redirect:" } },
         ],

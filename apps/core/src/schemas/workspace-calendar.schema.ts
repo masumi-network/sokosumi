@@ -536,7 +536,14 @@ export const calendarVisibilitySchema = z.enum(CalendarVisibility).openapi({
   example: "BUSY",
 });
 
-export const calendarProviderSchema = z.enum(["googlecalendar", "outlook"]);
+/** The person's own Sokosumi calendar: always there, no connection behind it. */
+export const SOKOSUMI_CALENDAR_ID = "00000000-0000-4000-8000-000000000000";
+
+export const calendarProviderSchema = z.enum([
+  "googlecalendar",
+  "outlook",
+  "sokosumi",
+]);
 
 /**
  * An event from a member's connected Google or Outlook calendar, as the
@@ -638,13 +645,17 @@ const eventFields = {
   description: z.string().max(5000).nullable().default(null),
   /** Adds a Meet or Teams link when the provider can. */
   conference: z.boolean().default(true),
+  /** Sokosumi calendar only: what teammates see of the event. */
+  visibility: calendarVisibilitySchema.optional(),
+  /** Sokosumi calendar only: a whole-day event. */
+  allDay: z.boolean().optional(),
 };
 
 export const createCalendarEventRequestSchema = z
   .object({
-    connectionId: z
-      .uuid()
-      .openapi({ description: "One of the caller's own connected calendars" }),
+    connectionId: z.uuid().openapi({
+      description: `One of the caller's own connected calendars, or \`${SOKOSUMI_CALENDAR_ID}\` for their Sokosumi calendar`,
+    }),
     ...eventFields,
   })
   .strict()

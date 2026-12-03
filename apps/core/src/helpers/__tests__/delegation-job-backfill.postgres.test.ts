@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 import { delegationJobGateSql, seed } from "@/test-fixtures/delegation-job";
+import { historicalDelegationJob } from "@/test-fixtures/delegation-job-history";
 
 const fixture = new URL(
   "../../test-fixtures/delegation-job-backfill/",
@@ -68,6 +69,7 @@ describe.runIf(
       }),
     );
     sql = await readFile(migration, "utf8");
+    await db.query(historicalDelegationJob.join(";"));
     ids = await seed(db);
     await db.query('DELETE FROM public.soko_bot_delegation WHERE "turnId"=$1', [
       ids.turn,
@@ -113,6 +115,51 @@ describe.runIf(
       )
     ).rows;
   }
+  it("retires the physical value only after every historical Job has its matching link", async () => {
+    const migrations = new URL("../", migration);
+    const names = (await readdir(migrations)).filter((name) =>
+      name.endsWith("_drop_soko_bot_delegation_job_id"),
+    );
+    expect(names).toHaveLength(1);
+    const drop = await readFile(
+      new URL(`${names[0]}/migration.sql`, migrations),
+      "utf8",
+    );
+    const old = await add("mainnet", ids.job);
+    const recent = await add("mainnet", null);
+    await add(null, null);
+    await db.query(
+      "INSERT INTO public.soko_bot_delegation_job VALUES ($1,'mainnet',$2)",
+      [recent, ids.job],
+    );
+    // The historical classifier is itself a column dependency.
+    await expect(db.query(drop)).rejects.toMatchObject({ code: "55000" });
+    await db.query("DROP VIEW pg_temp.delegation_job_states");
+    await expect(db.query(drop)).rejects.toMatchObject({ code: "55000" });
+    expect(
+      (
+        await db.query(
+          'SELECT "jobId" FROM public.soko_bot_delegation WHERE id=$1',
+          [old],
+        )
+      ).rows,
+    ).toEqual([{ jobId: ids.job }]);
+    await db.query(
+      "INSERT INTO public.soko_bot_delegation_job VALUES ($1,'mainnet',$2)",
+      [old, ids.job],
+    );
+    const before = await links();
+    await db.query(drop);
+    await db.query(drop);
+    expect(await links()).toEqual(before);
+    expect(
+      (
+        await db.query("SELECT * FROM public.soko_bot_delegation WHERE id=$1", [
+          old,
+        ])
+      ).rows[0],
+    ).not.toHaveProperty("jobId");
+  });
   async function contentsExceptLinks() {
     const { rows } = await db.query<{
       name: string;

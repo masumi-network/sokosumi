@@ -87,6 +87,14 @@ describe("SEO worker request compatibility before Task dispatch", () => {
         "audit-id",
       ),
     ).toThrow("each audit page once");
+    // The worker reads http as https: one page, charged once.
+    expect(() =>
+      seoTaskPacket(
+        { ...request(), kind: "audit_full", fullAuditCredits: 750 },
+        [page, page.replace("https:", "http:")],
+        "audit-id",
+      ),
+    ).toThrow("each audit page once");
   });
   it("rejects keyword operators, normalized duplicates and duplicate analyses before worker intake", () => {
     const base = request();

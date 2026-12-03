@@ -2,7 +2,11 @@ import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
-import { SEO_FULL_AUDIT_CREDITS, seoFullAuditPrice } from "@sokosumi/utils";
+import {
+  SEO_ALERT_CRITICAL_REASONS,
+  SEO_FULL_AUDIT_CREDITS,
+  seoFullAuditPrice,
+} from "@sokosumi/utils";
 import {
   SEO_PRICE_PENDING_COMMENT,
   seoBillingCtes,
@@ -14,7 +18,10 @@ import {
 import prisma from "@/lib/db/prisma";
 import {
   type adminSeoAlertQuery,
+  adminSeoAlertReason,
   adminSeoAlerts,
+  SEO_ALERT_FAILED_PAGES_MAX,
+  SEO_ALERT_MESSAGE_MAX,
   SEO_ALERTS_PAGE_SIZE,
   SEO_IMPORT_GRACE_MINUTES,
   SEO_PAGE_FAILURE_PERCENT,
@@ -26,29 +33,110 @@ import {
   seoFullAuditRecoverySchema,
 } from "@/schemas/seo-audit-price.schema";
 
+const REASON_ORDER = adminSeoAlertReason.options;
+/** One fixed rule for a run and for an alert: any critical reason makes it critical, only skipped consent makes it info. */
+const severityOf = (reasons: ReturnType<typeof PrismaRaw.sql>) =>
+  PrismaRaw.sql`CASE WHEN ${reasons} && ${[...SEO_ALERT_CRITICAL_REASONS]}::text[] THEN 'critical' WHEN ${reasons} <@ ARRAY['gscSkipped'] THEN 'info' ELSE 'warning' END`;
+type Sort = z.output<typeof adminSeoAlertQuery>["sort"];
+type Order = z.output<typeof adminSeoAlertQuery>["order"];
+// Fixed fragments only: a sort key from the URL never reaches SQL as text.
+const direction = (order: Order) =>
+  order === "asc" ? PrismaRaw.sql`ASC` : PrismaRaw.sql`DESC`;
+/** Descending severity puts critical first. Every order ends on newest, then id, so pages never overlap. */
+function alertOrder(sort: Sort, order: Order) {
+  const urgency = PrismaRaw.sql`CASE severity WHEN 'critical' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END`;
+  switch (sort) {
+    case "severity":
+      return PrismaRaw.sql`${urgency} ${order === "asc" ? PrismaRaw.sql`DESC` : PrismaRaw.sql`ASC`}, at DESC, id`;
+    case "at":
+      return PrismaRaw.sql`at ${direction(order)}, id`;
+    case "customer":
+      return PrismaRaw.sql`"workspaceName" ${direction(order)} NULLS LAST, at DESC, id`;
+    case "pages":
+      return PrismaRaw.sql`"failedPages" ${direction(order)}, at DESC, id`;
+    default:
+      // Critical alerts by their newest critical run, so the notify read finds fresh critical runs on the first pages.
+      return PrismaRaw.sql`${urgency}, critical_at DESC NULLS LAST, at DESC, id`;
+  }
+}
+function billingOrder(sort: Sort, order: Order) {
+  const cost = PrismaRaw.sql`((cost ->> 'gatewayMicroUsd')::numeric + (cost ->> 'directModelMicroUsd')::numeric + (cost ->> 'dataForSeoMicroUsd')::numeric + (cost ->> 'otherApiMicroUsd')::numeric)`;
+  switch (sort) {
+    case "status":
+      return PrismaRaw.sql`status ${direction(order)}, at DESC, id`;
+    case "customer":
+      return PrismaRaw.sql`"workspaceName" ${direction(order)} NULLS LAST, at DESC, id`;
+    case "charged":
+      // The same value the table shows: an attempted charge with nothing charged is 0.
+      return PrismaRaw.sql`coalesce("chargedCredits", CASE WHEN "attemptedCredits" IS NOT NULL THEN 0 END) ${direction(order)} NULLS LAST, at DESC, id`;
+    case "cost":
+      return PrismaRaw.sql`${cost} ${direction(order)} NULLS LAST, at DESC, id`;
+    case "at":
+      return PrismaRaw.sql`at ${direction(order)}, id`;
+    default:
+      return PrismaRaw.sql`at DESC, id`;
+  }
+}
+function connectionOrder(sort: Sort, order: Order) {
+  switch (sort) {
+    case "status":
+      return PrismaRaw.sql`status ${direction(order)}, "updatedAt" DESC, id`;
+    case "provider":
+      return PrismaRaw.sql`provider ${direction(order)}, "updatedAt" DESC, id`;
+    case "customer":
+      return PrismaRaw.sql`"workspaceName" ${direction(order)} NULLS LAST, "updatedAt" DESC, id`;
+    case "at":
+      return PrismaRaw.sql`"updatedAt" ${direction(order)}, id`;
+    default:
+      return PrismaRaw.sql`status DESC, "updatedAt" DESC, id`;
+  }
+}
+
 // Full audits and explicitly approved paid Light audits are billed runs, each on its own stored terms; custom checks stay out.
 /** Project-only analyses predate named audits. Each is a distinct run. */
 export async function listAdminSeoAlerts(
-  { period, page, view }: z.output<typeof adminSeoAlertQuery>,
+  {
+    period,
+    page,
+    view,
+    severity,
+    sort,
+    order,
+    state,
+  }: z.output<typeof adminSeoAlertQuery>,
   client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ) {
   const newPrice = JSON.stringify(seoFullAuditPrice());
   const cappedPrice = JSON.stringify(seoFullAuditPrice(SEO_FULL_AUDIT_CREDITS));
   const lightPrice = JSON.stringify(SEO_LIGHT_AUDIT_PRICE);
-  const periodFilter =
+  const stateFilter =
+    state === "open"
+      ? PrismaRaw.sql`handled IS NULL`
+      : state === "handled"
+        ? PrismaRaw.sql`handled IS NOT NULL`
+        : state === "reopened"
+          ? PrismaRaw.sql`reopened IS NOT NULL`
+          : PrismaRaw.sql`true`;
+  const periodCondition =
     period === "all"
-      ? PrismaRaw.empty
-      : PrismaRaw.sql`AND (overdue OR price_pending OR needs_credits OR retrying OR billing_attention OR at >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${Number(period)}::int))`;
+      ? PrismaRaw.sql`true`
+      : PrismaRaw.sql`(overdue OR price_pending OR needs_credits OR retrying OR billing_attention OR at >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${Number(period)}::int))`;
+  const periodFilter = PrismaRaw.sql`AND ${periodCondition}`;
+  const handling = PrismaRaw.sql`jsonb_build_object('at', to_char(hd."updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'byName', hu.name, 'note', hd.note)`;
   const [result] = await client.$queryRaw<
     Record<string, unknown>[]
   >(PrismaRaw.sql`
     WITH workspaces AS (
-      SELECT w.id, w."userId" AS "workspaceUserId", org.slug AS "workspaceOrganizationSlug"
+      SELECT w.id, w."userId" AS "workspaceUserId", org.slug AS "workspaceOrganizationSlug", coalesce(org.name, owner.name) AS "workspaceName"
       FROM ${sharedTable("workspace")} w LEFT JOIN ${sharedTable("organization")} org ON org.id = w."organizationId"
+      LEFT JOIN ${sharedTable("user")} owner ON owner.id = w."userId"
     ), runs AS (
       SELECT coalesce(a."auditId", a.id) AS id, a.id AS run, a."createdAt", a."taskId", a."auditId", a."projectId",
         a."requestedBy", a.request, a.status, a.kind, a."failureReason" = ${SEO_REPORT_IMPORT_REJECTED} AS rejected,
-        t.status AS task_status, a.request #>> '{fullAuditBillingContext,coworkerId}' AS approved_worker, coalesce(au."workspaceId", p."workspaceId") AS workspace, w."workspaceOrganizationSlug", w."workspaceUserId",
+        left(a."failureReason", ${SEO_ALERT_MESSAGE_MAX}::int) AS failure_reason, coalesce(au.name, p.name) AS "auditName", p."websiteUrl" AS "siteUrl",
+        t.name AS task_name, rq.name AS requester_name, rq.email AS requester_email,
+        CASE WHEN t.status = 'FAILED' THEN left(terminal.comment, ${SEO_ALERT_MESSAGE_MAX}::int) END AS worker_message,
+        t.status AS task_status, a.request #>> '{fullAuditBillingContext,coworkerId}' AS approved_worker, coalesce(au."workspaceId", p."workspaceId") AS workspace, w."workspaceOrganizationSlug", w."workspaceUserId", w."workspaceName",
         terminal."coworkerId" = t."assigneeId" AS worker_failed,
         terminal."coworkerId" AS event_coworker,
         coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb), false) AS metered,
@@ -57,13 +145,17 @@ export async function listAdminSeoAlerts(
         marker.status = 'OUT_OF_CREDITS' AND t.status NOT IN ('OUT_OF_CREDITS','COMPLETED','FAILED','CANCELED') AS balance_retry,
         terminal.cents AS attempted_charge,
         coalesce(terminal."createdAt", t."updatedAt") AS settled_at,
-        greatest(a."updatedAt", marker."createdAt", coalesce(terminal."createdAt", t."updatedAt")) AS at
+        greatest(a."updatedAt", marker."createdAt", coalesce(terminal."createdAt", t."updatedAt")) AS at,
+        -- Only events count as a change after handling: a row write (a rename, a recovery note) is not one.
+        greatest(marker."createdAt", terminal."createdAt") AS changed_at
       FROM ${sharedTable("project_seo_analysis")} a
       LEFT JOIN ${sharedTable("seo_audit")} au ON au.id = a."auditId"
-      LEFT JOIN ${sharedTable("project")} p ON p.id = a."projectId"
+      -- An audit's own Project names its site when the run itself has none.
+      LEFT JOIN ${sharedTable("project")} p ON p.id = coalesce(a."projectId", au."projectId")
+      LEFT JOIN ${sharedTable("user")} rq ON rq.id = a."requestedBy"
       LEFT JOIN workspaces w ON w.id = coalesce(au."workspaceId",p."workspaceId")
       LEFT JOIN ${sharedTable("task")} t ON t.id = a."taskId"
-      LEFT JOIN LATERAL (SELECT e."createdAt", e."coworkerId",e.cents FROM ${sharedTable("taskEvent")} e
+      LEFT JOIN LATERAL (SELECT e."createdAt", e."coworkerId",e.cents,e.comment FROM ${sharedTable("taskEvent")} e
         WHERE e."taskId" = t.id AND e.status = t.status AND t.status IN ('FAILED','COMPLETED','RUNNING','OUT_OF_CREDITS')
         ORDER BY e."createdAt" DESC, e.id DESC LIMIT 1) terminal ON true
       LEFT JOIN LATERAL (SELECT e."createdAt", e.status FROM ${sharedTable("taskEvent")} e
@@ -90,19 +182,22 @@ export async function listAdminSeoAlerts(
       WHERE billing_attention OR (metered AND price_pending) OR needs_credits OR retrying OR overdue OR status IN ('completed','failed') OR task_status = 'FAILED' OR
         (task_status = 'COMPLETED' AND settled_at <= (now() AT TIME ZONE 'UTC') - make_interval(mins => ${SEO_IMPORT_GRACE_MINUTES}::int))
     ), latest AS (
-      SELECT * FROM ranked_runs
-      WHERE recency = 1 OR billing_attention OR (metered AND price_pending) OR needs_credits OR retrying
+      -- Every run of an audit with a run in the period. Only these runs pay for the evidence reads below.
+      SELECT * FROM ranked_runs WHERE ${period === "all" ? PrismaRaw.sql`true` : PrismaRaw.sql`id IN (SELECT id FROM ranked_runs WHERE ${periodCondition})`}
     ), billing_runs AS (
-      SELECT run AS id,"taskId","auditId","projectId",workspace AS "workspaceId",at,"approvedMaxCredits",
+      SELECT run AS id,"taskId","auditId","projectId",workspace AS "workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl",at,"approvedMaxCredits",
         billing_status AS status,cost,CASE WHEN cost IS NOT NULL THEN request -> 'fullAuditCostDetail' END AS "costDetail",request -> 'fullAuditRecovery' AS recovery,attempted_credits AS "attemptedCredits",charged_credits AS "chargedCredits",data_budget AS "dataBudgetUsd",billing_attention
       FROM priced_runs WHERE metered ${periodFilter}
     ), current_connections AS (
-      SELECT c.id,c."userId",c.provider,c.status,c."updatedAt",c."workspaceId",w."workspaceOrganizationSlug",w."workspaceUserId"
+      SELECT c.id,c."userId",u.name AS "userName",u.email AS "userEmail",c.provider,c.status,c."updatedAt",c."workspaceId",w."workspaceOrganizationSlug",w."workspaceUserId",w."workspaceName",audits.n AS "auditCount"
       FROM ${sharedTable("seo_connection")} c LEFT JOIN workspaces w ON w.id=c."workspaceId"
-      WHERE c.provider IN ('ga4','search_console') AND c.status IN ('NEEDS_RECONNECT','DISCONNECTED')
-        AND EXISTS(SELECT 1 FROM runs r WHERE NOT r.light_audit AND r.workspace = c."workspaceId" AND r."requestedBy" = c."userId")
+      LEFT JOIN ${sharedTable("user")} u ON u.id = c."userId"
+      CROSS JOIN LATERAL (SELECT count(DISTINCT r.id)::int AS n FROM runs r WHERE NOT r.light_audit AND r.workspace = c."workspaceId" AND r."requestedBy" = c."userId") audits
+      WHERE c.provider IN ('ga4','search_console') AND c.status IN ('NEEDS_RECONNECT','DISCONNECTED') AND audits.n > 0
     ), evidence AS (
-      SELECT l.*, jsonb_typeof(l.request -> 'searchConsoleAccess') AS consent,
+      -- The period picks which alerts list, never which run is newest or which run a completed run replaced.
+      SELECT l.*, ${periodCondition} AS in_period, jsonb_typeof(l.request -> 'searchConsoleAccess') AS consent,
+        page_errors.failed_page_urls, gsc.status AS gsc_status, gsc."updatedAt" AS gsc_since,
         receipt.not_connected, receipt.needs_property, receipt.unavailable, report."pageIds" IS NOT NULL AS imported,
         coalesce(cardinality(report."pageIds"), 0) AS completed_pages,
         CASE WHEN jsonb_typeof(report.payload -> 'specialistFailures') = 'array' THEN report.payload -> 'specialistFailures' END AS specialists,
@@ -129,17 +224,28 @@ export async function listAdminSeoAlerts(
           AND o."projectId" IS NOT DISTINCT FROM l."projectId"
       ) receipt ON true
       -- Historical imports kept per-page exceptions in a fixed note keyed to the
-      -- approved URL. Match the producer's exact prefix; no note or URL leaves SQL.
+      -- approved URL. Match the producer's exact prefix. Only approved URLs leave
+      -- SQL: the note's own text can hold a stack trace or a forged URL.
       LEFT JOIN LATERAL (
-        SELECT count(DISTINCT url)::int AS failed_pages
+        SELECT count(*)::int AS failed_pages,
+          coalesce((array_agg(url ORDER BY url))[1:${SEO_ALERT_FAILED_PAGES_MAX}::int], '{}') AS failed_page_urls
+        FROM (SELECT DISTINCT url
         FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(l.request -> 'pageUrls') = 'array' THEN l.request -> 'pageUrls' ELSE '[]' END) approved(url)
         WHERE NOT (report.payload ? 'pageRunFailures') AND NOT (coalesce(report.payload -> 'pageUrls', '[]'::jsonb) ? url)
           AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(report.payload -> 'notes') = 'array' THEN report.payload -> 'notes' ELSE '[]' END) n(note)
-            WHERE starts_with(note, 'Page not audited: ' || url || ' (' || ${SEO_PAGE_RUN_FAILURE_PREFIX}))
+            WHERE starts_with(note, 'Page not audited: ' || url || ' (' || ${SEO_PAGE_RUN_FAILURE_PREFIX}))) failed
       ) page_errors ON true
-      WHERE true ${periodFilter}
+      LEFT JOIN LATERAL (
+        SELECT c.status, c."updatedAt" FROM ${sharedTable("seo_connection")} c
+        WHERE c."workspaceId" = l.workspace AND c."userId" = l."requestedBy" AND c.provider = 'search_console'
+      ) gsc ON true
     ), classified AS (
-      SELECT CASE WHEN recency = 1 THEN id ELSE run END AS id, "taskId", "auditId", "projectId", workspace AS "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", at, failed_pages AS "failedPages", completed_pages + failed_pages AS "attemptedPages",
+      SELECT id AS group_id, run, recency, in_period, changed_at,
+        billing_attention OR (metered AND price_pending) OR needs_credits OR retrying AS billing_flag, status = 'completed' AS finished, "taskId", "auditId", "projectId", workspace AS "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", "workspaceName", at, failed_pages AS "failedPages", completed_pages + failed_pages AS "attemptedPages",
+        "auditName", "siteUrl", "requestedBy" AS "requesterId", requester_name AS "requesterName", requester_email AS "requesterEmail",
+        CASE WHEN light_audit THEN 'light' ELSE 'full' END AS kind, "createdAt" AS started_at, task_name AS "taskName", task_status::text AS "taskStatus",
+        failure_reason AS "failureReason", worker_message AS "workerMessage", failed_page_urls AS "failedPageUrls",
+        CASE WHEN gsc_status IS NOT NULL THEN jsonb_build_object('status', gsc_status, 'since', to_char(gsc_since, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) END AS "searchConsole",
         array_remove(ARRAY[
           CASE WHEN billing_status='unverified' THEN 'priceUnverified'
                WHEN billing_status='abandoned' THEN 'priceUnpaid'
@@ -171,29 +277,72 @@ export async function listAdminSeoAlerts(
           CASE WHEN NOT light_audit AND consent IS DISTINCT FROM 'null' AND unavailable THEN 'gscUnavailable' END
         ], NULL) AS reasons
       FROM evidence
+    ), finished AS (
+      SELECT group_id, min(recency) AS finished_recency FROM classified WHERE finished GROUP BY group_id
+    ), alert_runs AS (
+      -- A run alerts until a newer run of its audit completes; a run that has no result yet replaces nothing.
+      -- A billing problem alerts on any run.
+      SELECT c.*, ${severityOf(PrismaRaw.sql`c.reasons`)} AS severity FROM classified c LEFT JOIN finished k USING (group_id)
+      WHERE cardinality(c.reasons) > 0 AND (k.finished_recency IS NULL OR c.recency <= k.finished_recency OR c.billing_flag)
+    ), heads AS (
+      SELECT DISTINCT ON (group_id) * FROM alert_runs ORDER BY group_id, recency
+    ), page_heads AS (
+      -- Page counts and URLs come from the newest run with the strongest page problem, so they match the reason they explain.
+      SELECT DISTINCT ON (group_id) group_id, "failedPages", "attemptedPages", "failedPageUrls" FROM alert_runs
+      WHERE reasons && ARRAY['pageException', 'pageFailureRate'] ORDER BY group_id, 'pageFailureRate' = ANY(reasons) DESC, recency
+    ), group_runs AS (
+      SELECT group_id, max(at) AS at, max(at) FILTER (WHERE severity = 'critical') AS critical_at, max(changed_at) AS changed_at, bool_or(in_period) AS in_period,
+        jsonb_agg(jsonb_build_object('id', run, 'taskId', "taskId", 'at', to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'severity', severity, 'reasons', to_jsonb(reasons)) ORDER BY recency) AS runs
+      FROM alert_runs GROUP BY group_id
+    ), group_reasons AS (
+      SELECT group_id, array_agg(reason ORDER BY array_position(${REASON_ORDER}::text[], reason)) AS reasons
+      FROM (SELECT DISTINCT group_id, unnest(reasons) AS reason FROM alert_runs) u GROUP BY group_id
     ), alerts AS (
-      SELECT *, CASE WHEN reasons && ARRAY['priceUnverified','workerFailed','auditFailed','reportRejected','reportMissing'] THEN 'critical'
-                     WHEN reasons <@ ARRAY['gscSkipped'] THEN 'info'
-                     ELSE 'warning' END AS severity
-      FROM classified WHERE cardinality(reasons) > 0
+      SELECT h.group_id AS id, h.run AS "runId", h."taskId", h."auditId", h."projectId", h."workspaceId", h."workspaceUserId", h."workspaceOrganizationSlug", h."workspaceName",
+        coalesce(p."failedPages", h."failedPages") AS "failedPages", coalesce(p."attemptedPages", h."attemptedPages") AS "attemptedPages", h."auditName", h."siteUrl", h."requesterId", h."requesterName", h."requesterEmail", h.kind, h.started_at,
+        h."taskName", h."taskStatus", h."failureReason", h."workerMessage", coalesce(p."failedPageUrls", h."failedPageUrls") AS "failedPageUrls", h."searchConsole",
+        g.at, g.critical_at, g.runs, r.reasons, ${severityOf(PrismaRaw.sql`r.reasons`)} AS severity,
+        CASE WHEN hd."alertId" IS NOT NULL AND hd.cause IS NULL THEN ${handling} END AS handled,
+        CASE WHEN hd.cause IS NOT NULL THEN ${handling} || jsonb_build_object('cause', hd.cause) END AS reopened
+      FROM heads h JOIN group_runs g USING (group_id) JOIN group_reasons r USING (group_id) LEFT JOIN page_heads p USING (group_id)
+      -- Handled holds while no alerting run of this audit is newer than the run staff saw, no reason is new,
+      -- and no alerting run had a new event after the handling. Otherwise the stored handling shows as reopened,
+      -- with the first of these causes that applies.
+      LEFT JOIN LATERAL (
+        SELECT hd.*, CASE
+          WHEN seen.id IS NULL OR (h.started_at, h.run) > (seen."createdAt", seen.id) THEN 'newRun'
+          WHEN NOT r.reasons <@ coalesce(hd.reasons, '{}') THEN 'newReason'
+          WHEN g.changed_at > hd."handledAt" THEN 'newEvent' END AS cause
+        FROM ${sharedTable("seo_alert_handled")} hd
+        LEFT JOIN ${sharedTable("project_seo_analysis")} seen ON seen.id = hd."runId" AND coalesce(seen."auditId", seen.id) = h.group_id
+        WHERE hd."alertId" = h.group_id
+      ) hd ON true
+      LEFT JOIN ${sharedTable("user")} hu ON hu.id = hd."handledBy"
+      WHERE g.in_period
     )
-    SELECT count(*)::int AS total, count(*) FILTER (WHERE severity='critical')::int AS critical,
-      count(*) FILTER (WHERE severity='warning')::int AS warning, count(*) FILTER (WHERE severity='info')::int AS info,
+    SELECT count(*) FILTER (WHERE ${stateFilter})::int AS total, count(*) FILTER (WHERE ${stateFilter} AND severity='critical')::int AS critical,
+      count(*) FILTER (WHERE ${stateFilter} AND severity='warning')::int AS warning, count(*) FILTER (WHERE ${stateFilter} AND severity='info')::int AS info,
+      count(*) FILTER (WHERE handled IS NOT NULL)::int AS handled, count(*) FILTER (WHERE reopened IS NOT NULL)::int AS reopened,
       (SELECT count(*)::int FROM billing_runs) AS "billingTotal",
       (SELECT count(*)::int FROM billing_runs WHERE billing_attention OR status IN ('receiptsPending','needsCredits','retrying')) AS "pricingAttention",
-      coalesce((SELECT jsonb_agg(to_jsonb(b) ORDER BY b.at DESC,b.id) FROM (
-        SELECT id,"taskId","auditId","projectId","workspaceId","approvedMaxCredits",status,cost,"costDetail",recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at FROM billing_runs
-        ORDER BY billing_runs.at DESC,id LIMIT ${view === "billing" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}) b), '[]'::jsonb) AS billing,
+      coalesce((SELECT jsonb_agg(to_jsonb(b) - 'ord' ORDER BY b.ord) FROM (
+        SELECT id,"taskId","auditId","projectId","workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl","approvedMaxCredits",status,cost,"costDetail",recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+          row_number() OVER (ORDER BY ${billingOrder(sort, order)}) AS ord FROM billing_runs
+        ORDER BY ord LIMIT ${view === "billing" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}) b), '[]'::jsonb) AS billing,
       (SELECT count(*)::int FROM current_connections) AS "connectionTotal",
       (SELECT count(*)::int FROM current_connections WHERE status = 'NEEDS_RECONNECT') AS reconnect,
-      coalesce((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.status DESC, c.at DESC, c.id) FROM (
-        SELECT id, "userId", "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", provider, status, to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at FROM current_connections
-        ORDER BY status DESC, "updatedAt" DESC, id LIMIT ${view === "connections" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}
+      coalesce((SELECT jsonb_agg(to_jsonb(c) - 'ord' ORDER BY c.ord) FROM (
+        SELECT id, "userId", "userName", "userEmail", "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", "workspaceName", provider, status, "auditCount", to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
+          row_number() OVER (ORDER BY ${connectionOrder(sort, order)}) AS ord FROM current_connections
+        ORDER BY ord LIMIT ${view === "connections" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}
       ) c), '[]'::jsonb) AS connections,
-      coalesce((SELECT jsonb_agg(to_jsonb(rows) - 'urgency' ORDER BY rows.urgency, rows.at DESC, rows.id) FROM (
-        SELECT id, "taskId", "auditId", "projectId", "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, severity, reasons, "failedPages", "attemptedPages",
-          CASE severity WHEN 'critical' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END AS urgency
-        FROM alerts ORDER BY urgency, alerts.at DESC, id LIMIT ${view === undefined ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}
+      coalesce((SELECT jsonb_agg(to_jsonb(rows) - 'ord' ORDER BY rows.ord) FROM (
+        SELECT id, "runId", runs, handled, reopened, "taskId", "auditId", "projectId", "workspaceId", "workspaceUserId", "workspaceOrganizationSlug", "workspaceName", to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at, severity, reasons, "failedPages", "attemptedPages",
+          "auditName", "siteUrl", "requesterId", "requesterName", "requesterEmail", kind, to_char(started_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+          "taskName", "taskStatus", "failureReason", "workerMessage", "failedPageUrls", "searchConsole",
+          row_number() OVER (ORDER BY ${alertOrder(sort, order)}) AS ord
+        FROM alerts WHERE ${stateFilter} AND ${severity ? PrismaRaw.sql`severity = ${severity}` : PrismaRaw.sql`true`}
+        ORDER BY ord LIMIT ${view === undefined ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}
       ) rows), '[]'::jsonb) AS items FROM alerts
   `);
   return adminSeoAlerts.parse({

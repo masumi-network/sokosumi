@@ -7,7 +7,7 @@ import {
   passwordSchema,
 } from "@/lib/auth/data";
 
-const socialProviderIdSchema = z.enum(["google", "microsoft"]);
+const socialProviderIdSchema = z.enum(["google", "microsoft", "twitter"]);
 export type SocialProviderId = z.infer<typeof socialProviderIdSchema>;
 
 /** Every way to sign in, for analytics (`provider` on `sign_up` / `login`). */

@@ -4,15 +4,14 @@ name: CLI publish
 # its GitHub release; that tag push starts this run. It builds and tests the
 # CLI, then attaches the npm tarball and SHA256SUMS to the release. install.sh
 # on sokosumi.com and `sokosumi update` install from those two files. Then it
-# stages that same tarball on npm (`npm stage publish`); a maintainer approves
-# it with 2FA to make it live.
+# publishes that same tarball to npm.
 #
 # npm trusts this workflow file by name (trusted publishing, OIDC), so keep the
-# file name. That trust allows staging only, not a direct npm publish. Without that, it falls back to the NPM_TOKEN secret.
+# file name. Without that, it falls back to the NPM_TOKEN secret.
 #
 # A failed run is safe to rerun, or start it by hand for an existing tag:
 # scripts/attach-release.sh keeps a tarball that is already there, and
-# scripts/publish-npm.sh never stages a version npm already has.
+# scripts/publish-npm.sh never publishes a version npm already has.
 
 on:
   push:

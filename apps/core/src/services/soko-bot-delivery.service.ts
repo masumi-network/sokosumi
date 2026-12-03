@@ -92,10 +92,13 @@ async function hasCompleteBrandBrain(
   return parseBrandBrain(bot?.project?.brandBrain?.body) !== null;
 }
 
+export type SokoBotDeliverySuppressReason = "NO_NEW_INFO";
+
 /** Called inside the settlement transaction; no historical turn backfill. */
 export async function enqueueSokoBotDelivery(
   tx: Prisma.TransactionClient,
   turnId: string,
+  options?: { suppressReason?: SokoBotDeliverySuppressReason },
 ): Promise<void> {
   const turn = await tx.sokoBotTurn.findUniqueOrThrow({
     where: { id: turnId },
@@ -128,6 +131,10 @@ export async function enqueueSokoBotDelivery(
   // Nor is an onboarding research turn's once the Brand Brain is saved: CMO
   // onboarding shows the Brand Brain and progress directly instead of posting
   // a raw summary to chat.
+  const suppressReason =
+    !isChat && turn.status === "COMPLETED"
+      ? (options?.suppressReason ?? null)
+      : null;
   const reason = background
     ? !turn.destinationRoomId
       ? "NO_DESTINATION"
@@ -150,9 +157,11 @@ export async function enqueueSokoBotDelivery(
             ? "NO_DESTINATION"
             : silent
               ? "SILENT"
-              : !isChat && turn.status !== "COMPLETED"
-                ? turn.status
-                : null;
+              : suppressReason
+                ? suppressReason
+                : !isChat && turn.status !== "COMPLETED"
+                  ? turn.status
+                  : null;
   await tx.sokoBotDelivery.upsert({
     where: {
       turnId_destinationKind_destinationId_purpose: {

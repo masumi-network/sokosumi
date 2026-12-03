@@ -1,17 +1,18 @@
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { integrationFindMany, memberFindUnique, fetchEvents } = vi.hoisted(
-  () => ({
+const { integrationFindMany, memberFindUnique, fetchEvents, nativeFindMany } =
+  vi.hoisted(() => ({
     integrationFindMany: vi.fn(),
     memberFindUnique: vi.fn(),
     fetchEvents: vi.fn(),
-  }),
-);
+    nativeFindMany: vi.fn().mockResolvedValue([]),
+  }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotIntegration: { findMany: integrationFindMany },
+    calendarEvent: { findMany: nativeFindMany },
     member: { findUnique: memberFindUnique },
   },
 }));
@@ -25,6 +26,7 @@ import {
   assertCanViewAs,
   clearMeetingsCache,
   meetingAsSeen,
+  nativeEventAsSeen,
   readMeetings,
 } from "./read-meetings";
 import type { CalendarReadContext } from "./read-shared";
@@ -287,6 +289,65 @@ describe("assertCanViewAs", () => {
     });
     await expect(assertCanViewAs("u", null)).rejects.toMatchObject({
       status: 403,
+    });
+  });
+});
+
+describe("nativeEventAsSeen", () => {
+  const row = {
+    id: "33333333-3333-7333-8333-333333333333",
+    title: "Lunch with Ada",
+    startsAt: new Date("2026-12-01T12:00:00.000Z"),
+    endsAt: new Date("2026-12-01T13:00:00.000Z"),
+    allDay: false,
+    location: "Cafe",
+    description: "Notes",
+    guests: ["ada@example.com"],
+    visibility: "BUSY" as "PRIVATE" | "BUSY" | "SHARED",
+  };
+  const seen = (
+    visibility: typeof row.visibility,
+    viewer: string,
+    allDay = false,
+  ) =>
+    nativeEventAsSeen({ ...row, visibility, allDay }, OWNER, viewer, WORKSPACE);
+
+  it("shows the owner everything, whatever the visibility", () => {
+    for (const visibility of ["PRIVATE", "BUSY", "SHARED"] as const) {
+      expect(seen(visibility, OWNER.id)).toMatchObject({
+        provider: "sokosumi",
+        own: true,
+        busy: false,
+        title: "Lunch with Ada",
+        location: "Cafe",
+        guests: ["ada@example.com"],
+        description: "Notes",
+        visibility,
+      });
+    }
+  });
+
+  it("hides a private event from a teammate", () => {
+    expect(seen("PRIVATE", TEAMMATE)).toBeNull();
+  });
+
+  it("gives a teammate a busy block without title or details", () => {
+    expect(seen("BUSY", TEAMMATE)).toMatchObject({
+      busy: true,
+      title: null,
+      location: null,
+      guests: [],
+      description: null,
+      visibility: null,
+    });
+  });
+
+  it("drops a teammate's busy all-day event but shows a shared one", () => {
+    expect(seen("BUSY", TEAMMATE, true)).toBeNull();
+    expect(seen("SHARED", TEAMMATE, true)).toMatchObject({
+      title: "Lunch with Ada",
+      location: null,
+      guests: [],
     });
   });
 });

@@ -20,7 +20,15 @@ import {
   createSqlTables,
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import { setHistoricalEventDebit } from "@/test/charge-link";
 
 import { onSplitLayout, rolledBack } from "@/test/split-layout";

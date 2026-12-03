@@ -36,6 +36,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { chargeLinkGateSql } from "@/test/charge-link";
+import { restoreEventDebitCatalog } from "@/test/historical-task-event-database";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -354,6 +355,7 @@ describe.runIf(enabled && !onSplitLayout)(
       copy = await copyPostgresTestDatabase(source, "history_link_test");
       db = new Client({ connectionString: copy.url });
       await db.connect();
+      await restoreEventDebitCatalog(db);
       await db.query(
         `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
            VALUES ('h54-user', 'History', 'h54@example.test', true, now(), now());

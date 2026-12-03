@@ -69,6 +69,7 @@ import mountGetCmoTrendWatchlistForProject from "./projects/[projectId]/trends/w
 import mountAddCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/post.js";
 import mountRevertCmoUpdateForProject from "./projects/[projectId]/updates/[id]/revert/post.js";
 import mountMarkCmoUpgradeSeenForProject from "./projects/[projectId]/upgrade-seen/post.js";
+import mountRedeemCmoVipInvite from "./vip-invites/redeem/post.js";
 
 /**
  * CMO.xyz's API. The CMO app calls it server side with the person's Sign in
@@ -83,6 +84,7 @@ app.use("*", cmoClientCheck);
 mountListCmoCusos(app);
 mountStartCmoOnboarding(app);
 mountListCmoPlans(app);
+mountRedeemCmoVipInvite(app);
 
 mountConnectCmoAdsForProject(app);
 mountChooseCmoAdAccountForProject(app);

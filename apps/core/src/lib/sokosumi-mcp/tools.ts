@@ -2978,13 +2978,19 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "soko_bots_set_my_team_standup",
     operation: "PUT /soko-bots/me/team-standup",
     description:
-      "Spends workspace credits. Turn the team stand-up on or off for your personal Soko Bot (`body.enabled`). While on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
+      "Spends workspace credits. Turn the team stand-up on or off for your personal Soko Bot (`body.enabled`) or toggle sharing sanitized owner work calls and emails (`body.shareWorkContext`). While stand-up is on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
     spendsCredits: true,
   },
   {
     name: "soko_bots_my_skills",
     operation: "GET /soko-bots/me/skills",
     description: "List the skills installed on your personal Soko Bot.",
+  },
+  {
+    name: "connections_list",
+    operation: "GET /connections",
+    description:
+      "List every outside account you can connect (mail, calendar, social, SEO, ads, other tools) with its status and the features that read it. A person connects them in Sokosumi Web.",
   },
   {
     name: "soko_bots_my_integrations",
@@ -3186,7 +3192,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "soko_bots_set_team_standup",
     operation: "PUT /soko-bots/{sokoBotId}/team-standup",
     description:
-      "Spends workspace credits. Turn the team stand-up on or off for a Soko Bot (`body.enabled`). While on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
+      "Spends workspace credits. Turn the team stand-up on or off for a Soko Bot (`body.enabled`) or toggle sharing sanitized owner work calls and emails (`body.shareWorkContext`). While stand-up is on, the bot starts paid turns on its own. Confirm with the person before turning it on.",
     spendsCredits: true,
   },
   // Company tab (docs/adr/0088-company-tab.md), in the `company` toolset, off
