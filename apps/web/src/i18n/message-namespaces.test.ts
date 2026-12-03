@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  ADMIN_MESSAGE_PATHS,
-  APP_MESSAGE_PATHS,
   APP_SHELL_MESSAGE_PATHS,
   AUTH_MESSAGE_PATHS,
   PUBLIC_NEWSLETTER_MESSAGE_PATHS,
+  ROUTE_MESSAGE_PATHS,
   SHARE_MESSAGE_PATHS,
-  SOKO_BOT_MESSAGE_PATHS,
 } from "@/i18n/message-namespaces";
 import { pickMessages } from "@/i18n/pick-messages";
 import de from "../../messages/de.json";
@@ -24,11 +22,17 @@ describe("message namespaces", () => {
     ["de", de],
     ["es", es],
   ])(
-    "gives public share pages the %s Download all copy and no other App copy",
+    "gives public share pages the %s Download all and shared Job copy and no other App copy",
     (_, messages) => {
       const picked = pickMessages(messages, SHARE_MESSAGE_PATHS);
       expect(picked.Components).toEqual(messages.Components);
       expect(picked.App).toEqual({
+        Agents: {
+          Jobs: {
+            Footer: messages.App.Agents.Jobs.Footer,
+            Header: messages.App.Agents.Jobs.Header,
+          },
+        },
         Tasks: {
           Detail: { downloadAll: messages.App.Tasks.Detail.downloadAll },
         },
@@ -56,55 +60,25 @@ describe("message namespaces", () => {
     expect(AUTH_MESSAGE_PATHS).toContain("App.Error");
   });
 
-  it("excludes SokoBot and Admin from the default APP bag", () => {
-    expect(APP_MESSAGE_PATHS).not.toContain("App.SokoBot");
-    expect(APP_MESSAGE_PATHS).not.toContain("App.Admin");
-    expect(APP_MESSAGE_PATHS).toContain("App.Account");
-    expect(APP_MESSAGE_PATHS).toContain("App.Tasks");
-    expect(APP_MESSAGE_PATHS).toContain("Components");
-    expect(APP_MESSAGE_PATHS).toContain("WorkspaceGate");
-  });
-
-  it("includes WorkspaceGate on app chrome bags for the switcher create dialog", () => {
-    expect(APP_SHELL_MESSAGE_PATHS).toContain("WorkspaceGate");
-    expect(SOKO_BOT_MESSAGE_PATHS).toContain("WorkspaceGate");
-    expect(ADMIN_MESSAGE_PATHS).toContain("WorkspaceGate");
-  });
-
-  it("carries task detail client namespaces on the shell bag", () => {
-    // Admin and Soko Bot routes render `TaskDetailView`; its client tag
-    // section renders raw keys like `App.Tasks.Tags.empty` without these.
-    for (const bag of [ADMIN_MESSAGE_PATHS, SOKO_BOT_MESSAGE_PATHS]) {
-      expect(bag).toContain("App.Tasks.Tags");
-      expect(bag).toContain("App.Tasks.Priority.levels");
-      expect(bag).toContain("App.Tasks.Due");
-      expect(bag).toContain("App.Tasks.StatusAge");
+  it("keeps feature copy out of the shell every app page ships", () => {
+    for (const feature of [
+      "App.Seo",
+      "App.Projects",
+      "App.Account",
+      "App.Tasks",
+    ]) {
+      expect(APP_SHELL_MESSAGE_PATHS).not.toContain(feature);
     }
-  });
-
-  it("builds Soko Bot bag from APP_SHELL + App.SokoBot", () => {
-    for (const path of APP_SHELL_MESSAGE_PATHS) {
-      expect(SOKO_BOT_MESSAGE_PATHS).toContain(path);
-    }
-    expect(SOKO_BOT_MESSAGE_PATHS).toContain("App.SokoBot");
-    expect(SOKO_BOT_MESSAGE_PATHS).not.toContain("App.Admin");
+    expect(ROUTE_MESSAGE_PATHS.seo).toContain("App.Seo");
   });
 
   it("gives an archived shared bot's page its Reactivate copy", () => {
     // `/soko-bots/[id]` renders `ReactivateSharedBotButton` inside this bag.
-    const picked = pickMessages(en, SOKO_BOT_MESSAGE_PATHS) as Partial<
+    const picked = pickMessages(en, ROUTE_MESSAGE_PATHS["soko-bot"]) as Partial<
       typeof en
     >;
     expect(picked.App?.SokoBots?.Shared?.Archived).toEqual(
       en.App.SokoBots.Shared.Archived,
     );
-  });
-
-  it("builds Admin bag from APP_SHELL + App.Admin", () => {
-    for (const path of APP_SHELL_MESSAGE_PATHS) {
-      expect(ADMIN_MESSAGE_PATHS).toContain(path);
-    }
-    expect(ADMIN_MESSAGE_PATHS).toContain("App.Admin");
-    expect(ADMIN_MESSAGE_PATHS).not.toContain("App.SokoBot");
   });
 });

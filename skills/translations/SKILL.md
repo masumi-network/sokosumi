@@ -17,9 +17,11 @@ Parity: `pnpm --filter web messages:parity` (write: `messages:parity:write`). Wi
 
 ## Client message bags
 
-Layouts nest `ClientMessageBoundary` so clients get a picked subset (`pickMessages` + `apps/web/src/i18n/message-namespaces.ts`), not the full catalog. Server `getTranslations` still uses the full request catalog.
+Layouts nest `ClientMessageBoundary` so clients get a picked subset (`pickMessages` + `apps/web/src/i18n/message-namespaces.ts`), not the full catalog. A nested boundary adds its paths to the bag above it. Server `getTranslations` still uses the full request catalog.
 
-Bags: `GLOBAL`, `AUTH`, `APP` (no SokoBot/Admin), nested `SOKO_BOT`/`ADMIN` (`APP_SHELL` + feature), `SHARE`. Add new client namespaces to the owning bag when needed.
+Bags: `GLOBAL` (root), `AUTH`, `SHARE`, `APP_SHELL` (the `(app)` frame only, every app page ships it), and `ROUTE_MESSAGE_PATHS[segment]` (one per `(app)` segment layout). Put a feature's client copy in its segment's entry, not in `APP_SHELL`.
+
+`apps/web/src/i18n/__tests__/client-message-coverage.test.ts` follows each route's client imports and fails, naming the route, the component and the path, when a client component reads a path its bags do not ship. Add that path to the bag it names. A client component whose namespace arrives as a prop or a computed key goes in that test's `DYNAMIC_NAMESPACES`.
 
 ## Translation Usage Patterns
 

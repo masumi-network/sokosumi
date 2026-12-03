@@ -12,15 +12,7 @@ import { cn } from "@/lib/utils";
 import { RotatingMessages } from "./rotating-messages";
 import { ThinkingOrb } from "./thinking-orb";
 import type { ProgressChip } from "./timeline";
-
-/** Human label for a capability the runtime called. */
-export function useToolLabel() {
-  const t = useTranslations("App.SokoBot.Chat.tools");
-  return (toolName: string | null): string => {
-    if (!toolName) return t("default");
-    return t.has(toolName) ? t(toolName) : toolName.replaceAll("_", " ");
-  };
-}
+import { useToolLabel } from "./use-tool-label";
 
 /** Live `Ns` counter since the turn started. */
 export function ElapsedTimer({ startedAt }: { startedAt: number }) {

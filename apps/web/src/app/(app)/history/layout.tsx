@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
-
+import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
+import { ROUTE_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { OrganizationProductLayout } from "@/lib/auth/organization-product-layout";
 
 export default function HistoryLayout({ children }: { children: ReactNode }) {
-  return <OrganizationProductLayout>{children}</OrganizationProductLayout>;
+  return (
+    <ClientMessageBoundary paths={ROUTE_MESSAGE_PATHS.history}>
+      <OrganizationProductLayout>{children}</OrganizationProductLayout>
+    </ClientMessageBoundary>
+  );
 }
