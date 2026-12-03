@@ -9,11 +9,10 @@ import {
   it,
   vi,
 } from "vitest";
-import { validateEnv } from "@/config/env";
 import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { createNestedOpenAPIHono, OpenAPIHonoWithAuth } from "@/lib/hono";
+import { createNestedOpenAPIHono } from "@/lib/hono";
 import {
   NETWORK_HEADER,
   networkScopeMiddleware,
@@ -30,6 +29,7 @@ import mountListTurns, {
 } from "@/routes/v1/soko-bots/me/turns/get";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { loadLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 import { seedDecisionJob } from "@/test-fixtures/decision-job";
@@ -116,7 +116,9 @@ describe.runIf(
         organizationId: caller.organizationId ?? null,
         role: caller.role ?? "user",
         authenticationMethod: caller.authenticationMethod ?? "session",
-        ...(caller.oauthClientId ? { oauthClientId: caller.oauthClientId } : {}),
+        ...(caller.oauthClientId
+          ? { oauthClientId: caller.oauthClientId }
+          : {}),
         ...(caller.impersonatedBy
           ? { impersonatedBy: caller.impersonatedBy }
           : {}),
@@ -276,8 +278,19 @@ describe.runIf(
             hash: "rich-packet",
             packet: {
               memory: { version: 0 },
-              jobs: [{ id: preprodJobId, status: "running", name: "Preprod Job" }],
+              jobs: [
+                { id: preprodJobId, status: "running", name: "Preprod Job" },
+              ],
               tasks: [{ id: taskId, status: "RUNNING" }],
+              pendingDecisions: [
+                {
+                  id: uuidv7(),
+                  toolName: "provide_job_input",
+                  reason: `Send approved input to Agent Job ${preprodJobId}`,
+                  expiresAt: future.toISOString(),
+                  createdAt: now.toISOString(),
+                },
+              ],
             },
             byteSize: 128,
             tokenEstimate: 32,
@@ -316,7 +329,7 @@ describe.runIf(
         requestedByUserId: entitledUser,
         toolName: "provide_job_input",
         status: "ACCEPTED",
-        reason: "Provide Preprod input",
+        reason: `Send approved input to Agent Job ${preprodJobId}`,
         expiresAt: future,
         resultingEntityId: jobInputId,
         proposal: {
@@ -504,14 +517,12 @@ describe.runIf(
     });
 
     async function cleanupRich() {
-      await db.query(
-        `DELETE FROM ${net("preprod", "Job")} WHERE id = $1`,
-        [preprodJobId],
-      );
-      await db.query(
-        `DELETE FROM ${net("mainnet", "Job")} WHERE id = $1`,
-        [mainnetJobId],
-      );
+      await db.query(`DELETE FROM ${net("preprod", "Job")} WHERE id = $1`, [
+        preprodJobId,
+      ]);
+      await db.query(`DELETE FROM ${net("mainnet", "Job")} WHERE id = $1`, [
+        mainnetJobId,
+      ]);
       await db.query(`DELETE FROM ${shared("task")} WHERE id = $1`, [taskId]);
       await db.query(`DELETE FROM ${shared("soko_bot")} WHERE id = $1`, [
         sharedBotId,
@@ -719,6 +730,37 @@ describe.runIf(
         process.argv = argv;
         out.mockRestore();
       }
+
+      // With Preprod globally OFF (`flag.on = false`), even entitled viewers, platform admins, lab, and trace suppress Preprod IDs everywhere without touching Preprod!
+      flag.on = false;
+      try {
+        const offRec = recordStatements();
+        try {
+          const offEntitled = await entitledApp.request(
+            `/${rich.sharedBotId}/turns/${rich.preprodTurnId}`,
+          );
+          expect(offEntitled.status).toBe(200);
+          expect(await offEntitled.text()).not.toContain(rich.preprodJobId);
+
+          const offAdmin = await adminApp.request(
+            `/admin/soko-bots/${rich.sharedBotId}`,
+          );
+          expect(offAdmin.status).toBe(200);
+          expect(await offAdmin.text()).not.toContain(rich.preprodJobId);
+
+          const offLab = await loadLabScenarioTurn(rich.preprodTurnId);
+          expect(serialize(offLab)).not.toContain(rich.preprodJobId);
+          expect(serialize(offLab)).toContain(rich.mainnetJobId);
+
+          offRec.restore();
+          const inspectStatements = networkStatementInspector();
+          await inspectStatements(offRec, "mainnet");
+        } finally {
+          offRec.restore();
+        }
+      } finally {
+        flag.on = true;
+      }
     } finally {
       await rich.cleanupRich();
     }
@@ -827,7 +869,9 @@ describe.runIf(
           }
         };
 
-        const listPending = Promise.resolve(impersonatedApp.request("/me/turns"));
+        const listPending = Promise.resolve(
+          impersonatedApp.request("/me/turns"),
+        );
         let detailPending: Promise<Response> | undefined;
         try {
           const listRes = await withDeadline(listPending, "GET /me/turns");

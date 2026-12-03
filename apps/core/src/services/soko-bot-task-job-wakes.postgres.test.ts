@@ -18,6 +18,8 @@ import {
   SOKO_EVENTS_SYNC_KEY,
   SokoBotEventsSyncService,
 } from "@/services/soko-bot-events-sync.service";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
+import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   decisionSellerResponse,
@@ -36,6 +38,24 @@ vi.mock("@/helpers/billing-notifications", async (original) => ({
   ...(await original<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: async () => {},
 }));
+
+const flag = vi.hoisted(() => ({
+  on: process.env.DATABASE_SCHEMA_PREPROD === "preprod",
+}));
+
+vi.mock("@/lib/network", async (original) => {
+  const network = await original<typeof import("@/lib/network")>();
+  return {
+    ...network,
+    isPreprodOn: () => flag.on,
+    canUsePreprodInWorkspace: (
+      ...args: Parameters<typeof network.canUsePreprodInWorkspace>
+    ) => (flag.on ? network.canUsePreprodInWorkspace(...args) : false),
+    networksThatAreOn: () => (flag.on ? network.NETWORKS : ["mainnet"]),
+    requireNetworkOn: (value: unknown) =>
+      flag.on ? network.requireNetwork(value) : network.requireNetworkOn(value),
+  };
+});
 
 vi.hoisted(() => {
   if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
@@ -59,7 +79,7 @@ describe.runIf(
   });
 
   beforeEach(async () => {
-    vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+    flag.on = true;
     world = await seedDecisionJob(db);
     await prisma.user.update({
       where: { id: world.ids.user },
@@ -85,13 +105,15 @@ describe.runIf(
     await prisma.$disconnect();
   });
 
-  async function seedTaskWithEvent(opts: {
-    workspaceId?: string;
-    ownerId?: string;
-    visibility?: "PUBLIC" | "PRIVATE";
-    archivedAt?: Date | null;
-    status?: TaskStatus;
-  } = {}) {
+  async function seedTaskWithEvent(
+    opts: {
+      workspaceId?: string;
+      ownerId?: string;
+      visibility?: "PUBLIC" | "PRIVATE";
+      archivedAt?: Date | null;
+      status?: TaskStatus;
+    } = {},
+  ) {
     const t = await prisma.task.create({
       data: {
         workspaceId: opts.workspaceId ?? world.ids.workspace,
@@ -120,7 +142,9 @@ describe.runIf(
     try {
       // 1. Allowed Preprod-tagged Task-only row
       const taskOnly = await seedTaskWithEvent();
-      cleanups.push(() => prisma.task.deleteMany({ where: { id: taskOnly.task.id } }));
+      cleanups.push(() =>
+        prisma.task.deleteMany({ where: { id: taskOnly.task.id } }),
+      );
       const taskOnlyDel = uuidv7();
       await db.query(
         `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
@@ -138,9 +162,13 @@ describe.runIf(
           visibility: "PRIVATE",
         },
       });
-      cleanups.push(() => prisma.task.deleteMany({ where: { id: allowedParent.id } }));
+      cleanups.push(() =>
+        prisma.task.deleteMany({ where: { id: allowedParent.id } }),
+      );
       const allowedDualTask = await seedTaskWithEvent();
-      cleanups.push(() => prisma.task.deleteMany({ where: { id: allowedDualTask.task.id } }));
+      cleanups.push(() =>
+        prisma.task.deleteMany({ where: { id: allowedDualTask.task.id } }),
+      );
       const allowedJob = await preprodDb.job.create({
         data: {
           agentId: world.ids.agent,
@@ -151,7 +179,9 @@ describe.runIf(
           taskId: allowedParent.id,
         },
       });
-      cleanups.push(() => preprodDb.job.deleteMany({ where: { id: allowedJob.id } }));
+      cleanups.push(() =>
+        preprodDb.job.deleteMany({ where: { id: allowedJob.id } }),
+      );
       const allowedDualDel = uuidv7();
       await db.query(
         `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
@@ -165,7 +195,7 @@ describe.runIf(
 
       // 3. Denied duals: (a) wrong Preprod Job owner, (b) wrong Preprod Job workspace, (c) private parent Task owned by someone else,
       // plus Task-level denials: (d) archived Task, (e) private Task owned by someone else.
-    const deniedTaskIds: Record<string, string> = {};
+      const deniedTaskIds: Record<string, string> = {};
       for (const reason of [
         "wrong_job_owner",
         "wrong_job_workspace",
@@ -179,7 +209,9 @@ describe.runIf(
           ownerId: reason === "private_task" ? other.ids.user : world.ids.user,
         });
         deniedTaskIds[reason] = dt.task.id;
-        cleanups.push(() => prisma.task.deleteMany({ where: { id: dt.task.id } }));
+        cleanups.push(() =>
+          prisma.task.deleteMany({ where: { id: dt.task.id } }),
+        );
 
         let parentId: string | null = null;
         if (reason === "private_parent_task") {
@@ -342,7 +374,9 @@ describe.runIf(
     const wakesPhase2: string[] = [];
     const startSpy = vi
       .spyOn(sokoBotControlPlane, "startTurn")
-      .mockImplementation((args) => recordAndMarkSeen(wakesPhase1, args as never));
+      .mockImplementation((args) =>
+        recordAndMarkSeen(wakesPhase1, args as never),
+      );
 
     let probeBlocked: Client | undefined;
     try {
@@ -379,7 +413,8 @@ describe.runIf(
           syncDuringLock,
           new Promise<never>((_, reject) => {
             timer = setTimeout(
-              () => reject(new Error("Mainnet wake sync waited on Preprod lock")),
+              () =>
+                reject(new Error("Mainnet wake sync waited on Preprod lock")),
               2_500,
             );
           }),
@@ -393,9 +428,9 @@ describe.runIf(
         clearTimeout(timer);
       }
 
-      expect(
-        wakesPhase1.some((m) => m.includes(mainnetTask.task.id)),
-      ).toBe(true);
+      expect(wakesPhase1.some((m) => m.includes(mainnetTask.task.id))).toBe(
+        true,
+      );
       expect(
         wakesPhase1.some((m) => m.includes(preprodTaggedTask.task.id)),
       ).toBe(false);
@@ -423,9 +458,9 @@ describe.runIf(
       expect(
         wakesPhase2.filter((m) => m.includes(preprodTaggedTask.task.id)),
       ).toHaveLength(1);
-      expect(
-        wakesPhase2.some((m) => m.includes(mainnetTask.task.id)),
-      ).toBe(false);
+      expect(wakesPhase2.some((m) => m.includes(mainnetTask.task.id))).toBe(
+        false,
+      );
 
       // Third tick wakes neither again!
       wakesPhase2.length = 0;
@@ -522,9 +557,7 @@ describe.runIf(
         abortSignal: new AbortController().signal,
         shouldContinue: () => true,
       });
-      expect(
-        wakes.some((m) => m.includes(tailMainnetTask.task.id)),
-      ).toBe(true);
+      expect(wakes.some((m) => m.includes(tailMainnetTask.task.id))).toBe(true);
 
       // Bot-scoped scan loops all Preprod-tagged Task pages (> 500 rows) to completion in one call!
       wakes.length = 0;
@@ -534,6 +567,112 @@ describe.runIf(
         shouldContinue: () => true,
       });
       expect(wakes.some((m) => m.includes(snapTask.task.id))).toBe(true);
+
+      // Interrupted unscoped scan: stop mid-page before second Preprod-tagged Task wakes -> cursor is NOT consumed, next tick finishes!
+      const intTask1 = await seedTaskWithEvent();
+      const intTask2 = await seedTaskWithEvent();
+      const intDel1 = "01900000-0000-7000-8000-000000000001";
+      const intDel2 = "01900000-0000-7000-8000-000000000002";
+      const otherTurn = await prisma.sokoBotTurn.create({
+        data: {
+          sokoBotId: other.ids.bot,
+          workspaceId: other.ids.workspace,
+          requestedByUserId: other.ids.user,
+          source: "CHAT",
+          status: "COMPLETED",
+          network: "preprod",
+          preprodGeneration: 1,
+          clientTurnId: `int-wake:${uuidv7()}`,
+          userMessage: "Other bot wake",
+          capabilityNames: [],
+          deadlineAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const intTaskOther = await seedTaskWithEvent({
+        workspaceId: other.ids.workspace,
+        ownerId: other.ids.user,
+      });
+      try {
+        await db.query(
+          `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+         VALUES ($1, now(), $3, 'call:int1', 'TASK', 'create_task', 'preprod', 1, $4, 'accepted'),
+                ($2, now(), $5, 'call:int2', 'TASK', 'create_task', 'preprod', 1, $6, 'accepted')`,
+          [
+            intDel1,
+            intDel2,
+            world.ids.turn,
+            intTask1.task.id,
+            otherTurn.id,
+            intTaskOther.task.id,
+          ],
+        );
+        await db.query(
+          `UPDATE ${shared("sync_metadata")} SET "cursorId" = NULL WHERE key = 'preprod:soko-events-v2:task'`,
+        );
+        wakes.length = 0;
+        let abortAfterFirstWake = false;
+        startSpy.mockImplementation(async (args) => {
+          const msg = String((args as { message?: string }).message);
+          wakes.push(msg);
+          if (msg.includes(intTask1.task.id)) abortAfterFirstWake = true;
+          return { turnId: uuidv7(), status: "RUNNING" } as never;
+        });
+        await new SokoBotEventsSyncService().syncDelegatedWork({
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => !abortAfterFirstWake,
+        });
+        expect(wakes.some((m) => m.includes(intTask1.task.id))).toBe(true);
+        expect(wakes.some((m) => m.includes(intTaskOther.task.id))).toBe(false);
+        // Mark intDel1 seen and resume unscoped tick -> intTaskOther is NOT lost and wakes now!
+        await prisma.sokoBotDelegation.update({
+          where: { id: intDel1 },
+          data: {
+            lastSeenStatus: TaskStatus.INPUT_REQUIRED,
+            lastSeenEventId: intTask1.event.id,
+            lastSeenEventAt: intTask1.event.createdAt,
+          },
+        });
+        abortAfterFirstWake = false;
+        wakes.length = 0;
+        startSpy.mockImplementation(async (args) => {
+          wakes.push(String((args as { message?: string }).message));
+          return { turnId: uuidv7(), status: "RUNNING" } as never;
+        });
+        await new SokoBotEventsSyncService().syncDelegatedWork({
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        });
+        expect(wakes.some((m) => m.includes(intTaskOther.task.id))).toBe(true);
+
+        // Verify Preprod-off invariant: syncDelegatedWork with Preprod off issues zero Preprod statements!
+        flag.on = false;
+        const offRec = recordStatements();
+        try {
+          await new SokoBotEventsSyncService().syncDelegatedWork({
+            abortSignal: new AbortController().signal,
+            shouldContinue: () => true,
+          });
+          offRec.restore();
+          const inspectStatements = networkStatementInspector();
+          await inspectStatements(offRec, "mainnet");
+        } finally {
+          offRec.restore();
+          flag.on = true;
+        }
+      } finally {
+        await db.query(`DELETE FROM ${delegation} WHERE id IN ($1, $2)`, [
+          intDel1,
+          intDel2,
+        ]);
+        await prisma.task.deleteMany({
+          where: {
+            id: {
+              in: [intTask1.task.id, intTask2.task.id, intTaskOther.task.id],
+            },
+          },
+        });
+        await prisma.sokoBotTurn.deleteMany({ where: { id: otherTurn.id } });
+      }
 
       // Test W1 retry on a pre-existing Task-bearing failed reservation (30-4b-brief.md:50):
       const hire = await world.decision("hire_agent", "PENDING");
@@ -615,16 +754,68 @@ describe.runIf(
     });
     const delB = uuidv7();
 
+    // dualC catches `lastSeenEventAt !== null` split snapshots:
+    // Before commit (T1): Job owned by world.ids.user, Task has unactionable RUNNING event after lastSeenEventAt -> 0 wakes.
+    // After commit (T2): Job moved to other.ids.user, Task gets new INPUT_REQUIRED event -> 0 wakes.
+    const t0 = new Date(Date.now() + 2_000);
+    const t1 = new Date(Date.now() + 4_000);
+    const taskC = await prisma.task.create({
+      data: {
+        workspaceId: world.ids.workspace,
+        ownerId: world.ids.user,
+        name: "Dual C",
+        status: TaskStatus.RUNNING,
+        visibility: "PUBLIC",
+      },
+    });
+    const evC0 = await prisma.taskEvent.create({
+      data: {
+        taskId: taskC.id,
+        status: TaskStatus.RUNNING,
+        comment: "Baseline event",
+        createdAt: t0,
+      },
+    });
+    await prisma.taskEvent.create({
+      data: {
+        taskId: taskC.id,
+        status: TaskStatus.RUNNING,
+        comment: "Progress note",
+        createdAt: t1,
+      },
+    });
+    const jobC = await preprodDb.job.create({
+      data: {
+        agentId: world.ids.agent,
+        agentJobId: `mix-c-${uuidv7()}`,
+        jobType: "FREE",
+        workspaceId: world.ids.workspace,
+        ownerId: world.ids.user,
+      },
+    });
+    const delC = uuidv7();
+
     await db.query(
-      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
-       VALUES ($1, now(), $3, 'call:mix-a', 'TASK', 'create_task', 'preprod', 1, $4, 'accepted'),
-              ($2, now(), $3, 'call:mix-b', 'TASK', 'create_task', 'preprod', 1, $5, 'accepted')`,
-      [delA, delB, world.ids.turn, taskA.id, dualB.task.id],
+      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome, "lastSeenStatus", "lastSeenEventId", "lastSeenEventAt")
+       VALUES ($1, now(), $4, 'call:mix-a', 'TASK', 'create_task', 'preprod', 1, $5, 'accepted', NULL, NULL, NULL),
+              ($2, now(), $4, 'call:mix-b', 'TASK', 'create_task', 'preprod', 1, $6, 'accepted', NULL, NULL, NULL),
+              ($3, now(), $4, 'call:mix-c', 'TASK', 'create_task', 'preprod', 1, $7, 'accepted', 'RUNNING', $8, $9)`,
+      [
+        delA,
+        delB,
+        delC,
+        world.ids.turn,
+        taskA.id,
+        dualB.task.id,
+        taskC.id,
+        evC0.id,
+        t0,
+      ],
     );
     await db.query(
       `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId")
-       VALUES ($1, 'preprod', $3), ($2, 'preprod', $4)`,
-      [delA, delB, jobA.id, jobB.id],
+       VALUES ($1, 'preprod', $4), ($2, 'preprod', $5), ($3, 'preprod', $6)`,
+      [delA, delB, delC, jobA.id, jobB.id, jobC.id],
     );
 
     const wakes: string[] = [];
@@ -648,7 +839,7 @@ describe.runIf(
           typeof args[0] === "string"
             ? args[0]
             : ((args[0] as { text?: string })?.text ?? "");
-        const res = execute.apply(this, args as never) as Promise<unknown>;
+        const res = Promise.resolve(execute.apply(this, args as never));
         if (!injected && sql.includes("SET LOCAL lock_timeout = '250ms'")) {
           armedClient = this;
           return res;
@@ -678,6 +869,15 @@ describe.runIf(
               `UPDATE ${net("preprod", "Job")} SET "ownerId" = $1 WHERE id = $2`,
               [world.ids.user, jobB.id],
             );
+            await db.query(
+              `UPDATE ${net("preprod", "Job")} SET "ownerId" = $1 WHERE id = $2`,
+              [other.ids.user, jobC.id],
+            );
+            await db.query(
+              `INSERT INTO ${shared("taskEvent")} (id, "createdAt", "updatedAt", "taskId", status, comment)
+               VALUES ($1, now() + interval '20 seconds', now(), $2, 'INPUT_REQUIRED', 'Late event C')`,
+              [uuidv7(), taskC.id],
+            );
             await db.query("COMMIT");
             return val;
           }) as never;
@@ -697,15 +897,16 @@ describe.runIf(
       querySpy.mockRestore();
       startSpy.mockRestore();
       await db.query("ROLLBACK").catch(() => {});
-      await db.query(`DELETE FROM ${delegation} WHERE id IN ($1, $2)`, [
+      await db.query(`DELETE FROM ${delegation} WHERE id IN ($1, $2, $3)`, [
         delA,
         delB,
+        delC,
       ]);
       await preprodDb.job.deleteMany({
-        where: { id: { in: [jobA.id, jobB.id] } },
+        where: { id: { in: [jobA.id, jobB.id, jobC.id] } },
       });
       await prisma.task.deleteMany({
-        where: { id: { in: [taskA.id, dualB.task.id] } },
+        where: { id: { in: [taskA.id, dualB.task.id, taskC.id] } },
       });
     }
   });

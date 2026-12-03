@@ -12,10 +12,10 @@
  */
 import {
   delegationJobReadInclude,
+  turnNeedsPreprodCheck,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import prisma from "@/lib/db/prisma";
-import { isPreprodOn } from "@/lib/network";
 
 const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
@@ -142,7 +142,7 @@ async function traceTurn(turnId: string): Promise<void> {
   }
 
   const display =
-    turn.delegations.length > 0 || (isPreprodOn() && turn.network === "preprod")
+    turn.delegations.length > 0 || turnNeedsPreprodCheck(turn)
       ? (await withDelegationJobIds([turn]))[0]
       : null;
   const displayToolCalls = display?.toolCalls ?? turn.toolCalls;

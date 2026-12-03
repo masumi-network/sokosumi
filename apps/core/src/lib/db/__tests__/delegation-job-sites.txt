@@ -33,6 +33,7 @@ apps/core/src/services/soko-bot-activity-stats.service.ts | ownActivity | relati
 apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | read .delegations
 apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | relation delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | read .delegations
+apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | read .delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | relation delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getTurn | relation delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | listTurns | relation delegations

@@ -118,10 +118,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         (await sokoBotControlPlane.getForAdmin(ids.bot)).turns[0].delegations,
         deniedExpected,
       );
-      check(
-        (await loadLabScenarioTurn(ids.turn)).delegations,
-        deniedExpected,
-      );
+      check((await loadLabScenarioTurn(ids.turn)).delegations, deniedExpected);
       // Grant Preprod access to the viewer and verify entitled displays show Preprod Job IDs.
       await prisma.user.update({
         where: { id: ids.user },
@@ -145,10 +142,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         ).turns[0].delegations,
         entitledExpected,
       );
-      check(
-        (await loadLabScenarioTurn(ids.turn)).delegations,
-        deniedExpected,
-      );
+      check((await loadLabScenarioTurn(ids.turn)).delegations, deniedExpected);
       const argv = process.argv;
       const out = vi.spyOn(console, "log").mockImplementation(() => {});
       try {

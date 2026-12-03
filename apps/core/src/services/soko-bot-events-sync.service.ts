@@ -723,6 +723,13 @@ interface SplitPageRow {
   parentChainDepth: number;
   parentAskedByUserId: string | null;
   parentRequestedByUserId: string | null;
+  unseenTaskEvents?: {
+    id: string;
+    createdAt: string | Date;
+    status: TaskStatus | null;
+    comment: string | null;
+    sokoBotId: string | null;
+  }[];
 }
 
 /**
@@ -961,6 +968,17 @@ function mapSplitPageRows(rows: SplitPageRow[]) {
               requestedByUserId: row.parentRequestedByUserId,
             },
     },
+    ...(row.unseenTaskEvents
+      ? {
+          unseenTaskEvents: row.unseenTaskEvents.map((ev) => ({
+            ...ev,
+            createdAt:
+              ev.createdAt instanceof Date
+                ? ev.createdAt
+                : new Date(ev.createdAt),
+          })),
+        }
+      : {}),
   }));
 }
 
@@ -972,7 +990,11 @@ const SOKO_PREPROD_TASK_EVENTS_SYNC_KEY = networkKey(
 function isPostgresLockTimeout(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = (error as { code?: unknown }).code;
-  const meta = (error as { meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } } }).meta;
+  const meta = (
+    error as {
+      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+    }
+  ).meta;
   const pgCode = meta?.driverAdapterError?.cause?.originalCode;
   return (
     code === "55P03" ||
@@ -1028,6 +1050,7 @@ async function readSplitPreprodTaskCandidateIds(
 async function reselectSplitPreprodTaskDelegations(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   ids: readonly string[],
+  scanCreatedAt: Date,
 ) {
   if (ids.length === 0) return [];
   const candidateIds = [...ids];
@@ -1074,6 +1097,7 @@ async function reselectSplitPreprodTaskDelegations(
       te."id" AS "taskEventId", te."comment" AS "taskEventComment",
       te."createdAt" AS "taskEventCreatedAt",
       te."sokoBotId" AS "taskEventSokoBotId",
+      ute."unseenTaskEvents",
       j."id" AS "jobId", j."name" AS "jobName", j."ownerId" AS "jobOwnerId",
       j."workspaceId" AS "jobWorkspaceId",
       jt."id" AS "jobTaskId", jt."visibility"::text AS "jobTaskVisibility",
@@ -1101,6 +1125,41 @@ async function reselectSplitPreprodTaskDelegations(
       ORDER BY e."createdAt" DESC, e."id" DESC
       LIMIT 1
     ) te ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(
+        json_agg(
+          json_build_object(
+            'id', ue."id",
+            'createdAt', ue."createdAt",
+            'status', ue."status"::text,
+            'comment', ue."comment",
+            'sokoBotId', ue."sokoBotId"
+          )
+          ORDER BY ue."createdAt" ASC, ue."id" ASC
+        ),
+        '[]'::json
+      ) AS "unseenTaskEvents"
+      FROM (
+        SELECT e."id", e."createdAt", e."status", e."comment", e."sokoBotId"
+        FROM ${sharedTable("taskEvent")} e
+        WHERE p."lastSeenEventAt" IS NOT NULL
+          AND dt."id" IS NOT NULL
+          AND e."taskId" = dt."id"
+          AND (
+            e."createdAt" > GREATEST(p."lastSeenEventAt", ${scanCreatedAt}::timestamptz)
+            OR (
+              e."createdAt" = GREATEST(p."lastSeenEventAt", ${scanCreatedAt}::timestamptz)
+              AND e."id" > CASE
+                WHEN p."lastSeenEventAt" >= ${scanCreatedAt}::timestamptz
+                THEN COALESCE(p."lastSeenEventId", '')
+                ELSE ''
+              END
+            )
+          )
+        ORDER BY e."createdAt" ASC, e."id" ASC
+        LIMIT ${MAX_CHANGES_PER_TURN}
+      ) ue
+    ) ute ON TRUE
     LEFT JOIN LATERAL (
       SELECT x.* FROM ${netTable("preprod", "Job")} x WHERE x."id" = p."jobId" LIMIT 1
     ) j ON TRUE
@@ -1504,29 +1563,40 @@ export class SokoBotEventsSyncService {
               },
             ],
           };
-          const events = delegation.task
-            ? await prisma.taskEvent.findMany({
-                where: { taskId: current.id, ...cursor },
-                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-                take: MAX_CHANGES_PER_TURN,
-                select: {
-                  id: true,
-                  createdAt: true,
-                  status: true,
-                  comment: true,
-                  sokoBotId: true,
-                },
-              })
-            : (
-                await createNetworkScope(
-                  delegation.network === "preprod" ? "preprod" : "mainnet",
-                ).networkDb.jobEvent.findMany({
-                  where: { jobId: current.id, ...cursor },
+          const preloadedUnseen =
+            "unseenTaskEvents" in delegation &&
+            Array.isArray(delegation.unseenTaskEvents)
+              ? delegation.unseenTaskEvents
+              : undefined;
+          const events = preloadedUnseen
+            ? preloadedUnseen
+            : delegation.task
+              ? await prisma.taskEvent.findMany({
+                  where: { taskId: current.id, ...cursor },
                   orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                   take: MAX_CHANGES_PER_TURN,
-                  select: { id: true, createdAt: true, status: true },
+                  select: {
+                    id: true,
+                    createdAt: true,
+                    status: true,
+                    comment: true,
+                    sokoBotId: true,
+                  },
                 })
-              ).map((event) => ({ ...event, comment: null, sokoBotId: null }));
+              : (
+                  await createNetworkScope(
+                    delegation.network === "preprod" ? "preprod" : "mainnet",
+                  ).networkDb.jobEvent.findMany({
+                    where: { jobId: current.id, ...cursor },
+                    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                    take: MAX_CHANGES_PER_TURN,
+                    select: { id: true, createdAt: true, status: true },
+                  })
+                ).map((event) => ({
+                  ...event,
+                  comment: null,
+                  sokoBotId: null,
+                }));
           // The bot's own status change is not news to it: Joseph completed a
           // Task for its owner, then woke to report that the Task was completed.
           const actionable = events.filter(
@@ -1926,7 +1996,7 @@ export class SokoBotEventsSyncService {
         const control = await readPreprodControl();
         if (control.state === "unavailable") return result;
         const reselected = await withPreprodReadLockTimeout((tx) =>
-          reselectSplitPreprodTaskDelegations(tx, candidateIds),
+          reselectSplitPreprodTaskDelegations(tx, candidateIds, scan.createdAt),
         );
         if (reselected.locked) return result;
         if (reselected.value.length > 0) {

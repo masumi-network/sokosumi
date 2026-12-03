@@ -82,7 +82,8 @@ it("tracks each delegation access by enclosing function and operation", async ()
           ? node.initializer.expression
           : node.initializer;
         const target = resolveDelegateObject(init);
-        if (target && delegates.has(target)) aliases.set(node.name.text, target);
+        if (target && delegates.has(target))
+          aliases.set(node.name.text, target);
       }
       ts.forEachChild(node, collectAliases);
     }
@@ -365,7 +366,9 @@ it("checks generated inputs and returns and every delegation argument, including
           ];
           const declaredInModel = (model: string) =>
             propDecls.some((decl) =>
-              decl.getSourceFile().fileName.endsWith(`/prisma/models/${model}.ts`),
+              decl
+                .getSourceFile()
+                .fileName.endsWith(`/prisma/models/${model}.ts`),
             );
           const syntacticName = ts.isPropertyAccessExpression(object)
             ? object.name.text
@@ -427,7 +430,7 @@ it("checks generated inputs and returns and every delegation argument, including
               if (file === control) covered.push(arg.getText());
               else
                 sites.push(
-                  `${file} | ${enclosing(node)} | ${(name ?? "prisma")}.${op.name.text} delegation argument`,
+                  `${file} | ${enclosing(node)} | ${name ?? "prisma"}.${op.name.text} delegation argument`,
                 );
             }
           }

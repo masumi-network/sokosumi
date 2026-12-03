@@ -114,7 +114,7 @@ export async function reconcileForeignPreprodDecisions(
           AND d."preprodGeneration" = ${generation}::int
           AND d."kind" = 'JOB'
           AND d."action" = 'hire_agent'
-          AND d."outcome" IN ('processing', 'ambiguous')
+          AND d."outcome" IN ('processing', 'ambiguous', 'accepted')
         LEFT JOIN ${sharedTable("soko_bot_turn")} t
           ON t."id" = d."turnId"
           AND t."network" = 'mainnet'
@@ -183,7 +183,7 @@ export async function reconcileForeignPreprodDecisions(
               AND d."network" = 'preprod'
               AND d."preprodGeneration" = ${generation}::int
               AND d."outcome" = ${outcome}
-              AND COALESCE(d."error", '') = COALESCE(${errorMarker}, '')
+              AND d."error" IS NOT DISTINCT FROM ${errorMarker}::text
               AND l."delegationId" = d."id"
               AND l."network" = 'preprod'
               AND l."jobId" = ${row.jobId}

@@ -6,8 +6,8 @@ import {
   delegationJobReadInclude,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { isPreprodOn } from "@/lib/network";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   SYSTEM_TURN_ROUTES,
@@ -159,7 +159,7 @@ export async function startLabScenarioTurn(
 
 /** A finished turn as `evaluateScenario` reads it, with what it cost. */
 export async function loadLabScenarioTurn(turnId: string) {
-  const preprodOn = isPreprodOn();
+  const selectTurnProvenance = !networkUsesSharedSchema();
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: turnId },
     select: {
@@ -172,11 +172,11 @@ export async function loadLabScenarioTurn(turnId: string) {
       costUsdMicros: true,
       errorKind: true,
       errorDetail: true,
-      ...(preprodOn ? { network: true, workspaceId: true } : {}),
+      ...(selectTurnProvenance ? { network: true, workspaceId: true } : {}),
       toolCalls: {
         orderBy: { createdAt: "asc" },
         select: {
-          ...(preprodOn ? { toolCallId: true } : {}),
+          ...(selectTurnProvenance ? { toolCallId: true } : {}),
           capability: true,
           status: true,
           input: true,
@@ -190,7 +190,7 @@ export async function loadLabScenarioTurn(turnId: string) {
           id: true,
           taskId: true,
           network: true,
-          ...(preprodOn ? { toolCallId: true } : {}),
+          ...(selectTurnProvenance ? { toolCallId: true } : {}),
           ...delegationJobReadInclude(),
           action: true,
           outcome: true,
@@ -201,7 +201,7 @@ export async function loadLabScenarioTurn(turnId: string) {
         select: {
           id: true,
           resultingEntityId: true,
-          ...(preprodOn ? { toolName: true } : {}),
+          ...(selectTurnProvenance ? { toolName: true } : {}),
         },
       },
       contextSnapshot: { select: { packet: true } },
@@ -216,7 +216,7 @@ export async function loadLabScenarioTurn(turnId: string) {
       ...rest
     },
   ] = await withDelegationJobIds([turn]);
-  if (preprodOn && Array.isArray(rest.toolCalls)) {
+  if (selectTurnProvenance && Array.isArray(rest.toolCalls)) {
     rest.toolCalls = rest.toolCalls.map(
       ({ toolCallId: _toolCallId, ...call }: Record<string, unknown>) =>
         call as (typeof turn.toolCalls)[number],
@@ -235,7 +235,7 @@ export async function loadLabScenarioTurn(turnId: string) {
           "network" | "toolCallId"
         >,
     ),
-    decisions: preprodOn
+    decisions: selectTurnProvenance
       ? pendingDecisions.map(({ id, resultingEntityId }) => ({
           id,
           resultingEntityId,

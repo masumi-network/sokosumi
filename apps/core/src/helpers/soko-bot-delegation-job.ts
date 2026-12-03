@@ -215,18 +215,25 @@ export function redactPreprodPendingDecision<D>(
     isRecord(decision.proposal) &&
     "jobId" in decision.proposal
   ) {
+    const rawJobId =
+      typeof decision.proposal.jobId === "string"
+        ? decision.proposal.jobId
+        : null;
+    const redactedReason =
+      rawJobId !== null &&
+      decision.reason === `Send approved input to Agent Job ${rawJobId}`
+        ? "Send approved input to Agent Job"
+        : decision.reason;
     return {
       ...decision,
+      ...(redactedReason !== decision.reason ? { reason: redactedReason } : {}),
       proposal: replaceOwnField(decision.proposal, "jobId", null),
     } as D;
   }
   return decision;
 }
 
-function redactPreprodToolInput(
-  capability: string,
-  input: unknown,
-): unknown {
+function redactPreprodToolInput(capability: string, input: unknown): unknown {
   if (!isRecord(input)) return input;
   if (capability === "provide_job_input" || capability === "get_job_status") {
     return replaceOwnField(input, "jobId", null);
@@ -258,10 +265,7 @@ function redactPreprodToolInput(
   return input;
 }
 
-function redactPreprodToolResult(
-  capability: string,
-  result: unknown,
-): unknown {
+function redactPreprodToolResult(capability: string, result: unknown): unknown {
   if (!isRecord(result)) return result;
   if (capability === "hire_agent") {
     let next = replaceOwnField(result, "resultingEntityId", null);
@@ -316,9 +320,31 @@ function redactPreprodToolResult(
           };
         }
       } else if (data.kind === "decision" && isRecord(data.decision)) {
+        const beforeReason =
+          typeof data.decision.reason === "string"
+            ? data.decision.reason
+            : null;
+        const redactedDecision = redactPreprodPendingDecision(
+          data.decision,
+          "preprod",
+        );
+        const afterReason =
+          typeof redactedDecision.reason === "string"
+            ? redactedDecision.reason
+            : null;
         data = {
           ...data,
-          decision: redactPreprodPendingDecision(data.decision, "preprod"),
+          ...(beforeReason !== null &&
+          afterReason !== null &&
+          beforeReason !== afterReason
+            ? {
+                ...(data.title === beforeReason ? { title: afterReason } : {}),
+                ...(data.summary === beforeReason
+                  ? { summary: afterReason }
+                  : {}),
+              }
+            : {}),
+          decision: redactedDecision,
         };
       }
       next = { ...next, data };
@@ -458,9 +484,7 @@ function redactTurnStructuredCopies<T>(
             const parsed = JSON.parse(payload.output);
             payload = {
               ...payload,
-              output: JSON.stringify(
-                redactPreprodToolResult(toolName, parsed),
-              ),
+              output: JSON.stringify(redactPreprodToolResult(toolName, parsed)),
             };
           } catch {}
         }
@@ -472,21 +496,39 @@ function redactTurnStructuredCopies<T>(
   if (
     turnNetwork === "preprod" &&
     isRecord(turn.contextSnapshot) &&
-    isRecord(turn.contextSnapshot.packet) &&
-    Array.isArray(turn.contextSnapshot.packet.jobs)
+    isRecord(turn.contextSnapshot.packet)
   ) {
-    updated = {
-      ...updated,
-      contextSnapshot: {
-        ...turn.contextSnapshot,
-        packet: {
-          ...turn.contextSnapshot.packet,
-          jobs: turn.contextSnapshot.packet.jobs.map((j) =>
-            isRecord(j) ? replaceOwnField(j, "id", null) : j,
-          ),
+    let packet = turn.contextSnapshot.packet;
+    if (Array.isArray(packet.jobs)) {
+      packet = {
+        ...packet,
+        jobs: packet.jobs.map((j) =>
+          isRecord(j) ? replaceOwnField(j, "id", null) : j,
+        ),
+      };
+    }
+    if (Array.isArray(packet.pendingDecisions)) {
+      packet = {
+        ...packet,
+        pendingDecisions: packet.pendingDecisions.map((pd) =>
+          isRecord(pd) &&
+          pd.toolName === "provide_job_input" &&
+          typeof pd.reason === "string" &&
+          pd.reason.startsWith("Send approved input to Agent Job ")
+            ? { ...pd, reason: "Send approved input to Agent Job" }
+            : pd,
+        ),
+      };
+    }
+    if (packet !== turn.contextSnapshot.packet) {
+      updated = {
+        ...updated,
+        contextSnapshot: {
+          ...turn.contextSnapshot,
+          packet,
         },
-      },
-    };
+      };
+    }
   }
 
   return updated as T;
@@ -502,13 +544,13 @@ type ProjectedDelegation<D> = Omit<D, "jobLink" | "jobId"> & {
   jobId: string | null;
 };
 
-function turnNeedsPreprodCheck<D extends DisplayDelegation>(
-  turn: {
-    network?: string | null;
-    delegations?: D[];
-    toolCalls?: unknown[];
-  },
-): boolean {
+export function turnNeedsPreprodCheck<
+  D extends Pick<SokoBotDelegation, "network">,
+>(turn: {
+  network?: string | null;
+  delegations?: readonly D[];
+  toolCalls?: readonly unknown[];
+}): boolean {
   if (turn.network === "preprod") return true;
   if ((turn.delegations ?? []).some((row) => row.network === "preprod")) {
     return true;
@@ -525,21 +567,24 @@ export async function withDelegationJobIds<
   },
 >(
   turns: (T & { delegations: D[] })[],
-  options?: { viewer?: PreprodTurnViewer | null },
+  options?: {
+    viewer?: PreprodTurnViewer | null;
+    allowedPreprodWorkspaces?: ReadonlySet<string>;
+  },
 ): Promise<
   (Omit<T, "delegations"> & { delegations: ProjectedDelegation<D>[] })[]
 > {
   const preprodOn = isPreprodOn();
-  const neededWorkspaces = preprodOn
-    ? turns
-        .filter(turnNeedsPreprodCheck)
-        .map((turn) => turn.workspaceId)
-        .filter((id): id is string => typeof id === "string" && id.length > 0)
-    : [];
-  const allowedPreprodWorkspaces = await authorizedPreprodWorkspaces(
-    options?.viewer,
-    neededWorkspaces,
-  );
+  const neededWorkspaces =
+    preprodOn && !options?.allowedPreprodWorkspaces
+      ? turns
+          .filter(turnNeedsPreprodCheck)
+          .map((turn) => turn.workspaceId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+  const allowedPreprodWorkspaces =
+    options?.allowedPreprodWorkspaces ??
+    (await authorizedPreprodWorkspaces(options?.viewer, neededWorkspaces));
   const canReadPreprod = (turn: T) =>
     preprodOn &&
     typeof turn.workspaceId === "string" &&

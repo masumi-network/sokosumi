@@ -66,6 +66,7 @@ import {
   delegationJobReadInclude,
   type PreprodTurnViewer,
   redactPreprodPendingDecision,
+  turnNeedsPreprodCheck,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
 import { isPersonalSokoBot, isSharedSokoBot } from "@/helpers/soko-bot-kind";
@@ -2370,7 +2371,7 @@ export class SokoBotControlPlane {
         turn.status === "COMPLETED"
           ? chatResultDescriptors(
               readPreparedResultSnapshots(
-                (rest.toolCalls ?? [])
+                turn.toolCalls
                   .filter(
                     (call) =>
                       call.capability === "preview_result" &&
@@ -5880,50 +5881,71 @@ export class SokoBotControlPlane {
       }
     }
     const memoryRevisions = (bot.memoryRevisions ?? []).map(safeMemoryRevision);
-    const projectedTurns = await withDelegationJobIds(bot.turns, { viewer });
-    let pendingDecisions = bot.pendingDecisions;
-    const jobDecisions = pendingDecisions.filter(
+    const botTurns = bot.turns ?? [];
+    const botPendingDecisions = bot.pendingDecisions ?? [];
+    const turnById = new Map(botTurns.map((t) => [t.id, t]));
+    const jobDecisions = botPendingDecisions.filter(
       (pd) =>
         pd.toolName === "hire_agent" || pd.toolName === "provide_job_input",
     );
-    if (jobDecisions.length > 0) {
-      const turnById = new Map(bot.turns.map((t) => [t.id, t]));
-      const needsTopLevelCheck =
-        isPreprodOn() &&
-        jobDecisions.some((pd) => {
-          const t = turnById.get(pd.turnId);
-          return !t || t.network === "preprod";
-        });
-      const allowedBotWorkspaces = needsTopLevelCheck
-        ? await authorizedPreprodWorkspaces(viewer, [bot.workspaceId])
+    const needsTopLevelCheck =
+      isPreprodOn() &&
+      jobDecisions.some((pd) => {
+        const t = turnById.get(pd.turnId);
+        if (!t || t.network === "preprod") return true;
+        return (
+          t.delegations?.some(
+            (d) =>
+              d.toolCallId === `decision:${pd.id}` && d.network === "preprod",
+          ) ?? false
+        );
+      });
+    const turnPreprodWorkspaces = isPreprodOn()
+      ? botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId)
+      : [];
+    const workspaceIdsToCheck = [
+      ...turnPreprodWorkspaces,
+      ...(needsTopLevelCheck ? [bot.workspaceId] : []),
+    ];
+    const allowedPreprodWorkspaces =
+      workspaceIdsToCheck.length > 0
+        ? await authorizedPreprodWorkspaces(viewer, workspaceIdsToCheck)
         : new Set<string>();
-      if (!allowedBotWorkspaces.has(bot.workspaceId)) {
-        const missingTurnIds = isPreprodOn()
-          ? [
-              ...new Set(
-                jobDecisions
-                  .map((pd) => pd.turnId)
-                  .filter((id) => !turnById.has(id)),
-              ),
-            ]
-          : [];
-        const extraTurnNet = new Map<string, string>();
-        if (missingTurnIds.length > 0) {
-          const extra = await prisma.sokoBotTurn.findMany({
-            where: { id: { in: missingTurnIds } },
-            select: { id: true, network: true },
-          });
-          for (const row of extra) extraTurnNet.set(row.id, row.network);
-        }
-        pendingDecisions = pendingDecisions.map((pd) => {
-          const t = turnById.get(pd.turnId);
-          const delNet = t?.delegations?.find(
-            (d) => d.toolCallId === `decision:${pd.id}`,
-          )?.network;
-          const net = delNet ?? t?.network ?? extraTurnNet.get(pd.turnId);
-          return redactPreprodPendingDecision(pd, net);
+    const projectedTurns = await withDelegationJobIds(botTurns, {
+      viewer,
+      allowedPreprodWorkspaces,
+    });
+    let pendingDecisions = bot.pendingDecisions;
+    if (
+      pendingDecisions &&
+      jobDecisions.length > 0 &&
+      !allowedPreprodWorkspaces.has(bot.workspaceId)
+    ) {
+      const missingTurnIds = isPreprodOn()
+        ? [
+            ...new Set(
+              jobDecisions
+                .map((pd) => pd.turnId)
+                .filter((id) => !turnById.has(id)),
+            ),
+          ]
+        : [];
+      const extraTurnNet = new Map<string, string | null>();
+      if (missingTurnIds.length > 0) {
+        const extra = await prisma.sokoBotTurn.findMany({
+          where: { id: { in: missingTurnIds } },
+          select: { id: true, network: true },
         });
+        for (const row of extra) extraTurnNet.set(row.id, row.network);
       }
+      pendingDecisions = pendingDecisions.map((pd) => {
+        const t = turnById.get(pd.turnId);
+        const delNet = t?.delegations?.find(
+          (d) => d.toolCallId === `decision:${pd.id}`,
+        )?.network;
+        const net = delNet ?? t?.network ?? extraTurnNet.get(pd.turnId);
+        return redactPreprodPendingDecision(pd, net);
+      });
     }
     return redactAdminPresentation({
       ...bot,

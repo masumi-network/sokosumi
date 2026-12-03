@@ -373,6 +373,8 @@ export async function prepareDecision(
           }
 
           const hasCompleteDeletedW1Evidence =
+            snap.outcome !== null &&
+            snap.outcome !== "failed" &&
             snap.receiptCapability === "hire_agent" &&
             snap.receiptActorBotId === receiptIdentity.actorBotId &&
             snap.receiptOperationKey === receiptIdentity.operationKey &&

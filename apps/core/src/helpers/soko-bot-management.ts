@@ -259,12 +259,20 @@ export async function isAuthorizedReconciledForeignDecision(
         toolCallId: `decision:${decision.id}`,
       },
     },
-    select: { action: true, network: true, outcome: true },
+    select: {
+      action: true,
+      network: true,
+      preprodGeneration: true,
+      outcome: true,
+    },
   });
   if (
     delegation?.action !== "hire_agent" ||
     delegation.network !== "preprod" ||
-    (delegation.outcome !== "processing" && delegation.outcome !== "ambiguous")
+    delegation.preprodGeneration === null ||
+    (delegation.outcome !== "processing" &&
+      delegation.outcome !== "ambiguous" &&
+      delegation.outcome !== "accepted")
   ) {
     return false;
   }
