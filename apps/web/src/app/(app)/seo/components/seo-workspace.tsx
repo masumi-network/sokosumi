@@ -45,7 +45,7 @@ import { useScrollChildIntoViewX } from "@/hooks/effects/use-scroll-child-into-v
 import { cn } from "@/lib/utils";
 import { seoIndexHref } from "../seo-href";
 import { SeoAgentHome } from "./seo-agent-home";
-import { SeoAskButton } from "./seo-ask-button";
+import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
 import { seoAuditNameIsHome } from "./seo-audit-name";
 import { SeoChatPanel } from "./seo-chat-panel";
 import { SeoPageError } from "./seo-page-error";
@@ -312,7 +312,10 @@ export function SeoWorkspace({
       onPointerOver={preloadOnControlIntent}
       onTouchStart={preloadOnControlIntent}
       onFocus={preloadOnControlIntent}
-      className="space-y-6 pb-16 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10"
+      className={cn(
+        "space-y-6 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10",
+        SEO_ASK_BUTTON_CLEARANCE_CLASS,
+      )}
     >
       {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
           header is as tall on every tab, on every screen. */}
