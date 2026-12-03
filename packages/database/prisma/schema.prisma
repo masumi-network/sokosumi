@@ -171,6 +171,7 @@ model Workspace {
   companyProfile       CompanyProfile?
   companyPeople        CompanyPerson[]
   companyLeave         CompanyLeave[]
+  calendarEvents       CalendarEvent[]
   companyRounds        CompanyRound[]
 
   seoAudits            SeoAudit[]

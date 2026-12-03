@@ -85,6 +85,7 @@
     "BadgeCampaign": "badge_campaign",
     "BadgeCampaignSeen": "badge_campaign_seen",
     "BrandBrain": "brand_brain",
+    "CalendarEvent": "calendar_event",
     "CalendarInvalidationOutbox": "calendar_invalidation_outbox",
     "ChatCatchUpSummary": "chat_catch_up_summary",
     "ChatMessageSignal": "chat_message_signal",

@@ -12,8 +12,11 @@ import {
   cmoStrategyVersion,
 } from "../../test-fixtures/cmo";
 import { draft } from "../../test-fixtures/onboarding";
+import { preloadCmoApp } from "../app/cmo-app-entry";
 import { inertOnboardingActions, type OnboardingActions } from "./actions";
 import { OnboardingFlow } from "./flow";
+
+vi.mock("../app/cmo-app-entry", () => ({ preloadCmoApp: vi.fn() }));
 
 // happy-dom cannot run Web Animations; motion's would reject on unmount.
 MotionGlobalConfig.skipAnimations = true;
@@ -271,6 +274,41 @@ it("disables Launch while an optional connection is opening so OAuth and Go to T
   await press("Launch Cuso");
   await press("Go to Today");
   expect(finishAccounts).toHaveBeenCalledTimes(1);
+});
+
+it("warms the app once idle on Launch, and not before", async () => {
+  vi.stubGlobal("requestIdleCallback", undefined);
+  vi.mocked(preloadCmoApp).mockClear();
+  const overview = unpaid();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview)}
+      />,
+    ),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(preloadCmoApp).not.toHaveBeenCalled();
+
+  const launch = paid();
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        // A fresh flow: it keeps the overview it was first given.
+        key="launch"
+        overview={launch}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(launch)}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Launch");
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(preloadCmoApp).toHaveBeenCalledTimes(1);
 });
 
 it("skips Subscribe for a Cuso with Tester credits", async () => {

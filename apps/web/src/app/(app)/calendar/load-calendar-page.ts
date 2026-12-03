@@ -29,6 +29,7 @@ import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
 import {
   AGENDA_DAYS,
   addDays,
+  dayKeyOf,
   stitchCollapsed,
   weekStartOf,
 } from "./calendar-model";
@@ -82,6 +83,12 @@ export interface LoadedWorkspaceCalendarPage {
   projectOptions: ProjectFilterOption[];
   /** The `yyyy-MM-dd` days the read covers, first and one past the last. */
   range: { fromDay: string; toDay: string };
+  /**
+   * The days Find a time may suggest in: the read's, up to the day Core's
+   * horizon cuts. Null when the read leaves out meetings or leave, or is
+   * someone else's: missing data would look free.
+   */
+  freeTimeRange: { fromDay: string; toDay: string } | null;
   renderedTimezone: string;
   sources: WorkspaceCalendarSource[];
   people: CalendarTeamPerson[];
@@ -235,6 +242,18 @@ export async function readWorkspaceCalendarPage(
     collapse,
     viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
   };
+  const horizonDay = dayKeyOf(horizon, calendarTimezone);
+  const freeTimeRange =
+    !project &&
+    !requested.projectId &&
+    !calendarQuery.viewAs &&
+    selectedTypes.includes("meetings") &&
+    selectedTypes.includes("leave")
+      ? {
+          fromDay: range.fromDay,
+          toDay: range.toDay < horizonDay ? range.toDay : horizonDay,
+        }
+      : null;
   const load = (cursor?: string) => {
     const query = { ...calendarQuery, ...(cursor && { cursor }) };
     return project
@@ -278,6 +297,7 @@ export async function readWorkspaceCalendarPage(
     latestDate,
     newsletterEnabled,
     range,
+    freeTimeRange,
     renderedTimezone: calendarTimezone,
     people,
     canViewAs,

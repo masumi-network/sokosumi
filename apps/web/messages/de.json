@@ -6147,7 +6147,7 @@
           "newTask": "Neue Aufgabe",
           "search": "Suche",
           "home": "Startseite",
-          "exploreAgents": "Agenten",
+          "exploreAgents": "Marktplatz",
           "filesAndOutputs": "Dateien und Outputs",
           "taskManager": "Aufgaben",
           "history": "Kreditverlauf",
@@ -6166,7 +6166,7 @@
           "newsletter": "Newsletter",
           "contacts": "Kontakte",
           "groups": {
-            "work": "Arbeit",
+            "work": "Agenten",
             "records": "Unterlagen",
             "company": "Unternehmen",
             "marketing": "Marketing",
@@ -6181,7 +6181,11 @@
           "companyProfile": "Profil",
           "calendarPage": "Kalender",
           "calendarConnections": "Verbundene Kalender",
-          "tables": "Tabellen"
+          "tables": "Tabellen",
+          "connections": "Verbindungen",
+          "yourSokoBot": "Dein Soko Bot",
+          "sokoBotsTeam": "Team",
+          "sokoBotNav": "Soko Bot"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -9498,6 +9502,12 @@
           "denyError": "Coworker-Early-Access konnte nicht abgelehnt werden",
           "revokeError": "Coworker-Early-Access konnte nicht widerrufen werden"
         }
+      },
+      "SignInApps": {
+        "title": "Anmeldung & autorisierte Apps",
+        "description": "Die Konten, mit denen du dich anmeldest, und die Apps, die du in dein Sokosumi-Konto lässt.",
+        "signIn": "Anmelden mit",
+        "apps": "Autorisierte Apps"
       }
     },
     "Organizations": {
@@ -9868,6 +9878,11 @@
         "giveTaskName": "{name} eine Aufgabe geben",
         "startTask": "Aufgabe starten",
         "startTaskName": "Aufgabe starten mit {name}"
+      },
+      "Tabs": {
+        "settings": "Einstellungen",
+        "agents": "Agenten",
+        "label": "Soko Bot und Team"
       }
     },
     "EmailVerificationNotice": {
@@ -10144,9 +10159,111 @@
     "Connections": {
       "title": "Verbindungen",
       "description": "Anmeldekonten, verbundene Apps und MCP.",
-      "tabs": {
-        "connectedApps": "Verbundene Apps",
-        "mcp": "MCP"
+      "List": {
+        "title": "Verbindungen",
+        "search": "Verbindungen suchen",
+        "filter": "Filter",
+        "filters": {
+          "all": "Alle",
+          "connected": "Verbunden",
+          "available": "Verfügbar",
+          "team": "Von deinem Team geteilt"
+        },
+        "groups": {
+          "calendar-mail": "Kalender & Mail",
+          "social": "Social",
+          "marketing-data": "Marketing & Daten",
+          "communication": "Kommunikation",
+          "crm-sales": "CRM & Vertrieb",
+          "developer": "Entwickler-Tools",
+          "docs-storage": "Dokumente & Speicher",
+          "productivity": "Projekte & Produktivität",
+          "finance": "Finanzen",
+          "media-design": "Medien & Design",
+          "people": "Personal & Lernen",
+          "other": "Weitere Tools"
+        },
+        "status": {
+          "connected": "Verbunden",
+          "needs_reconnect": "Neu verbinden",
+          "not_connected": "Nicht verbunden"
+        },
+        "actions": {
+          "connect": "Verbinden",
+          "manage": "Verwalten",
+          "reconnect": "Neu verbinden"
+        },
+        "empty": "Keine passenden Verbindungen.",
+        "loadError": "Verbindungen konnten nicht geladen werden.",
+        "retry": "Erneut versuchen",
+        "connected": "Verbunden.",
+        "connectError": "Verbindung konnte nicht gestartet werden. Versuche es erneut und erlaube alle angefragten Berechtigungen.",
+        "disconnected": "{name} getrennt.",
+        "disconnectError": "Trennen fehlgeschlagen. Versuche es erneut.",
+        "account": "Konto",
+        "owner": "Inhaber",
+        "ownerYou": "Du",
+        "connectedOn": "Verbunden am",
+        "usedIn": "Verwendet in",
+        "open": "Öffnen",
+        "cancel": "Abbrechen",
+        "disconnect": "Trennen",
+        "manageElsewhere": "Verwalten",
+        "confirm": "{name} trennen? {uses} können es nicht mehr lesen.",
+        "uses": {
+          "soko-bot": "Soko Bot",
+          "calendar": "Kalender",
+          "contacts": "Kontakte",
+          "fundraising": "Fundraising",
+          "social": "Social",
+          "content-studio": "Content Studio",
+          "seo": "SEO",
+          "ads": "Anzeigen"
+        },
+        "showMore": "{count} weitere anzeigen",
+        "notConnected": "{name} wurde nicht verbunden. Versuche es erneut und erlaube alle angefragten Berechtigungen.",
+        "connectedBy": "Verbunden von {name}",
+        "connectedAs": "Verbunden als {account}",
+        "teammate": "Ein Teammitglied",
+        "showInCalendar": "Im Kalender zeigen",
+        "useLines": {
+          "soko-bot": "Liest es, wenn du fragst",
+          "calendar": "Zeigt deine Termine",
+          "contacts": "Findet Personen aus Terminen und Mails",
+          "fundraising": "Entwirft Investorenansprachen",
+          "social": "Postet und liest",
+          "content-studio": "Postet aus dem Studio",
+          "seo": "Liest Such- und Trafficdaten",
+          "ads": "Führt Kampagnen aus und berichtet"
+        },
+        "needsReconnectBy": "Neu verbinden · {name}",
+        "projects": "Projekte",
+        "subtitle": "Konten, die Sokosumi nutzen kann, und wo sie verwendet werden.",
+        "groupNotes": {
+          "calendar-mail": "Termine und Mails für Kalender, Kontakte und Soko Bot.",
+          "social": "Konten zum Posten und Lesen.",
+          "marketing-data": "Suche, Anzeigen, Analytics und weitere Tools für den Soko Bot."
+        },
+        "searchPlaceholder": "Suchen",
+        "viaSokoBot": "über Soko Bot",
+        "serviceTitle": "Einen Dienst mit Sokosumi verbinden",
+        "serviceNote": "Sokosumi greift auf diese Konten zu. Deine Soko Bots und Funktionen lesen sie; jede Karte sagt, welche.",
+        "agentTitle": "Deinen Agenten mit Sokosumi verbinden",
+        "agentNote": "Die andere Richtung: dein eigener Agent greift über den MCP-Server auf Sokosumi zu.",
+        "accountHidden": "Verbundenes Konto",
+        "moreAccounts": "+{count} weitere",
+        "accounts": "{count, plural, one {Konto} other {# Konten}}",
+        "sokoBots": "Soko Bots, die es nutzen können",
+        "sokoBotFallback": "Soko Bot"
+      },
+      "Mcp": {
+        "name": "Sokosumi MCP",
+        "hosted": "Gehostet",
+        "description": "Nutze Sokosumi aus deinem eigenen Agenten: Claude, Cursor, Codex oder jedem MCP-Client.",
+        "anyClient": "Jeder MCP-Client",
+        "setUp": "Einrichten",
+        "authorizedApps": "Apps, die sich so angemeldet haben, stehen unter",
+        "authorizedAppsLink": "Konto › Anmeldung & autorisierte Apps."
       }
     },
     "Coworkers": {
@@ -11025,6 +11142,66 @@
         "mention": "{name} erwähnen"
       }
     },
+    "Documents": {
+      "back": "Zurück",
+      "saved": "Gespeichert",
+      "saving": "Speichert…",
+      "offline": "Offline, Änderungen bleiben erhalten",
+      "readonly": "Nur lesen",
+      "saveFailed": "Nicht gespeichert",
+      "more": "Mehr",
+      "share": "Teilen",
+      "showSource": "Quelltext anzeigen",
+      "showDocument": "Dokument anzeigen",
+      "focus": "Fokusmodus",
+      "outline": "Gliederung",
+      "exportMarkdown": "Als Markdown exportieren",
+      "exportHtml": "Als HTML exportieren",
+      "exportPdf": "Als PDF exportieren",
+      "copyMarkdown": "Als Markdown kopieren",
+      "copied": "Kopiert",
+      "words": "{count, plural, one {# Wort} other {# Wörter}}",
+      "hint": "Tippe / für Befehle. Markiere Text zum Formatieren.",
+      "conflict": "Anderswo geändert.",
+      "reload": "Neu laden",
+      "keepMine": "Meine behalten",
+      "compare": "Vergleichen",
+      "newDocument": "Neues Dokument",
+      "untitled": "Unbenannt",
+      "openAsDocument": "Als Dokument öffnen",
+      "editor": {
+        "placeholder": "Tippe „/“ für Befehle",
+        "editor": "Dokument",
+        "slashTitle": "Block einfügen",
+        "toolbar": "Formatieren",
+        "slash_h1": "Überschrift 1",
+        "slash_h2": "Überschrift 2",
+        "slash_h3": "Überschrift 3",
+        "slash_bullet": "Aufzählung",
+        "slash_number": "Nummerierte Liste",
+        "slash_task": "Aufgabenliste",
+        "slash_quote": "Zitat",
+        "slash_code": "Codeblock",
+        "slash_table": "Tabelle",
+        "slash_divider": "Trennlinie",
+        "slash_callout": "Hinweis",
+        "slash_image": "Bild",
+        "slash_fileLink": "Link zu einer Datei",
+        "tool_bold": "Fett",
+        "tool_italic": "Kursiv",
+        "tool_code": "Code",
+        "tool_link": "Link",
+        "tool_heading": "Überschrift",
+        "tool_indent": "Einrücken",
+        "tool_quote": "Zitat",
+        "accessory": "Formatierung"
+      },
+      "breadcrumb": "Dateien",
+      "formatting": "Formatierung",
+      "source": "Quelltext",
+      "titleLabel": "Dokumenttitel",
+      "renameFailed": "Umbenennen fehlgeschlagen"
+    },
     "Drive": {
       "breadcrumbNavLabel": "Dateien-Ordner-Navigation",
       "myDrive": "Meine Dateien",
@@ -11703,7 +11880,8 @@
         "connectedNotRead": "Verbunden · wird gelesen, wenn ein Briefing oder Termin es braucht",
         "lastRead": "Verbunden · gelesen {when}",
         "connectedTools": "Verbunden",
-        "manage": "Verwalten"
+        "manage": "Verwalten",
+        "manageInConnections": "In Verbindungen verwalten"
       },
       "Schedules": {
         "builtIn": "Eingebaut",
@@ -12319,8 +12497,7 @@
         "filtered": "Nichts Geplantes entspricht diesen Filtern.",
         "socialOnly": "In diesem Zeitraum sind keine Social-Beiträge geplant.",
         "nothingComing": "Nichts geplant. Drücke C, um etwas hinzuzufügen.",
-        "noLeave": "No days away yet.",
-        "connect": "Google oder Outlook verbinden"
+        "noLeave": "No days away yet."
       },
       "agenda": {
         "leftOut": "{count, plural, one {# automatischer Lauf oder Post in diesen zwei Wochen steht nicht hier. Siehe Woche oder Monat.} other {# automatische Läufe und Posts in diesen zwei Wochen stehen nicht hier. Siehe Woche oder Monat.}}"
@@ -12352,13 +12529,14 @@
         "clearSearch": "Suche leeren"
       },
       "rail": {
+        "manageCalendars": "Kalender verwalten",
         "people": "People",
         "you": "you",
         "viewAs": "View as",
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
         "calendars": "Kalender",
-        "connect": "Kalender verbinden",
+        "connect": "Google- oder Outlook-Kalender verbinden",
         "manage": "Verwalten",
         "showAll": "Alle {count} zeigen",
         "showFewer": "Weniger zeigen",
@@ -12504,7 +12682,7 @@
       "connections": {
         "title": "Verbundene Kalender",
         "description": "Kalender, die du verbunden hast, hier und für deinen Soko Bot. Lege fest, was Teammitglieder sehen; Gäste, Notizen und Links bleiben bei dir.",
-        "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
+        "none": "Optional: Verbinde Google Calendar oder Outlook mit deinem Soko Bot, dann erscheinen diese Termine auch hier.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Blende einzelne Termine im Popover des Kalenders aus. Was Teammitglieder sehen, entscheidest du.",
@@ -12525,7 +12703,8 @@
         "manageAll": "Alle Verbindungen verwalten",
         "connectFailed": "Die Anmeldung konnte nicht gestartet werden.",
         "disconnectFailed": "Trennen fehlgeschlagen.",
-        "disconnected": "{name} getrennt."
+        "disconnected": "{name} getrennt.",
+        "ownNote": "Immer aktiv · deine eigenen Termine"
       },
       "fold": {
         "label": "Gefaltete Läufe",
@@ -12574,7 +12753,15 @@
         "deleteBody": "Der Termin wird aus deinem {provider}-Kalender entfernt und Gäste werden informiert. Das lässt sich nicht rückgängig machen.",
         "guestSearch": "Name oder E-Mail hinzufügen",
         "addNotes": "Notizen hinzufügen",
-        "undo": "Rückgängig"
+        "freeTitle": "Keine sichtbaren Konflikte",
+        "freeNone": "In dieser Ansicht sehen wir keine freie Zeit. Probiere ein späteres Datum.",
+        "freeUnseen": "Kalender, die wir nicht sehen: {names}.",
+        "freeFound": "{count, plural, one {# Zeit gefunden} other {# Zeiten gefunden}}",
+        "undo": "Rückgängig",
+        "destOwn": "Termin in deinem Sokosumi-Kalender",
+        "wherePlaceholderOwn": "Ein Ort oder ein Link",
+        "deletedOwn": "Termin gelöscht.",
+        "deleteBodyOwn": "Der Termin wird aus deinem Sokosumi-Kalender entfernt. Das lässt sich nicht rückgängig machen."
       },
       "show": {
         "title": "Anzeigen",

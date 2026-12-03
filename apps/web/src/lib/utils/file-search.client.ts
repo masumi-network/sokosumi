@@ -173,11 +173,12 @@ export async function fetchFolderFile(input: {
     throwOnError: true,
   });
 
-  const name = input.name.toLowerCase();
+  // Storage turns spaces in a name into underscores; the catalog keeps them.
+  const same = (value: string) => value.toLowerCase().replaceAll(" ", "_");
+  const name = same(input.name);
   return (
-    response.data.data.items.find(
-      (item) => item.displayName.toLowerCase() === name,
-    ) ?? null
+    response.data.data.items.find((item) => same(item.displayName) === name) ??
+    null
   );
 }
 

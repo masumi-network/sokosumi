@@ -58,7 +58,7 @@ export function SocialAccounts({
   ) => {
     setLoading(true);
     try {
-      const callbackURL = getAbsoluteAuthRedirectUrl("/connections");
+      const callbackURL = getAbsoluteAuthRedirectUrl("/account");
       const result = await authClient.linkSocial({
         provider,
         callbackURL,

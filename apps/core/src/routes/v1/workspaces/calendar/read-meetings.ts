@@ -4,7 +4,10 @@ import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { forbidden } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
-import { meetingCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
+import {
+  meetingCalendarItemSchema,
+  SOKOSUMI_CALENDAR_ID,
+} from "@/schemas/workspace-calendar.schema";
 import {
   type ActiveIntegration,
   fetchCalendarEvents,
@@ -160,6 +163,75 @@ export function meetingAsSeen(
   });
 }
 
+type NativeEventRow = {
+  id: string;
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  allDay: boolean;
+  location: string | null;
+  description: string | null;
+  guests: string[];
+  visibility: CalendarVisibility;
+};
+
+/** What a viewer may see of an event on someone's Sokosumi calendar: the same rules as a connected one. */
+export function nativeEventAsSeen(
+  row: NativeEventRow,
+  owner: { id: string; name: string; image: string | null },
+  viewerId: string,
+  workspaceId: string,
+): CalendarEntry | null {
+  const own = owner.id === viewerId;
+  if (!own && row.visibility === CalendarVisibility.PRIVATE) return null;
+  const busy = !own && row.visibility === CalendarVisibility.BUSY;
+  if (busy && row.allDay) return null;
+  return meetingCalendarItemSchema.parse({
+    kind: "meeting",
+    id: `meeting:${SOKOSUMI_CALENDAR_ID}:${row.id}`,
+    scheduledAt: row.startsAt.toISOString(),
+    endsAt: row.endsAt.toISOString(),
+    allDay: row.allDay,
+    connectionId: SOKOSUMI_CALENDAR_ID,
+    provider: "sokosumi",
+    eventId: row.id,
+    busy,
+    eventType: "meeting",
+    workingLocation: null,
+    title: busy ? null : row.title,
+    own,
+    visibility: own ? row.visibility : null,
+    location: own ? row.location : null,
+    guests: own ? row.guests : [],
+    description: own ? row.description : null,
+    link: null,
+    joinUrl: null,
+    person: calendarPerson(owner),
+    ...calendarEntrySource({ workspaceId, projectId: null }),
+  });
+}
+
+async function readNativeEvents(
+  ctx: Parameters<CalendarReader>[0],
+  viewerId: string,
+): Promise<CalendarEntry[]> {
+  const { workspaceId, query } = ctx;
+  const rows = await prisma.calendarEvent.findMany({
+    where: {
+      workspaceId,
+      startsAt: { lt: query.to },
+      endsAt: { gt: query.from },
+      // A private event is not even read for a teammate.
+      OR: [{ userId: viewerId }, { visibility: { not: "PRIVATE" } }],
+    },
+    include: { user: { select: { id: true, name: true, image: true } } },
+  });
+  return rows.flatMap((row) => {
+    const seen = nativeEventAsSeen(row, row.user, viewerId, workspaceId);
+    return seen ? [seen] : [];
+  });
+}
+
 /**
  * Meetings from each member's connected Google Calendar or Outlook, read
  * through the connection their personal Soko Bot already has. The owner's
@@ -211,7 +283,10 @@ export const readMeetings: CalendarReader = async (ctx) => {
       });
     }),
   );
-  return pageInMemory(perConnection.flat(), ctx);
+  return pageInMemory(
+    [...(await readNativeEvents(ctx, viewerId)), ...perConnection.flat()],
+    ctx,
+  );
 };
 
 /** Owners and admins may read the Calendar as another member sees it. */

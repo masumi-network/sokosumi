@@ -227,6 +227,40 @@ model BrandBrain {
   @@map("brand_brain")
 }
 
+// ---------------------------------------------------------------------------
+// Own events on the workspace Calendar (docs/adr/0089-one-calendar-with-layers.md,
+// "Own events"): the person's "Sokosumi calendar", always there, no connection
+// needed. Never a copy of a provider event; a connected calendar stays the
+// truth for its own events. Visibility is applied in Core before the response.
+// ---------------------------------------------------------------------------
+
+/// One event a member made on their Sokosumi calendar.
+model CalendarEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// The owner: only they write it.
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title       String
+  startsAt    DateTime
+  endsAt      DateTime
+  allDay      Boolean            @default(false)
+  location    String?
+  description String?
+  /// Guest email addresses; stored, not invited (nothing is sent).
+  guests      String[]           @default([])
+  visibility  CalendarVisibility @default(BUSY)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, startsAt])
+  @@index([userId])
+  @@map("calendar_event")
+}
+
 /// Jev's reading of one human chat message (chat signals): a probability per
 /// tag, never a verdict. Tags sort, highlight and suggest; they never hide or
 /// block a message. Written once after the message is sent, by a debounced
@@ -2367,6 +2401,7 @@ model Workspace {
   companyProfile       CompanyProfile?
   companyPeople        CompanyPerson[]
   companyLeave         CompanyLeave[]
+  calendarEvents       CalendarEvent[]
   companyRounds        CompanyRound[]
 
   seoAudits            SeoAudit[]
@@ -8959,6 +8994,7 @@ model User {
 
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
+  calendarEvents     CalendarEvent[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

@@ -437,6 +437,14 @@ describe("whole pixels", () => {
  */
 const FONT_SIZE_ALLOWLIST = new Map([
   [
+    "components/documents/document-page.tsx",
+    "the Document page sets the editor's 17/28 reading size, and the read view repeats it so the swap moves nothing",
+  ],
+  [
+    "components/documents/live-preview.ts",
+    "the editor's own type scale (17/34/24/20 px) inside CodeMirror's theme, mirrored by the read view",
+  ],
+  [
     "app/api/export/pdf/route.ts",
     "PDF export chrome rendered by Puppeteer, not product UI",
   ],
@@ -1710,6 +1718,8 @@ const URL_DATA_PROP = /(?:^|[\s,{(])(?:params|searchParams)\s*:\s*Promise</m;
  * `(app)/tasks/(root)/page.tsx` for the reference implementation.
  */
 const SUSPENSE_WRAPPED = new Set([
+  "(app)/account/page.tsx",
+  "(app)/documents/[id]/page.tsx",
   "(app)/admin/enterprise-contracts/page.tsx",
   "(app)/company/data-rooms/[id]/page.tsx",
   "(app)/drive/files/[resourceId]/page.tsx",

@@ -38,6 +38,7 @@ describe("untrusted SVG output", () => {
 describe("bounded render scheduling", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.stubGlobal("cancelIdleCallback", vi.fn());
     renderer.initialize.mockReset();
     renderer.render
       .mockReset()

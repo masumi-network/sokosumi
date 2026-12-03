@@ -7,11 +7,11 @@ import {
 } from "@sokosumi/core-client";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { CmoApp } from "../components/app/cmo-app";
+import { LazyCmoApp } from "../components/app/cmo-app-entry";
 import { CusoPicker } from "../components/cuso-picker";
 import { NameSetup } from "../components/name-setup";
 import { Onboarding } from "../components/onboarding";
-import { OnboardingFlow } from "../components/onboarding/flow";
+import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 import { getAuth } from "../lib/auth";
 import {
@@ -326,7 +326,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       redirect(`/?project=${encodeURIComponent(projectId)}`);
     }
     return (
-      <OnboardingFlow
+      <LazyOnboardingFlow
         // Go to Today sets the cookie and re-renders this page: start the
         // flow fresh, or it keeps the overview and cookie it was first given.
         key={skipped.includes("accounts") ? "launched" : "hiring"}
@@ -379,7 +379,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       .catch(() => ({ manyCusos: false, mayHire: false })),
   ]);
   return (
-    <CmoApp
+    <LazyCmoApp
       overview={overview}
       manyCusos={manyCusos}
       mayHire={mayHire}

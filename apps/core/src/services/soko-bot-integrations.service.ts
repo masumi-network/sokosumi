@@ -54,12 +54,22 @@ export interface SokoBotIntegrationCatalogEntry {
   description: string | null;
   logoUrl: string | null;
   kinds: readonly string[];
+  /** Composio's category names, first is the main one. Not in the route's schema. */
+  categories?: string[];
+}
+
+/** A Composio toolkit Sokosumi does not offer, and why. */
+export interface HiddenToolkit {
+  provider: string;
+  name: string;
+  reason: "not-one-click" | "sokosumi-owned" | "ads-project" | "tiktok";
 }
 
 const CATALOG_TTL_MS = 60 * 60 * 1_000;
 let catalogCache: {
   at: number;
   entries: SokoBotIntegrationCatalogEntry[];
+  hidden: HiddenToolkit[];
 } | null = null;
 
 /** Asked of Composio in one page; it is refused above its cap, so 500 is the fallback. */
@@ -77,7 +87,10 @@ function connectable(toolkit: {
   );
 }
 
-async function loadCatalog(): Promise<SokoBotIntegrationCatalogEntry[] | null> {
+async function loadCatalog(): Promise<{
+  entries: SokoBotIntegrationCatalogEntry[];
+  hidden: HiddenToolkit[];
+} | null> {
   const composio = getComposio();
   if (!composio) return null;
   for (const limit of CATALOG_SIZES) {
@@ -85,25 +98,61 @@ async function loadCatalog(): Promise<SokoBotIntegrationCatalogEntry[] | null> {
       .get({ sortBy: "usage", limit })
       .catch(() => null);
     if (!toolkits) continue;
-    return toolkits
-      .filter(
-        (toolkit) =>
-          toolkit.slug.toLowerCase() !== "composio" &&
-          toolkit.slug.toLowerCase() !== "tiktok" &&
-          !adProviderForToolkit(toolkit.slug) &&
-          connectable(toolkit),
+    const entries: SokoBotIntegrationCatalogEntry[] = [];
+    const hidden: HiddenToolkit[] = [];
+    for (const toolkit of toolkits) {
+      const provider = toolkit.slug.toLowerCase();
+      const reason: HiddenToolkit["reason"] | null =
+        provider === "composio"
+          ? "sokosumi-owned"
+          : provider === "tiktok"
+            ? "tiktok"
+            : adProviderForToolkit(toolkit.slug)
+              ? "ads-project"
+              : connectable(toolkit)
+                ? null
+                : "not-one-click";
+      if (reason) {
+        hidden.push({ provider, name: toolkit.name, reason });
+        continue;
+      }
+      const categories = (
+        (toolkit.meta as { categories?: { name?: string }[] } | undefined)
+          ?.categories ?? []
       )
-      .map((toolkit) => ({
-        provider: toolkit.slug.toLowerCase(),
+        .map((c) => c.name)
+        .filter((name): name is string => Boolean(name));
+      entries.push({
+        provider,
         name: toolkit.name,
         description: toolkit.meta?.description ?? null,
         logoUrl: toolkit.meta?.logo ?? null,
-        kinds:
-          getSokoBotIntegrationProvider(toolkit.slug.toLowerCase())?.kinds ??
-          [],
-      }));
+        kinds: getSokoBotIntegrationProvider(provider)?.kinds ?? [],
+        categories,
+      });
+    }
+    return { entries, hidden };
   }
   return null;
+}
+
+/**
+ * The whole catalog Sokosumi offers, with Composio's categories, and the
+ * toolkits it hides. Cached like the search; the curated list when Composio
+ * is not reachable.
+ */
+export async function listSokoBotIntegrationCatalog(): Promise<{
+  entries: SokoBotIntegrationCatalogEntry[];
+  hidden: HiddenToolkit[];
+}> {
+  if (evalWorldWorkspace())
+    return { entries: curatedCatalog("", 1_000), hidden: [] };
+  if (!catalogCache || Date.now() - catalogCache.at > CATALOG_TTL_MS) {
+    const loaded = await loadCatalog();
+    if (!loaded) return { entries: curatedCatalog("", 1_000), hidden: [] };
+    catalogCache = { at: Date.now(), ...loaded };
+  }
+  return { entries: catalogCache.entries, hidden: catalogCache.hidden };
 }
 
 /**
@@ -118,9 +167,9 @@ export async function searchSokoBotIntegrationCatalog(
   // Composio catalog, and never the shared cache it fills.
   if (evalWorldWorkspace()) return curatedCatalog(query, limit);
   if (!catalogCache || Date.now() - catalogCache.at > CATALOG_TTL_MS) {
-    const entries = await loadCatalog();
-    if (!entries) return curatedCatalog(query, limit);
-    catalogCache = { at: Date.now(), entries };
+    const loaded = await loadCatalog();
+    if (!loaded) return curatedCatalog(query, limit);
+    catalogCache = { at: Date.now(), ...loaded };
   }
   const needle = query.trim().toLowerCase();
   const { entries } = catalogCache;

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import messages from "@/../messages/en.json";
 import { PageListSearchContext } from "@/components/page-list-search";
 import { authClient } from "@/lib/auth/auth.client";
+import { SignInAndApps } from "./sign-in-and-apps.client";
 import { SocialAccounts } from "./social-accounts";
 
 vi.mock("@/lib/auth/auth.client", () => ({
@@ -13,6 +14,12 @@ vi.mock("@/lib/auth/auth.client", () => ({
     linkSocial: vi.fn(),
   },
 }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock("./authorized-clients", () => ({ OAuthAuthorizedClients: () => null }));
 
 const googleAccount: Account = {
   accountId: "google-account",
@@ -46,10 +53,14 @@ describe("SocialAccounts", () => {
     } as Awaited<ReturnType<typeof authClient.linkSocial>>);
     setup([], true);
     await userEvent.click(screen.getByRole("button", { name: "Connect X" }));
-    expect(authClient.linkSocial).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "twitter" }),
-    );
+    const callbackURL = new URL("/account", window.location.origin).href;
+    expect(authClient.linkSocial).toHaveBeenCalledWith({
+      provider: "twitter",
+      callbackURL,
+      errorCallbackURL: callbackURL,
+    });
   });
+
   it("names each provider in the row", () => {
     setup([googleAccount]);
 
@@ -80,5 +91,24 @@ describe("SocialAccounts", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("SignInAndApps X linking", () => {
+  it("shows the email verification error in Account Settings", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <SignInAndApps
+          accounts={[]}
+          xSignInEnabled
+          xConnectError="x_link_session_required"
+        />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Verify your Sokosumi email before connecting X.",
+    );
+    expect(screen.getByRole("button", { name: "Connect X" })).toBeVisible();
   });
 });

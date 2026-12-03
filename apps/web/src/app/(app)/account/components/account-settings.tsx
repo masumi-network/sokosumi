@@ -22,10 +22,13 @@ import { PasskeySettings } from "./passkey-settings";
 import { PasswordForm } from "./password-form";
 import { PreferencesSection } from "./preferences-section";
 import { ProfileImageSection } from "./profile-image-section";
+import { SignInAndApps } from "./sign-in-and-apps.client";
 import { SignedInDevices } from "./signed-in-devices";
 
 interface AccountSettingsProps {
   accounts: Account[];
+  xSignInEnabled?: boolean;
+  xConnectError?: string;
   billingDetails?: StripeCustomerBillingDetails;
   billingDetailsLoadError?: ReactNode;
   designMdValue?: DesignMdProfileValue;
@@ -52,6 +55,8 @@ interface AccountSettingsProps {
 
 export function AccountSettings({
   accounts,
+  xSignInEnabled,
+  xConnectError,
   billingDetails,
   billingDetailsLoadError,
   designMdValue,
@@ -113,6 +118,15 @@ export function AccountSettings({
         <div className="md:col-span-2">
           <SignedInDevices />
         </div>
+      </div>
+
+      <div className="border-t pt-8">
+        <SignInAndApps
+          accounts={accounts}
+          xSignInEnabled={xSignInEnabled}
+          xConnectError={xConnectError}
+          loadError={credentialAccountsLoadError}
+        />
       </div>
 
       <div className="border-t pt-8">
