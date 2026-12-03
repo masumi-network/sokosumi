@@ -1,0 +1,121 @@
+name: Nightly Vitest flake hunt
+
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: nightly-vitest-flakes-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Three parallel suites, with one dependency build per suite. Expect about
+  # 20–30 minutes elapsed and 40–55 runner minutes at current PR CI timings.
+  sample:
+    name: Sample ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: core
+            package: "@sokosumi/core"
+          - suite: web
+            package: web
+          - suite: database
+            package: "@sokosumi/database"
+    env:
+      DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Build test dependencies
+        run: pnpm exec turbo run build prisma:generate --filter="$PACKAGE^..." --filter=@sokosumi/database --output-logs=errors-only
+
+      - name: Run three shuffled repetitions
+        run: |
+          mkdir -p "$RUNNER_TEMP/flake-samples"
+          first_seed=$(node -p 'require("node:crypto").randomInt(1, 2 ** 31 - 2)')
+          for repetition in 1 2 3; do
+            seed=$((first_seed + repetition - 1))
+            prefix="$RUNNER_TEMP/flake-samples/$seed"
+            echo "::group::$PACKAGE repetition $repetition (seed $seed)"
+            status=0
+            timeout 15m pnpm --filter "$PACKAGE" --fail-if-no-match exec vitest run \
+              --retry=0 --passWithNoTests=false \
+              --sequence.shuffle.files --sequence.shuffle.tests --sequence.seed="$seed" \
+              --reporter=default --reporter=json --outputFile.json="$prefix.json" || status=$?
+            echo "$status" > "$prefix.exit"
+            echo "::endgroup::"
+          done
+
+      - name: Upload samples
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: vitest-flake-samples-${{ matrix.suite }}
+          path: ${{ runner.temp }}/flake-samples/
+          if-no-files-found: error
+          retention-days: 1
+
+  report:
+    name: Summarize Vitest failures
+    needs: sample
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: vitest-flake-samples-*
+          path: ${{ runner.temp }}/flake-samples
+
+      - name: Restore the previous nightly ledger
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous_run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name=nightly-vitest-flake-ledger | jq -r --arg branch "$GITHUB_REF_NAME" --arg run "$GITHUB_RUN_ID" '
+              [.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch
+                and (.workflow_run.id | tostring) != $run)]
+              | max_by(.created_at) | .workflow_run.id // empty')
+          if [[ -n "$previous_run" ]]; then
+            gh run download "$previous_run" --name nightly-vitest-flake-ledger --dir "$RUNNER_TEMP/previous-ledger"
+          fi
+
+      - name: Write the failure table and ledger
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/vitest-flake-ledger.ts
+
+      - name: Upload ledger
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ github.event_name == 'schedule' && 'nightly-vitest-flake-ledger' || 'vitest-flake-dispatch' }}
+          path: ${{ runner.temp }}/flake-ledger.json
+          if-no-files-found: error
+          retention-days: 30
