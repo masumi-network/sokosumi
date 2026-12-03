@@ -112,7 +112,8 @@ export function SeoTrendChart({
     markerRow,
     () => {
       if (!markerRow) return;
-      const width = markerRow.clientWidth;
+      // clientWidth rounds a fractional plot up, and a marker placed on that width passed the plot edge.
+      const width = markerRow.getBoundingClientRect().width;
       const rem =
         Number.parseFloat(
           getComputedStyle(document.documentElement).fontSize,

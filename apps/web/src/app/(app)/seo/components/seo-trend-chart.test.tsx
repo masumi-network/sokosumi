@@ -146,8 +146,8 @@ describe("SEO trend chart site events", () => {
   it("names an event after the newest reported day in words, and every day in the table", () => {
     // happy-dom lays nothing out; a marker row with no width draws no markers.
     const width = vi
-      .spyOn(HTMLElement.prototype, "clientWidth", "get")
-      .mockReturnValue(600);
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 600, 16));
     onTestFinished(() => width.mockRestore());
     render(
       <NextIntlClientProvider
