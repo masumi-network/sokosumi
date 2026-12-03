@@ -1,9 +1,10 @@
 @import "tailwindcss";
-@plugin "@tailwindcss/typography";
-
 @import "tw-animate-css";
 @import "./native-checkbox.css";
 @import "./scroll-edge.css";
+
+/* After the imports: CSS drops an @import that follows any other rule. */
+@plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet
