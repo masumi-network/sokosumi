@@ -1,5 +1,4 @@
 import { LIMITS } from "@/config/constants";
-import type { CursorPaginationMeta } from "@/schemas/pagination.schema";
 
 export interface CursorPaginationParams {
   cursor: string | undefined;
@@ -23,14 +22,17 @@ export function parseCursorPagination(query: {
   };
 }
 
-export function createPaginationMeta<T extends { id: string }>(
+export function createPaginationMeta<
+  T extends { id: string },
+  Total extends number | null,
+>(
   data: T[],
-  count: number,
+  count: Total,
   take: number,
   hasMore: boolean,
   cursor: string | undefined,
   encodeNextCursor?: (item: T) => string,
-): CursorPaginationMeta {
+) {
   const last = data.at(-1);
   const nextCursor =
     hasMore && last

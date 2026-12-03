@@ -39,7 +39,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/helpers/chat-room-pinned-message-realtime", () => ({
-  publishChatRoomPinnedMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomPinnedMessageRealtime: vi.fn(),
 }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -114,7 +114,7 @@ function contentMessage(
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.mocked(publishChatRoomPinnedMessageRealtime).mockResolvedValue(undefined);
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue(membershipRoom());
   organizationFindUniqueMock.mockResolvedValue({ id: ORG_ID });

@@ -41,7 +41,7 @@ vi.mock("@/helpers/organization", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     organization: {
-      findFirst: vi.fn().mockResolvedValue({ slug: "acme-org" }),
+      findFirst: organizationFindFirstMock,
     },
     workspace: { findUnique: workspaceFindUniqueMock },
     $transaction: prismaTransactionMock,
@@ -61,6 +61,8 @@ vi.mock("@/helpers/coworker-workspace-access", async (importOriginal) => {
 });
 
 import mountApproveOrganizationCoworkerAccess from "./post";
+
+const organizationFindFirstMock = vi.hoisted(() => vi.fn());
 
 const USER_AUTH_CONTEXT: UserAuthenticationContext = {
   actor: "user",
@@ -93,6 +95,10 @@ function createApp(
   app.onError(errorHandler);
   return app;
 }
+
+beforeEach(() => {
+  organizationFindFirstMock.mockResolvedValue({ slug: "acme-org" });
+});
 
 describe("POST /organizations/{id}/coworker-access/{accessId}/approve", () => {
   beforeEach(() => {

@@ -53,7 +53,7 @@ vi.mock("@/services/soko-bot-integrations.service", () => ({
   fetchInboxMessages: fetchInboxMock,
   withOwnerReplies: async (_integration: unknown, messages: unknown) =>
     messages,
-  fetchCalendarEvents: vi.fn().mockResolvedValue([]),
+  fetchCalendarEvents: fetchCalendarEventsMock,
 }));
 vi.mock("@/services/soko-bot-integration-leaver.service", () => ({
   sweepLeaverSokoBotIntegrations: sweepMock,
@@ -70,6 +70,8 @@ vi.mock("@/lib/soko-bot/mail-triage", async (importOriginal) => ({
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import { expectCoreLog } from "@/test/core-log";
 import { SokoBotIngestSyncService } from "./soko-bot-ingest.service";
+
+const fetchCalendarEventsMock = vi.hoisted(() => vi.fn());
 
 const LAST_SEEN = "2026-09-30T06:14:00.000Z";
 
@@ -131,6 +133,10 @@ function setUp() {
     log,
   }));
 }
+
+beforeEach(() => {
+  fetchCalendarEventsMock.mockResolvedValue([]);
+});
 
 describe("soko-bot ingest for a bot nobody chatted with lately", () => {
   beforeEach(setUp);

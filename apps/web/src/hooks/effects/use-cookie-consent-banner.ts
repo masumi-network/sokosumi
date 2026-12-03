@@ -22,12 +22,13 @@ export function openCookieConsentPreferences() {
 }
 
 /**
- * Hydrates cookie consent banner state from the consent cookie and OAuth
- * product query on mount, listens for reopen requests, and writes choices back
+ * Starts from the server's read of the consent cookie (`initialVisible`), so
+ * the banner is in the first HTML instead of appearing after hydration.
+ * Re-checks the consent cookie and OAuth product query on mount, listens for reopen requests, and writes choices back
  * to the consent cookie and Google Consent Mode v2.
  */
-export function useCookieConsentBanner() {
-  const [visible, setVisible] = useState(false);
+export function useCookieConsentBanner(initialVisible = false) {
+  const [visible, setVisible] = useState(initialVisible);
   const [expanded, setExpanded] = useState(false);
   const [analytics, setAnalytics] = useState(false);
   const [marketing, setMarketing] = useState(false);

@@ -9,6 +9,16 @@ import { expectCoreLog } from "@/test/core-log";
 
 import mountRetryChatRoomMention from "./post";
 
+const {
+  chatRoomMessageGroupByMock,
+  dispatchChatRoomMentionMock,
+  publishChatRoomMessageRealtimeMock,
+} = vi.hoisted(() => ({
+  chatRoomMessageGroupByMock: vi.fn(),
+  dispatchChatRoomMentionMock: vi.fn(),
+  publishChatRoomMessageRealtimeMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -45,7 +55,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     $transaction: prismaTransactionMock,
   },
 }));
@@ -55,11 +65,11 @@ vi.mock("@vercel/functions", () => ({
 }));
 
 vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
-  dispatchChatRoomMention: vi.fn().mockResolvedValue(undefined),
+  dispatchChatRoomMention: dispatchChatRoomMentionMock,
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -80,7 +90,7 @@ const tx = {
     findUnique: memberFindUniqueMock,
   },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
     findUniqueOrThrow: messageFindUniqueOrThrowMock,
   },
@@ -170,6 +180,13 @@ async function retryMention(auth = userAuthContext) {
     { method: "POST" },
   );
 }
+
+beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  dispatchChatRoomMentionMock.mockResolvedValue(undefined);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
+});
 
 describe("POST /chats/rooms/:id/messages/:messageId/mentions/:mentionId/retry", () => {
   beforeEach(() => {

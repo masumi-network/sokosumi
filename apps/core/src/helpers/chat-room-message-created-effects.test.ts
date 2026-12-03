@@ -1,5 +1,5 @@
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 import { NotificationKind } from "@sokosumi/database";
@@ -56,9 +56,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // It reads the message too, so a body deleted while it ran is not
     // written back onto the notifications.
     chatRoomMessage: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({ deletedAt: null, content: "ship it" }),
+      findUnique: chatRoomMessageFindUniqueMock,
     },
   },
 }));
@@ -81,6 +79,10 @@ import {
   emitChatRoomMessageCreatedEffects,
   invalidateChatRoomMessageReaders,
 } from "./chat-room-message-created-effects";
+
+const chatRoomMessageFindUniqueMock = vi.hoisted(() => vi.fn());
+
+const publishChatRoomsChangedMock = vi.hoisted(() => vi.fn());
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
 const MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440002";
@@ -123,6 +125,11 @@ function emit(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  chatRoomMessageFindUniqueMock.mockResolvedValue({
+    deletedAt: null,
+    content: "ship it",
+  });
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   executeRawMock.mockResolvedValue(0);
   queryRawMock.mockResolvedValue([{ access: "member", mutedAt: null }]);

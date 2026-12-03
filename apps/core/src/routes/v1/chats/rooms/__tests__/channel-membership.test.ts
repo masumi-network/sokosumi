@@ -8,6 +8,16 @@ import mountDeleteChatRoomMember from "../[id]/members/[userId]/delete";
 import mountPostChatRoomMembers from "../[id]/members/post";
 import mountDeleteChatRoomSokoBot from "../[id]/soko-bots/[sokoBotId]/delete";
 
+const {
+  chatRoomUserMemberFindManyMock,
+  chatRoomReadStateFindManyMock,
+  chatRoomPinnedMessageGroupByMock,
+} = vi.hoisted(() => ({
+  chatRoomUserMemberFindManyMock: vi.fn(),
+  chatRoomReadStateFindManyMock: vi.fn(),
+  chatRoomPinnedMessageGroupByMock: vi.fn(),
+}));
+
 /**
  * The Channel roster endpoints the members panel drives: add, and remove a
  * person, a Coworker or a Soko Bot. One harness, because they share one
@@ -55,12 +65,12 @@ const tx = {
     findUniqueOrThrow: mocks.roomFindUniqueOrThrow,
     update: vi.fn(),
   },
-  organization: { findUnique: vi.fn().mockResolvedValue({ id: "org_1" }) },
+  organization: { findUnique: vi.fn() },
   member: {
     findUnique: mocks.memberFindUnique,
     findMany: mocks.memberFindMany,
   },
-  workspace: { findUnique: vi.fn().mockResolvedValue({ id: "ws_org_1" }) },
+  workspace: { findUnique: vi.fn() },
   user: { findMany: mocks.userFindMany },
   coworker: { findMany: mocks.coworkerFindMany },
   sokoBot: { findMany: mocks.sokoBotFindMany },
@@ -68,7 +78,7 @@ const tx = {
     deleteMany: mocks.userMemberDeleteMany,
     updateMany: mocks.userMemberUpdateMany,
     createMany: mocks.userMemberCreateMany,
-    count: vi.fn().mockResolvedValue(1),
+    count: vi.fn(),
   },
   chatRoomReadState: {
     deleteMany: mocks.readStateDeleteMany,
@@ -88,9 +98,9 @@ const tx = {
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: mocks.transaction,
-    chatRoomUserMember: { findMany: vi.fn().mockResolvedValue([]) },
-    chatRoomReadState: { findMany: vi.fn().mockResolvedValue([]) },
-    chatRoomPinnedMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomUserMember: { findMany: chatRoomUserMemberFindManyMock },
+    chatRoomReadState: { findMany: chatRoomReadStateFindManyMock },
+    chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
   },
 }));
 
@@ -234,6 +244,12 @@ function statusContents(): string[] {
 }
 
 beforeEach(() => {
+  tx.organization.findUnique.mockResolvedValue({ id: "org_1" });
+  tx.workspace.findUnique.mockResolvedValue({ id: "ws_org_1" });
+  tx.chatRoomUserMember.count.mockResolvedValue(1);
+  chatRoomUserMemberFindManyMock.mockResolvedValue([]);
+  chatRoomReadStateFindManyMock.mockResolvedValue([]);
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
   vi.clearAllMocks();
   mocks.transaction.mockImplementation(
     async (callback: (client: typeof tx) => unknown) => callback(tx),

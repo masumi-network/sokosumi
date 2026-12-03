@@ -934,7 +934,11 @@ function assertCompilerProbeCompleteness(params: {
   checkExactSet("negative probes", emittedNegativeIds, requiredNegativeIds);
 }
 
-describe("52-1: restricted Prisma client fixture and compiler proof", () => {
+// Cases run Prisma generations and tsc: up to 10.6 s alone, 17.9 s beside a second
+// package run and 20.7 s at load 40; 2x the worst. Covers the cases that had 5 s.
+describe("52-1: restricted Prisma client fixture and compiler proof", {
+  timeout: 60_000,
+}, () => {
   let scratchRoot = "";
   let activeGeneratedBefore: { files: Map<string, string>; treeDigest: string };
 
@@ -1157,7 +1161,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       expect(discoveredNetworkEnums).toEqual(
         [...networkTables.networkEnums].sort((a, b) => a.localeCompare(b)),
       );
-    }, 60_000);
+    });
   });
 
   describe("Prisma controls, union links, and config path resolution", () => {
@@ -1263,7 +1267,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       );
       expect(sharedMeta.modelNames).toEqual(expectedAll);
       expect(networkMeta.modelNames).toEqual(expectedAll);
-    }, 30_000);
+    });
 
     it("validates linked union ownership, rejects broken/escaping links and duplicate headers, and resolves --config from another cwd", async () => {
       const workDir = path.join(scratchRoot, "links-and-config");
@@ -1453,7 +1457,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         workDir,
       );
       expect(dupRes.status).not.toBe(0);
-    }, 30_000);
+    });
   });
 
   describe.each<Phase>(["current", "retired"])(
@@ -1499,7 +1503,8 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
           phaseCanonicalModels,
           (model) => FIXTURE_SIDE_BY_MODEL[model],
         );
-      }, 30_000);
+        // One Prisma generation, like the cases above it; same limit.
+      }, 60_000);
 
       it.each<Candidate>(["c1", "c2"])(
         "proves API/type isolation, mixed-key plain-call limits, enum boundary, and emitted-probe completeness for %s",
@@ -1696,7 +1701,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             emittedBySide,
           });
         },
-        45_000,
       );
 
       it("fails compiler completeness when a model or crossing field is omitted or placed in the wrong subset", () => {
@@ -1946,7 +1950,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       expect(
         diffFileMaps(sharedBaseHash.files, sharedAfterNetworkEdit.files),
       ).toEqual(["internal/class.ts"]);
-    }, 30_000);
+    });
 
     it("proves strict byte isolation as YES for Candidate 2 (zero bytes change on opposite-side edit)", () => {
       const baseShared = readFileSync(
@@ -2003,7 +2007,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         diffFileMaps(sharedBaseHash.files, sharedAfterNetworkEdit.files),
       ).toEqual([]);
       expect(sharedAfterNetworkEdit.treeDigest).toBe(sharedBaseHash.treeDigest);
-    }, 30_000);
+    });
   });
 
   describe("interrupted generation and active release preservation", () => {
@@ -2076,7 +2080,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
       );
       expect(cleanRes.status, cleanRes.stderr).toBe(0);
       expect(existsSync(path.join(cleanDir, "gen/client.ts"))).toBe(true);
-    }, 30_000);
+    });
 
     it("leaves the active generated Prisma client byte-identical", () => {
       const activeGeneratedAfter = hashDirectory(ACTIVE_GENERATED_DIR);

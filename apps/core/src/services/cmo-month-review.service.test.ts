@@ -157,7 +157,6 @@ const review = (patch: Partial<CmoMonthReview> = {}): CmoMonthReview => ({
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
   updateMany.mockResolvedValue({ count: 1 });
   recordUsage.mockResolvedValue({ chargedCents: 0n, cusoProjectId: null });
 });
@@ -404,7 +403,7 @@ describe("readCmoMonth", () => {
   });
 
   it("marks a piece incomplete if the factual-grounding verdict is missing", async () => {
-    evaluateWithJev.mockImplementationOnce(
+    evaluateWithJev.mockImplementation(
       async ({ questions }: { questions: Record<string, unknown> }) => ({
         answers: new Map(
           Object.keys(questions)

@@ -6,6 +6,20 @@ import { answerRoomUnreadReads } from "@/test-fixtures/chat-room-unread";
 
 import mountGetElsewhereChatRooms from "./get";
 
+const {
+  memberFindManyMock,
+  chatRoomMessageGroupByMock,
+  chatRoomMessageFindManyMock,
+  chatRoomPinnedMessageGroupByMock,
+  userFindManyMock,
+} = vi.hoisted(() => ({
+  memberFindManyMock: vi.fn(),
+  chatRoomMessageGroupByMock: vi.fn(),
+  chatRoomMessageFindManyMock: vi.fn(),
+  chatRoomPinnedMessageGroupByMock: vi.fn(),
+  userFindManyMock: vi.fn(),
+}));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -36,18 +50,18 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     chatRoom: { findMany: roomFindManyMock },
     organization: { findMany: organizationFindManyMock },
-    member: { findMany: vi.fn().mockResolvedValue([]) },
+    member: { findMany: memberFindManyMock },
     chatRoomMessage: {
-      groupBy: vi.fn().mockResolvedValue([]),
-      findMany: vi.fn().mockResolvedValue([]),
+      groupBy: chatRoomMessageGroupByMock,
+      findMany: chatRoomMessageFindManyMock,
     },
-    chatRoomPinnedMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomPinnedMessage: { groupBy: chatRoomPinnedMessageGroupByMock },
     notification: {
       findMany: notificationFindManyMock,
     },
     chatRoomUserMember: { findMany: membershipFindManyMock },
     chatRoomReadState: { findMany: readStateFindManyMock },
-    user: { findMany: vi.fn().mockResolvedValue([]) },
+    user: { findMany: userFindManyMock },
     $queryRawUnsafe: queryRawUnsafeMock,
     $transaction: prismaTransactionMock,
   },
@@ -341,6 +355,14 @@ async function listElsewhere(authContext = reader) {
   };
   return body.data;
 }
+
+beforeEach(() => {
+  memberFindManyMock.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  chatRoomMessageFindManyMock.mockResolvedValue([]);
+  chatRoomPinnedMessageGroupByMock.mockResolvedValue([]);
+  userFindManyMock.mockResolvedValue([]);
+});
 
 describe("GET /chats/rooms/elsewhere", () => {
   beforeEach(() => {

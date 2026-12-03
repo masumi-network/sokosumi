@@ -1,10 +1,10 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mount from "./get";
 
 const { findMany } = vi.hoisted(() => ({
-  findMany: vi.fn().mockResolvedValue([]),
+  findMany: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
@@ -18,6 +18,10 @@ vi.mock("@/helpers/file-workspace", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: { workspaceLabel: { findMany } },
 }));
+
+beforeEach(() => {
+  findMany.mockResolvedValue([]);
+});
 
 it.each([
   ["", {}],

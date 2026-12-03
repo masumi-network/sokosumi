@@ -82,13 +82,11 @@ vi.mock("@/services/file-catalog.service", () => ({
 
 vi.mock("@/helpers/drive-file-access", () => ({
   drivePathOf: (pathname: string) => pathname.split("/").slice(3).join("/"),
-  requireDriveFileAccess: vi.fn().mockResolvedValue({ hiddenRoomFolders: [] }),
+  requireDriveFileAccess: requireDriveFileAccessMock,
 }));
 
 vi.mock("@/helpers/drive-tasks-workspace", () => ({
-  resolveDriveTasksWorkspace: vi
-    .fn()
-    .mockResolvedValue({ workspaceId: "workspace-1" }),
+  resolveDriveTasksWorkspace: resolveDriveTasksWorkspaceMock,
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -106,6 +104,10 @@ vi.mock("@/config/env", async (importOriginal) => {
 import mountMove from "./files/move.js";
 import mountFolderDelete from "./folders/delete.js";
 import mountFolderRename from "./folders/rename.js";
+
+const resolveDriveTasksWorkspaceMock = vi.hoisted(() => vi.fn());
+
+const requireDriveFileAccessMock = vi.hoisted(() => vi.fn());
 
 const USER_AUTH_CONTEXT: AuthenticationContext = {
   actor: "user",
@@ -129,6 +131,10 @@ function appWith(mount: (app: OpenAPIHonoWithAuth) => void) {
 const PREFIX = "drive/users/user_123/reports/";
 
 beforeEach(() => {
+  resolveDriveTasksWorkspaceMock.mockResolvedValue({
+    workspaceId: "workspace-1",
+  });
+  requireDriveFileAccessMock.mockResolvedValue({ hiddenRoomFolders: [] });
   vi.clearAllMocks();
   fileFindFirstMock.mockResolvedValue(null);
   headMock.mockResolvedValue({

@@ -1,5 +1,5 @@
 import { err, ok } from "neverthrow";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const { getSessionResultMock, getTurnMock } = vi.hoisted(() => ({
   getSessionResultMock: vi.fn(),
@@ -28,10 +28,6 @@ function request(query = "") {
 }
 
 describe("GET /api/personal-assistant/turns/[turnId]", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("returns 401 when the browser has no session", async () => {
     getSessionResultMock.mockResolvedValue(ok(null));
 
@@ -67,6 +63,7 @@ describe("GET /api/personal-assistant/turns/[turnId]", () => {
   });
 
   it("returns 400 for a bot id that is not a uuid", async () => {
+    getSessionResultMock.mockResolvedValue(ok({ user: { id: "u1" } }));
     const response = await request("?botId=nope");
 
     expect(response.status).toBe(400);

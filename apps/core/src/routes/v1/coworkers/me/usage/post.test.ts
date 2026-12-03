@@ -58,7 +58,7 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 
-const notifyLowBalanceAfterChargeMock = vi.fn().mockResolvedValue(undefined);
+const notifyLowBalanceAfterChargeMock = vi.fn();
 
 vi.mock("@/helpers/billing-notifications", () => ({
   notifyLowBalanceAfterCharge: (...args: unknown[]) =>
@@ -90,7 +90,7 @@ vi.mock("@/helpers/coworker-user-context-binding", () => ({
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: vi.fn().mockResolvedValue(undefined),
+  requireAssignedOrganizationSeat: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -189,7 +189,9 @@ describe("POST /me/usage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     waitUntilCapturedPromises.length = 0;
+    notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
     requireCoworkerCapabilityMock.mockResolvedValue(undefined);
+    vi.mocked(requireAssignedOrganizationSeat).mockResolvedValue(undefined);
     assertCoworkerUserContextBindingMock.mockResolvedValue(undefined);
     recordSpendMock.mockResolvedValue("txn_123");
     preprod.on = false;

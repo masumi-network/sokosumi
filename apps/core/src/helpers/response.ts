@@ -37,12 +37,25 @@ type SuccessResponse<T> = z.infer<
   ReturnType<typeof successResponseSchema<z.ZodType<T>>>
 >;
 
-export const ok = <T>(
+export const ok = <
+  T,
+  Pagination extends Omit<CursorPaginationMeta, "total"> & {
+    total?: number | null;
+  } = CursorPaginationMeta,
+>(
   c: Context,
   data: T,
-  paginationMeta?: CursorPaginationMeta,
+  paginationMeta?: Pagination,
 ) => {
-  return c.json<SuccessResponse<T>, 200>(
+  return c.json<
+    {
+      data: T;
+      meta: Omit<SuccessResponse<T>["meta"], "pagination"> & {
+        pagination?: Pagination;
+      };
+    },
+    200
+  >(
     {
       data,
       meta: {

@@ -313,13 +313,14 @@ export async function runRuntimeCommand({
       if (limit)
         page.set("limit", String(parsePositiveInteger(limit, "--limit")));
       if (cursor) page.set("cursor", cursor);
+      if (command === "events") page.set("includeTotal", "false");
       const response =
         usage !== undefined
           ? await client.post("/v1/coworkers/me/usage", usage, signal)
           : await client.get(
               command === "me"
                 ? "/v1/coworkers/me"
-                : `/v1/coworkers/me/events${page.size ? `?${page}` : ""}`,
+                : `/v1/coworkers/me/events?${page}`,
               signal,
             );
       writeJson(stdout, redactSensitive(response, [apiKey]));

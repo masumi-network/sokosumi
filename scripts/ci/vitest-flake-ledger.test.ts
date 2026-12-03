@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,12 +24,17 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
         join(suite, `${seed}.json`),
         JSON.stringify({
           success: false,
-          numTotalTests: 3,
+          numTotalTests: 4,
           testResults: [
             {
               name: join(directory, "apps/core/example.test.ts"),
               status: "failed",
               assertionResults: [
+                {
+                  fullName: "z sorts after checks",
+                  status: "failed",
+                  failureMessages: ["AssertionError: expected 1 to be 2"],
+                },
                 {
                   fullName: "checks | output",
                   status: "failed",
@@ -67,6 +79,7 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
         count: 3,
         seeds: [101, 102, 103],
       },
+      expect.objectContaining({ test: "z sorts after checks", count: 3 }),
       expect.objectContaining({ test: "starts", kind: "error", count: 2 }),
       expect.objectContaining({ test: "settles", kind: "timeout", count: 1 }),
     ]);
@@ -91,3 +104,101 @@ test("counts failed repetitions, preserves their seeds, and carries 30 days of h
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("merges nights retained during a failed restore back into the ledger", () => {
+  const directory = mkdtempSync(join(tmpdir(), "vitest-flake-ledger-"));
+  try {
+    const earlier = {
+      id: "earlier",
+      sha: "old-sha",
+      date: new Date(Date.now() - 172_800_000).toISOString(),
+      samples: [],
+      problems: [],
+      failures: [],
+    };
+    const missed = {
+      ...earlier,
+      id: "missed",
+      date: new Date(Date.now() - 86_400_000).toISOString(),
+    };
+    for (const [location, runs] of [
+      ["previous-ledger", [earlier]],
+      ["recovered-ledgers/123", [earlier, missed]],
+    ] as const) {
+      mkdirSync(join(directory, location), { recursive: true });
+      writeFileSync(
+        join(directory, location, "flake-ledger.json"),
+        JSON.stringify({ runs }),
+      );
+    }
+    const summaryFile = join(directory, "summary.md");
+    spawnSync(process.execPath, ["scripts/ci/vitest-flake-ledger.ts"], {
+      env: {
+        ...process.env,
+        GITHUB_RUN_ID: "current",
+        GITHUB_STEP_SUMMARY: summaryFile,
+        LEDGER_RESTORE_FAILED: "true",
+        RUNNER_TEMP: directory,
+      },
+    });
+
+    const { runs } = JSON.parse(
+      readFileSync(join(directory, "flake-ledger.json"), "utf8"),
+    );
+    expect(runs.map(({ id }: { id: string }) => id)).toEqual([
+      "earlier",
+      "missed",
+      "current",
+    ]);
+    expect(readFileSync(summaryFile, "utf8")).toContain(
+      "- Could not restore all previous Vitest ledgers",
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each(["{", '{"runs":[null]}'])(
+  "writes a fresh ledger and reports an unusable previous ledger (%s)",
+  (contents) => {
+    const directory = mkdtempSync(join(tmpdir(), "vitest-flake-ledger-"));
+    try {
+      const previous = join(directory, "previous-ledger");
+      mkdirSync(previous);
+      writeFileSync(join(previous, "flake-ledger.json"), contents);
+      const summaryFile = join(directory, "summary.md");
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/ci/vitest-flake-ledger.ts"],
+        {
+          env: {
+            ...process.env,
+            GITHUB_RUN_ID: "current",
+            GITHUB_STEP_SUMMARY: summaryFile,
+            RUNNER_TEMP: directory,
+          },
+          encoding: "utf8",
+        },
+      );
+
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(1);
+      const { runs } = JSON.parse(
+        readFileSync(join(directory, "flake-ledger.json"), "utf8"),
+      );
+      expect(runs).toEqual([
+        expect.objectContaining({
+          id: "current",
+          problems: expect.arrayContaining([
+            "Previous Vitest ledger is unusable",
+          ]),
+        }),
+      ]);
+      const markdown = readFileSync(summaryFile, "utf8");
+      expect(markdown).toContain("No test failures reported");
+      expect(markdown).toContain("- Previous Vitest ledger is unusable");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);

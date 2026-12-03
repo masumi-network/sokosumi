@@ -375,7 +375,7 @@ The six-digit code Sokosumi emails to log in or to prove an address at sign-up. 
 _Avoid_: Login code, OTP, magic link
 
 **X sign-in link**:
-The connection between an X identity and a Sokosumi user that lets the person log in with X. It carries the X handle and grants no publishing access.
+The connection between an X identity and a Sokosumi user that lets the person log in with X. Sokosumi creates the link automatically when X confirms a matching verified Sokosumi address, or the person connects X in Account Settings. Later logins use the X subject. The link carries the X handle and grants no publishing access.
 _Avoid_: Project social connection, X publishing connection
 
 **Pending X sign-up**:

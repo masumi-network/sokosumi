@@ -9,7 +9,7 @@ const { findUniqueOrThrow, findMany, findFirst, startTurn, cancelTurn } =
     cancelTurn: vi.fn(),
   }));
 
-const reconcileTurn = vi.fn().mockResolvedValue(undefined);
+const reconcileTurn = vi.fn();
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotTurn: { findUniqueOrThrow, findMany, findFirst } },
@@ -61,6 +61,10 @@ const ownerParent = {
   destinationRoomId: "room-owner",
   sokoBot: { sharedRoomId: null },
 };
+
+beforeEach(() => {
+  reconcileTurn.mockResolvedValue(undefined);
+});
 
 describe("background runs", () => {
   beforeEach(() => vi.clearAllMocks());

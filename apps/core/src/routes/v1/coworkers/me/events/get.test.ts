@@ -63,6 +63,7 @@ describe("GET /coworkers/me/events", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireCoworkerCapabilityMock.mockResolvedValue(undefined);
+    prismaQueryRawMock.mockResolvedValue([]);
     taskEventFindManyMock.mockResolvedValue([]);
     taskEventCountMock.mockResolvedValue(0);
     prismaTransactionMock.mockImplementation(async (operations) => {
@@ -86,6 +87,22 @@ describe("GET /coworkers/me/events", () => {
       }),
     );
   });
+
+  it.each(["", "&cursor=evt_previous"])(
+    "skips the exact total when polling (%s)",
+    async (cursorQuery) => {
+      const response = await createApp().request(
+        `http://localhost/me/events?includeTotal=false${cursorQuery}`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: [],
+        meta: { pagination: { total: null, nextCursor: null } },
+      });
+      expect(taskEventCountMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the next cursor when an event disappears before hydration", async () => {
     const at = new Date("2026-12-03T08:00:00Z");

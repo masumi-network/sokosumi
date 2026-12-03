@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { API_KEY_ERROR_CODES, apiKey } from "@better-auth/api-key";
 import { i18n } from "@better-auth/i18n";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -5,7 +6,7 @@ import { passkey } from "@better-auth/passkey";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { stripe } from "@better-auth/stripe";
 import * as Sentry from "@sentry/node";
-import { MemberRole } from "@sokosumi/database";
+import { MemberRole, type Prisma } from "@sokosumi/database";
 import {
   ENTERPRISE_SUBSCRIPTION_EXCLUSIVITY_MESSAGE,
   hasConsumableEnterpriseContract,
@@ -206,6 +207,18 @@ const APP_TOKEN_REVOKING_PATHS = new Set([
   "/revoke-other-sessions",
 ]);
 
+// Better Auth exposes its transaction adapter to hooks, but these workspace
+// reads need Prisma models outside Better Auth's schema. Keep its actual
+// interactive transaction client for the lifetime of the adapter callback.
+const authTransaction = new AsyncLocalStorage<Prisma.TransactionClient>();
+const authPrisma = new Proxy(prisma, {
+  get(client, key) {
+    if (key !== "$transaction") return Reflect.get(client, key);
+    return <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      client.$transaction((tx) => authTransaction.run(tx, run, tx));
+  },
+});
+
 export const auth = betterAuth({
   appName: "Sokosumi",
   logger: betterAuthLogger,
@@ -237,7 +250,7 @@ export const auth = betterAuth({
     // register a passkey and so mint a new permanent login factor.
     freshAge: TIME.SESSION_FRESH_AGE,
   },
-  database: prismaAdapter(prisma, {
+  database: prismaAdapter(authPrisma, {
     provider: "postgresql",
     transaction: true,
   }),
@@ -268,7 +281,10 @@ export const auth = betterAuth({
         before: async (session, _ctx) => {
           try {
             const activeOrganizationId =
-              await resolveActiveOrganizationIdForSession(session.userId);
+              await resolveActiveOrganizationIdForSession(
+                session.userId,
+                authTransaction.getStore() ?? prisma,
+              );
 
             return {
               data: {

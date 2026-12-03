@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AuthFlow from "./auth-flow";
 
+const authClientEmailOtpSendVerificationOtpMock = vi.hoisted(() => vi.fn());
+
+const authClientFetchMock = vi.hoisted(() => vi.fn());
+
 const signUpMock = vi.fn();
 const finishAuthMock = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -21,14 +25,9 @@ vi.mock("@vercel/analytics", () => ({ track: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {
-    $fetch: vi.fn().mockResolvedValue({
-      data: { exists: false, hasPassword: false },
-      error: null,
-    }),
+    $fetch: authClientFetchMock,
     emailOtp: {
-      sendVerificationOtp: vi
-        .fn()
-        .mockResolvedValue({ data: { success: true }, error: null }),
+      sendVerificationOtp: authClientEmailOtpSendVerificationOtpMock,
     },
     // A password sign-up goes through the email code.
     signIn: { emailOtp: (...args: unknown[]) => signUpMock(...args) },
@@ -75,6 +74,17 @@ async function submitDetails() {
   );
   return user;
 }
+
+beforeEach(() => {
+  authClientEmailOtpSendVerificationOtpMock.mockResolvedValue({
+    data: { success: true },
+    error: null,
+  });
+  authClientFetchMock.mockResolvedValue({
+    data: { exists: false, hasPassword: false },
+    error: null,
+  });
+});
 
 describe("AuthFlow signUp submission", () => {
   beforeEach(() => vi.clearAllMocks());
