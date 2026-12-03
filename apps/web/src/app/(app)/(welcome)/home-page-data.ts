@@ -6,7 +6,7 @@ import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
 import { WORKSPACE_COLUMN_ROWS } from "@/app/projects/constants";
-import { getSession, getSessionResult } from "@/lib/auth/auth.server";
+import { getRenderSessionResult, getSession } from "@/lib/auth/auth.server";
 import { CoreAuthUnavailableError } from "@/lib/auth/errors";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { chatRoomService } from "@/lib/services/chat-room.service";
@@ -14,9 +14,9 @@ import { notificationService } from "@/lib/services/notification.service";
 import { sokoBotService } from "@/lib/services/soko-bot.service";
 import { taskService } from "@/lib/services/task.service";
 import { userService } from "@/lib/services/user.service";
+import { workspaceAccessFrom } from "@/lib/workspace-gate";
 
 import {
-  findSokoBotDirectRoom,
   SOKO_BOT_HOME_TASK_LIMIT,
   type SokoBotHomeRoom,
 } from "./components/soko-bot-home-data";
@@ -50,17 +50,16 @@ type WorkspaceAccess = Awaited<
 >;
 
 async function readHomeGate(
-  session: Session | null,
+  sessionRead: Promise<Session | null>,
   readAccess: () => Promise<WorkspaceAccess>,
 ) {
-  const [activeOrganizationId, access] = await Promise.all([
-    userService.getActiveOrganizationId(),
-    readAccess(),
-  ]);
+  // The workspaces read authenticates from the cookie, so it runs beside the
+  // session read instead of one round trip after it.
+  const [session, access] = await Promise.all([sessionRead, readAccess()]);
   return {
     userId: session?.user.id ?? null,
     userName: session?.user.name ?? null,
-    activeOrganizationId,
+    activeOrganizationId: session?.session.activeOrganizationId ?? null,
     gate: access?.gate ?? null,
     // Read here, inside the cache: a clock read while the page renders for
     // a prefetch would stop that prefetch.
@@ -73,26 +72,28 @@ type HomeGate = Awaited<ReturnType<typeof readHomeGate>>;
 async function readPrivateCachedHomeGate(): Promise<HomeGate> {
   "use cache: private";
   cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
-  const sessionResult = await getSessionResult();
   // Thrown, never cached: an outage must not be kept as "signed out".
-  if (sessionResult.isErr()) {
-    throw new CoreAuthUnavailableError(sessionResult.error.reason);
-  }
+  // The frame's own reads: one each per request (`getRenderSessionResult`).
+  const sessionRead = getRenderSessionResult().then((result) => {
+    if (result.isErr()) {
+      throw new CoreAuthUnavailableError(result.error.reason);
+    }
+    return result.value;
+  });
   // A failed access read throws here, so a Core blip is not kept as "not set
   // up": the click would redirect to setup with nothing to repair it.
-  return readHomeGate(sessionResult.value, () =>
-    userService.getWorkspaceAccess(),
+  return readHomeGate(sessionRead, () =>
+    userService.getRenderWorkspaces().then(workspaceAccessFrom),
   );
 }
 
 /**
  * Who reads Home, in which workspace, and whether it is set up. The app frame
- * reads the session and workspaces too, but its per-request cache does not
- * reach into this cache, so a render reads both once more.
+ * reads the session and workspaces too; both share one read per request.
  */
 export function loadHomeGate(): Promise<HomeGate> {
-  return withFreshFallback(readPrivateCachedHomeGate, async () =>
-    readHomeGate(await getSession(), () =>
+  return withFreshFallback(readPrivateCachedHomeGate, () =>
+    readHomeGate(getSession(), () =>
       userService.getWorkspaceAccess().catch(() => null),
     ),
   );
@@ -100,34 +101,77 @@ export function loadHomeGate(): Promise<HomeGate> {
 
 export type HomeScope = "workspace" | "owned";
 
-async function readHomeData(scope: HomeScope) {
-  // Each read needs the gate, not the bot, so each one starts before the bot
-  // read answers instead of one Core round trip after it. Without a bot the
-  // chats, team Tasks and Needs you go unused: the setup screen then waits on
-  // them too. Accepted, so the bot read stays in the same round trip.
+function readHomeBot() {
+  return sokoBotService
+    .getMineWithLastFailure()
+    .catch(() => ({ sokoBot: null, lastFailure: null }));
+}
+
+type HomeBot = Awaited<ReturnType<typeof readHomeBot>>;
+
+async function readPrivateCachedHomeBot(): Promise<HomeBot> {
+  "use cache: private";
+  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
+  return readHomeBot();
+}
+
+/**
+ * The reader's personal Soko Bot, or none. With the gate it is all the page's
+ * first paint waits on for a reader without one: the setup screen.
+ */
+export function loadHomeBot(): Promise<HomeBot> {
+  return withFreshFallback(readPrivateCachedHomeBot, readHomeBot);
+}
+
+async function readHomeTop(scope: HomeScope) {
+  // Read beside the bot rather than one round trip after it, so the bot home
+  // paints in the bot's round trip. Without a bot they go unused: accepted.
   //
   // The rooms are read only to find the bot's Direct. Outside this cache the
   // read shared the sidebar's per-request room list. React's per-request
   // cache does not reach into a "use cache" scope, so a fresh render now reads
   // the room list once more.
-  const [
-    needsYou,
-    rooms,
-    important,
-    recentTasks,
-    { sokoBot, lastFailure },
-    summary,
-  ] = await Promise.all([
+  const [rooms, needsYou, summary] = await Promise.all([
+    chatRoomService
+      .listRooms()
+      .then(({ rooms }) => rooms)
+      .catch(() => []),
     notificationService
       .readNeedsYou(WORKSPACE_COLUMN_ROWS)
       .catch((error: unknown) => {
         console.warn("Workspace column feed failed", { error });
         return null;
       }),
-    chatRoomService
-      .listRooms()
-      .then(({ rooms }) => rooms)
-      .catch(() => []),
+    // Window is session-derived in Core (`max(Session.updatedAt)`). No stamp.
+    taskService.getActivitySummary({ scope }),
+  ]);
+  return { rooms, needsYou, summary };
+}
+
+type HomeTop = Awaited<ReturnType<typeof readHomeTop>>;
+
+async function readPrivateCachedHomeTop(scope: HomeScope): Promise<HomeTop> {
+  "use cache: private";
+  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
+  return readHomeTop(scope);
+}
+
+/**
+ * What the bot home paints with its greeting: the rooms (for the bot's
+ * Direct, where the composer sends), and the counts its pills show beside
+ * the composer. Pills streamed in later would move the prompts beside them.
+ * `scope` counts the whole workspace in an org and the reader's own work in a
+ * personal one.
+ */
+export function loadHomeTop(scope: HomeScope): Promise<HomeTop> {
+  return withFreshFallback(
+    () => readPrivateCachedHomeTop(scope),
+    () => readHomeTop(scope),
+  );
+}
+
+async function readHomeFeed(scope: HomeScope, botDirectId: string | null) {
+  const [important, recentTasks, botRoom] = await Promise.all([
     chatRoomService.listImportantMessages().catch(() => []),
     taskService
       .listTasks({
@@ -137,60 +181,57 @@ async function readHomeData(scope: HomeScope) {
       })
       .then(({ tasks }) => tasks)
       .catch(() => []),
-    sokoBotService
-      .getMineWithLastFailure()
-      .catch(() => ({ sokoBot: null, lastFailure: null })),
-    // Window is session-derived in Core (`max(Session.updatedAt)`). No stamp.
-    taskService.getActivitySummary({ scope }),
+    // The bot's Direct, for Home's row of the reader's latest chat with it,
+    // read or not. It spends one of Core's per-user message reads; a failed
+    // or throttled read shows no row. The Unread divider comes with the same
+    // read, so whether the bot's welcome is still unread matches the
+    // messages Home shows.
+    // ponytail: one page only, so a question followed by 20 or more top-level
+    // bot posts drops off; follow `nextCursor` if bots start posting that much.
+    botDirectId
+      ? chatRoomService
+          .listMessages(botDirectId, { limit: SOKO_BOT_ROOM_MESSAGE_LIMIT })
+          .then(
+            ({ messages, firstUnreadMessageId }): SokoBotHomeRoom => ({
+              roomId: botDirectId,
+              messages,
+              firstUnreadMessageId: firstUnreadMessageId ?? null,
+            }),
+          )
+          .catch(
+            (): SokoBotHomeRoom => ({
+              roomId: botDirectId,
+              messages: [],
+              firstUnreadMessageId: null,
+            }),
+          )
+      : null,
   ]);
-  // The bot's Direct, for Home's row of the reader's latest chat with it,
-  // read or not. It needs the room list, so it is one round trip after the
-  // reads above, and only for a reader whose bot has a Direct. It spends one
-  // of Core's per-user message reads; a failed or throttled read shows no row.
-  // ponytail: one page only, so a question followed by 20 or more top-level
-  // bot posts drops off; follow `nextCursor` if bots start posting that much.
-  const botDirect = sokoBot ? findSokoBotDirectRoom(rooms, sokoBot.id) : null;
-  // The Unread divider comes with the same read, so whether the bot's
-  // welcome is still unread matches the messages Home shows.
-  const botRoom: SokoBotHomeRoom | null = botDirect
-    ? {
-        roomId: botDirect.id,
-        ...(await chatRoomService
-          .listMessages(botDirect.id, { limit: SOKO_BOT_ROOM_MESSAGE_LIMIT })
-          .then(({ messages, firstUnreadMessageId }) => ({
-            messages,
-            firstUnreadMessageId: firstUnreadMessageId ?? null,
-          }))
-          .catch(() => ({ messages: [], firstUnreadMessageId: null }))),
-      }
-    : null;
-  return {
-    botRoom,
-    needsYou,
-    important,
-    recentTasks,
-    sokoBot,
-    lastFailure,
-    summary,
-  };
+  return { important, recentTasks, botRoom };
 }
 
-type HomeData = Awaited<ReturnType<typeof readHomeData>>;
+type HomeFeed = Awaited<ReturnType<typeof readHomeFeed>>;
 
-async function readPrivateCachedHomeData(scope: HomeScope): Promise<HomeData> {
+async function readPrivateCachedHomeFeed(
+  scope: HomeScope,
+  botDirectId: string | null,
+): Promise<HomeFeed> {
   "use cache: private";
   cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
-  return readHomeData(scope);
+  return readHomeFeed(scope, botDirectId);
 }
 
 /**
- * Home's bot, chats, Tasks, summary and Needs you, for a workspace that is
- * set up. `scope` counts the whole workspace in an org and the reader's own
- * work in a personal one.
+ * The bot home's day below the composer: important chats, the team's recent
+ * Tasks and the bot's Direct (`botDirectId`, none when it has none yet). Read
+ * once the bot is known, and streamed in after the first paint.
  */
-export function loadHomeData(scope: HomeScope): Promise<HomeData> {
+export function loadHomeFeed(
+  scope: HomeScope,
+  botDirectId: string | null,
+): Promise<HomeFeed> {
   return withFreshFallback(
-    () => readPrivateCachedHomeData(scope),
-    () => readHomeData(scope),
+    () => readPrivateCachedHomeFeed(scope, botDirectId),
+    () => readHomeFeed(scope, botDirectId),
   );
 }

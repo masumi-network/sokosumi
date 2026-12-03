@@ -31,9 +31,12 @@ vi.mock("@/components/impersonation/impersonation-banner", () => ({
 }));
 
 const readRouteSessionMock = vi.fn();
+const connectionMock = vi.fn(async () => undefined);
+
+vi.mock("next/server", () => ({ connection: () => connectionMock() }));
 
 vi.mock("@/lib/auth/route-session", () => ({
-  readRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
+  readRenderRouteSession: (...args: unknown[]) => readRouteSessionMock(...args),
 }));
 
 describe("NotFound", () => {
@@ -58,6 +61,15 @@ describe("NotFound", () => {
 describe("NotFoundImpersonationBanner", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("reads no session before the request is live, so a prefetch keeps no outage", async () => {
+    connectionMock.mockReturnValueOnce(new Promise(() => {}));
+
+    void NotFoundImpersonationBanner();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(readRouteSessionMock).not.toHaveBeenCalled();
   });
 
   it("mounts the banner while impersonating", async () => {

@@ -7,6 +7,7 @@ import type {
   Organization,
   UserWorkspaces,
 } from "@sokosumi/core-client";
+import { cacheLife } from "next/cache";
 import { cache } from "react";
 import { getSession } from "@/lib/auth/auth.server";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
@@ -14,6 +15,21 @@ import {
   type WorkspaceAccess,
   workspaceAccessFrom,
 } from "@/lib/workspace-gate";
+
+/**
+ * The signed-in reader's Workspaces, for the app frame and the private caches
+ * its pages read through: one Core read per request for every caller of it,
+ * inside a cache or out. React's per-request cache does not reach into a
+ * `"use cache"` scope. Not for Server Actions: a render after the action
+ * would see the Workspaces from before it.
+ */
+async function readRenderWorkspaces(): Promise<UserWorkspaces> {
+  "use cache: private";
+  // Shares one read per request; `Infinity` keeps the route's client stale
+  // time where the page's own caches set it.
+  cacheLife({ stale: Infinity });
+  return (await coreClient.getMyWorkspaces()).data;
+}
 
 /**
  * Service for user-related operations.
@@ -153,6 +169,7 @@ export const userService = (() => {
     getMyMemberInOrganization,
     getOrganizationMembers,
     getMyWorkspaces,
+    getRenderWorkspaces: readRenderWorkspaces,
     getWorkspaceAccess,
   };
 })();

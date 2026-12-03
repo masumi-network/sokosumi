@@ -1,5 +1,7 @@
 "use client";
 
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import {
   createContext,
@@ -9,11 +11,33 @@ import {
   useRef,
   useState,
 } from "react";
-import { HistorySearchDialog } from "@/app/components/history-search-dialog";
+import { DefaultErrorBoundaryError } from "@/components/default-error-boundary";
+import { ChunkBoundary } from "@/components/lazy-chunk";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import { isEditableKeyboardTarget } from "@/lib/utils/is-editable-keyboard-target";
+
+// `dynamic` repeats the `import()` inline: Next reads it there to preload the
+// chunk of a server-rendered view.
+const dialog = lazyChunk(
+  dynamic(() =>
+    import("@/app/components/history-search-dialog").then(
+      (module) => module.HistorySearchDialog,
+    ),
+  ),
+  () =>
+    import("@/app/components/history-search-dialog").then(
+      (module) => module.HistorySearchDialog,
+    ),
+);
+const HistorySearchDialog = dialog.Component;
 
 interface HistorySearchContextValue {
   /** `opener` gets focus back when the dialog closes. */
@@ -58,6 +82,9 @@ export function HistorySearchDialogProvider({
   const network = useCoreNetwork();
   const tSearch = useTranslations("App.HistorySearchDialog");
   const [open, setOpen] = useState(false);
+  // The dialog and its chunk wait for the first open; idle warms the chunk.
+  const [opened, setOpened] = useState(false);
+  usePreloadWhenIdle(dialog.preload);
   const isApplePlatform = useIsApplePlatform();
   const searchShortcutLabel = isApplePlatform ? "⌘K" : "Ctrl+K";
 
@@ -73,6 +100,7 @@ export function HistorySearchDialogProvider({
         (document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null);
+      setOpened(true);
       setOpen(true);
     },
     [open],
@@ -105,40 +133,63 @@ export function HistorySearchDialogProvider({
       value={{ openHistorySearch, searchShortcutLabel }}
     >
       {children}
-      <HistorySearchDialog
-        key={JSON.stringify([network, activeOrganizationId])}
-        open={open}
-        onOpenChange={setOpen}
-        onCloseAutoFocus={restoreOpenerFocus}
-        activeOrganizationId={activeOrganizationId}
-        labels={{
-          dialogTitle: tSearch("title"),
-          dialogDescription: tSearch("description"),
-          searchPlaceholder: tSearch("searchPlaceholder"),
-          empty: tSearch("empty"),
-          loading: tSearch("loading"),
-          error: tSearch("error"),
-          created: tSearch("created"),
-          filesGroup: tSearch("filesGroup"),
-          filesSeeAll: tSearch("filesSeeAll"),
-          tasksSeeAll: (query) => tSearch("tasksSeeAll", { query }),
-          filesFilenameMatch: tSearch("filesFilenameMatch"),
-          peopleGroup: tSearch("peopleGroup"),
-          copyEmail: (email) => tSearch("copyEmail", { email }),
-          emailCopied: tSearch("emailCopied"),
-          emailCopyFailed: tSearch("emailCopyFailed"),
-          mentionInTask: (name) => tSearch("mentionInTask", { name }),
-          tagsGroup: tSearch("tagsGroup"),
-          tagTasksGroup: (tag) => tSearch("tagTasksGroup", { tag }),
-          tagsError: tSearch("tagsError"),
-          tagTasksError: tSearch("tagTasksError"),
-          projectsGroup: tSearch("projectsGroup"),
-          channelsGroup: tSearch("channelsGroup"),
-          schedulesGroup: tSearch("schedulesGroup"),
-          coworkersGroup: tSearch("coworkersGroup"),
-          newTask: tSearch("newTask"),
-        }}
-      />
+      {opened ? (
+        <ChunkBoundary
+          boundaryName="history-search-dialog"
+          chunks={[dialog]}
+          loading={null}
+          // In a dialog bound to `open`, not inline in the app shell: the
+          // reader closes it and Search opens again.
+          fallback={(retry) => (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogContent onCloseAutoFocus={restoreOpenerFocus}>
+                <DialogTitle className="sr-only">
+                  {tSearch("title")}
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  {tSearch("description")}
+                </DialogDescription>
+                <DefaultErrorBoundaryError onRetry={retry} />
+              </DialogContent>
+            </Dialog>
+          )}
+        >
+          <HistorySearchDialog
+            key={JSON.stringify([network, activeOrganizationId])}
+            open={open}
+            onOpenChange={setOpen}
+            onCloseAutoFocus={restoreOpenerFocus}
+            activeOrganizationId={activeOrganizationId}
+            labels={{
+              dialogTitle: tSearch("title"),
+              dialogDescription: tSearch("description"),
+              searchPlaceholder: tSearch("searchPlaceholder"),
+              empty: tSearch("empty"),
+              loading: tSearch("loading"),
+              error: tSearch("error"),
+              created: tSearch("created"),
+              filesGroup: tSearch("filesGroup"),
+              filesSeeAll: tSearch("filesSeeAll"),
+              tasksSeeAll: (query) => tSearch("tasksSeeAll", { query }),
+              filesFilenameMatch: tSearch("filesFilenameMatch"),
+              peopleGroup: tSearch("peopleGroup"),
+              copyEmail: (email) => tSearch("copyEmail", { email }),
+              emailCopied: tSearch("emailCopied"),
+              emailCopyFailed: tSearch("emailCopyFailed"),
+              mentionInTask: (name) => tSearch("mentionInTask", { name }),
+              tagsGroup: tSearch("tagsGroup"),
+              tagTasksGroup: (tag) => tSearch("tagTasksGroup", { tag }),
+              tagsError: tSearch("tagsError"),
+              tagTasksError: tSearch("tagTasksError"),
+              projectsGroup: tSearch("projectsGroup"),
+              channelsGroup: tSearch("channelsGroup"),
+              schedulesGroup: tSearch("schedulesGroup"),
+              coworkersGroup: tSearch("coworkersGroup"),
+              newTask: tSearch("newTask"),
+            }}
+          />
+        </ChunkBoundary>
+      ) : null}
     </HistorySearchContext.Provider>
   );
 }
