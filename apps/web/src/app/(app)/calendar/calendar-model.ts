@@ -294,13 +294,23 @@ export function joinLink(entry: WorkspaceCalendarEntry): string | null {
 }
 
 /**
- * The Sokosumi Task an event's notes link, as an in-app path: time blocked for
- * a Task keeps its link there. Only a full Sokosumi Task URL counts.
+ * The Sokosumi Task an event's notes link, as an in-app path, and the notes
+ * without that link: time blocked for a Task keeps its link there, and Open
+ * task shows it. Only a full Sokosumi Task URL counts.
  */
-export function taskPathIn(text: string | null): string | null {
+export function taskLinkIn(
+  text: string | null,
+): { path: string; notes: string } | null {
   for (const word of text?.split(/\s+/) ?? []) {
     const ref = /^https:\/\//.test(word) ? taskRef(word) : null;
-    if (ref) return `/tasks/${encodeURIComponent(ref)}`;
+    if (!ref || !text) continue;
+    const notes = text
+      .replace(word, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join("\n");
+    return { path: `/tasks/${encodeURIComponent(ref)}`, notes };
   }
   return null;
 }

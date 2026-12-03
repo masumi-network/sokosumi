@@ -1040,11 +1040,42 @@ describe("WorkspaceCalendar", () => {
           .getAllByTestId("calendar-entry")
           .find((entry) => entry.textContent?.includes("Competitor report"))!,
       );
+      const detail = screen.getByTestId("calendar-detail");
       expect(
-        within(screen.getByTestId("calendar-detail")).getByRole("link", {
-          name: "detail.openTask",
-        }),
+        within(detail).getByRole("link", { name: "detail.openTask" }),
       ).toHaveAttribute("href", "/tasks/t-1");
+      // Open task is the way back: the raw link is not repeated as notes.
+      expect(detail).not.toHaveTextContent("https://app.sokosumi.com");
+      expect(within(detail).queryByText("detail.notes")).toBeNull();
+    });
+
+    it("keeps the notes someone wrote beside a Task's link", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [
+          {
+            ...(ITEMS[2] as Extract<
+              WorkspaceCalendarEntry,
+              { kind: "meeting" }
+            >),
+            connectionId: SOKOSUMI,
+            provider: "sokosumi",
+            joinUrl: null,
+            location: null,
+            title: "Competitor report",
+            description:
+              "https://app.sokosumi.com/tasks/t-1\nStart with pricing",
+          },
+        ],
+      });
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Competitor report"))!,
+      );
+      const detail = screen.getByTestId("calendar-detail");
+      expect(detail).toHaveTextContent("Start with pricing");
+      expect(detail).not.toHaveTextContent("https://app.sokosumi.com");
     });
   });
 });
