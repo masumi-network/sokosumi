@@ -29,6 +29,7 @@ import mountDeleteTaskShareById from "./[id]/share/delete.js";
 import mountPutTaskShareById from "./[id]/share/put.js";
 import mountGetTaskWorkspace from "./[id]/workspace/get.js";
 import mountPutTaskWorkspace from "./[id]/workspace/put.js";
+import mountPostTaskX402Job from "./[id]/x402-jobs/post.js";
 import mountPostTaskX402Payment from "./[id]/x402-payments/post.js";
 import mountPostMoveOverdueTasks from "./due-dates/move-overdue/post.js";
 import mountPostUndoMoveOverdueTasks from "./due-dates/undo/post.js";
@@ -110,5 +111,6 @@ mountPostTaskFile(app);
 mountGetTaskJobs(app);
 mountPostTaskJob(app);
 mountPostTaskX402Payment(app);
+mountPostTaskX402Job(app);
 
 export default app;

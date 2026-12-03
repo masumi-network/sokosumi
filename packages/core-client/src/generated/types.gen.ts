@@ -2862,7 +2862,11 @@ export type WorkspaceSummary = {
     } | null;
 };
 
-export const JobType = { FREE: 'FREE', PAID: 'PAID' } as const;
+export const JobType = {
+    FREE: 'FREE',
+    PAID: 'PAID',
+    X402: 'X402'
+} as const;
 
 export type JobType = typeof JobType[keyof typeof JobType];
 
@@ -3631,6 +3635,30 @@ export type AgentRatingRequest = {
      * Optional comment
      */
     comment?: string | null;
+};
+
+export type X402JobHire = {
+    job: JobSummary;
+    /**
+     * The 402 price in credits. On a repeat: the stored charge.
+     */
+    quotedCredits: number;
+    /**
+     * The credits this hire charged. 0 where no credits apply.
+     */
+    chargedCredits: number;
+    /**
+     * The paid call's HTTP status. Null on a repeat or when no answer came.
+     */
+    httpStatus: number | null;
+    /**
+     * The paid call's media type: type/subtype only, lowercase, without parameters. Null on a repeat, when no answer came, or when the header is not a plain media type.
+     */
+    contentType: string | null;
+    /**
+     * What the Job stores: the answer when COMPLETED, else the failure as JSON with a `kind`. Exact text copies of the signed payment header, its signature and its nonce in the answer become `[redacted]`. An encoded or split copy is not caught and is returned as it is: an accepted residual risk, because a leaked EIP-3009 authorization can only pay payTo the debited amount, once.
+     */
+    result: string | null;
 };
 
 export type ChatRoomInvitation = {
@@ -32018,6 +32046,238 @@ export type PostAgentsByIdJobsResponses = {
 };
 
 export type PostAgentsByIdJobsResponse = PostAgentsByIdJobsResponses[keyof PostAgentsByIdJobsResponses];
+
+export type PostAgentsByIdX402JobsData = {
+    body: {
+        /**
+         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         */
+        resource: string;
+        /**
+         * The HTTP method of the paid call.
+         */
+        method?: 'GET' | 'POST';
+        /**
+         * Query parameters Core appends to the resource URL.
+         */
+        query?: {
+            [key: string]: string;
+        };
+        /**
+         * JSON body Core sends with a POST call. Ignored for GET.
+         */
+        body?: unknown;
+        /**
+         * Caller-supplied key, unique per hire. Repeating a key returns the existing Job and never charges twice.
+         */
+        idempotencyKey: string;
+        /**
+         * Maximum credits this hire may cost. Required for dynamically priced agents. The 402 price is compared against it before any debit.
+         */
+        maxCredits?: number;
+        /**
+         * The Job name. Without one, Core generates a name as for other Jobs.
+         */
+        name?: string | null;
+        /**
+         * A Project of the payer's workspace. The Job belongs to it and charges its Project credits first.
+         */
+        projectId?: string | null;
+    };
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/agents/{id}/x402-jobs';
+};
+
+export type PostAgentsByIdX402JobsErrors = {
+    /**
+     * Bad Request. Dynamic pricing needs maxCredits (kind x402_max_credits_required; `quotedCredits` holds the price), the price is above maxCredits, or the balance is too low. Nothing was charged.
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: x402_job_key_reused (the key hired a different agent; use a new key) or concurrency_conflict (retry the same request).
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity. The resource is not https, or it, its 402, or the agent's listing failed verification. Nothing was charged.
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests. The payer started too many hires this minute.
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. Branch on `kind`: x402_pay_refused (the payment node refused) or x402_pay_outcome_unknown (no usable payment). Nothing was charged. Absent kind: the resource could not be reached.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostAgentsByIdX402JobsError = PostAgentsByIdX402JobsErrors[keyof PostAgentsByIdX402JobsErrors];
+
+export type PostAgentsByIdX402JobsResponses = {
+    /**
+     * The Job this idempotencyKey already created. Nothing was charged again.
+     */
+    200: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     */
+    201: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostAgentsByIdX402JobsResponse = PostAgentsByIdX402JobsResponses[keyof PostAgentsByIdX402JobsResponses];
 
 export type GetCategoriesData = {
     body?: never;
@@ -122538,6 +122798,232 @@ export type PostTasksByIdX402PaymentsResponses = {
 };
 
 export type PostTasksByIdX402PaymentsResponse = PostTasksByIdX402PaymentsResponses[keyof PostTasksByIdX402PaymentsResponses];
+
+export type PostTasksByIdX402JobsData = {
+    body: {
+        /**
+         * The paid resource URL. It must equal a `resource` of one of the agent's registered x402 payment sources.
+         */
+        resource: string;
+        /**
+         * The HTTP method of the paid call.
+         */
+        method?: 'GET' | 'POST';
+        /**
+         * Query parameters Core appends to the resource URL.
+         */
+        query?: {
+            [key: string]: string;
+        };
+        /**
+         * JSON body Core sends with a POST call. Ignored for GET.
+         */
+        body?: unknown;
+        /**
+         * Caller-supplied key, unique per hire. Repeating a key returns the existing Job and never charges twice.
+         */
+        idempotencyKey: string;
+        /**
+         * Maximum credits this hire may cost. Required for dynamically priced agents. The 402 price is compared against it before any debit.
+         */
+        maxCredits?: number;
+        /**
+         * The Job name. Without one, Core generates a name as for other Jobs.
+         */
+        name?: string | null;
+        /**
+         * The listed x402 agent to hire (GET /v1/agents?kind=x402)
+         */
+        agentId: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/x402-jobs';
+};
+
+export type PostTasksByIdX402JobsErrors = {
+    /**
+     * Bad Request. Dynamic pricing needs maxCredits (kind x402_max_credits_required; `quotedCredits` holds the price), the price is above maxCredits, or the balance is too low. Nothing was charged.
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict. Branch on `kind`: x402_job_key_reused (the key hired a different agent; use a new key) or concurrency_conflict (retry the same request).
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity. The resource is not https, or it, its 402, or the agent's listing failed verification. Nothing was charged.
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests. The payer started too many hires this minute.
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway. Branch on `kind`: x402_pay_refused (the payment node refused) or x402_pay_outcome_unknown (no usable payment). Nothing was charged. Absent kind: the resource could not be reached.
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdX402JobsError = PostTasksByIdX402JobsErrors[keyof PostTasksByIdX402JobsErrors];
+
+export type PostTasksByIdX402JobsResponses = {
+    /**
+     * The Job this idempotencyKey already created. Nothing was charged again.
+     */
+    200: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
+     * Job created. COMPLETED holds the resource's answer; FAILED means the paid call failed or its answer cannot be stored (`unsupported_result`), and the charge stands. A Job left INITIATED for 5 minutes reads as FAILED.
+     */
+    201: {
+        data: X402JobHire;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdX402JobsResponse = PostTasksByIdX402JobsResponses[keyof PostTasksByIdX402JobsResponses];
 
 export type GetToolsSiteIconData = {
     body?: never;

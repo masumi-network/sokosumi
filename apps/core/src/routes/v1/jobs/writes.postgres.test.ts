@@ -1824,9 +1824,10 @@ describe.runIf(enabled && !onSplitLayout)(
           firstCommit.index + 1,
         );
         expect(new Set(first.map(({ connection }) => connection)).size).toBe(1);
-        // Raw driver texts from the paid refund on origin/main at 0247623d60.
+        // Raw driver texts from the paid refund on origin/main at 0247623d60,
+        // plus the x402IdempotencyKey column in each whole-Job read.
         expect(sha256(JSON.stringify(first.map(({ text }) => text)))).toBe(
-          "dcf35931e1b62eedf224337c935f4adad31570ed3e35960851b63e1a838a1b65",
+          "8f9d77e3059b59a7d0eb5e2e7cc98de9d2d9babb121a27bb2855bd8a0d006fe2",
         );
         expect(await mainnet.jobPurchase.findUnique({ where: { id } })).toEqual(
           {
