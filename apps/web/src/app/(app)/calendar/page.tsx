@@ -6,7 +6,10 @@ import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-crea
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
 import { CreateTaskModalProvider } from "@/app/tasks/components/create-task-modal";
+import { getPrivateCachedTask } from "@/app/tasks/utils/private-task-detail-cache";
+import { taskHref } from "@/app/tasks/utils/task-href";
 import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.client";
+import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 import { CALENDAR_PREFS_COOKIE, parseCalendarPrefs } from "./calendar-prefs";
 import { calendarUrl } from "./calendar-url";
 import {
@@ -19,7 +22,9 @@ export const instant = false;
 
 interface CalendarPageProps {
   // `socialOnly` is the retired "Social posts only" switch, still in old links.
-  searchParams: Promise<CalendarPageSearchParams & { socialOnly?: string }>;
+  searchParams: Promise<
+    CalendarPageSearchParams & { socialOnly?: string; block?: string }
+  >;
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -42,9 +47,11 @@ export default async function CalendarPage({
   const params = await searchParams;
   if (params.socialOnly !== undefined) redirect(calendarUrl(params));
 
-  const page = await loadWorkspaceCalendarPage({
-    searchParams: Promise.resolve(params),
-  });
+  const [page, blockTask] = await Promise.all([
+    loadWorkspaceCalendarPage({ searchParams: Promise.resolve(params) }),
+    // "Block time" names a Task by id; Core reads it only for a viewer who may.
+    params.block ? getPrivateCachedTask(params.block).catch(() => null) : null,
+  ]);
 
   const prefs = parseCalendarPrefs(
     (await cookies()).get(CALENDAR_PREFS_COOKIE)?.value,
@@ -56,6 +63,14 @@ export default async function CalendarPage({
       <SocialCalendarPreviewProvider>
         <WorkspaceCalendar
           activeOrganizationId={page.activeOrganizationId}
+          blockTask={
+            blockTask
+              ? {
+                  name: stripInlineMarkdown(blockTask.name),
+                  href: taskHref(blockTask),
+                }
+              : null
+          }
           calendarKey={page.calendarKey}
           canViewAs={page.canViewAs}
           connections={page.connections}

@@ -37,16 +37,10 @@ describe("calendarUrl", () => {
 });
 
 describe("taskBlockUrl", () => {
-  it("opens New event on the Calendar with the Task's id and name", () => {
-    const url = new URL(
-      taskBlockUrl({ id: "t-1", name: "Write Q1 plan & budget" }),
-      "http://x",
-    );
+  it("names the Task by id only, so its title never sits in a URL", () => {
+    const url = new URL(taskBlockUrl("t-1"), "http://x");
 
     expect(url.pathname).toBe("/calendar");
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      block: "t-1",
-      blockTitle: "Write Q1 plan & budget",
-    });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ block: "t-1" });
   });
 });

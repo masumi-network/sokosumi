@@ -6,6 +6,7 @@ import type {
   WorkspaceCalendarEntry,
   WorkspaceCalendarItem,
 } from "@sokosumi/core-client";
+import { taskRef } from "@/app/chat/utils/room-message-task-links";
 import { newsletterHref } from "@/app/newsletter/newsletter-tabs";
 import { taskSchedulePath } from "@/app/tasks/utils/task-schedule-view";
 import { sokoBotConsoleRoute } from "@/lib/soko-bot/constants";
@@ -292,9 +293,16 @@ export function joinLink(entry: WorkspaceCalendarEntry): string | null {
   return /^https?:\/\//.test(place) ? place : null;
 }
 
-/** The Sokosumi Task link in an event's notes, as an in-app path: time blocked for a Task keeps it there. */
+/**
+ * The Sokosumi Task an event's notes link, as an in-app path: time blocked for
+ * a Task keeps its link there. Only a full Sokosumi Task URL counts.
+ */
 export function taskPathIn(text: string | null): string | null {
-  return text?.match(/https?:\/\/[^/\s]+(\/tasks\/[\w-]+)/)?.[1] ?? null;
+  for (const word of text?.split(/\s+/) ?? []) {
+    const ref = /^https:\/\//.test(word) ? taskRef(word) : null;
+    if (ref) return `/tasks/${encodeURIComponent(ref)}`;
+  }
+  return null;
 }
 
 export function entryEnd(entry: WorkspaceCalendarEntry): Date {

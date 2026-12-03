@@ -186,14 +186,22 @@ describe("taskPathIn", () => {
   it("finds the Task link a blocked time keeps in its notes", () => {
     expect(
       taskPathIn(
-        "Agenda first\nhttps://app.sokosumi.com/tasks/0193-ab_c later",
+        "Agenda first\nhttps://app.sokosumi.com/tasks/SOK-12-plan later",
       ),
-    ).toBe("/tasks/0193-ab_c");
+    ).toBe("/tasks/SOK-12-plan");
+    expect(
+      taskPathIn(
+        "https://sokosumi-app-mainnet-git-x.preview.sokosumi.com/tasks/0193-ab",
+      ),
+    ).toBe("/tasks/0193-ab");
   });
 
-  it("ignores notes without a Task link", () => {
+  it("offers no Task for a link elsewhere or to another Sokosumi page", () => {
     expect(taskPathIn(null)).toBeNull();
-    expect(taskPathIn("See https://example.com/x/tasks/1")).toBeNull();
+    expect(taskPathIn("https://example.com/tasks/123")).toBeNull();
+    expect(taskPathIn("https://sokosumi.com.evil.io/tasks/1")).toBeNull();
+    expect(taskPathIn("https://app.sokosumi.com/tasks/1/edit")).toBeNull();
+    expect(taskPathIn("https://app.sokosumi.com/tasks/archived")).toBeNull();
     expect(taskPathIn("/tasks/1 without a host")).toBeNull();
   });
 });

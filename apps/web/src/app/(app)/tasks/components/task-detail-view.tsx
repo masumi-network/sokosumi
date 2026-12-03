@@ -48,7 +48,6 @@ import { agentService } from "@/lib/services/agent.service";
 import { coworkerService } from "@/lib/services/coworker.service";
 import { designMdService } from "@/lib/services/design-md.service";
 import { userService } from "@/lib/services/user.service";
-import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 import {
   buildWorkspaceApprovalReviewHref,
   canApproveWorkspaceAccess,
@@ -613,9 +612,7 @@ async function TaskDetailActionsSlot({
           : undefined
       }
       blockTimeHref={
-        !forceReadOnly && session?.user.id
-          ? taskBlockUrl({ id: task.id, name: stripInlineMarkdown(task.name) })
-          : undefined
+        !forceReadOnly && session?.user.id ? taskBlockUrl(task.id) : undefined
       }
       sendToChat={
         !forceReadOnly &&

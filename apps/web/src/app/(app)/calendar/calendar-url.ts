@@ -42,8 +42,10 @@ export function calendarUrl(params: CalendarParams): string {
   return queryString ? `/calendar?${queryString}` : "/calendar";
 }
 
-/** `/calendar` with New event open for blocking time on a Task. */
-export function taskBlockUrl(task: { id: string; name: string }): string {
-  const query = new URLSearchParams({ block: task.id, blockTitle: task.name });
-  return `/calendar?${query}`;
+/**
+ * `/calendar` with New event open for blocking time on a Task. Only the id:
+ * the server reads the name, so a private title never sits in a URL.
+ */
+export function taskBlockUrl(taskId: string): string {
+  return `/calendar?${new URLSearchParams({ block: taskId })}`;
 }

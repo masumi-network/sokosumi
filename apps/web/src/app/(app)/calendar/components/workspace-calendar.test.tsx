@@ -800,26 +800,32 @@ describe("WorkspaceCalendar", () => {
       });
     });
 
+    const BLOCK = {
+      name: "Competitor report",
+      href: "/tasks/SOK-1-competitor-report",
+    };
+    const blockCleared = () =>
+      urlUpdates.some((params) => !params.has("block"));
+
     it("blocks time for a Task from the link: New event holds its name and link, never a quick-add guess", async () => {
       postEventMock.mockResolvedValue({
         data: { data: { eventId: "e1", link: null } },
       });
-      renderCalendar(
-        "?view=week&timezone=UTC&block=t-1&blockTitle=Competitor+report",
-        { connections: [own], items: [] },
-      );
+      renderCalendar("?view=week&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
       const title = await screen.findByTestId("calendar-event-title");
       expect(title).toHaveValue("Competitor report");
       // "report" would read as a Schedule; a Task's time is an event.
       expect(
         screen.getByTestId("calendar-event-destination"),
       ).toHaveTextContent("form.destOwn");
-      const link = `${window.location.origin}/tasks/t-1`;
+      const link = `${window.location.origin}${BLOCK.href}`;
       expect(screen.getByDisplayValue(link)).toBeInTheDocument();
-      // The link opens the form once; a reload does not open it again.
-      await waitFor(() =>
-        expect(urlUpdates.at(-1)?.get("block") ?? null).toBeNull(),
-      );
+      // The link stays until the form is done with, so a re-render reopens it.
+      expect(blockCleared()).toBe(false);
       fireEvent.click(screen.getByRole("button", { name: "form.create" }));
       await waitFor(() => expect(postEventMock).toHaveBeenCalled());
       expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
@@ -828,16 +834,47 @@ describe("WorkspaceCalendar", () => {
         description: link,
         visibility: "BUSY",
       });
+      await waitFor(() => expect(blockCleared()).toBe(true));
     });
 
-    it("waits for the page in the browser's zone before opening a Task's block, so the re-render does not drop it", async () => {
-      renderCalendar(
-        "?view=week&timezone=America/Los_Angeles&block=t-1&blockTitle=Plan",
-        { connections: [own], items: [], renderedTimezone: "UTC" },
+    it("opens a Task's block again when the page remounts before the form is closed, and drops the link on Cancel", async () => {
+      const first = renderCalendar("?timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
+      await screen.findByTestId("calendar-event-title");
+      // The phone's Agenda or the browser's zone renders the page again.
+      first.unmount();
+      renderCalendar("?view=agenda&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report",
       );
+      expect(blockCleared()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-event-title")).toBeNull(),
+      );
+      expect(urlUpdates.length).toBeGreaterThan(0);
+      expect(urlUpdates.at(-1)!.has("block")).toBe(false);
+      // No block to return to: focus goes to New event.
+      await waitFor(() =>
+        expect(screen.getByTestId("calendar-new-event")).toHaveFocus(),
+      );
+    });
+
+    it("opens nothing when the server could not read the Task", async () => {
+      renderCalendar("?view=week&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: null,
+      });
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(screen.queryByTestId("calendar-event-title")).toBeNull();
-      expect(urlUpdates.some((params) => !params.get("block"))).toBe(false);
     });
 
     it("opens the Task from time blocked for it", () => {

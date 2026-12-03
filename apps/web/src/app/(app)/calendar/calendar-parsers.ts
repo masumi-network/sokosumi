@@ -43,7 +43,6 @@ export const calendarParsers = {
   auto: parseAsBoolean,
   /** Connected calendars (ids) switched off in the sidebar. */
   hideCal: parseAsArrayOf(parseAsString),
-  /** A Task to block time for: New event opens with its name and link, once. */
+  /** A Task to block time for (its id): New event opens for it until closed. */
   block: parseAsString,
-  blockTitle: parseAsString,
 };

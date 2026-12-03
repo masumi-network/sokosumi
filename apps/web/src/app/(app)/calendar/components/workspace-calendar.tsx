@@ -145,6 +145,8 @@ export interface WorkspaceCalendarProps {
   /** The view an embed opens on. */
   defaultView?: CalendarView;
   calendarKey?: string;
+  /** The Task a "Block time" link names, read by the server: New event opens for it. */
+  blockTask?: { name: string; href: string } | null;
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
@@ -237,6 +239,7 @@ function WorkspaceCalendarView({
   preset: embed,
   prefs = NO_PREFS,
   defaultView,
+  blockTask = null,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
@@ -309,7 +312,19 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanelState] = useState<Panel | null>(null);
+  // A Task's block stays in the URL until its form closes, so a render that
+  // remounts the Calendar (the browser's zone, a phone's Agenda) opens it again.
+  const [blockShown, setBlockShown] = useState(false);
+  const setPanel = (next: Panel | null) => {
+    if (
+      panel?.type === "form" &&
+      panel.forTask &&
+      !(next?.type === "form" && next.forTask)
+    )
+      void setState({ block: null });
+    setPanelState(next);
+  };
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -598,19 +613,17 @@ function WorkspaceCalendarView({
     });
   }
 
-  // A Task's "Block time" lands here: open New event for it, then drop the
-  // params so a reload or Back does not open it again. Wait until the page is
-  // rendered in the URL's zone: writing the browser's zone renders it again,
-  // which would drop the form.
+  // A Task's "Block time" lands here: open New event for it once per mount.
   useTimeout(
     () => {
+      if (!blockTask) return;
+      setBlockShown(true);
       openForm(null, null, false, null, {
-        title: state.blockTitle ?? "",
-        link: `${window.location.origin}/tasks/${state.block}`,
+        title: blockTask.name,
+        link: `${window.location.origin}${blockTask.href}`,
       });
-      void setState({ block: null, blockTitle: null });
     },
-    state.block && state.timezone === renderedTimezone ? 0 : null,
+    blockTask && state.block && !blockShown ? 0 : null,
   );
 
   useEventListener("document", "keydown", (event) => {
@@ -1636,12 +1649,15 @@ function WorkspaceCalendarView({
               // Back to the block it described, not the top of the page.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              // A form opened from a link has no block to go back to.
+              (id
+                ? document.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : document.querySelector<HTMLElement>(
+                    '[data-testid="calendar-new-event"]',
+                  )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
