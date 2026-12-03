@@ -35,7 +35,11 @@ import {
   SIDEBAR_FEATURE_LABEL_CLASS,
   SidebarFeatureLabel,
 } from "./sidebar-feature-label";
-import { NAV_DESTINATIONS, type SidebarDestination } from "./sidebar-sections";
+import {
+  documentOpenFromFiles,
+  NAV_DESTINATIONS,
+  type SidebarDestination,
+} from "./sidebar-sections";
 
 /**
  * `newsletterEnabled` is off by default so the Instant Nav shell, which has
@@ -96,7 +100,10 @@ function ScopedMenuItems({
     const label = t(labelKey);
     // A query row is one view of its page, so a child path is another row.
     const onPath =
-      exact || query ? navPathname === href : isPathActive(navPathname, href);
+      exact || query
+        ? navPathname === href
+        : isPathActive(navPathname, href) ||
+          (href === "/drive" && documentOpenFromFiles(navPathname));
     const viaOtherPath =
       alsoActiveOn?.some((path) => isPathActive(navPathname, path)) ?? false;
     // A row with a query is one view of a shared page: current only for its view.

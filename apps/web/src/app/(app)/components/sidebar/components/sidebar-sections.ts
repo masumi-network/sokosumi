@@ -279,7 +279,15 @@ export type SidebarDestination = NavDestination &
 
 export type SidebarSection = NavGroup | "chats";
 
-export function sidebarSection(pathname: string): SidebarSection | null {
+/**
+ * The section the reader was last in. A Document opens from Files, a project,
+ * a job or a chat and has no section of its own, so it keeps whichever one
+ * they came from (Records when nothing came before it, as on a pasted link).
+ * Browser only: on the server this would be shared between readers.
+ */
+let lastSection: SidebarSection = "records";
+
+function sectionOf(pathname: string): SidebarSection | null {
   if (pathname === "/") return "chats";
   if (isPathActive(pathname, "/chat")) return "chats";
   // The bot's console and the team's Agents page are pages of Agents, not of
@@ -293,5 +301,22 @@ export function sidebarSection(pathname: string): SidebarSection | null {
   return (
     NAV_DESTINATIONS.find(({ href }) => isPathActive(pathname, href))?.group ??
     null
+  );
+}
+
+export function sidebarSection(pathname: string): SidebarSection | null {
+  if (isPathActive(pathname, "/documents")) {
+    return typeof window === "undefined" ? "records" : lastSection;
+  }
+  const section = sectionOf(pathname);
+  if (section && typeof window !== "undefined") lastSection = section;
+  return section;
+}
+
+/** Whether a Document is open under the Files row (it came from Records). */
+export function documentOpenFromFiles(pathname: string): boolean {
+  return (
+    isPathActive(pathname, "/documents") &&
+    sidebarSection(pathname) === "records"
   );
 }
