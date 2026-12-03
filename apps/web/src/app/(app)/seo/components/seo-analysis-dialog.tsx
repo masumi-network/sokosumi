@@ -214,7 +214,9 @@ export function SeoAnalysisDialog({
       }}
     >
       <DialogContent
-        className="max-h-dvh overflow-y-auto sm:max-w-lg"
+        // A margin round the dialog, and the buttons pinned at its foot: with the options open, the run button
+        // stayed under the screen's edge.
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
         // The dialog itself, not "Change options": a ring on the fold outshone the submit. Tab goes on from here.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -573,7 +575,8 @@ export function SeoAnalysisDialog({
               {t("setup.goal.reviewChanged")}
             </p>
           ) : null}
-          <DialogFooter className="sm:items-center">
+          {/* Sticky insets start inside the dialog padding, so -bottom-6 pins the footer to the dialog edge. */}
+          <DialogFooter className="bg-background sticky -bottom-6 -mx-6 -mb-6 px-6 pt-4 pb-6 sm:items-center">
             {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
             {blocked || form.staleGoal ? (
               <Button
