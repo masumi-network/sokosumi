@@ -134,6 +134,7 @@ const apiCors = cors({
   allowHeaders: [
     "Content-Type",
     "Authorization",
+    "If-Match",
     "X-Request-Id",
     "X-Organization-Slug",
     "X-Context-User-Id",
