@@ -13,6 +13,7 @@ import {
 import { buildChatMessagePreview } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
+import { admittedPreprodGeneration } from "@/helpers/preprod-control";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { databaseNow } from "@/lib/db/database-now";
@@ -28,7 +29,7 @@ import {
   serializableTransaction,
 } from "@/lib/db/transaction";
 import { recordCoreWarning } from "@/lib/evlog";
-import type { Network } from "@/lib/network";
+import { isPreprodOn, type Network } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   MAIL_TRIAGE_GUIDE,
@@ -332,11 +333,31 @@ export async function findAttentionItems(
   });
   const since = new Date(bot.now.getTime() - 30 * 24 * HOUR_MS);
   const scope = rhythmTaskScope(bot);
+  const filterPreprod = isPreprodOn() && !networkUsesSharedSchema();
+  const openPreprodGeneration = filterPreprod
+    ? await admittedPreprodGeneration().catch(() => null)
+    : null;
   const delegated = await prisma.sokoBotDelegation.findMany({
     where: {
       taskId: { not: null },
       createdAt: { gte: since },
       ...INVOLVING_DELEGATION,
+      ...(filterPreprod
+        ? {
+            OR: [
+              { network: "mainnet" },
+              { network: null },
+              ...(openPreprodGeneration !== null
+                ? [
+                    {
+                      network: "preprod",
+                      preprodGeneration: openPreprodGeneration,
+                    },
+                  ]
+                : []),
+            ],
+          }
+        : {}),
       // Work done for a teammate is the teammate's to chase, not the owner's.
       // A shared bot's work is all the team's, whoever asked.
       turn: {

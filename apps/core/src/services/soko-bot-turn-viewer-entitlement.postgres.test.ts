@@ -21,6 +21,9 @@ import {
 import mountAdminAction from "@/routes/v1/admin/soko-bots/[sokoBotId]/actions/post";
 import mountAdminDetail from "@/routes/v1/admin/soko-bots/[sokoBotId]/get";
 import mountAdminTurn from "@/routes/v1/admin/soko-bots/turns/[turnId]/get";
+import mountGetBot, {
+  mountById as mountGetBotById,
+} from "@/routes/v1/soko-bots/me/get";
 import mountGetTurn, {
   mountById as mountGetTurnById,
 } from "@/routes/v1/soko-bots/me/turns/[turnId]/get";
@@ -29,9 +32,11 @@ import mountListTurns, {
 } from "@/routes/v1/soko-bots/me/turns/get";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { loadLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
+import { getSokoBotState } from "@/services/soko-bot-state.service";
 import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
+import { isControl, planOf } from "@/test/statement-log";
 import { seedDecisionJob } from "@/test-fixtures/decision-job";
 import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
 
@@ -70,7 +75,7 @@ interface CallerIdentity {
 
 describe.runIf(
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && onSplitLayout,
-)("turn history viewer entitlement and structured copies", () => {
+)("turn and bot reader Preprod workspace entitlement", () => {
   let db: Client;
   let blocker: Client;
   let world: Awaited<ReturnType<typeof seedDecisionJob>>;
@@ -131,10 +136,9 @@ describe.runIf(
       await next();
     });
     app.use("*", networkScopeMiddleware);
+    mountGetBot(app);
     mountListTurns(app);
-    mountListTurnsById(app);
     mountGetTurn(app);
-    mountGetTurnById(app);
     const admin = createNestedOpenAPIHono().onError(errorHandler);
     admin.use("*", async (c, next) => {
       const ctx = c.get("authContext");
@@ -147,6 +151,9 @@ describe.runIf(
     mountAdminAction(admin);
     mountAdminTurn(admin);
     app.route("/admin/soko-bots", admin);
+    mountListTurnsById(app);
+    mountGetTurnById(app);
+    mountGetBotById(app);
     return app;
   }
 
@@ -161,14 +168,24 @@ describe.runIf(
     const adminWorkspace = uuidv7();
     const sharedBotId = uuidv7();
     const preprodTurnId = uuidv7();
+    const mainnetTurnId = uuidv7();
+    const solePreprodTurnId = uuidv7();
     const preprodJobId = uuidv7();
+    const foreignPreprodJobId = uuidv7();
     const mainnetJobId = uuidv7();
     const taskId = uuidv7();
     const jobInputId = uuidv7();
     const previewSnapshotId = uuidv7();
+    const foreignPreviewId = uuidv7();
+    const solePreviewId = uuidv7();
     const scheduleId = uuidv7();
+    const preprodAgentPriceMarker = 987654;
+    const preprodSpentCreditsMarker = 543219;
+    const preprodErrorDetail = `Preprod tool detail ${uuidv7()}`;
     const now = new Date("2026-12-02T11:00:00.000Z");
-    const future = new Date("2026-12-03T11:00:00.000Z");
+    const nowPlus1 = new Date("2026-12-02T11:01:00.000Z");
+    const nowPlus2 = new Date("2026-12-02T11:02:00.000Z");
+    const future = new Date("2099-12-03T11:00:00.000Z");
 
     for (const [uid, preprod, role] of [
       [entitledUser, false, "user"],
@@ -224,16 +241,18 @@ describe.runIf(
         ownerId: entitledUser,
       },
     });
-    await preprodDb.job.create({
-      data: {
-        id: preprodJobId,
-        agentId: world.ids.agent,
-        agentJobId: `prep-${preprodJobId}`,
-        jobType: "FREE",
-        workspaceId: orgWorkspaceId,
-        ownerId: entitledUser,
-      },
-    });
+    for (const pid of [preprodJobId, foreignPreprodJobId]) {
+      await preprodDb.job.create({
+        data: {
+          id: pid,
+          agentId: world.ids.agent,
+          agentJobId: `prep-${pid}`,
+          jobType: "FREE",
+          workspaceId: orgWorkspaceId,
+          ownerId: entitledUser,
+        },
+      });
+    }
     await prisma.task.create({
       data: {
         id: taskId,
@@ -244,6 +263,7 @@ describe.runIf(
       },
     });
 
+    // 1. Preprod turn with Preprod & Mainnet items
     await prisma.sokoBotTurn.create({
       data: {
         id: preprodTurnId,
@@ -258,7 +278,9 @@ describe.runIf(
         clientTurnId: `rich:${preprodTurnId}`,
         userMessage: "Inspect delegated jobs",
         finalAnswer: "Completed inspection",
+        createdAt: now,
         capabilityNames: [
+          "find_agents",
           "hire_agent",
           "provide_job_input",
           "get_job_status",
@@ -267,6 +289,7 @@ describe.runIf(
           "preview_result",
           "list_schedules",
           "create_schedule",
+          "list_tasks",
         ],
         deadlineAt: future,
         startedAt: now,
@@ -278,10 +301,23 @@ describe.runIf(
             hash: "rich-packet",
             packet: {
               memory: { version: 0 },
+              agents: [
+                {
+                  id: world.ids.agent,
+                  name: "Preprod Agent",
+                  price: preprodAgentPriceMarker,
+                },
+              ],
               jobs: [
-                { id: preprodJobId, status: "running", name: "Preprod Job" },
+                {
+                  id: preprodJobId,
+                  status: "running",
+                  name: "Preprod Job",
+                  spentCredits: preprodSpentCreditsMarker,
+                },
               ],
               tasks: [{ id: taskId, status: "RUNNING" }],
+              counts: { jobs: 1, agents: 1, tasks: 1, pendingDecisions: 1 },
               pendingDecisions: [
                 {
                   id: uuidv7(),
@@ -294,7 +330,7 @@ describe.runIf(
             },
             byteSize: 128,
             tokenEstimate: 32,
-            counts: { jobs: 1, tasks: 1 },
+            counts: { jobs: 1, agents: 1, tasks: 1 },
             omissions: {},
           },
         },
@@ -366,12 +402,23 @@ describe.runIf(
 
     const toolCallsData = [
       {
+        toolCallId: "call:find_agents",
+        capability: "find_agents",
+        inputHash: "h0",
+        input: { query: "agent" },
+        status: "COMPLETED" as const,
+        result: {
+          agents: [{ id: world.ids.agent, price: preprodAgentPriceMarker }],
+        },
+      },
+      {
         toolCallId: `decision:${hireDecision.id}`,
         capability: "hire_agent",
         inputHash: "h1",
         input: { agentId: world.ids.agent },
         status: "COMPLETED" as const,
         targetId: preprodJobId,
+        errorDetail: preprodErrorDetail,
         result: {
           executed: true,
           status: "ACCEPTED",
@@ -422,7 +469,9 @@ describe.runIf(
         status: "COMPLETED" as const,
         result: {
           jobs: [{ id: preprodJobId, status: "running" }],
+          agents: [{ id: world.ids.agent, price: preprodAgentPriceMarker }],
           tasks: [{ id: taskId }],
+          next: `2026-12-02T11:00:00.000Z|${preprodJobId}`,
         },
       },
       {
@@ -438,11 +487,19 @@ describe.runIf(
           data: {
             id: previewSnapshotId,
             kind: "job",
+            state: "available",
+            title: "Preprod Job",
+            status: "running",
+            summary: null,
+            capturedAt: now.toISOString(),
             sourceHref: `/agents/${world.ids.agent}/jobs/${preprodJobId}`,
             outputs: [
               {
-                kind: "file",
+                name: "Output",
+                contentType: "text/plain",
+                sizeBytes: 10,
                 openHref: `/api/jobs/${preprodJobId}/files/file-1`,
+                previewHref: `/api/jobs/${preprodJobId}/files/file-1`,
                 downloadHref: `/api/jobs/${preprodJobId}/files/file-1?download=1`,
               },
             ],
@@ -484,6 +541,14 @@ describe.runIf(
           },
         },
       },
+      {
+        toolCallId: "call:list_tasks",
+        capability: "list_tasks",
+        inputHash: "h9",
+        input: {},
+        status: "COMPLETED" as const,
+        result: { tasks: [{ id: taskId }] },
+      },
     ];
     for (const tc of toolCallsData) {
       await prisma.sokoBotToolCall.create({
@@ -500,6 +565,7 @@ describe.runIf(
           sequence: 1,
           type: "actions.requested",
           toolName: "get_job_status",
+          toolCallId: "call:status",
           payload: { input: JSON.stringify({ jobId: preprodJobId }) },
         },
         {
@@ -509,17 +575,391 @@ describe.runIf(
           sequence: 2,
           type: "action.result",
           toolName: "hire_agent",
+          toolCallId: `decision:${hireDecision.id}`,
           payload: {
             output: JSON.stringify({ resultingEntityId: preprodJobId }),
           },
         },
+        {
+          turnId: preprodTurnId,
+          eveEventId: `ev-3-${preprodTurnId}`,
+          eveStartIndex: 3,
+          sequence: 3,
+          type: "action.result",
+          toolName: "list_tasks",
+          toolCallId: "call:list_tasks",
+          payload: { output: JSON.stringify({ tasks: [{ id: taskId }] }) },
+        },
       ],
     });
 
+    // 2. Mainnet turn with an attached Preprod Job (foreign Preprod delegation, unmatched toolCalls, events, packet, pendingDecisions, preview)
+    await prisma.sokoBotTurn.create({
+      data: {
+        id: mainnetTurnId,
+        sokoBotId: sharedBotId,
+        workspaceId: orgWorkspaceId,
+        requestedByUserId: entitledUser,
+        askedByUserId: entitledUser,
+        source: "CHAT",
+        status: "COMPLETED",
+        network: "mainnet",
+        clientTurnId: `rich-main:${mainnetTurnId}`,
+        userMessage: "Mainnet turn with mixed work",
+        finalAnswer: "Done",
+        createdAt: nowPlus1,
+        capabilityNames: [
+          "hire_agent",
+          "get_job_status",
+          "read_context",
+          "preview_result",
+          "create_task",
+        ],
+        deadlineAt: future,
+        startedAt: nowPlus1,
+        completedAt: nowPlus1,
+        contextSnapshot: {
+          create: {
+            generatedAt: nowPlus1,
+            schemaVersion: 1,
+            hash: "mainnet-mixed-packet",
+            packet: {
+              memory: { version: 0 },
+              jobs: [
+                {
+                  id: foreignPreprodJobId,
+                  status: "running",
+                  name: "Foreign Preprod Job",
+                  spentCredits: preprodSpentCreditsMarker,
+                },
+                {
+                  id: mainnetJobId,
+                  status: "completed",
+                  name: "Mainnet Job",
+                  spentCredits: 3,
+                },
+              ],
+              tasks: [{ id: taskId, status: "RUNNING" }],
+              counts: { jobs: 2, agents: 0, tasks: 1, pendingDecisions: 2 },
+              pendingDecisions: [],
+            },
+            byteSize: 128,
+            tokenEstimate: 32,
+            counts: { jobs: 2, agents: 0, tasks: 1 },
+            omissions: {},
+          },
+        },
+      },
+    });
+
+    const foreignHireDecision = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: mainnetTurnId,
+        sokoBotId: sharedBotId,
+        workspaceId: orgWorkspaceId,
+        requestedByUserId: entitledUser,
+        toolName: "hire_agent",
+        status: "ACCEPTED",
+        reason: "Foreign Preprod hire",
+        expiresAt: future,
+        resultingEntityId: foreignPreprodJobId,
+        proposal: {
+          agentId: world.ids.agent,
+          name: "Foreign Preprod hire",
+          inputSchema: { input_data: [] },
+          inputData: {},
+          maxCredits: 5,
+        },
+      },
+    });
+    const foreignPendingInputDecision =
+      await prisma.sokoBotPendingDecision.create({
+        data: {
+          turnId: mainnetTurnId,
+          sokoBotId: sharedBotId,
+          workspaceId: orgWorkspaceId,
+          requestedByUserId: entitledUser,
+          toolName: "provide_job_input",
+          status: "PENDING",
+          reason: `Send approved input to Agent Job ${foreignPreprodJobId}`,
+          expiresAt: future,
+          proposal: {
+            eventId: world.eventId,
+            jobId: foreignPreprodJobId,
+            inputData: { note: "pending" },
+          },
+        },
+      });
+    const mainnetTaskDecision = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: mainnetTurnId,
+        sokoBotId: sharedBotId,
+        workspaceId: orgWorkspaceId,
+        requestedByUserId: entitledUser,
+        toolName: "create_task",
+        status: "PENDING",
+        reason: "Create Mainnet Task",
+        expiresAt: future,
+        proposal: { name: "Mainnet Task" },
+      },
+    });
+    await prisma.sokoBotContextSnapshot.update({
+      where: { turnId: mainnetTurnId },
+      data: {
+        packet: {
+          memory: { version: 0 },
+          jobs: [
+            {
+              id: foreignPreprodJobId,
+              status: "running",
+              name: "Foreign Preprod Job",
+              spentCredits: preprodSpentCreditsMarker,
+            },
+            {
+              id: mainnetJobId,
+              status: "completed",
+              name: "Mainnet Job",
+              spentCredits: 3,
+            },
+          ],
+          tasks: [{ id: taskId, status: "RUNNING" }],
+          counts: { jobs: 2, agents: 0, tasks: 1, pendingDecisions: 2 },
+          pendingDecisions: [
+            {
+              id: foreignPendingInputDecision.id,
+              toolName: "provide_job_input",
+              reason: `Send approved input to Agent Job ${foreignPreprodJobId}`,
+              expiresAt: future.toISOString(),
+              createdAt: nowPlus1.toISOString(),
+            },
+            {
+              id: mainnetTaskDecision.id,
+              toolName: "create_task",
+              reason: "Create Mainnet Task",
+              expiresAt: future.toISOString(),
+              createdAt: nowPlus1.toISOString(),
+            },
+          ],
+        },
+      },
+    });
+
+    const foreignDelId = uuidv7();
+    const mainnetTurnMainDelId = uuidv7();
+    await db.query(
+      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+       VALUES ($1, $5, $3, $4, 'JOB', 'hire_agent', 'preprod', 1, NULL, 'accepted'),
+              ($2, $5, $3, 'call:main-turn-job', 'JOB', 'hire_agent', 'mainnet', NULL, NULL, 'accepted')`,
+      [
+        foreignDelId,
+        mainnetTurnMainDelId,
+        mainnetTurnId,
+        `decision:${foreignHireDecision.id}`,
+        nowPlus1,
+      ],
+    );
+    await db.query(
+      `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
+      [foreignDelId, foreignPreprodJobId],
+    );
+    await db.query(
+      `INSERT INTO ${link("mainnet")} ("delegationId", network, "jobId") VALUES ($1, 'mainnet', $2)`,
+      [mainnetTurnMainDelId, mainnetJobId],
+    );
+
+    await prisma.sokoBotToolCall.createMany({
+      data: [
+        {
+          turnId: mainnetTurnId,
+          toolCallId: `decision:${foreignHireDecision.id}`,
+          capability: "hire_agent",
+          inputHash: "mh1",
+          input: { agentId: world.ids.agent },
+          status: "COMPLETED",
+          targetId: foreignPreprodJobId,
+          result: {
+            executed: true,
+            status: "ACCEPTED",
+            resultingEntityId: foreignPreprodJobId,
+          },
+        },
+        {
+          turnId: mainnetTurnId,
+          toolCallId: "call:unmatched-foreign-status",
+          capability: "get_job_status",
+          inputHash: "mh2",
+          input: { jobId: foreignPreprodJobId },
+          status: "COMPLETED",
+          errorDetail: preprodErrorDetail,
+          result: {
+            id: foreignPreprodJobId,
+            status: "running",
+            url: `/agents/${world.ids.agent}/jobs/${foreignPreprodJobId}`,
+          },
+        },
+        {
+          turnId: mainnetTurnId,
+          toolCallId: "call:mainnet-read-ctx",
+          capability: "read_context",
+          inputHash: "mh3",
+          input: { section: "jobs" },
+          status: "COMPLETED",
+          result: {
+            jobs: [
+              { id: foreignPreprodJobId, status: "running" },
+              { id: mainnetJobId, status: "completed" },
+            ],
+            next: `2026-12-02T11:01:00.000Z|${foreignPreprodJobId}`,
+          },
+        },
+        {
+          turnId: mainnetTurnId,
+          toolCallId: "call:mainnet-preview-foreign",
+          capability: "preview_result",
+          inputHash: "mh4",
+          input: { reference: { kind: "job", id: foreignPreprodJobId } },
+          status: "COMPLETED",
+          result: {
+            reference: { kind: "job", id: foreignPreprodJobId },
+            network: "preprod",
+            capturedAt: nowPlus1.toISOString(),
+            data: {
+              id: foreignPreviewId,
+              kind: "job",
+              state: "available",
+              title: "Foreign Preprod Job",
+              status: "running",
+              summary: null,
+              capturedAt: nowPlus1.toISOString(),
+              sourceHref: `/agents/${world.ids.agent}/jobs/${foreignPreprodJobId}`,
+              outputs: [],
+            },
+          },
+        },
+        {
+          turnId: mainnetTurnId,
+          toolCallId: "call:main-turn-status",
+          capability: "get_job_status",
+          inputHash: "mh5",
+          input: { jobId: mainnetJobId },
+          status: "COMPLETED",
+          result: { id: mainnetJobId, status: "completed" },
+        },
+      ],
+    });
+    await prisma.sokoBotEvent.createMany({
+      data: [
+        {
+          turnId: mainnetTurnId,
+          eveEventId: `ev-m1-${mainnetTurnId}`,
+          eveStartIndex: 1,
+          sequence: 1,
+          type: "actions.requested",
+          toolName: "get_job_status",
+          toolCallId: "call:unmatched-foreign-status",
+          payload: { input: JSON.stringify({ jobId: foreignPreprodJobId }) },
+        },
+        {
+          turnId: mainnetTurnId,
+          eveEventId: `ev-m2-${mainnetTurnId}`,
+          eveStartIndex: 2,
+          sequence: 2,
+          type: "action.result",
+          toolName: "get_job_status",
+          toolCallId: "call:main-turn-status",
+          payload: { output: JSON.stringify({ id: mainnetJobId }) },
+        },
+      ],
+    });
+
+    // 3. Turn whose only delegation, decision, and preview belong to Preprod (matches main's no-delegation / no-preview shape)
+    await prisma.sokoBotTurn.create({
+      data: {
+        id: solePreprodTurnId,
+        sokoBotId: sharedBotId,
+        workspaceId: orgWorkspaceId,
+        requestedByUserId: entitledUser,
+        askedByUserId: entitledUser,
+        source: "CHAT",
+        status: "COMPLETED",
+        network: "preprod",
+        preprodGeneration: 1,
+        clientTurnId: `rich-sole:${solePreprodTurnId}`,
+        userMessage: "Single Preprod hire",
+        finalAnswer: "Done",
+        createdAt: nowPlus2,
+        capabilityNames: ["hire_agent", "preview_result"],
+        deadlineAt: future,
+        startedAt: nowPlus2,
+        completedAt: nowPlus2,
+      },
+    });
+    const solePendingHireDecision = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: solePreprodTurnId,
+        sokoBotId: sharedBotId,
+        workspaceId: orgWorkspaceId,
+        requestedByUserId: entitledUser,
+        toolName: "hire_agent",
+        status: "PENDING",
+        reason: "Sole Preprod pending hire",
+        expiresAt: future,
+        proposal: {
+          agentId: world.ids.agent,
+          name: "Sole Preprod",
+          inputSchema: { input_data: [] },
+          inputData: {},
+          maxCredits: 5,
+        },
+      },
+    });
+    const soleDelId = uuidv7();
+    await db.query(
+      `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "preprodGeneration", "taskId", outcome)
+       VALUES ($1, $4, $2, $3, 'JOB', 'hire_agent', 'preprod', 1, NULL, 'accepted')`,
+      [
+        soleDelId,
+        solePreprodTurnId,
+        `decision:${solePendingHireDecision.id}`,
+        nowPlus2,
+      ],
+    );
+    await db.query(
+      `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
+      [soleDelId, preprodJobId],
+    );
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: solePreprodTurnId,
+        toolCallId: "call:sole-preview",
+        capability: "preview_result",
+        inputHash: "sh1",
+        input: { reference: { kind: "job", id: preprodJobId } },
+        status: "COMPLETED",
+        result: {
+          reference: { kind: "job", id: preprodJobId },
+          network: "preprod",
+          capturedAt: nowPlus2.toISOString(),
+          data: {
+            id: solePreviewId,
+            kind: "job",
+            state: "available",
+            title: "Sole Preprod Job",
+            status: "running",
+            summary: null,
+            capturedAt: nowPlus2.toISOString(),
+            sourceHref: `/agents/${world.ids.agent}/jobs/${preprodJobId}`,
+            outputs: [],
+          },
+        },
+      },
+    });
+
     async function cleanupRich() {
-      await db.query(`DELETE FROM ${net("preprod", "Job")} WHERE id = $1`, [
-        preprodJobId,
-      ]);
+      await db.query(
+        `DELETE FROM ${net("preprod", "Job")} WHERE id IN ($1, $2)`,
+        [preprodJobId, foreignPreprodJobId],
+      );
       await db.query(`DELETE FROM ${net("mainnet", "Job")} WHERE id = $1`, [
         mainnetJobId,
       ]);
@@ -552,21 +992,53 @@ describe.runIf(
       adminWorkspace,
       sharedBotId,
       preprodTurnId,
+      mainnetTurnId,
+      solePreprodTurnId,
       preprodJobId,
+      foreignPreprodJobId,
       mainnetJobId,
       taskId,
       jobInputId,
       previewSnapshotId,
+      foreignPreviewId,
+      solePreviewId,
+      scheduleId,
+      preprodAgentPriceMarker,
+      preprodSpentCreditsMarker,
+      preprodErrorDetail,
+      mainnetTaskDecisionId: mainnetTaskDecision.id,
+      foreignPendingInputDecisionId: foreignPendingInputDecision.id,
+      solePendingHireDecisionId: solePendingHireDecision.id,
       cleanupRich,
     };
   }
 
-  it("enforces workspace Preprod entitlement and scrubs structured copies across all five displays", async () => {
+  it("includes Preprod-owned fields across every reader only when the viewer has Preprod access in the workspace", async () => {
     const rich = await seedRichMixedOrgFixture();
+    const serialize = (val: unknown) =>
+      JSON.stringify(val, (_, v) => (typeof v === "bigint" ? String(v) : v));
+
+    function expectNoPreprodMarkers(text: string, label: string) {
+      for (const marker of [
+        rich.preprodJobId,
+        rich.foreignPreprodJobId,
+        rich.previewSnapshotId,
+        rich.foreignPreviewId,
+        rich.solePreviewId,
+        rich.jobInputId,
+        rich.scheduleId,
+        rich.preprodErrorDetail,
+        String(rich.preprodAgentPriceMarker),
+        String(rich.preprodSpentCreditsMarker),
+        rich.foreignPendingInputDecisionId,
+        rich.solePendingHireDecisionId,
+      ]) {
+        expect(text, `${label} marker ${marker}`).not.toContain(marker);
+      }
+    }
+
     try {
-      // Remove deniedUser's org membership after checking org-flag off vs on, or use two viewers:
-      // First, with org preprodEnabled = true, entitledUser is a current org member -> SEES preprodJobId
-      // even when sending X-Sokosumi-Network: mainnet and even when Preprod is paused!
+      // Entitled org member sees Preprod and Mainnet fields across bot state, turn list, and turn detail, even while Preprod is paused.
       await db.query(
         `UPDATE ${shared("sync_metadata")} SET "cursorId" = 'paused' WHERE key = 'network-pause:preprod'`,
       );
@@ -576,20 +1048,40 @@ describe.runIf(
         workspaceId: rich.orgWorkspaceId,
         organizationId: rich.orgId,
       });
-      for (const path of [
+
+      const entitledBotRes = await entitledApp.request(`/${rich.sharedBotId}`, {
+        headers: { [NETWORK_HEADER]: "mainnet" },
+      });
+      expect(entitledBotRes.status).toBe(200);
+      const entitledBotText = await entitledBotRes.text();
+      expect(entitledBotText).toContain(rich.foreignPreprodJobId);
+      expect(entitledBotText).toContain(rich.solePendingHireDecisionId);
+      expect(entitledBotText).toContain(rich.mainnetTaskDecisionId);
+
+      const entitledListRes = await entitledApp.request(
         `/${rich.sharedBotId}/turns`,
-        `/${rich.sharedBotId}/turns/${rich.preprodTurnId}`,
-      ]) {
-        const res = await entitledApp.request(path, {
-          headers: { [NETWORK_HEADER]: "mainnet" },
-        });
+        { headers: { [NETWORK_HEADER]: "mainnet" } },
+      );
+      expect(entitledListRes.status).toBe(200);
+      const entitledListText = await entitledListRes.text();
+      expect(entitledListText).toContain(rich.preprodJobId);
+      expect(entitledListText).toContain(rich.foreignPreprodJobId);
+      expect(entitledListText).toContain(rich.mainnetJobId);
+
+      for (const [tid, expectedPreprodId] of [
+        [rich.preprodTurnId, rich.preprodJobId],
+        [rich.mainnetTurnId, rich.foreignPreprodJobId],
+        [rich.solePreprodTurnId, rich.preprodJobId],
+      ] as const) {
+        const res = await entitledApp.request(
+          `/${rich.sharedBotId}/turns/${tid}`,
+          { headers: { [NETWORK_HEADER]: "mainnet" } },
+        );
         expect(res.status).toBe(200);
-        const text = await res.text();
-        expect(text).toContain(rich.preprodJobId);
-        expect(text).toContain(rich.mainnetJobId);
+        expect(await res.text()).toContain(expectedPreprodId);
       }
 
-      // Platform admin sees Preprod IDs on admin detail and admin action routes.
+      // Platform admin sees Preprod and Mainnet fields on admin detail and admin action routes.
       const adminApp = makeApp({
         userId: rich.adminUser,
         workspaceId: rich.adminWorkspace,
@@ -601,6 +1093,8 @@ describe.runIf(
       expect(adminDetailRes.status).toBe(200);
       const adminDetailText = await adminDetailRes.text();
       expect(adminDetailText).toContain(rich.preprodJobId);
+      expect(adminDetailText).toContain(rich.foreignPreprodJobId);
+      expect(adminDetailText).toContain(rich.preprodErrorDetail);
 
       const adminActionRes = await adminApp.request(
         `/admin/soko-bots/${rich.sharedBotId}/actions`,
@@ -615,7 +1109,9 @@ describe.runIf(
         },
       );
       expect(adminActionRes.status).toBe(200);
-      expect(await adminActionRes.text()).toContain(rich.preprodJobId);
+      const adminActionText = await adminActionRes.text();
+      expect(adminActionText).toContain(rich.preprodJobId);
+      expect(adminActionText).toContain(rich.foreignPreprodJobId);
       await adminApp.request(`/admin/soko-bots/${rich.sharedBotId}/actions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -626,8 +1122,7 @@ describe.runIf(
         }),
       });
 
-      // Turn off organization Preprod flag: even though entitledUser has personal preprodEnabled = true,
-      // the turn's workspace is the organization workspace, so Preprod IDs MUST be suppressed!
+      // Disable organization Preprod access: Preprod-owned entries are absent across every reader while Mainnet fields stay unchanged.
       await db.query(
         `UPDATE ${shared("user")} SET "preprodEnabled" = true WHERE id = $1`,
         [rich.entitledUser],
@@ -637,42 +1132,189 @@ describe.runIf(
         [rich.orgId],
       );
 
-      for (const path of [
+      // 1. Bot state route (GET /:sokoBotId) and direct getSokoBotState
+      const deniedBotRes = await entitledApp.request(`/${rich.sharedBotId}`, {
+        headers: { [NETWORK_HEADER]: "preprod" },
+      });
+      expect(deniedBotRes.status).toBe(200);
+      const deniedBotText = await deniedBotRes.text();
+      expectNoPreprodMarkers(deniedBotText, "GET /:sokoBotId");
+      expect(deniedBotText).toContain(rich.mainnetTaskDecisionId);
+
+      // 2. Turn list route (GET /:sokoBotId/turns): Preprod delegations and resultPreviews absent, Mainnet intact
+      const deniedListRes = await entitledApp.request(
         `/${rich.sharedBotId}/turns`,
-        `/${rich.sharedBotId}/turns/${rich.preprodTurnId}`,
+        { headers: { [NETWORK_HEADER]: "preprod" } },
+      );
+      expect(deniedListRes.status).toBe(200);
+      const deniedListRaw = await deniedListRes.text();
+      expectNoPreprodMarkers(deniedListRaw, "GET /:sokoBotId/turns");
+      expect(deniedListRaw).toContain(rich.mainnetJobId);
+      expect(deniedListRaw).toContain(rich.taskId);
+      expect(deniedListRaw).toContain(rich.mainnetTaskDecisionId);
+      const deniedListJson = JSON.parse(deniedListRaw) as {
+        data: Array<{
+          id: string;
+          delegations: Array<{ id: string; jobId: string | null }>;
+          pendingDecisions: Array<{ id: string }>;
+          resultPreviews?: unknown[];
+        }>;
+      };
+      const soleInList = deniedListJson.data.find(
+        (t) => t.id === rich.solePreprodTurnId,
+      )!;
+      expect(soleInList.delegations).toEqual([]);
+      expect(soleInList.pendingDecisions).toEqual([]);
+      expect("resultPreviews" in soleInList).toBe(false);
+
+      // 3. Turn detail route (GET /:sokoBotId/turns/:turnId) on Preprod turn, Mainnet turn with Preprod Job, and sole-Preprod turn
+      for (const tid of [
+        rich.preprodTurnId,
+        rich.mainnetTurnId,
+        rich.solePreprodTurnId,
       ]) {
-        const res = await entitledApp.request(path, {
-          headers: { [NETWORK_HEADER]: "preprod" },
-        });
+        const res = await entitledApp.request(
+          `/${rich.sharedBotId}/turns/${tid}`,
+          { headers: { [NETWORK_HEADER]: "preprod" } },
+        );
         expect(res.status).toBe(200);
-        const text = await res.text();
-        expect(text).not.toContain(rich.preprodJobId);
-        expect(text).toContain(rich.mainnetJobId);
-        expect(text).toContain(rich.taskId);
-        expect(text).toContain(rich.jobInputId);
+        const raw = await res.text();
+        expectNoPreprodMarkers(raw, `GET /:sokoBotId/turns/${tid}`);
+        if (tid === rich.preprodTurnId) {
+          expect(raw).toContain(rich.mainnetJobId);
+          expect(raw).toContain(rich.taskId);
+          const parsed = JSON.parse(raw) as {
+            data: {
+              resultPreviews: unknown[];
+              contextSummary: { jobs: number; agents: number; tasks: number };
+              contextPacket: {
+                jobs: unknown[];
+                agents: unknown[];
+                pendingDecisions: unknown[];
+              };
+            };
+          };
+          expect(parsed.data.resultPreviews).toEqual([]);
+          expect(parsed.data.contextSummary).toMatchObject({
+            jobs: 0,
+            agents: 0,
+            tasks: 1,
+          });
+          expect(parsed.data.contextPacket.jobs).toEqual([]);
+          expect(parsed.data.contextPacket.agents).toEqual([]);
+          expect(parsed.data.contextPacket.pendingDecisions).toEqual([]);
+        } else if (tid === rich.mainnetTurnId) {
+          expect(raw).toContain(rich.mainnetJobId);
+          expect(raw).toContain(rich.taskId);
+          expect(raw).toContain(rich.mainnetTaskDecisionId);
+          const parsed = JSON.parse(raw) as {
+            data: {
+              delegations: Array<{ jobId: string | null }>;
+              pendingDecisions: Array<{ id: string }>;
+              toolCalls: Array<{
+                capability: string;
+                result: Record<string, unknown> | null;
+              }>;
+              resultPreviews: unknown[];
+              contextSummary: { jobs: number; tasks: number };
+              contextPacket: {
+                jobs: Array<{ id: string }>;
+                pendingDecisions: Array<{ id: string }>;
+              };
+            };
+          };
+          expect(parsed.data.delegations).toEqual([
+            expect.objectContaining({ jobId: rich.mainnetJobId }),
+          ]);
+          expect(parsed.data.pendingDecisions.map((d) => d.id)).toEqual([
+            rich.mainnetTaskDecisionId,
+          ]);
+          expect(parsed.data.resultPreviews).toEqual([]);
+          expect(parsed.data.contextSummary).toMatchObject({
+            jobs: 1,
+            tasks: 1,
+          });
+          expect(parsed.data.contextPacket.jobs).toEqual([
+            expect.objectContaining({ id: rich.mainnetJobId }),
+          ]);
+          expect(
+            parsed.data.contextPacket.pendingDecisions.map((d) => d.id),
+          ).toEqual([rich.mainnetTaskDecisionId]);
+          const readCtx = parsed.data.toolCalls.find(
+            (c) => c.capability === "read_context",
+          )!;
+          expect(readCtx.result).toEqual({
+            jobs: [{ id: rich.mainnetJobId, status: "completed" }],
+          });
+          expect("next" in (readCtx.result ?? {})).toBe(false);
+        } else {
+          const parsed = JSON.parse(raw) as {
+            data: {
+              delegations: unknown[];
+              pendingDecisions: unknown[];
+              resultPreviews: unknown[];
+            };
+          };
+          expect(parsed.data.delegations).toEqual([]);
+          expect(parsed.data.pendingDecisions).toEqual([]);
+          expect(parsed.data.resultPreviews).toEqual([]);
+        }
       }
 
-      // Re-enable org Preprod, then test impersonation of a non-admin member when org flag is off vs revoked member,
-      // MCP OAuth token without oauthClientId, direct getForAdmin/loadLabScenarioTurn without viewer, and soko-bot-trace.mts!
+      // Re-enable org Preprod, then verify MCP token without oauthClientId, live DB role check, revoked member, wrong workspace, lab, and trace.
       await db.query(
         `UPDATE ${shared("organization")} SET "preprodEnabled" = true WHERE id = $1`,
         [rich.orgId],
       );
 
-      // MCP OAuth token without oauthClientId is denied Preprod even for entitledUser!
+      // MCP OAuth token without oauthClientId receives no Preprod fields on bot state, turn list, turn detail, or admin routes.
       const mcpApp = makeApp({
         userId: rich.entitledUser,
         workspaceId: rich.orgWorkspaceId,
         organizationId: rich.orgId,
         authenticationMethod: "oauth",
       });
-      const mcpRes = await mcpApp.request(
+      for (const path of [
+        `/${rich.sharedBotId}`,
+        `/${rich.sharedBotId}/turns`,
         `/${rich.sharedBotId}/turns/${rich.preprodTurnId}`,
+        `/${rich.sharedBotId}/turns/${rich.mainnetTurnId}`,
+      ]) {
+        const mcpRes = await mcpApp.request(path);
+        expect(mcpRes.status).toBe(200);
+        expectNoPreprodMarkers(await mcpRes.text(), `MCP ${path}`);
+      }
+      const mcpAdminApp = makeApp({
+        userId: rich.adminUser,
+        workspaceId: rich.adminWorkspace,
+        role: "admin",
+        authenticationMethod: "oauth",
+      });
+      const mcpAdminDetail = await mcpAdminApp.request(
+        `/admin/soko-bots/${rich.sharedBotId}`,
       );
-      expect(mcpRes.status).toBe(200);
-      expect(await mcpRes.text()).not.toContain(rich.preprodJobId);
+      expect(mcpAdminDetail.status).toBe(200);
+      expectNoPreprodMarkers(await mcpAdminDetail.text(), "MCP admin detail");
 
-      // Revoke deniedUser's org membership -> ordinary turn access is denied (404/403), and direct service read for revoked member suppresses Preprod ID.
+      // Live DB role check: if DB role is downgraded from admin to user while session still passes admin, workspace rules apply.
+      await db.query(
+        `UPDATE ${shared("user")} SET role = 'user' WHERE id = $1`,
+        [rich.adminUser],
+      );
+      const downgradedAdminDetail = await adminApp.request(
+        `/admin/soko-bots/${rich.sharedBotId}`,
+      );
+      expect(downgradedAdminDetail.status).toBe(200);
+      expectNoPreprodMarkers(
+        await downgradedAdminDetail.text(),
+        "downgraded admin detail",
+      );
+      await db.query(
+        `UPDATE ${shared("user")} SET role = 'admin' WHERE id = $1`,
+        [rich.adminUser],
+      );
+
+      // Revoked org member gets 404/403 on routes, and outsider with personal Preprod in another workspace sees no Preprod fields here.
       await db.query(`DELETE FROM ${shared("member")} WHERE id = $1`, [
         rich.deniedMemberId,
       ]);
@@ -689,30 +1331,46 @@ describe.runIf(
           .status,
       ).toBe(403);
 
-      const serialize = (val: unknown) =>
-        JSON.stringify(val, (_, v) => (typeof v === "bigint" ? String(v) : v));
-
-      // Wrong workspace control: outsiderUser has personal preprodEnabled = true in outsiderWorkspace,
-      // but is NOT a member of rich.orgId -> denied both on routes (404) and in direct workspace check!
       const wrongWsAdminView = await sokoBotControlPlane.getForAdmin(
         rich.sharedBotId,
-        { userId: rich.outsiderUser, role: "user" },
+        { userId: rich.outsiderUser },
       );
-      expect(serialize(wrongWsAdminView)).not.toContain(rich.preprodJobId);
+      expectNoPreprodMarkers(serialize(wrongWsAdminView), "wrongWsAdminView");
 
-      // Direct unverified callers (getForAdmin without viewer, loadLabScenarioTurn, and soko-bot-trace.mts) suppress Preprod IDs everywhere!
+      // Unverified callers (getForAdmin without viewer, getSokoBotState with null viewer, loadLabScenarioTurn, and soko-bot-trace.mts)
       const unverifiedAdmin = await sokoBotControlPlane.getForAdmin(
         rich.sharedBotId,
       );
-      expect(serialize(unverifiedAdmin)).not.toContain(rich.preprodJobId);
-      expect(serialize(unverifiedAdmin)).toContain(rich.mainnetJobId);
-      expect(serialize(unverifiedAdmin)).toContain(rich.previewSnapshotId);
+      const unverifiedAdminText = serialize(unverifiedAdmin);
+      expectNoPreprodMarkers(unverifiedAdminText, "unverifiedAdmin");
+      expect(unverifiedAdminText).toContain(rich.mainnetJobId);
+      expect(unverifiedAdminText).toContain(rich.mainnetTaskDecisionId);
 
-      const labTurn = await loadLabScenarioTurn(rich.preprodTurnId);
-      expect(serialize(labTurn)).not.toContain(rich.preprodJobId);
-      expect(serialize(labTurn)).toContain(rich.mainnetJobId);
-      expect(serialize(labTurn)).toContain(rich.jobInputId);
-      expect(serialize(labTurn)).toContain(rich.previewSnapshotId);
+      const unverifiedState = await getSokoBotState(
+        rich.entitledUser,
+        rich.orgWorkspaceId,
+        { kind: "id", sokoBotId: rich.sharedBotId },
+        null,
+      );
+      expectNoPreprodMarkers(serialize(unverifiedState), "unverifiedState");
+      expect(serialize(unverifiedState)).toContain(rich.mainnetTaskDecisionId);
+
+      for (const tid of [
+        rich.preprodTurnId,
+        rich.mainnetTurnId,
+        rich.solePreprodTurnId,
+      ]) {
+        const labTurn = await loadLabScenarioTurn(tid);
+        const labText = serialize(labTurn);
+        expectNoPreprodMarkers(labText, `loadLabScenarioTurn ${tid}`);
+        if (tid !== rich.solePreprodTurnId) {
+          expect(labText).toContain(rich.mainnetJobId);
+          expect(labText).toContain(rich.taskId);
+        } else {
+          expect(labTurn.delegations).toEqual([]);
+          expect(labTurn.decisions).toEqual([]);
+        }
+      }
 
       const argv = process.argv;
       const traceLines: string[] = [];
@@ -721,35 +1379,44 @@ describe.runIf(
         .mockImplementation((...args) => traceLines.push(args.join(" ")));
       try {
         process.argv = [...argv.slice(0, 2), rich.preprodTurnId];
-        await import("../../scripts/soko-bot-trace.mjs");
+        const traceModule = (await import(
+          "../../scripts/soko-bot-trace.mjs"
+        )) as {
+          traceTurn: (id: string) => Promise<void>;
+        };
+        await traceModule.traceTurn(rich.mainnetTurnId);
+        await traceModule.traceTurn(rich.solePreprodTurnId);
         const fullStdout = traceLines.join("\n");
-        expect(fullStdout).not.toContain(rich.preprodJobId);
+        expectNoPreprodMarkers(fullStdout, "soko-bot-trace.mts");
         expect(fullStdout).toContain(`job=${rich.mainnetJobId}`);
-        expect(fullStdout).toContain("job=—");
       } finally {
         process.argv = argv;
         out.mockRestore();
       }
 
-      // With Preprod globally OFF (`flag.on = false`), even entitled viewers, platform admins, lab, and trace suppress Preprod IDs everywhere without touching Preprod!
+      // With Preprod globally off, even entitled viewers and platform admins omit Preprod fields without touching Preprod tables.
       flag.on = false;
       try {
         const offRec = recordStatements();
         try {
-          const offEntitled = await entitledApp.request(
+          for (const path of [
+            `/${rich.sharedBotId}`,
+            `/${rich.sharedBotId}/turns`,
             `/${rich.sharedBotId}/turns/${rich.preprodTurnId}`,
-          );
-          expect(offEntitled.status).toBe(200);
-          expect(await offEntitled.text()).not.toContain(rich.preprodJobId);
-
+            `/${rich.sharedBotId}/turns/${rich.mainnetTurnId}`,
+          ]) {
+            const offRes = await entitledApp.request(path);
+            expect(offRes.status).toBe(200);
+            expectNoPreprodMarkers(await offRes.text(), `off ${path}`);
+          }
           const offAdmin = await adminApp.request(
             `/admin/soko-bots/${rich.sharedBotId}`,
           );
           expect(offAdmin.status).toBe(200);
-          expect(await offAdmin.text()).not.toContain(rich.preprodJobId);
+          expectNoPreprodMarkers(await offAdmin.text(), "off admin");
 
-          const offLab = await loadLabScenarioTurn(rich.preprodTurnId);
-          expect(serialize(offLab)).not.toContain(rich.preprodJobId);
+          const offLab = await loadLabScenarioTurn(rich.mainnetTurnId);
+          expectNoPreprodMarkers(serialize(offLab), "off lab");
           expect(serialize(offLab)).toContain(rich.mainnetJobId);
 
           offRec.restore();
@@ -766,11 +1433,9 @@ describe.runIf(
     }
   });
 
-  it("handles personal workspace, impersonation, admin lab route, Preprod off, same-ID twins, Preprod locks, and N+1 batching", async () => {
+  it("handles personal workspace, impersonation, admin lab route, same-ID twins, Preprod table locks, and single-batch relation planning", async () => {
     const { ids } = world;
     const sameId = ids.job;
-    // Seed a Mainnet Task and a JobInput that share the EXACT same UUID string as the Preprod Job (`sameId`),
-    // while `ids.mainnet` links to `sameId` on Mainnet and `ids.preprod` links to `sameId` on Preprod!
     await prisma.task.create({
       data: {
         id: sameId,
@@ -809,6 +1474,20 @@ describe.runIf(
         proposal: { eventId: world.eventId, jobId: sameId, inputData: {} },
       },
     });
+    const mainTaskDec = await prisma.sokoBotPendingDecision.create({
+      data: {
+        turnId: ids.turn,
+        sokoBotId: ids.bot,
+        workspaceId: ids.workspace,
+        requestedByUserId: ids.user,
+        toolName: "create_task",
+        status: "ACCEPTED",
+        reason: "Create same-ID Task",
+        expiresAt: new Date(Date.now() + 86_400_000),
+        resultingEntityId: sameId,
+        proposal: { name: "Same-ID Mainnet Task" },
+      },
+    });
     const taskDelId = uuidv7();
     await db.query(
       `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, "taskId", outcome)
@@ -817,8 +1496,8 @@ describe.runIf(
     );
 
     try {
-      // Impersonated session where admin impersonates non-Preprod personal owner `ids.user` (`preprodEnabled = false`, `role = "user"`):
-      // Preprod fields are redacted to null, while same-ID Mainnet Job, Task, and JobInput are preserved!
+      // Impersonated non-Preprod personal owner: Preprod items are absent while same-ID Mainnet Job and Task stay intact,
+      // and reads complete without waiting on Preprod table locks.
       const impersonatedApp = makeApp({
         userId: ids.user,
         workspaceId: ids.workspace,
@@ -826,7 +1505,6 @@ describe.runIf(
         impersonatedBy: uuidv7(),
       });
 
-      // Hold ACCESS EXCLUSIVE on Preprod tables and prove denied reads succeed without waiting!
       await blocker.query("BEGIN");
       let checkBlocked: Client | undefined;
       try {
@@ -840,7 +1518,6 @@ describe.runIf(
         const blockedQuery = checkBlocked
           .query(`SELECT count(*) FROM ${link("preprod")}`)
           .catch(() => null);
-        // Poll pg_blocking_pids until checkBlocked is observed waiting on blocker.
         let blocking: number[] = [];
         for (let i = 0; i < 50 && blocking.length === 0; i++) {
           const r = await db.query<{ pids: number[] }>(
@@ -869,11 +1546,13 @@ describe.runIf(
           }
         };
 
-        const listPending = Promise.resolve(
-          impersonatedApp.request("/me/turns"),
-        );
+        const botPending = Promise.resolve(impersonatedApp.request("/me"));
+        let listPending: Promise<Response> | undefined;
         let detailPending: Promise<Response> | undefined;
         try {
+          const botRes = await withDeadline(botPending, "GET /me");
+          expect(botRes.status).toBe(200);
+          listPending = Promise.resolve(impersonatedApp.request("/me/turns"));
           const listRes = await withDeadline(listPending, "GET /me/turns");
           expect(listRes.status).toBe(200);
           detailPending = Promise.resolve(
@@ -895,27 +1574,27 @@ describe.runIf(
                 id: string;
                 toolName: string;
                 resultingEntityId: string | null;
-                proposal: Record<string, unknown>;
               }>;
             };
           };
           const delById = new Map(
             detailJson.data.delegations.map((d) => [d.id, d]),
           );
-          expect(delById.get(ids.preprod)?.jobId).toBeNull();
+          expect(delById.has(ids.preprod)).toBe(false);
           expect(delById.get(ids.mainnet)?.jobId).toBe(sameId);
           expect(delById.get(taskDelId)?.taskId).toBe(sameId);
 
           const decById = new Map(
             detailJson.data.pendingDecisions.map((d) => [d.id, d]),
           );
-          expect(decById.get(hireDec.id)?.resultingEntityId).toBeNull();
-          expect(decById.get(inputDec.id)?.resultingEntityId).toBe(sameId);
-          expect(decById.get(inputDec.id)?.proposal.jobId).toBeNull();
+          expect(decById.has(hireDec.id)).toBe(false);
+          expect(decById.has(inputDec.id)).toBe(false);
+          expect(decById.get(mainTaskDec.id)?.resultingEntityId).toBe(sameId);
         } finally {
           await blocker.query("ROLLBACK").catch(() => {});
           await blockedQuery;
-          await listPending.catch(() => {});
+          await botPending.catch(() => {});
+          await listPending?.catch(() => {});
           await detailPending?.catch(() => {});
         }
       } finally {
@@ -923,8 +1602,7 @@ describe.runIf(
         await checkBlocked?.end().catch(() => {});
       }
 
-      // Enable personal Preprod flag: /me/turns/:turnId and /admin/soko-bots/turns/:turnId (when admin) show `sameId`,
-      // and switching NETWORK_PREPROD_ENABLED="false" suppresses Preprod fields again!
+      // Enable personal Preprod flag: /admin/soko-bots/turns/:turnId includes Preprod delegation when on, and omits it when off.
       await prisma.user.update({
         where: { id: ids.user },
         data: { preprodEnabled: true, role: "admin" },
@@ -953,22 +1631,16 @@ describe.runIf(
       const offJson = (await offRes.json()) as {
         data: { delegations: Array<{ id: string; jobId: string | null }> };
       };
+      expect(offJson.data.delegations.some((d) => d.id === ids.preprod)).toBe(
+        false,
+      );
       expect(
-        offJson.data.delegations.find((d) => d.id === ids.preprod)?.jobId,
-      ).toBeNull();
+        offJson.data.delegations.find((d) => d.id === ids.mainnet)?.jobId,
+      ).toBe(sameId);
       flag.on = true;
 
-      // N+1 check: statement count for 1 turn vs 10 turns with Preprod & Mainnet delegations is IDENTICAL (zero per-turn queries!).
-      const traceOne = recordStatements();
-      let oneTurnQueryCount = 0;
-      try {
-        await sokoBotControlPlane.listTurns(ids.user, ids.workspace, {
-          take: 20,
-        });
-        oneTurnQueryCount = traceOne.texts.length;
-      } finally {
-        traceOne.restore();
-      }
+      // Batching rule across >=10 turns: read-only plan touches each Network's delegation-job table and workspace auth at most once.
+      const seededTurnIds = [ids.turn];
       for (let i = 0; i < 9; i++) {
         const extraTurn = await prisma.sokoBotTurn.create({
           data: {
@@ -979,12 +1651,13 @@ describe.runIf(
             status: "COMPLETED",
             network: "preprod",
             preprodGeneration: 1,
-            clientTurnId: `n1:${i}`,
+            clientTurnId: `batch:${i}`,
             userMessage: "Batch turn",
             capabilityNames: [],
             deadlineAt: new Date(Date.now() + 60_000),
           },
         });
+        seededTurnIds.push(extraTurn.id);
         const extraDel = uuidv7();
         await db.query(
           `INSERT INTO ${delegation} (id, "updatedAt", "turnId", "toolCallId", kind, action, network, outcome)
@@ -996,17 +1669,44 @@ describe.runIf(
           [extraDel, sameId],
         );
       }
+
       const trace = recordStatements();
+      let listed: Awaited<ReturnType<typeof sokoBotControlPlane.listTurns>>;
       try {
-        const listed = await sokoBotControlPlane.listTurns(
-          ids.user,
-          ids.workspace,
-          { take: 20 },
-        );
-        expect(listed.turns.length).toBeGreaterThanOrEqual(10);
-        expect(trace.texts.length).toBe(oneTurnQueryCount);
+        listed = await sokoBotControlPlane.listTurns(ids.user, ids.workspace, {
+          take: 20,
+        });
       } finally {
         trace.restore();
+      }
+
+      expect(listed.turns.length).toBeGreaterThanOrEqual(10);
+      for (const tid of seededTurnIds) {
+        const found = listed.turns.find((t) => t.id === tid);
+        expect(found?.delegations.some((d) => d.jobId === sameId)).toBe(true);
+      }
+
+      const planner = new Client({
+        connectionString: process.env.DATABASE_URL,
+      });
+      await planner.connect();
+      try {
+        const tableReadCounts = new Map<string, number>();
+        for (const text of trace.texts) {
+          if (isControl(text)) continue;
+          const plan = await planOf(process.env.DATABASE_URL!, text, {
+            client: planner,
+          });
+          expect(plan.writes).toEqual([]);
+          for (const rel of new Set(plan.reads)) {
+            tableReadCounts.set(rel, (tableReadCounts.get(rel) ?? 0) + 1);
+          }
+        }
+        expect(tableReadCounts.get("preprod.soko_bot_delegation_job")).toBe(1);
+        expect(tableReadCounts.get("mainnet.soko_bot_delegation_job")).toBe(1);
+        expect(tableReadCounts.get("shared.organization")).toBe(1);
+      } finally {
+        await planner.end();
       }
     } finally {
       await db.query(`DELETE FROM ${shared("task")} WHERE id = $1`, [sameId]);

@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { createError } from "evlog";
+import { admittedPreprodGeneration } from "@/helpers/preprod-control";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import {
   SOKO_BOT_OWNER_NAME_SELECT,
   type SokoBotOwnerNameSource,
 } from "@/helpers/soko-bot-owner";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
+import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotSelfStarter } from "@/lib/soko-bot/acting-user";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
@@ -241,6 +244,27 @@ export class SokoBotTaskboardSyncService {
       update: {},
     });
     const scope = rhythmTaskScope(bot);
+    const filterPreprod = isPreprodOn() && !networkUsesSharedSchema();
+    const openPreprodGeneration = filterPreprod
+      ? await admittedPreprodGeneration().catch(() => null)
+      : null;
+    const admittedDelegationWhere: Prisma.SokoBotDelegationWhereInput =
+      filterPreprod
+        ? {
+            OR: [
+              { network: "mainnet" },
+              { network: null },
+              ...(openPreprodGeneration !== null
+                ? [
+                    {
+                      network: "preprod",
+                      preprodGeneration: openPreprodGeneration,
+                    },
+                  ]
+                : []),
+            ],
+          }
+        : {};
     const readTaskPage = (cursor?: string | null) =>
       prisma.task.findMany({
         where: {
@@ -258,6 +282,7 @@ export class SokoBotTaskboardSyncService {
                   sokoBotDelegations: {
                     some: {
                       ...INVOLVING_DELEGATION,
+                      ...admittedDelegationWhere,
                       turn: { sokoBotId: bot.id },
                     },
                   },
@@ -273,6 +298,24 @@ export class SokoBotTaskboardSyncService {
                   : []),
               ],
             },
+            ...(filterPreprod
+              ? [
+                  {
+                    NOT: {
+                      AND: [
+                        {
+                          sokoBotDelegations: { some: { network: "preprod" } },
+                        },
+                        {
+                          sokoBotDelegations: {
+                            none: admittedDelegationWhere,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ]
+              : []),
             scope.visible,
           ],
         },
@@ -285,7 +328,11 @@ export class SokoBotTaskboardSyncService {
           assigneeSokoBotId: true,
           updatedAt: true,
           sokoBotDelegations: {
-            where: { ...INVOLVING_DELEGATION, turn: { sokoBotId: bot.id } },
+            where: {
+              ...INVOLVING_DELEGATION,
+              ...admittedDelegationWhere,
+              turn: { sokoBotId: bot.id },
+            },
             take: 1,
             select: { id: true },
           },

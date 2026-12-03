@@ -2,17 +2,29 @@ apps/core/scripts/soko-bot-lab.mts | resetLabState | sokoBotDelegation.findMany
 apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
 apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
 apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
-apps/core/scripts/soko-bot-trace.mts | traceTurn | read .delegations
 apps/core/scripts/soko-bot-trace.mts | traceTurn | relation delegations
 apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobLink | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobLink | sharedTable("soko_bot_delegation")
 apps/core/src/helpers/soko-bot-delegation-job.ts | delegationJobReadInclude | relation jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | filterBotPendingDecisions | relation delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | projectTurnWithoutPreprod | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | projectTurnWithoutPreprod | read .jobLink
+apps/core/src/helpers/soko-bot-delegation-job.ts | projectTurnWithoutPreprod | read .jobLink
 apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | read .jobLink
 apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | relation jobLink
 apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | sharedTable("soko_bot_delegation")
 apps/core/src/helpers/soko-bot-delegation-job.ts | readDelegationReservation | sokoBotDelegation.findUnique
 apps/core/src/helpers/soko-bot-delegation-job.ts | turnNeedsPreprodCheck | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
+apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
 apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
 apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
 apps/core/src/helpers/soko-bot-delegation-job.ts | withDelegationJobIds | read .delegations
@@ -32,7 +44,6 @@ apps/core/src/services/evals/eval-a2a.ts | loadA2aChain | relation delegations
 apps/core/src/services/soko-bot-activity-stats.service.ts | ownActivity | relation sokoBotDelegations
 apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | read .delegations
 apps/core/src/services/soko-bot-chat.service.ts | loadChatLinkedTurn | relation delegations
-apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | read .delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | read .delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getForAdmin | relation delegations
 apps/core/src/services/soko-bot-control-plane.service.ts | getTurn | relation delegations
@@ -112,6 +123,8 @@ apps/core/src/services/soko-bot-spawned-task-adoption.service.ts | adoptCoworker
 apps/core/src/services/soko-bot-stats.service.ts | getSokoBotDailyStats | sokoBotDelegation.findMany
 apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
 apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
+apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
+apps/core/src/services/soko-bot-taskboard-sync.service.ts | readTaskPage | relation sokoBotDelegations
 apps/core/src/services/soko-bot-taskboard-sync.service.ts | syncBot | read .sokoBotDelegations
 apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | relation jobLink
 apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | relation jobLink
@@ -119,6 +132,8 @@ apps/core/src/services/soko-bot-usage.service.ts | delegatedCreditsSpent | sokoB
 apps/core/src/services/soko-bot-usage.service.ts | splitDelegatedUnits | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/services/soko-bot-usage.service.ts | splitDelegatedUnits | sharedTable("soko_bot_delegation")
 apps/core/src/services/task-interest-summary.ts | delegationWakeCovers | sokoBotDelegation.findFirst
+apps/core/src/services/task-interest-summary.ts | startTaskSummaryTurn | relation sokoBotDelegations
+apps/core/src/services/task-interest-summary.ts | startTaskSummaryTurn | relation sokoBotDelegations
 apps/core/src/services/team-standup.service.ts | botRecord | relation sokoBotDelegations
 apps/core/src/services/team-standup.service.ts | coworkerTasks | relation sokoBotDelegations
 apps/core/src/services/team-standup.service.ts | speakerOf | read .sokoBotDelegations

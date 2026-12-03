@@ -60,7 +60,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       await prisma.$disconnect();
     });
 
-    it("shows each Network's linked Job only to entitled viewers and suppresses Preprod without a verified viewer", async () => {
+    it("includes Preprod delegations only when Preprod is on and the viewer has workspace access", async () => {
       const { ids } = world;
       const mainJob = await world.scope.networkDb.job.create({
         data: {
@@ -82,14 +82,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         );
       const deniedExpected = new Map<string, string | null>([
         [ids.untagged, null],
-        [ids.preprod, null],
         [ids.mainnet, mainJob.id],
       ]);
-      const entitledExpected = new Map<string, string | null>([
-        [ids.untagged, null],
-        [ids.preprod, onSplitLayout ? ids.job : null],
-        [ids.mainnet, mainJob.id],
-      ]);
+      const entitledExpected = onSplitLayout
+        ? new Map<string, string | null>([
+            [ids.untagged, null],
+            [ids.preprod, ids.job],
+            [ids.mainnet, mainJob.id],
+          ])
+        : deniedExpected;
       function check(
         rows: { id: string; jobId: string | null }[],
         expected: Map<string, string | null>,
@@ -104,7 +105,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         }
         expect(rows.every((row) => !("jobLink" in row))).toBe(true);
       }
-      // Without Preprod access or a verified viewer, Preprod Job IDs are suppressed.
+      // Without Preprod access, Preprod delegations are omitted while Mainnet rows stay unchanged.
       check(
         (await sokoBotControlPlane.listTurns(ids.user, ids.workspace)).turns[0]
           .delegations,
@@ -119,7 +120,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         deniedExpected,
       );
       check((await loadLabScenarioTurn(ids.turn)).delegations, deniedExpected);
-      // Grant Preprod access to the viewer and verify entitled displays show Preprod Job IDs.
+      // With Preprod access on an active Preprod deployment, Preprod delegations and their linked Job IDs are present.
       await prisma.user.update({
         where: { id: ids.user },
         data: { preprodEnabled: true, role: "admin" },
@@ -137,7 +138,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         (
           await sokoBotControlPlane.getForAdmin(ids.bot, {
             userId: ids.user,
-            role: "admin",
           })
         ).turns[0].delegations,
         entitledExpected,

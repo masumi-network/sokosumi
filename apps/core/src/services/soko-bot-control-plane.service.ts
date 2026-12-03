@@ -64,8 +64,8 @@ import { cancelUnpublishedSocialPosts } from "@/helpers/social-post-quote";
 import {
   authorizedPreprodWorkspaces,
   delegationJobReadInclude,
+  filterBotPendingDecisions,
   type PreprodTurnViewer,
-  redactPreprodPendingDecision,
   turnNeedsPreprodCheck,
   withDelegationJobIds,
 } from "@/helpers/soko-bot-delegation-job";
@@ -2371,7 +2371,7 @@ export class SokoBotControlPlane {
         turn.status === "COMPLETED"
           ? chatResultDescriptors(
               readPreparedResultSnapshots(
-                turn.toolCalls
+                (rest.toolCalls ?? [])
                   .filter(
                     (call) =>
                       call.capability === "preview_result" &&
@@ -5893,12 +5893,7 @@ export class SokoBotControlPlane {
       jobDecisions.some((pd) => {
         const t = turnById.get(pd.turnId);
         if (!t || t.network === "preprod") return true;
-        return (
-          t.delegations?.some(
-            (d) =>
-              d.toolCallId === `decision:${pd.id}` && d.network === "preprod",
-          ) ?? false
-        );
+        return t.delegations?.some((d) => d.network === "preprod") ?? false;
       });
     const turnPreprodWorkspaces = isPreprodOn()
       ? botTurns.filter(turnNeedsPreprodCheck).map((t) => t.workspaceId)
@@ -5915,38 +5910,13 @@ export class SokoBotControlPlane {
       viewer,
       allowedPreprodWorkspaces,
     });
-    let pendingDecisions = bot.pendingDecisions;
-    if (
-      pendingDecisions &&
-      jobDecisions.length > 0 &&
-      !allowedPreprodWorkspaces.has(bot.workspaceId)
-    ) {
-      const missingTurnIds = isPreprodOn()
-        ? [
-            ...new Set(
-              jobDecisions
-                .map((pd) => pd.turnId)
-                .filter((id) => !turnById.has(id)),
-            ),
-          ]
-        : [];
-      const extraTurnNet = new Map<string, string | null>();
-      if (missingTurnIds.length > 0) {
-        const extra = await prisma.sokoBotTurn.findMany({
-          where: { id: { in: missingTurnIds } },
-          select: { id: true, network: true },
-        });
-        for (const row of extra) extraTurnNet.set(row.id, row.network);
-      }
-      pendingDecisions = pendingDecisions.map((pd) => {
-        const t = turnById.get(pd.turnId);
-        const delNet = t?.delegations?.find(
-          (d) => d.toolCallId === `decision:${pd.id}`,
-        )?.network;
-        const net = delNet ?? t?.network ?? extraTurnNet.get(pd.turnId);
-        return redactPreprodPendingDecision(pd, net);
-      });
-    }
+    const pendingDecisions = bot.pendingDecisions
+      ? await filterBotPendingDecisions(bot.pendingDecisions, bot.workspaceId, {
+          viewer,
+          allowedPreprodWorkspaces,
+          knownTurns: botTurns,
+        })
+      : bot.pendingDecisions;
     return redactAdminPresentation({
       ...bot,
       pendingDecisions,

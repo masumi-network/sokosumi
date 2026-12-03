@@ -172,11 +172,13 @@ export async function loadLabScenarioTurn(turnId: string) {
       costUsdMicros: true,
       errorKind: true,
       errorDetail: true,
-      ...(selectTurnProvenance ? { network: true, workspaceId: true } : {}),
+      ...(selectTurnProvenance
+        ? { id: true, network: true, workspaceId: true }
+        : {}),
       toolCalls: {
         orderBy: { createdAt: "asc" },
         select: {
-          ...(selectTurnProvenance ? { toolCallId: true } : {}),
+          ...(selectTurnProvenance ? { toolCallId: true, targetId: true } : {}),
           capability: true,
           status: true,
           input: true,
@@ -184,7 +186,15 @@ export async function loadLabScenarioTurn(turnId: string) {
           errorKind: true,
         },
       },
-      events: { select: { type: true, toolName: true } },
+      events: {
+        select: {
+          type: true,
+          toolName: true,
+          ...(selectTurnProvenance
+            ? { toolCallId: true, payload: true, summary: true }
+            : {}),
+        },
+      },
       delegations: {
         select: {
           id: true,
@@ -201,7 +211,7 @@ export async function loadLabScenarioTurn(turnId: string) {
         select: {
           id: true,
           resultingEntityId: true,
-          ...(selectTurnProvenance ? { toolName: true } : {}),
+          ...(selectTurnProvenance ? { toolName: true, proposal: true } : {}),
         },
       },
       contextSnapshot: { select: { packet: true } },
@@ -211,6 +221,7 @@ export async function loadLabScenarioTurn(turnId: string) {
     {
       pendingDecisions,
       contextSnapshot,
+      id: _turnId,
       network: _turnNetwork,
       workspaceId: _workspaceId,
       ...rest
@@ -218,9 +229,18 @@ export async function loadLabScenarioTurn(turnId: string) {
   ] = await withDelegationJobIds([turn]);
   if (selectTurnProvenance && Array.isArray(rest.toolCalls)) {
     rest.toolCalls = rest.toolCalls.map(
-      ({ toolCallId: _toolCallId, ...call }: Record<string, unknown>) =>
-        call as (typeof turn.toolCalls)[number],
+      ({
+        toolCallId: _toolCallId,
+        targetId: _targetId,
+        ...call
+      }: Record<string, unknown>) => call as (typeof turn.toolCalls)[number],
     );
+  }
+  if (selectTurnProvenance && Array.isArray(rest.events)) {
+    rest.events = rest.events.map(({ type, toolName }) => ({
+      type,
+      toolName,
+    })) as typeof turn.events;
   }
   return {
     ...rest,

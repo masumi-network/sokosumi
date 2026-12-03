@@ -19,8 +19,8 @@ import { getEnv } from "@/config/env";
 import {
   admittedPreprodGeneration,
   networkStamp,
-  readPreprodControl,
 } from "@/helpers/preprod-control";
+import { isPostgresLockTimeout } from "@/helpers/prisma";
 import { isPrivateTaskVisibleToHuman } from "@/helpers/task-visibility";
 import {
   createNetworkScope,
@@ -987,29 +987,17 @@ const SOKO_PREPROD_TASK_EVENTS_SYNC_KEY = networkKey(
   `${SOKO_EVENTS_SYNC_KEY}:task`,
 );
 
-function isPostgresLockTimeout(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown }).code;
-  const meta = (
-    error as {
-      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
-    }
-  ).meta;
-  const pgCode = meta?.driverAdapterError?.cause?.originalCode;
-  return (
-    code === "55P03" ||
-    pgCode === "55P03" ||
-    error.message.includes("55P03") ||
-    error.message.includes("canceling statement due to lock timeout")
-  );
-}
+export const PREPROD_WAKE_LOCK_TIMEOUT_MS = 250;
+const PREPROD_WAKE_LOCK_TIMEOUT_SQL = PrismaRaw.raw(
+  `'${PREPROD_WAKE_LOCK_TIMEOUT_MS}ms'`,
+);
 
 async function withPreprodReadLockTimeout<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<{ locked: false; value: T } | { locked: true }> {
   try {
     const value = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SET LOCAL lock_timeout = '250ms'`;
+      await tx.$executeRaw`SET LOCAL lock_timeout = ${PREPROD_WAKE_LOCK_TIMEOUT_SQL}`;
       return await work(tx);
     });
     return { locked: false, value };
@@ -1021,6 +1009,7 @@ async function withPreprodReadLockTimeout<T>(
 
 async function readSplitPreprodTaskCandidateIds(
   input: Pick<SokoBotEventsSyncInput, "sokoBotId" | "turnIds">,
+  preprodGeneration: number,
   cursor?: string | null,
 ): Promise<string[]> {
   const after = cursor || null;
@@ -1035,6 +1024,7 @@ async function readSplitPreprodTaskCandidateIds(
     WHERE (${after}::uuid IS NULL OR d."id" > ${after}::uuid)
       AND (${turnIds}::uuid[] IS NULL OR d."turnId" = ANY(${turnIds}::uuid[]))
       AND d."network" = 'preprod'
+      AND d."preprodGeneration" = ${preprodGeneration}::int
       AND d."taskId" IS NOT NULL
       AND d."action" <> ${notAction}
       AND (${sokoBotId}::uuid IS NULL OR t."sokoBotId" = ${sokoBotId}::uuid)
@@ -1050,6 +1040,7 @@ async function readSplitPreprodTaskCandidateIds(
 async function reselectSplitPreprodTaskDelegations(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   ids: readonly string[],
+  preprodGeneration: number,
   scanCreatedAt: Date,
 ) {
   if (ids.length === 0) return [];
@@ -1077,6 +1068,7 @@ async function reselectSplitPreprodTaskDelegations(
         ON l."delegationId" = d."id" AND l."network" = 'preprod'
       WHERE d."id" = ANY(${candidateIds}::uuid[])
         AND d."network" = 'preprod'
+        AND d."preprodGeneration" = ${preprodGeneration}::int
         AND d."taskId" IS NOT NULL
         AND d."action" <> ${notAction}
         AND b."archivedAt" IS NULL
@@ -1461,9 +1453,7 @@ export class SokoBotEventsSyncService {
         );
         const work = byBot.get(workKey) ?? {
           network,
-          ...(network === "preprod" && preprodGeneration !== null
-            ? { preprodGeneration }
-            : {}),
+          ...(preprodGeneration !== null ? { preprodGeneration } : {}),
           sokoBotId: delegation.turn.sokoBotId,
           userId: actingUserId,
           workspaceId: delegation.turn.workspaceId,
@@ -1698,14 +1688,14 @@ export class SokoBotEventsSyncService {
         if (!input.shouldContinue()) break;
         // Preprod cursors move only with an admitted start, or under the pause
         // fence when there is nothing to start: a pause leaves every row as it was.
-        const preprod = work.network === "preprod";
+        const preprodScoped = work.preprodGeneration !== undefined;
         const staged: BotWork["baselines"] = [];
         if (work.baselines.length > 0) {
-          if (preprod) staged.push(...work.baselines);
+          if (preprodScoped) staged.push(...work.baselines);
           else await this.markSeen(work.baselines);
         }
         if (work.changes.length === 0) {
-          if (preprod) await this.markPreprodSeen(staged, work, result);
+          if (preprodScoped) await this.markPreprodSeen(staged, work, result);
           continue;
         }
         // EVENT turns are self-started and bill the owner, so they answer to the
@@ -1762,11 +1752,11 @@ export class SokoBotEventsSyncService {
             });
           }
         }
-        if (preprod) staged.push(...consumedPrefix);
+        if (preprodScoped) staged.push(...consumedPrefix);
         else await this.markSeen(consumedPrefix);
         work.changes = work.changes.filter((change) => !isConsumed(change));
         if (!work.changes.length) {
-          if (preprod) await this.markPreprodSeen(staged, work, result);
+          if (preprodScoped) await this.markPreprodSeen(staged, work, result);
           continue;
         }
         // Collapse duplicate delegations, preserving distinct event occurrences.
@@ -1830,9 +1820,18 @@ export class SokoBotEventsSyncService {
           claimed,
         );
         try {
+          if (
+            work.network === "mainnet" &&
+            preprodScoped &&
+            (await admittedPreprodGeneration()) !== work.preprodGeneration
+          ) {
+            result.deferred += 1;
+            continue;
+          }
           const started = await sokoBotControlPlane.startTurn({
             network: work.network,
-            ...(work.preprodGeneration !== undefined
+            ...(work.network === "preprod" &&
+            work.preprodGeneration !== undefined
               ? { expectedPreprodGeneration: work.preprodGeneration }
               : {}),
             userId: work.userId,
@@ -1865,7 +1864,7 @@ export class SokoBotEventsSyncService {
           });
           result.woken += 1;
           // The admitted start counts and drains whatever its siblings' cursors do.
-          if (preprod) await this.markPreprodSeen(staged, work);
+          if (preprodScoped) await this.markPreprodSeen(staged, work);
           // The start result grants this call the drain after its own fresh start
           // or won recovery claim, including when a CAS proves its acknowledgement
           // committed despite a lost response. An observing duplicate leaves the
@@ -1916,7 +1915,7 @@ export class SokoBotEventsSyncService {
           // fence at this tick's generation: a stale one writes nothing.
           if (error instanceof DetachedNetworkRefusal && error.final) {
             result.failed += 1;
-            if (preprod)
+            if (preprodScoped)
               await this.markPreprodSeen(
                 [
                   ...staged,
@@ -1972,7 +1971,15 @@ export class SokoBotEventsSyncService {
       });
     }
     if (!input.shouldContinue() || input.abortSignal.aborted) return result;
-    if (isPreprodOn() && !networkUsesSharedSchema()) {
+    if (!isPreprodOn() || networkUsesSharedSchema()) return result;
+
+    try {
+      // Preprod Task and Job wakes run after Mainnet's page has started its
+      // turns and saved its cursor, only while Preprod is open at the
+      // generation the delegation was saved under.
+      const preprodGeneration = await admittedPreprodGeneration();
+      if (preprodGeneration === null) return result;
+
       const taskScan = input.sokoBotId
         ? null
         : await prisma.syncMetadata.findUnique({
@@ -1980,32 +1987,50 @@ export class SokoBotEventsSyncService {
           });
       const candidateIds = await readSplitPreprodTaskCandidateIds(
         input,
+        preprodGeneration,
         taskScan?.cursorId,
       );
       if (input.sokoBotId) {
         let pageIds = candidateIds;
-        while (pageIds.length === BATCH_SIZE) {
+        while (
+          pageIds.length === BATCH_SIZE &&
+          input.shouldContinue() &&
+          !input.abortSignal.aborted
+        ) {
           pageIds = await readSplitPreprodTaskCandidateIds(
             input,
+            preprodGeneration,
             pageIds.at(-1),
           );
           candidateIds.push(...pageIds);
         }
       }
       if (candidateIds.length > 0) {
-        const control = await readPreprodControl();
-        if (control.state === "unavailable") return result;
-        const reselected = await withPreprodReadLockTimeout((tx) =>
-          reselectSplitPreprodTaskDelegations(tx, candidateIds, scan.createdAt),
-        );
-        if (reselected.locked) return result;
-        if (reselected.value.length > 0) {
-          await processPage(reselected.value, null);
+        for (
+          let offset = 0;
+          offset < candidateIds.length;
+          offset += BATCH_SIZE
+        ) {
+          const chunkIds = candidateIds.slice(offset, offset + BATCH_SIZE);
+          const reselected = await withPreprodReadLockTimeout((tx) =>
+            reselectSplitPreprodTaskDelegations(
+              tx,
+              chunkIds,
+              preprodGeneration,
+              scan.createdAt,
+            ),
+          );
+          if (reselected.locked) return result;
+          if (reselected.value.length > 0) {
+            await processPage(reselected.value, preprodGeneration);
+          }
+          if (!input.shouldContinue() || input.abortSignal.aborted) break;
         }
         if (
           !input.sokoBotId &&
           input.shouldContinue() &&
-          !input.abortSignal.aborted
+          !input.abortSignal.aborted &&
+          (await admittedPreprodGeneration()) === preprodGeneration
         ) {
           const nextCursor =
             candidateIds.length === BATCH_SIZE ? candidateIds.at(-1)! : null;
@@ -2026,70 +2051,89 @@ export class SokoBotEventsSyncService {
         !input.sokoBotId &&
         taskScan?.cursorId &&
         input.shouldContinue() &&
-        !input.abortSignal.aborted
+        !input.abortSignal.aborted &&
+        (await admittedPreprodGeneration()) === preprodGeneration
       ) {
         await prisma.syncMetadata.update({
           where: { key: SOKO_PREPROD_TASK_EVENTS_SYNC_KEY },
           data: { cursorId: null, lastSyncedAt: new Date() },
         });
       }
-    }
-    if (!input.shouldContinue() || input.abortSignal.aborted) return result;
-    // Preprod Job work runs after Mainnet's page has started its turns and
-    // saved its cursor, only while Preprod is open, at the generation it was
-    // saved under; today's layout holds no Preprod rows. Off: nothing read.
-    const preprodGeneration = networkUsesSharedSchema()
-      ? null
-      : await admittedPreprodGeneration();
-    if (preprodGeneration === null) return result;
-    // Admitted Preprod Job work reads its own page from its own cursor after
-    // Mainnet's, so it never takes a place on Mainnet's page.
-    const preprodScan = input.sokoBotId
-      ? null
-      : await prisma.syncMetadata.upsert({
-          where: { key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY) },
-          create: {
-            key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY),
-            lastSyncedAt: new Date(),
-          },
-          update: {},
-        });
-    const preprodJobRead = await withPreprodReadLockTimeout(async (tx) => {
-      const firstPage = await readSplitDelegationPage(
-        input,
-        preprodScan?.cursorId,
-        preprodGeneration,
-        tx,
-      );
-      if (input.sokoBotId) {
-        let page = firstPage;
-        while (page.length === BATCH_SIZE) {
-          page = await readSplitDelegationPage(
+
+      if (!input.shouldContinue() || input.abortSignal.aborted) return result;
+      if ((await admittedPreprodGeneration()) !== preprodGeneration) {
+        return result;
+      }
+
+      // Admitted Preprod Job work reads its own page from its own cursor after
+      // Mainnet's, so it never takes a place on Mainnet's page.
+      const preprodScan = input.sokoBotId
+        ? null
+        : await prisma.syncMetadata.upsert({
+            where: { key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY) },
+            create: {
+              key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY),
+              lastSyncedAt: new Date(),
+            },
+            update: {},
+          });
+      const preprodDelegations: Awaited<ReturnType<typeof readPage>> = [];
+      let preprodJobCursor = preprodScan?.cursorId;
+      while (true) {
+        const preprodJobRead = await withPreprodReadLockTimeout((tx) =>
+          readSplitDelegationPage(
             input,
-            page.at(-1)?.id,
+            preprodJobCursor,
             preprodGeneration,
             tx,
-          );
-          firstPage.push(...page);
+          ),
+        );
+        if (preprodJobRead.locked) return result;
+        preprodDelegations.push(...preprodJobRead.value);
+        if (
+          !input.sokoBotId ||
+          preprodJobRead.value.length < BATCH_SIZE ||
+          !input.shouldContinue() ||
+          input.abortSignal.aborted
+        ) {
+          break;
         }
+        preprodJobCursor = preprodJobRead.value.at(-1)?.id;
       }
-      return firstPage;
-    });
-    if (preprodJobRead.locked) return result;
-    const preprodDelegations = preprodJobRead.value;
-    if (preprodDelegations.length > 0)
-      await processPage(preprodDelegations, preprodGeneration);
-    if (preprodScan && input.shouldContinue() && !input.abortSignal.aborted)
-      await prisma.syncMetadata.update({
-        where: { key: preprodScan.key },
-        data: {
-          cursorId:
-            preprodDelegations.length === BATCH_SIZE
-              ? preprodDelegations.at(-1)!.id
-              : null,
-          lastSyncedAt: new Date(),
-        },
+      if (preprodDelegations.length > 0)
+        await processPage(preprodDelegations, preprodGeneration);
+      if (
+        preprodScan &&
+        input.shouldContinue() &&
+        !input.abortSignal.aborted &&
+        (await admittedPreprodGeneration()) === preprodGeneration
+      )
+        await prisma.syncMetadata.update({
+          where: { key: preprodScan.key },
+          data: {
+            cursorId:
+              preprodDelegations.length === BATCH_SIZE
+                ? preprodDelegations.at(-1)!.id
+                : null,
+            lastSyncedAt: new Date(),
+          },
+        });
+    } catch (error) {
+      const log = createCoreLogger({
+        operation: OPERATION,
+        network: "preprod",
       });
+      log.error(
+        createError({
+          message:
+            "Could not scan Preprod delegated work during Soko Bot events sync",
+          why: "Reading or recording Preprod delegated work threw",
+          fix: "Mainnet delegated work completed normally; the next soko-bot-events sync retries Preprod from its last saved cursor.",
+        }),
+        { failure: messageSafeErrorFields(error) },
+      );
+      log.emit();
+    }
     return result;
   }
 

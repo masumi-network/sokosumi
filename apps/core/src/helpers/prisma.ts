@@ -97,6 +97,32 @@ export function isPrismaTransactionConflict(error: unknown): boolean {
   );
 }
 
+/** Returns true when Postgres aborted a statement on `lock_timeout` (SQLSTATE 55P03). */
+export function isPostgresLockTimeout(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  const pgCode = (
+    error as {
+      meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+    }
+  ).meta?.driverAdapterError?.cause?.originalCode;
+  if (code === "55P03" || pgCode === "55P03") {
+    return true;
+  }
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown }).message === "string"
+        ? (error as { message: string })?.message
+        : "";
+  return (
+    /\b55P03\b/.test(message) ||
+    message.includes("canceling statement due to lock timeout")
+  );
+}
+
 /**
  * Returns true if a Prisma P2002 unique violation targets the given field
  * (alone or as part of a composite unique).

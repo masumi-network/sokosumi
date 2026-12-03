@@ -261,7 +261,8 @@ export async function prepareDecision(
       if (
         scope.network === "preprod" &&
         existingDelegation &&
-        existingDelegation.outcome !== "failed"
+        (existingDelegation.outcome !== "failed" ||
+          existingDelegation.jobId !== null)
       ) {
         const expectedGen = provenance.expectedPreprodGeneration;
         if (expectedGen === null) await handleRefusal(stale());

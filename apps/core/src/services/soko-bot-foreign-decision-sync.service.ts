@@ -3,6 +3,7 @@ import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
+import { isPostgresLockTimeout } from "@/helpers/prisma";
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -33,25 +34,6 @@ interface ForeignDecisionPageRow {
   outcome: string | null;
   error: string | null;
   decisionId: string | null;
-}
-
-function isLockTimeoutError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown }).code;
-  const meta = (
-    error as {
-      meta?: {
-        driverAdapterError?: { cause?: { originalCode?: unknown } };
-      };
-    }
-  ).meta;
-  const pgCode = meta?.driverAdapterError?.cause?.originalCode;
-  return (
-    code === "55P03" ||
-    pgCode === "55P03" ||
-    error.message.includes("55P03") ||
-    error.message.includes("canceling statement due to lock timeout")
-  );
 }
 
 export interface ReconcileForeignPreprodDecisionsInput {
@@ -128,7 +110,7 @@ export async function reconcileForeignPreprodDecisions(
       `;
     });
   } catch (error) {
-    if (isLockTimeoutError(error)) {
+    if (isPostgresLockTimeout(error)) {
       return { scanned: 0, expired: 0, interrupted: true, locked: true };
     }
     throw error;
@@ -195,7 +177,7 @@ export async function reconcileForeignPreprodDecisions(
           interrupted = true;
           break;
         }
-        if (isLockTimeoutError(error)) {
+        if (isPostgresLockTimeout(error)) {
           interrupted = true;
           locked = true;
           break;

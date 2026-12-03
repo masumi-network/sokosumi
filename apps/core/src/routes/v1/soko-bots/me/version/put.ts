@@ -2,6 +2,7 @@ import { createRoute, type z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { preprodViewerFromAuth } from "@/helpers/soko-bot-delegation-job";
 import { ME_SOKO_BOT, type SokoBotSelector } from "@/helpers/soko-bot-resolver";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { hasAdminRole, requireUserAuthContext } from "@/middleware/auth";
@@ -70,11 +71,16 @@ async function handle(
   } catch (error) {
     mapControlPlaneError(error);
   }
-  const refreshed = await getSokoBotState(
-    auth.userId,
-    workspace.workspaceId,
-    selector,
-  );
+  const viewer = preprodViewerFromAuth(auth);
+  const refreshed =
+    viewer === null
+      ? await getSokoBotState(
+          auth.userId,
+          workspace.workspaceId,
+          selector,
+          null,
+        )
+      : await getSokoBotState(auth.userId, workspace.workspaceId, selector);
   return ok(c, sokoBotSchema.parse(mapBot(refreshed)));
 }
 

@@ -455,6 +455,99 @@ describe.runIf(
       });
       await preprodDb.job.delete({ where: { id: validPreprodJob.id } });
 
+      // 5b. Linked Preprod reservation with outcome = 'failed' checks Job owner and workspace before accepting.
+      await db.query(
+        `UPDATE ${shared("sync_metadata")} SET "cursorId" = 'open' WHERE key = 'network-pause:preprod'`,
+      );
+      for (const badKind of ["wrong_owner", "wrong_workspace"] as const) {
+        const badJob = await preprodDb.job.create({
+          data: {
+            agentId: world.ids.agent,
+            agentJobId: `failed-link-${badKind}-${uuidv7()}`,
+            jobType: "FREE",
+            workspaceId:
+              badKind === "wrong_workspace"
+                ? other.ids.workspace
+                : world.ids.workspace,
+            ownerId:
+              badKind === "wrong_owner" ? other.ids.user : world.ids.user,
+          },
+        });
+        const failedLinkHire = await world.decision("hire_agent", "PROCESSING");
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: failedLinkHire.id },
+          data: { resolvedByUserId: world.ids.user },
+        });
+        const failedLinkDel = await prisma.sokoBotDelegation.create({
+          data: {
+            ...failedLinkHire.key,
+            kind: "JOB",
+            action: "hire_agent",
+            network: "preprod",
+            preprodGeneration: 1,
+            outcome: "failed",
+          },
+        });
+        await db.query(
+          `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
+          [failedLinkDel.id, badJob.id],
+        );
+        const rFailedBad = await postDecision(failedLinkHire.id, {
+          networkHeader: "preprod",
+        });
+        expect(rFailedBad.status).toBe(409);
+        expect(await rFailedBad.json()).toMatchObject({
+          kind: "soko_bot_network_stale",
+        });
+        expect((await failedLinkHire.read()).status).toBe("EXPIRED");
+        expect(ssrfSafeFetch).not.toHaveBeenCalled();
+        await preprodDb.job.deleteMany({ where: { id: badJob.id } });
+      }
+
+      const validFailedLinkJob = await preprodDb.job.create({
+        data: {
+          agentId: world.ids.agent,
+          agentJobId: `failed-link-valid-${uuidv7()}`,
+          jobType: "FREE",
+          workspaceId: world.ids.workspace,
+          ownerId: world.ids.user,
+        },
+      });
+      const validFailedLinkHire = await world.decision(
+        "hire_agent",
+        "PROCESSING",
+      );
+      await prisma.sokoBotPendingDecision.update({
+        where: { id: validFailedLinkHire.id },
+        data: { resolvedByUserId: world.ids.user },
+      });
+      const validFailedLinkDel = await prisma.sokoBotDelegation.create({
+        data: {
+          ...validFailedLinkHire.key,
+          kind: "JOB",
+          action: "hire_agent",
+          network: "preprod",
+          preprodGeneration: 1,
+          outcome: "failed",
+        },
+      });
+      await db.query(
+        `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1, 'preprod', $2)`,
+        [validFailedLinkDel.id, validFailedLinkJob.id],
+      );
+      const rFailedValid = await postDecision(validFailedLinkHire.id, {
+        networkHeader: "preprod",
+      });
+      expect(rFailedValid.status).toBe(200);
+      expect(await rFailedValid.json()).toMatchObject({
+        data: {
+          status: "ACCEPTED",
+          resultingEntityId: validFailedLinkJob.id,
+        },
+      });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await preprodDb.job.deleteMany({ where: { id: validFailedLinkJob.id } });
+
       // 6. Unavailable Preprod control -> 503 preprod_control_unavailable; Raised generation -> 409 soko_bot_network_stale + EXPIRED!
       const controlHire = await world.decision("hire_agent", "PROCESSING");
       await prisma.sokoBotPendingDecision.update({
@@ -956,7 +1049,7 @@ describe.runIf(
           message: "Pending decision processing outcome is ambiguous",
         });
 
-        // Ordinary EXPIRED Mainnet decision (no foreign Preprod reservation) STILL returns 422 "Pending decision not found"!
+        // Ordinary EXPIRED Mainnet decision (including a Mainnet reservation carrying a non-null preprodGeneration) returns 422 "Pending decision not found"!
         const ordinaryExpired = await world.decision("hire_agent", "PENDING");
         await prisma.sokoBotPendingDecision.update({
           where: { id: ordinaryExpired.id },
@@ -965,6 +1058,34 @@ describe.runIf(
         const rOrdinary = await postDecision(ordinaryExpired.id);
         expect(rOrdinary.status).toBe(422);
         expect(await rOrdinary.json()).toMatchObject({
+          message: "Pending decision not found",
+        });
+
+        const mainnetTaggedExpired = await world.decision(
+          "hire_agent",
+          "PENDING",
+        );
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: mainnetTaggedExpired.id },
+          data: {
+            status: "EXPIRED",
+            resolvedAt: new Date(),
+            resolvedByUserId: world.ids.user,
+          },
+        });
+        await prisma.sokoBotDelegation.create({
+          data: {
+            ...mainnetTaggedExpired.key,
+            kind: "JOB",
+            action: "hire_agent",
+            network: "mainnet",
+            preprodGeneration: 1,
+            outcome: "ambiguous",
+          },
+        });
+        const rMainnetTagged = await postDecision(mainnetTaggedExpired.id);
+        expect(rMainnetTagged.status).toBe(422);
+        expect(await rMainnetTagged.json()).toMatchObject({
           message: "Pending decision not found",
         });
 
