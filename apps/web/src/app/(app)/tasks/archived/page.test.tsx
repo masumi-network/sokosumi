@@ -42,11 +42,11 @@ async function renderPage(q?: string) {
   render(await content.type(content.props));
 }
 
-describe("ArchivedTasksPage search", () => {
-  beforeEach(() => {
-    listTasksMock.mockReset().mockResolvedValue({ tasks: [] });
-  });
+beforeEach(() => {
+  listTasksMock.mockResolvedValue({ tasks: [] });
+});
 
+describe("ArchivedTasksPage search", () => {
   it("sends a search at Core's limit unchanged and caps typing there", async () => {
     const query = "a".repeat(ARCHIVED_SEARCH_MAX_LENGTH);
     await renderPage(query);

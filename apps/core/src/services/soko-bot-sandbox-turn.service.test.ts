@@ -47,14 +47,14 @@ const {
   toolCallUpdateManyMock: vi.fn(),
   authorizeMock: vi.fn(),
   getContextMock: vi.fn(),
-  storedTurnMock: vi.fn().mockResolvedValue({ userMessage: "Hello" }),
+  storedTurnMock: vi.fn(),
   createEventMock: vi.fn(),
   executeToolMock: vi.fn(),
   grantUploadMock: vi.fn(),
   findFirstEventMock: vi.fn(),
   countEventMock: vi.fn(),
   fetchMock: vi.fn(),
-  modelCallCreateMock: vi.fn().mockResolvedValue({}),
+  modelCallCreateMock: vi.fn(),
 }));
 
 vi.mock("@/config/env", () => ({
@@ -71,10 +71,10 @@ vi.mock("@/lib/db/prisma", () => {
       findFirst: findFirstEventMock,
       count: countEventMock,
     },
-    evalLane: { findUnique: vi.fn().mockResolvedValue(null) },
+    evalLane: { findUnique: evalLaneFindUniqueMock },
     sokoBotModelCall: { create: modelCallCreateMock },
     sokoBotTurn: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: sokoBotTurnFindManyMock,
       findUnique: turnFindUniqueMock,
       findUniqueOrThrow: storedTurnMock,
       updateMany: turnUpdateManyMock,
@@ -84,7 +84,7 @@ vi.mock("@/lib/db/prisma", () => {
       updateMany: toolCallUpdateManyMock,
     },
     sokoBot: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: sokoBotFindUniqueMock,
     },
     sokoBotSchedule: {
       findFirst: scheduleFindFirstMock,
@@ -117,14 +117,10 @@ vi.mock("@/services/soko-bot-runtime.service", () => ({
   WORKSPACE_UPLOAD_GRANTED_EVENT: "sandbox.upload_granted",
 }));
 vi.mock("@/services/cmo-hiring.service", () => ({
-  cmoTurnParts: vi.fn().mockResolvedValue([]),
+  cmoTurnParts: cmoTurnPartsMock,
 }));
 vi.mock("@/services/soko-bot-version.service", () => ({
-  resolveRunnableSokoBotVersion: vi.fn().mockResolvedValue({
-    model: "google/gemini-3.6-flash",
-    inferenceRegion: "eu",
-    skills: [],
-  }),
+  resolveRunnableSokoBotVersion: resolveRunnableSokoBotVersionMock,
 }));
 vi.mock("@/lib/soko-bot/sandbox/sandbox-runtime", () => ({
   stopTurnSandbox: stopSandboxMock,
@@ -145,6 +141,20 @@ import {
   runSandboxTool,
   startSandboxTurn,
 } from "./soko-bot-sandbox-turn.service";
+
+const {
+  evalLaneFindUniqueMock,
+  sokoBotTurnFindManyMock,
+  sokoBotFindUniqueMock,
+  cmoTurnPartsMock,
+  resolveRunnableSokoBotVersionMock,
+} = vi.hoisted(() => ({
+  evalLaneFindUniqueMock: vi.fn(),
+  sokoBotTurnFindManyMock: vi.fn(),
+  sokoBotFindUniqueMock: vi.fn(),
+  cmoTurnPartsMock: vi.fn(),
+  resolveRunnableSokoBotVersionMock: vi.fn(),
+}));
 
 const claims = {
   reconciliationLeaseToken: "launch-lease",
@@ -205,6 +215,20 @@ function gatewayAnswer(parts: unknown[] = []) {
     headers: { "content-type": "text/event-stream" },
   });
 }
+
+beforeEach(() => {
+  storedTurnMock.mockResolvedValue({ userMessage: "Hello" });
+  modelCallCreateMock.mockResolvedValue({});
+  evalLaneFindUniqueMock.mockResolvedValue(null);
+  sokoBotTurnFindManyMock.mockResolvedValue([]);
+  sokoBotFindUniqueMock.mockResolvedValue(null);
+  cmoTurnPartsMock.mockResolvedValue([]);
+  resolveRunnableSokoBotVersionMock.mockResolvedValue({
+    model: "google/gemini-3.6-flash",
+    inferenceRegion: "eu",
+    skills: [],
+  });
+});
 
 describe("sandbox turn service", () => {
   beforeEach(() => {

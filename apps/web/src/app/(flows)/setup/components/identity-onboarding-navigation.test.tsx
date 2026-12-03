@@ -26,7 +26,7 @@ vi.mock("@/lib/auth/auth.client", () => ({
   authClient: {
     organization: {
       setActive: mocks.setActive,
-      update: vi.fn().mockResolvedValue({ error: null }),
+      update: authClientOrganizationUpdateMock,
     },
   },
 }));
@@ -39,7 +39,7 @@ vi.mock("@/lib/actions/organization/invite-link-action", () => ({
   createOrganizationInviteLink: mocks.mint,
 }));
 vi.mock("@/lib/actions/organization/site-icon-action", () => ({
-  resolveOrganizationSiteIcon: vi.fn().mockResolvedValue({ ok: false }),
+  resolveOrganizationSiteIcon: resolveOrganizationSiteIconMock,
 }));
 vi.mock("@/lib/actions/workspace-gate/action", () => ({
   createPersonalWorkspaceAction: vi.fn(),
@@ -59,6 +59,12 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toast, success: vi.fn() } }));
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { setupAssistantPath } from "@/lib/workspace-gate";
 import { IdentityOnboardingForm } from "./identity-onboarding-form.client";
+
+const { authClientOrganizationUpdateMock, resolveOrganizationSiteIconMock } =
+  vi.hoisted(() => ({
+    authClientOrganizationUpdateMock: vi.fn(),
+    resolveOrganizationSiteIconMock: vi.fn(),
+  }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -103,6 +109,11 @@ async function reachReady() {
   await user.click(screen.getByRole("button", { name: /Nav.finishSetup/i }));
   return user;
 }
+beforeEach(() => {
+  authClientOrganizationUpdateMock.mockResolvedValue({ error: null });
+  resolveOrganizationSiteIconMock.mockResolvedValue({ ok: false });
+});
+
 describe("IdentityOnboardingForm navigation", () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();

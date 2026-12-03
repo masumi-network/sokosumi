@@ -1,14 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import prisma from "@/lib/db/prisma";
 import { askJev } from "@/lib/soko-bot/jev";
 import { expectCoreLog } from "@/test/core-log";
 
+const userFindUniqueOrThrowMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $queryRaw: vi.fn(),
     contact: { findUniqueOrThrow: vi.fn() },
-    user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ name: "Jane" }) },
+    user: { findUniqueOrThrow: userFindUniqueOrThrowMock },
     contactInteraction: { findMany: vi.fn() },
   },
 }));
@@ -17,6 +19,10 @@ vi.mock("@/lib/soko-bot/jev", () => ({ askJev: vi.fn() }));
 const { importanceFromAnswers, judgeWorkspaceImportance } = await import(
   "./contact-scores.service"
 );
+
+beforeEach(() => {
+  userFindUniqueOrThrowMock.mockResolvedValue({ name: "Jane" });
+});
 
 describe("judgeWorkspaceImportance", () => {
   it("stops after the first budget refusal without reporting another error", async () => {

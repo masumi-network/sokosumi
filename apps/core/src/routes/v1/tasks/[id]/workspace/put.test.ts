@@ -10,6 +10,11 @@ import { publicWorkMadeBy, WORK_MAKERS } from "@/test-fixtures/work-made-by";
 
 import mountPutTaskWorkspace, { putTaskWorkspaceRequestSchema } from "./put";
 
+const { lockCalendarScopeMock, lockTaskRowsMock } = vi.hoisted(() => ({
+  lockCalendarScopeMock: vi.fn(),
+  lockTaskRowsMock: vi.fn(),
+}));
+
 // Every caller here holds a Seat; access-control tests cover the refusal.
 vi.mock("@/helpers/organization-assigned-seat", () => ({
   requireAssignedOrganizationSeat: vi.fn(async () => undefined),
@@ -84,8 +89,8 @@ vi.mock("@/helpers/task", () => ({
 }));
 
 vi.mock("@/helpers/calendar-locks", () => ({
-  lockCalendarScope: vi.fn().mockResolvedValue(true),
-  lockTaskRows: vi.fn().mockResolvedValue(true),
+  lockCalendarScope: lockCalendarScopeMock,
+  lockTaskRows: lockTaskRowsMock,
 }));
 
 vi.mock("@sokosumi/database/repositories", async (importOriginal) => {
@@ -294,6 +299,11 @@ function mockTransaction(tx: TransactionMock) {
     });
   });
 }
+
+beforeEach(() => {
+  lockCalendarScopeMock.mockResolvedValue(true);
+  lockTaskRowsMock.mockResolvedValue(true);
+});
 
 describe("putTaskWorkspaceRequestSchema", () => {
   it("requires organizationId", () => {

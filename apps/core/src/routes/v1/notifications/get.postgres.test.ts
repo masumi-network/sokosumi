@@ -58,6 +58,18 @@ import {
   signIn,
 } from "@/test-fixtures/core-session";
 
+const {
+  hasAppInFrontMock,
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+} = vi.hoisted(() => ({
+  hasAppInFrontMock: vi.fn(),
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+}));
+
 const pushDevice = vi.hoisted(() => ({
   id: "notification-fixture-device",
   clientId: "",
@@ -119,7 +131,7 @@ vi.mock("@/clients/email.client", async (importOriginal) => ({
   ),
 }));
 vi.mock("@/lib/ably/channel-occupancy", () => ({
-  hasAppInFront: vi.fn().mockResolvedValue(true),
+  hasAppInFront: hasAppInFrontMock,
 }));
 
 vi.mock("@/helpers/background-email", () => ({
@@ -132,7 +144,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -143,8 +155,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -155,6 +167,13 @@ const enabled =
 
 /** The setup signs in through Core's whole app, past CI's 10 s hook limit. */
 const SETUP_TIMEOUT = 60_000;
+
+beforeEach(() => {
+  hasAppInFrontMock.mockResolvedValue(true);
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+});
 
 describe.skipIf(!enabled)("GET /v1/notifications network", () => {
   let app: ReturnType<typeof createCoreApp>;

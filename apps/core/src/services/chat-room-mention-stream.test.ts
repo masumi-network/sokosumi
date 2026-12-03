@@ -24,7 +24,7 @@ vi.mock("@/lib/db/prisma", () => ({
       deleteMany: deleteMessage,
     },
     // A new Thought refreshes the room's readers; this room has none.
-    chatRoomUserMember: { findMany: vi.fn().mockResolvedValue([]) },
+    chatRoomUserMember: { findMany: chatRoomUserMemberFindManyMock },
     $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         chatRoomMessage: { create: createMessage },
@@ -44,7 +44,10 @@ import {
   publishMentionThoughtPlaceholder,
 } from "./chat-room-mention-stream";
 
+const chatRoomUserMemberFindManyMock = vi.hoisted(() => vi.fn());
+
 beforeEach(() => {
+  chatRoomUserMemberFindManyMock.mockResolvedValue([]);
   vi.clearAllMocks();
   createMessage.mockResolvedValue({ id: "placeholder-a" });
   updateMessage.mockResolvedValue({ id: "placeholder-a" });

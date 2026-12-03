@@ -22,7 +22,7 @@ const {
   scheduleDialogMock,
   loadWhenVisibleMock,
 } = vi.hoisted(() => ({
-  changeTaskScheduleStateMock: vi.fn().mockResolvedValue({ ok: true }),
+  changeTaskScheduleStateMock: vi.fn(),
   loadMoreTaskSchedulesMock: vi.fn(),
   replaceMock: vi.fn(),
   searchParamsRef: { current: new URLSearchParams() },
@@ -168,6 +168,10 @@ function renderView(
     },
   );
 }
+
+beforeEach(() => {
+  changeTaskScheduleStateMock.mockResolvedValue({ ok: true });
+});
 
 describe("TaskSchedulesView", () => {
   beforeEach(() => {

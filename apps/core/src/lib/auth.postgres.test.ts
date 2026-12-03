@@ -12,6 +12,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -28,6 +29,16 @@ import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 import { onSplitLayout } from "@/test/split-layout";
+
+const {
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+} = vi.hoisted(() => ({
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+}));
 
 vi.hoisted(() => {
   vi.stubEnv("NETWORK", "Mainnet");
@@ -50,7 +61,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -61,8 +72,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -184,6 +195,12 @@ function requestWithKey(key: string, verify = authMiddleware) {
 function keyHash(key: string) {
   return createHash("sha256").update(key).digest("base64url");
 }
+
+beforeEach(() => {
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+});
 
 describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
   afterEach(() => vi.restoreAllMocks());

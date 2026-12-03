@@ -40,9 +40,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // The fan-out reads the message before it builds a preview, so a body
     // deleted while it ran is not written back onto the notifications.
     chatRoomMessage: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({ deletedAt: null, content: "ship it" }),
+      findUnique: chatRoomMessageFindUniqueMock,
     },
   },
 }));
@@ -53,13 +51,17 @@ vi.mock("@sentry/node", () => ({
 
 // The fan-out tells each recipient's sidebar over Ably; no Ably here.
 vi.mock("@/lib/ably/publish", () => ({
-  publishChatRoomsChanged: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomsChanged: publishChatRoomsChangedMock,
 }));
 
 import {
   emitChatDirectMessageNotifications,
   shouldEmitChatDirectMessageNotifications,
 } from "./chat-direct-message-notifications";
+
+const chatRoomMessageFindUniqueMock = vi.hoisted(() => vi.fn());
+
+const publishChatRoomsChangedMock = vi.hoisted(() => vi.fn());
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
 const MESSAGE_ID = "550e8400-e29b-41d4-a716-446655440002";
@@ -69,6 +71,11 @@ const OTHER_ID = "user_bob";
 const THIRD_ID = "user_carol";
 
 beforeEach(() => {
+  chatRoomMessageFindUniqueMock.mockResolvedValue({
+    deletedAt: null,
+    content: "ship it",
+  });
+  publishChatRoomsChangedMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   executeRawMock.mockResolvedValue(0);
   queryRawMock.mockResolvedValue([{ access: "member", mutedAt: null }]);

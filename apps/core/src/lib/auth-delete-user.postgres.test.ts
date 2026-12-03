@@ -47,6 +47,18 @@ import {
   seedJob,
 } from "@/test-fixtures/user-deletion-world";
 
+const {
+  stripeClientCreateUserCustomerMock,
+  webhookServiceCallAccountCreatedMock,
+  webhookServiceCallUserWebhookMock,
+  deleteStripeCustomerBestEffortMock,
+} = vi.hoisted(() => ({
+  stripeClientCreateUserCustomerMock: vi.fn(),
+  webhookServiceCallAccountCreatedMock: vi.fn(),
+  webhookServiceCallUserWebhookMock: vi.fn(),
+  deleteStripeCustomerBestEffortMock: vi.fn(),
+}));
+
 vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
 }));
@@ -57,7 +69,7 @@ vi.mock("@/clients/stripe.client", async (importOriginal) => {
     ...actual,
     stripeClient: {
       ...actual.stripeClient,
-      createUserCustomer: vi.fn().mockResolvedValue({}),
+      createUserCustomer: stripeClientCreateUserCustomerMock,
     },
   };
 });
@@ -68,8 +80,8 @@ vi.mock("@/services/webhook.service", async (importOriginal) => {
     ...actual,
     webhookService: {
       ...actual.webhookService,
-      callAccountCreated: vi.fn().mockResolvedValue(undefined),
-      callUserWebhook: vi.fn().mockResolvedValue(undefined),
+      callAccountCreated: webhookServiceCallAccountCreatedMock,
+      callUserWebhook: webhookServiceCallUserWebhookMock,
     },
   };
 });
@@ -103,12 +115,19 @@ vi.mock("@/helpers/calendar-erasure", async (importOriginal) => {
   };
 });
 vi.mock("@/helpers/stripe-customer-delete", () => ({
-  deleteStripeCustomerBestEffort: vi.fn().mockResolvedValue(undefined),
+  deleteStripeCustomerBestEffort: deleteStripeCustomerBestEffortMock,
 }));
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
+
+beforeEach(() => {
+  stripeClientCreateUserCustomerMock.mockResolvedValue({});
+  webhookServiceCallAccountCreatedMock.mockResolvedValue(undefined);
+  webhookServiceCallUserWebhookMock.mockResolvedValue(undefined);
+  deleteStripeCustomerBestEffortMock.mockResolvedValue(undefined);
+});
 
 describe.skipIf(!enabled)("a user deletes their own account", () => {
   let app: ReturnType<typeof createCoreApp>;

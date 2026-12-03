@@ -7,12 +7,12 @@ import {
 } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormats } from "@/i18n/time-format";
 import en from "@/messages/en.json";
 
-const setTaskDueOn = vi.fn().mockResolvedValue({ ok: true });
+const setTaskDueOn = vi.fn();
 vi.mock("@/lib/actions/task/action", () => ({
   setTaskDueOn: (input: unknown) => setTaskDueOn(input),
 }));
@@ -35,6 +35,10 @@ function intl(children: ReactNode) {
 }
 
 const AWAY = { from: "2026-12-08", to: "2026-12-12" };
+
+beforeEach(() => {
+  setTaskDueOn.mockResolvedValue({ ok: true });
+});
 
 describe("TaskAssigneeAway", () => {
   it("says until when the leave ends", () => {

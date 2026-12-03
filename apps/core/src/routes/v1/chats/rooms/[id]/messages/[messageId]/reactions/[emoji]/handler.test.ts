@@ -7,6 +7,12 @@ import type { AuthVariables } from "@/middleware/auth";
 import mountDeleteChatRoomMessageReaction from "./delete";
 import mountPutChatRoomMessageReaction from "./put";
 
+const { chatRoomMessageGroupByMock, publishChatRoomMessageRealtimeMock } =
+  vi.hoisted(() => ({
+    chatRoomMessageGroupByMock: vi.fn(),
+    publishChatRoomMessageRealtimeMock: vi.fn(),
+  }));
+
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
   const { stubAuthMiddleware } = await import(
@@ -37,13 +43,13 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    chatRoomMessage: { groupBy: vi.fn().mockResolvedValue([]) },
+    chatRoomMessage: { groupBy: chatRoomMessageGroupByMock },
     $transaction: prismaTransactionMock,
   },
 }));
 
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
-  publishChatRoomMessageRealtime: vi.fn().mockResolvedValue(undefined),
+  publishChatRoomMessageRealtime: publishChatRoomMessageRealtimeMock,
 }));
 
 const ROOM_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -56,7 +62,7 @@ const tx = {
   organization: { findUnique: organizationFindUniqueMock },
   member: { findUnique: memberFindUniqueMock },
   chatRoomMessage: {
-    groupBy: vi.fn().mockResolvedValue([]),
+    groupBy: vi.fn(),
     findFirst: messageFindFirstMock,
     findUniqueOrThrow: messageFindUniqueOrThrowMock,
   },
@@ -126,6 +132,9 @@ function reactionPath(emoji: string) {
 }
 
 beforeEach(() => {
+  tx.chatRoomMessage.groupBy.mockResolvedValue([]);
+  chatRoomMessageGroupByMock.mockResolvedValue([]);
+  publishChatRoomMessageRealtimeMock.mockResolvedValue(undefined);
   vi.clearAllMocks();
   prismaTransactionMock.mockImplementation(async (cb) => cb(tx));
   roomFindFirstMock.mockResolvedValue({

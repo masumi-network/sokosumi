@@ -31,19 +31,17 @@ const INPUT = {
 } as const;
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  channelEnvironmentMock.mockReturnValue({
+    network: "Mainnet",
+    vercelEnv: "production",
+    vercelGitCommitRef: "main",
+  });
   publishMock.mockResolvedValue(undefined);
   channelsGetMock.mockReturnValue({ publish: publishMock });
 });
 
 describe("publishChatRoomPinnedMessageRealtime", () => {
   it("publishes on the production room channel in production", async () => {
-    channelEnvironmentMock.mockReturnValue({
-      network: "Mainnet",
-      vercelEnv: "production",
-      vercelGitCommitRef: "main",
-    });
-
     await publishChatRoomPinnedMessageRealtime(INPUT);
 
     expect(channelsGetMock).toHaveBeenCalledWith(`chat_rooms:room_${ROOM_ID}`);

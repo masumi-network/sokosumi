@@ -1,12 +1,19 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { embedStaleContacts } from "@/services/contact-search.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { ContactCaptureService } from "./contact-capture.service";
 
+const { sokoBotIntegrationFindManyMock, enrichCompaniesMock } = vi.hoisted(
+  () => ({
+    sokoBotIntegrationFindManyMock: vi.fn(),
+    enrichCompaniesMock: vi.fn(),
+  }),
+);
+
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    sokoBotIntegration: { findMany: vi.fn().mockResolvedValue([]) },
+    sokoBotIntegration: { findMany: sokoBotIntegrationFindManyMock },
   },
 }));
 vi.mock("@/services/contact-enrichment.service", async (importOriginal) => ({
@@ -18,15 +25,20 @@ vi.mock("@/services/contact-scores.service", () => ({
   judgeWorkspaceImportance: vi.fn(),
 }));
 vi.mock("@/services/contact-companies.service", () => ({
-  enrichCompanies: vi.fn().mockResolvedValue({
-    looked: 0,
-    filled: 0,
-    costUsd: 0,
-  }),
+  enrichCompanies: enrichCompaniesMock,
 }));
 vi.mock("@/services/contact-search.service", () => ({
   embedStaleContacts: vi.fn(),
 }));
+
+beforeEach(() => {
+  sokoBotIntegrationFindManyMock.mockResolvedValue([]);
+  enrichCompaniesMock.mockResolvedValue({
+    looked: 0,
+    filled: 0,
+    costUsd: 0,
+  });
+});
 
 it("records an incomplete embedding pass without another error on a budget refusal", async () => {
   vi.mocked(embedStaleContacts).mockRejectedValue(new AiGatewayBudgetError());
