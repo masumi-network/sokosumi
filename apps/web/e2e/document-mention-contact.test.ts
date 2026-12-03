@@ -97,9 +97,16 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         await option.getAttribute("id"),
       );
       await shot(page, size, "1-menu");
+      // The save that carries the mention, not the "Saved" already on screen.
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          response.url().includes("/content") &&
+          response.ok(),
+      );
       await page.keyboard.press("Enter");
       await page.keyboard.type("today.");
-      await page.getByText("Saved", { exact: true }).waitFor();
+      await saved;
       await shot(page, size, "2-tagged");
 
       // Files reads the save in the background: within a minute in production,
