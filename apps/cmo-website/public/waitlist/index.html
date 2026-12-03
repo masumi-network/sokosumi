@@ -43,24 +43,32 @@
       </div>
     </section>
 
-    <!-- STEP 1: One-shot Cuso Capsule Draw -->
+    <!-- STEP 1: One-shot Cuso Mystery Card Draw -->
     <section class="stage-panel" id="stage1">
       <div class="step-counter">Step 1 of 3 · Series 01</div>
       <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
-      <p class="s3-lead">Crack your one-time capsule to pull 1 of 16 collectible Cuso cards and jump up the waitlist right now.</p>
-      <button type="button" class="hero-capsule" id="capsuleBtn" aria-label="Open my Cuso capsule">
-        <span class="hero-capsule-btn">?</span>
-      </button>
-      <div>
-        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Open my Cuso capsule</button>
+      <p class="s3-lead" id="s1Lead">Draw your mystery card to pull 1 of 16 collectible Cuso cards and jump up the waitlist right now.</p>
+      <div class="s1-ref-badge" id="s1RefBadge" hidden>Friend invite applied · +25 spots for you and your friend</div>
+      <div class="mystery-stage">
+        <button type="button" class="mystery-card" id="capsuleBtn" aria-label="Draw my Cuso card">
+          <span class="mystery-card__inner">
+            <span class="mystery-card__sheen" aria-hidden="true"></span>
+            <span class="mystery-card__top">
+              <span>CMO.XYZ</span>
+              <span>SERIES 01</span>
+            </span>
+            <span class="mystery-card__emblem" aria-hidden="true">
+              <span class="mystery-card__seal">?</span>
+            </span>
+            <span class="mystery-card__bottom">
+              <span class="mystery-card__label">MYSTERY CUSO</span>
+              <span class="mystery-card__sub">1 OF 16 COLLECTIBLE CARDS</span>
+            </span>
+          </span>
+        </button>
       </div>
-      <div class="s3-subnote">One draw only. No redraws.</div>
-      <div class="odds-strip" aria-label="Series 01 card rarity odds">
-        <span class="odds-pill odds-pill--common">Common 44% · +10</span>
-        <span class="odds-pill odds-pill--uncommon">Uncommon 28% · +15</span>
-        <span class="odds-pill odds-pill--rare">Rare 16% · +20</span>
-        <span class="odds-pill odds-pill--epic">Epic 8% · +30</span>
-        <span class="odds-pill odds-pill--mythic">Mythic 4% · +40</span>
+      <div>
+        <button type="button" class="cmo-btn cmo-btn--yellow" id="openCapsuleBtn" style="min-width:250px;">Draw my Cuso card</button>
       </div>
       <p class="flow-err" id="stage1Err" hidden></p>
     </section>
@@ -171,7 +179,7 @@
     <section class="stage-panel" id="stage3">
       <div class="step-counter" id="s3Meta">Step 3 of 3</div>
       <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. Keep climbing.</h1>
-      <p class="s3-lead">Share your invite link with founder friends. Each person who joins bumps you up <strong>25 spots</strong>.</p>
+      <p class="s3-lead">Share your invite link with founder friends. Each person who joins gets <strong>+25 spots</strong> and bumps you up <strong>+25 spots</strong> too.</p>
       <div class="s3-invite-tray">
         <div class="s3-invite-inner">
           <div class="s3-mini-card" id="s3MiniCard" hidden>
@@ -213,18 +221,29 @@
           <a href="/imprint">Imprint</a>
           <a href="/dpa">DPA</a>
           <a href="/ai-act">EU AI Act</a>
+          <a href="mailto:business@utxo.ag">Contact</a>
+          <button class="cookie-settings" type="button" data-cookie-settings>
+            <svg class="privacy-icon" width="26" height="12" viewBox="0 0 30 14" aria-hidden="true"><path fill="#fff" d="M7 .5h8l-3.6 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="#06f" d="M15 .5h8a6.5 6.5 0 0 1 0 13h-11.6z"/><path fill="none" stroke="#06f" d="M7 .5h16a6.5 6.5 0 0 1 0 13H7a6.5 6.5 0 0 1 0-13z"/><path fill="none" stroke="#06f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m4.6 7.1 2.1 2.1 3.8-4.3"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" d="m17.6 4.6 4.6 4.8m0-4.8-4.6 4.8"/></svg>
+            Your Privacy Choices
+          </button>
         </nav>
       </div>
       <div class="footer__bottom">
-        <span>&copy; 2026 Sumico, Inc.</span>
-        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch color theme">Theme: System</button>
+        <div class="footer__meta">
+          <span>&copy; 2026 Sumico, Inc.</span>
+          <span class="foot-ai">
+            <img src="/assets/ai-generated.png" alt="AI-generated content mark" width="22" height="22" />
+            <span>Some content on this site is AI generated.</span>
+          </span>
+        </div>
+        <button class="theme-toggle" type="button" data-theme-toggle>Theme: System</button>
       </div>
     </div>
   </footer>
 
   <script src="/home.js"></script>
   <script src="/waitlist-flow.js"></script>
-  <script src="/cookie-consent.js"></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK"></script>
   <script src="/analytics.js"></script>
 </body>
 </html>

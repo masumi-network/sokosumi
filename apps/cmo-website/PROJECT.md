@@ -60,7 +60,7 @@ weekly -> improves. Forever.
    an agent name" rule, since Cuso is the brand's agent name, not a
    per-user instance name.
 2. **Pre-launch waitlist active (updated 2026-12-01).** All public primary CTAs
-   on `/` and `/connect` ("Join the waitlist") scroll/submit to the waitlist
+   on `/` ("Join the waitlist") scroll/submit to the waitlist
    (`POST /api/waitlist`, backed by Sokosumi table `"CMO.xyz Waiting List"` via
    server-only `SOKOSUMI_API_KEY`). The navbar "Log in" button and all
    `app.cmo.xyz/signup` links are removed during pre-launch (while
