@@ -106,12 +106,23 @@ class TableWidget extends WidgetType {
     );
     const table = document.createElement("table");
     table.className = "cm-rendered-table";
+    Object.assign(table.style, {
+      width: "100%",
+      borderCollapse: "collapse",
+      margin: "8px 0",
+      fontSize: "15px",
+      lineHeight: "22px",
+      cursor: "text",
+    });
     const row = (cells: string[], tag: "th" | "td") => {
       const tr = document.createElement("tr");
       cells.forEach((text, i) => {
         const cell = document.createElement(tag);
         cell.textContent = text;
         cell.style.textAlign = align[i] ?? "left";
+        cell.style.padding = "6px 16px 6px 0";
+        cell.style.borderBottom = "1px solid var(--border)";
+        if (tag === "th") cell.style.fontWeight = "600";
         tr.appendChild(cell);
       });
       return tr;
@@ -186,8 +197,30 @@ function build(view: EditorView): DecorationSet {
           }
           return;
         }
-        if (name === "Blockquote" || name === "FencedCode") {
-          const cls = name === "Blockquote" ? "cm-quote" : "cm-codeblock";
+        if (name === "FencedCode") {
+          const first = state.doc.lineAt(node.from);
+          const last = state.doc.lineAt(node.to);
+          const showFences = onActive(node.from, node.to);
+          for (let p = node.from; p <= node.to; ) {
+            const l = state.doc.lineAt(p);
+            const isFence =
+              l.number === first.number || l.number === last.number;
+            out.push(
+              line(
+                isFence && !showFences
+                  ? "cm-codeblock cm-fence"
+                  : "cm-codeblock",
+              ).range(l.from),
+            );
+            if (isFence && !showFences && l.to > l.from) {
+              out.push(hidden.range(l.from, l.to));
+            }
+            p = l.to + 1;
+          }
+          return false;
+        }
+        if (name === "Blockquote") {
+          const cls = "cm-quote";
           for (let p = node.from; p <= node.to; ) {
             const l = state.doc.lineAt(p);
             out.push(line(cls).range(l.from));
@@ -221,7 +254,10 @@ function build(view: EditorView): DecorationSet {
         }
         if (name === "ListMark") {
           const mark = state.doc.sliceString(node.from, node.to);
-          if (/^[-*+]$/.test(mark) && !onActive(node.from, node.to)) {
+          const task = /^\s\[[ xX]\]/.test(
+            state.doc.sliceString(node.to, node.to + 5),
+          );
+          if (/^[-*+]$/.test(mark) && !task && !onActive(node.from, node.to)) {
             out.push(
               Decoration.replace({ widget: new Bullet() }).range(
                 node.from,
@@ -408,6 +444,7 @@ export const documentTheme = EditorView.theme({
     background: "var(--card-background)",
     padding: "0 16px",
   },
+  ".cm-fence": { lineHeight: "6px", height: "6px", overflow: "hidden" },
   ".cm-hr": { borderBottom: "1px solid var(--border)" },
   ".cm-table": {
     fontFamily: "ui-monospace, Menlo, monospace",

@@ -458,7 +458,7 @@ export function DocumentPage(props: Props) {
         </div>
       )}
 
-      <div className="flex flex-1 justify-center gap-12 px-4 pt-6 pb-40 sm:px-6">
+      <div className="flex flex-1 justify-center gap-12 px-4 pt-6 pb-24 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
           <input
             value={title}
@@ -531,7 +531,7 @@ export function DocumentPage(props: Props) {
       </div>
 
       <footer
-        className="fixed inset-x-0 bottom-0 flex gap-4 px-4 py-2 text-muted-foreground text-xs transition-opacity duration-150 data-[quiet=true]:opacity-0 print:hidden"
+        className="sticky bottom-0 mt-auto flex gap-4 bg-background px-4 py-2 text-muted-foreground text-xs transition-opacity duration-150 data-[quiet=true]:opacity-0 print:hidden"
         data-quiet={typing || focus}
       >
         <span>{t("words", { count: words })}</span>
