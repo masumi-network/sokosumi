@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CalendarCreateTaskModal } from "@/app/calendar/components/calendar-create-task-modal";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
@@ -50,7 +50,13 @@ export default async function CalendarPage({
   const [page, blockTask] = await Promise.all([
     loadWorkspaceCalendarPage({ searchParams: Promise.resolve(params) }),
     // "Block time" names a Task by id; Core reads it only for a viewer who may.
-    params.block ? getPrivateCachedTask(params.block).catch(() => null) : null,
+    params.block
+      ? getPrivateCachedTask(params.block).catch((error: unknown) => {
+          // A Core 401 is the sign-in redirect: let it through.
+          unstable_rethrow(error);
+          return null;
+        })
+      : null,
   ]);
 
   const prefs = parseCalendarPrefs(
@@ -66,6 +72,7 @@ export default async function CalendarPage({
           blockTask={
             blockTask
               ? {
+                  id: blockTask.id,
                   name: stripInlineMarkdown(blockTask.name),
                   href: taskHref(blockTask),
                 }

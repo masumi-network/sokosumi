@@ -48,6 +48,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/hooks/effects/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
+  useIsMobileMedia: () => isMobileMock(),
 }));
 vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
@@ -801,6 +802,7 @@ describe("WorkspaceCalendar", () => {
     });
 
     const BLOCK = {
+      id: "t-1",
       name: "Competitor report",
       href: "/tasks/SOK-1-competitor-report",
     };
@@ -842,6 +844,7 @@ describe("WorkspaceCalendar", () => {
         connections: [own],
         items: [],
         blockTask: BLOCK,
+        loadedView: null,
       });
       await screen.findByTestId("calendar-event-title");
       // The phone's Agenda or the browser's zone renders the page again.
@@ -850,6 +853,7 @@ describe("WorkspaceCalendar", () => {
         connections: [own],
         items: [],
         blockTask: BLOCK,
+        loadedView: "agenda",
       });
       expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
         "Competitor report",
@@ -864,6 +868,80 @@ describe("WorkspaceCalendar", () => {
       // No block to return to: focus goes to New event.
       await waitFor(() =>
         expect(screen.getByTestId("calendar-new-event")).toHaveFocus(),
+      );
+    });
+
+    it("waits for a phone's Agenda render before opening a Task's block, so edits are not dropped", async () => {
+      isMobileMock.mockReturnValue(true);
+      renderCalendar("?timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        loadedView: null,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // The URL asks the server for Agenda; the page renders again.
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("waits for the page in the URL's zone before opening a Task's block", async () => {
+      renderCalendar("?view=week&timezone=America/Los_Angeles&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        renderedTimezone: "UTC",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("opens only the block the server read for the Task the URL names", async () => {
+      renderCalendar("?view=week&timezone=UTC&block=t-2", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("opens a second Task's block in the same Calendar after the first is closed", async () => {
+      // One mounted Calendar whose URL changes, as a client navigation does.
+      const at = (search: string, blockTask: typeof BLOCK) => (
+        <NuqsTestingAdapter hasMemory searchParams={search}>
+          <WorkspaceCalendar
+            activeOrganizationId="org"
+            blockTask={blockTask}
+            canViewAs
+            connections={[own]}
+            currentUserId={PATRICK.id}
+            initialDate="2026-12-01"
+            items={[]}
+            latestDate="2027-02-28"
+            loadedView="week"
+            people={[PATRICK, ALBINA]}
+            renderedTimezone="UTC"
+            sources={[]}
+            todayKey="2026-11-30"
+            workspaceId="ws"
+          />
+        </NuqsTestingAdapter>
+      );
+      const view = render(at("?view=week&timezone=UTC&block=t-1", BLOCK));
+      await screen.findByTestId("calendar-event-title");
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-event-title")).toBeNull(),
+      );
+      view.rerender(
+        at("?view=week&timezone=UTC&block=t-2", {
+          id: "t-2",
+          name: "Budget",
+          href: "/tasks/t-2",
+        }),
+      );
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Budget",
       );
     });
 

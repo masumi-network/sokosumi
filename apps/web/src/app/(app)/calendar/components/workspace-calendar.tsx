@@ -79,7 +79,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile, useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -146,7 +146,7 @@ export interface WorkspaceCalendarProps {
   defaultView?: CalendarView;
   calendarKey?: string;
   /** The Task a "Block time" link names, read by the server: New event opens for it. */
-  blockTask?: { name: string; href: string } | null;
+  blockTask?: { id: string; name: string; href: string } | null;
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
@@ -225,7 +225,7 @@ function WorkspaceCalendarView({
   workspaceId,
   initialDate,
   todayKey,
-  loadedView: _loadedView,
+  loadedView,
   freeTimeRange,
   items,
   latestDate,
@@ -315,14 +315,17 @@ function WorkspaceCalendarView({
   const [panel, setPanelState] = useState<Panel | null>(null);
   // A Task's block stays in the URL until its form closes, so a render that
   // remounts the Calendar (the browser's zone, a phone's Agenda) opens it again.
-  const [blockShown, setBlockShown] = useState(false);
+  // The Task whose block this mount opened; closing its form forgets it.
+  const [handledBlock, setHandledBlock] = useState<string | null>(null);
   const setPanel = (next: Panel | null) => {
     if (
       panel?.type === "form" &&
       panel.forTask &&
       !(next?.type === "form" && next.forTask)
-    )
+    ) {
       void setState({ block: null });
+      setHandledBlock(null);
+    }
     setPanelState(next);
   };
   const [formBusy, setFormBusy] = useState(false);
@@ -613,17 +616,30 @@ function WorkspaceCalendarView({
     });
   }
 
-  // A Task's "Block time" lands here: open New event for it once per mount.
+  // A Task's "Block time" lands here: open New event for the Task the URL
+  // names, once the server has rendered what the URL asks for. A pending zone
+  // or phone Agenda render would remount the form and drop what was typed.
+  const mobileMedia = useIsMobileMedia();
+  const rendered =
+    state.timezone === renderedTimezone &&
+    mobileMedia !== undefined &&
+    !(mobileMedia && state.view === null && !embed) &&
+    (state.view ?? defaultView ?? null) === loadedView;
   useTimeout(
     () => {
       if (!blockTask) return;
-      setBlockShown(true);
+      setHandledBlock(blockTask.id);
       openForm(null, null, false, null, {
         title: blockTask.name,
         link: `${window.location.origin}${blockTask.href}`,
       });
     },
-    blockTask && state.block && !blockShown ? 0 : null,
+    blockTask &&
+      state.block === blockTask.id &&
+      handledBlock !== blockTask.id &&
+      rendered
+      ? 0
+      : null,
   );
 
   useEventListener("document", "keydown", (event) => {
