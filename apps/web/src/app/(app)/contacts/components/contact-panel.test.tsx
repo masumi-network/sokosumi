@@ -517,6 +517,8 @@ describe("ContactPanel documents", () => {
       name: /Investor notes\.md/,
     });
     expect(link).toHaveAttribute("href", "/documents/doc-1");
+    // The lag note only helps while nothing is listed yet.
+    expect(screen.queryByText("documentsLag")).toBeNull();
     expect(
       screen.getByRole("heading", { name: "documentsTitle" }),
     ).toBeTruthy();

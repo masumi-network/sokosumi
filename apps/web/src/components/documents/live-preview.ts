@@ -285,7 +285,14 @@ function build(view: EditorView): DecorationSet {
           return false;
         }
         if (name === "Table") return false; // drawn by `tableBlocks`
-        const style = INLINE_STYLE[name];
+        // An @ mention of a contact reads as a tag, not as a plain link.
+        const style =
+          name === "Link" &&
+          /^\[@[^\n]*\]\(\/contacts\?contact=/.test(
+            state.sliceDoc(node.from, node.to),
+          )
+            ? "cm-mention"
+            : INLINE_STYLE[name];
         if (style && node.to > node.from) {
           out.push(mark(style).range(node.from, node.to));
           return;
@@ -435,6 +442,12 @@ export const documentTheme = EditorView.theme({
     color: "var(--foreground)",
     textDecoration: "underline",
     textUnderlineOffset: "3px",
+  },
+  ".cm-mention": {
+    color: "var(--foreground)",
+    background: "var(--quinary)",
+    borderRadius: "var(--radius-sm)",
+    padding: "1px 4px",
   },
   ".cm-quote": {
     borderLeft: "2px solid var(--border)",

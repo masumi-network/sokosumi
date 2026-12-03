@@ -21,6 +21,7 @@ import {
   Building2,
   CalendarDays,
   Check,
+  ChevronRight,
   Copy,
   ExternalLink,
   FileText,
@@ -1444,16 +1445,21 @@ function DocumentsSection({ contact }: { contact: ContactDetail }) {
       ) : documents.error ? (
         <p className="text-muted-foreground text-sm">{t("documentsFailed")}</p>
       ) : documents.data.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          {t("documentsEmpty", { name: contact.name })}
-        </p>
+        <>
+          <p className="text-muted-foreground text-sm">
+            {t("documentsEmpty", { name: contact.name })}
+          </p>
+          <p className="text-muted-foreground mt-3 text-xs">
+            {t("documentsLag")}
+          </p>
+        </>
       ) : (
         <ul className="grid gap-1">
           {documents.data.map((document) => (
             <li key={document.id}>
               <Link
                 href={`/documents/${document.id}`}
-                className="hover:bg-quinary -mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 text-sm"
+                className="hover:bg-quinary focus-visible:ring-ring group -mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2"
               >
                 <FileText
                   aria-hidden
@@ -1468,12 +1474,15 @@ function DocumentsSection({ contact }: { contact: ContactDetail }) {
                     dateStyle: "medium",
                   })}
                 </time>
+                <ChevronRight
+                  aria-hidden
+                  className="text-muted-foreground group-hover:text-foreground size-4 shrink-0"
+                />
               </Link>
             </li>
           ))}
         </ul>
       )}
-      <p className="text-muted-foreground mt-3 text-xs">{t("documentsLag")}</p>
     </Section>
   );
 }
