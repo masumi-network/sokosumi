@@ -93,6 +93,8 @@ export function DocumentPage(props: Props) {
   const [title, setTitle] = useState(props.name.replace(/\.\w+$/, ""));
   const [pathname, setPathname] = useState(props.pathname);
   const [text, setText] = useState(props.initialText);
+  // What the editor opens with: a kept copy when there is one.
+  const [startText, setStartText] = useState(props.initialText);
   const [etag, setEtag] = useState(props.initialEtag);
   const [save, setSave] = useState<Save>(props.readOnly ? "readonly" : "saved");
   const [source, setSource] = useState(
@@ -129,11 +131,18 @@ export function DocumentPage(props: Props) {
     () => editor.current?.view?.state.sliceDoc() ?? latest.current.text,
     [],
   );
-  const draft = draftKey(props.id, props.initialEtag);
+  const draft = draftKey(props.id);
 
-  useDocumentDraftRestore(draft, props.initialText, (saved) => {
-    setText(saved);
-    editor.current?.setText(saved);
+  useDocumentDraftRestore(draft, props.initialText, (kept) => {
+    setText(kept.text);
+    setStartText(kept.text);
+    editor.current?.setText(kept.text);
+    if (kept.savedEtag !== undefined) {
+      // Already saved: storage is still answering with the older copy.
+      latest.current.etag = kept.savedEtag;
+      setEtag(kept.savedEtag);
+      return;
+    }
     edits.current += 1;
     dirty.current = true;
     setSave("offline");
@@ -178,7 +187,7 @@ export function DocumentPage(props: Props) {
       if (edits.current === at) {
         dirty.current = false;
         setSave("saved");
-        void clearDraft(draft);
+        void saveDraft(draft, body, res.data.data.entityTag);
       } else {
         // Typed while the request was out: save again.
         timer.current = setTimeout(flush, AUTOSAVE_MS);
@@ -421,7 +430,7 @@ export function DocumentPage(props: Props) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8 text-muted-foreground"
+                className="hidden size-8 text-muted-foreground sm:inline-flex"
                 disabled={!editorReady || source}
                 aria-label={labels[`tool_${kind}`] ?? kind}
                 title={labels[`tool_${kind}`] ?? kind}
@@ -431,7 +440,10 @@ export function DocumentPage(props: Props) {
                 <Icon className="size-4" />
               </Button>
             ))}
-            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            <span
+              className="mx-1 hidden h-4 w-px bg-border sm:block"
+              aria-hidden
+            />
             <Button
               type="button"
               variant={source ? "secondary" : "ghost"}
@@ -485,7 +497,7 @@ export function DocumentPage(props: Props) {
             <div hidden={!editorReady}>
               <DocumentEditor
                 handle={editor}
-                text={props.initialText.trim() === "" ? "" : props.initialText}
+                text={startText.trim() === "" ? "" : startText}
                 source={source}
                 focusMode={focus}
                 onChange={onChange}

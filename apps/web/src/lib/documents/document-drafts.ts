@@ -27,13 +27,33 @@ async function run<T>(
   });
 }
 
-export const draftKey = (id: string, etag: string) => `${id}:${etag}`;
+export interface Draft {
+  text: string;
+  /** Tag of the saved copy. Absent while the text has never reached Core. */
+  savedEtag?: string;
+  at: number;
+}
 
-export const saveDraft = (key: string, text: string) =>
-  run("readwrite", (s) => s.put(text, key)).catch(() => undefined);
+/**
+ * Storage can answer with the file as it was before the last save for a short
+ * while. A just-saved copy is kept this long so a reopen shows what was typed.
+ */
+export const SAVED_COPY_MS = 2 * 60 * 1000;
+
+export const draftKey = (id: string) => id;
+
+export const saveDraft = (key: string, text: string, savedEtag?: string) =>
+  run("readwrite", (s) =>
+    s.put(
+      JSON.stringify({ text, savedEtag, at: Date.now() } satisfies Draft),
+      key,
+    ),
+  ).catch(() => undefined);
 
 export const loadDraft = (key: string) =>
-  run<string | undefined>("readonly", (s) => s.get(key)).catch(() => undefined);
+  run<string | undefined>("readonly", (s) => s.get(key))
+    .then((raw) => (raw ? (JSON.parse(raw) as Draft) : undefined))
+    .catch(() => undefined);
 
 export const clearDraft = (key: string) =>
   run("readwrite", (s) => s.delete(key)).catch(() => undefined);
