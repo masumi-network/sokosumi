@@ -62,6 +62,7 @@ export function childEnvironment(
       (destination.channelBinding !== undefined &&
         destination.channelBinding !== "require") ||
       (binding !== null && binding !== "require") ||
+      source.search !== "?" + source.searchParams.toString() ||
       source.searchParams.size !== (binding === null ? 1 : 2) ||
       source.searchParams.get("sslmode") !== "verify-full"
     )
@@ -82,6 +83,7 @@ export function childEnvironment(
       if (value !== undefined) env[key] = value;
     }
     if (
+      Object.keys(process.env).some((key) => key.startsWith("PG")) ||
       ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"].some(
         (key) => process.env[key] !== undefined,
       ) ||

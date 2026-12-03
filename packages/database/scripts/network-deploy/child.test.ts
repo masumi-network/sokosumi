@@ -194,7 +194,6 @@ it(
   "gives a real child only the allowed environment",
   async () => {
     for (const key of [
-      "PGHOST",
       "DATABASE_URL",
       "NODE_OPTIONS",
       "NODE_V8_COVERAGE",
@@ -253,6 +252,11 @@ it.each([
   "sslmode=verify-full&sslmode=require",
   "sslmode=verify-full&sslaccept=strict",
   "sslmode=verify-full&sslrootcert=x",
+  "ssl%6Dode=verify-full",
+  "sslmode=verify%2Dfull",
+  "sslmode=verify-full&channel%5Fbinding=require",
+  "sslmode=verify-full&",
+  "sslmode=verify-full&&channel_binding=require",
   "sslmode=verify-full&schema=x",
   "sslmode=verify-full&application_name=x",
   "",
@@ -322,12 +326,14 @@ it("refuses a loopback destination before starting a child", async () => {
 });
 
 it.each([
+  ["PGHOST", "canary"],
+  ["PGOPTIONS", ""],
   ["NODE_EXTRA_CA_CERTS", "canary.pem"],
   ["SSL_CERT_FILE", "canary.pem"],
   ["SSL_CERT_DIR", "canary"],
   ["NODE_OPTIONS", '--trace-warnings "--use-openssl-ca"'],
   ["NODE_OPTIONS", "--use-system-ca"],
-])("refuses an ambient trust override in %s", (key, value) => {
+])("refuses an ambient connection override in %s", (key, value) => {
   vi.stubEnv(key, value);
   onTestFinished(() => {
     vi.unstubAllEnvs();
