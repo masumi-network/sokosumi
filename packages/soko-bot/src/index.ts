@@ -63,6 +63,13 @@ export {
   type SaveCompetitorFeedInput,
 } from "./competitors.js";
 export {
+  CONNECTION_USAGE,
+  type ConnectionFeature,
+  type ConnectionUse,
+  connectionProvidersWithReaders,
+  connectionUsage,
+} from "./connection-usage.js";
+export {
   CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   compareReplayRuns,
   DECISION_FALLBACK_REASONS,

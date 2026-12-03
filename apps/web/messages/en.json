@@ -6135,7 +6135,7 @@
           "newTask": "New task",
           "search": "Search",
           "home": "Home",
-          "exploreAgents": "Agents",
+          "exploreAgents": "Marketplace",
           "filesAndOutputs": "Files and outputs",
           "taskManager": "Tasks",
           "history": "Credit history",
@@ -6154,7 +6154,7 @@
           "newsletter": "Newsletter",
           "contacts": "Contacts",
           "groups": {
-            "work": "Work",
+            "work": "Agents",
             "records": "Records",
             "company": "Company",
             "marketing": "Marketing",
@@ -6169,7 +6169,11 @@
           "companyProfile": "Profile",
           "calendarPage": "Calendar",
           "calendarConnections": "Connected calendars",
-          "tables": "Tables"
+          "tables": "Tables",
+          "connections": "Connections",
+          "yourSokoBot": "Your Soko Bot",
+          "sokoBotsTeam": "Team",
+          "sokoBotNav": "Soko Bot"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -9608,6 +9612,12 @@
           "denyError": "Failed to deny coworker early access",
           "revokeError": "Failed to revoke coworker early access"
         }
+      },
+      "SignInApps": {
+        "title": "Sign-in & authorized apps",
+        "description": "The accounts you sign in with, and the apps you let into your Sokosumi account.",
+        "signIn": "Sign in with",
+        "apps": "Authorized apps"
       }
     },
     "Organizations": {
@@ -9978,6 +9988,11 @@
         "giveTaskName": "Give a task to {name}",
         "startTask": "Start a task",
         "startTaskName": "Start a task with {name}"
+      },
+      "Tabs": {
+        "settings": "Settings",
+        "agents": "Agents",
+        "label": "Soko Bot and team"
       }
     },
     "DesignMd": {
@@ -10263,9 +10278,111 @@
     "Connections": {
       "title": "Connections",
       "description": "Sign-in accounts, connected apps and MCP.",
-      "tabs": {
-        "connectedApps": "Connected apps",
-        "mcp": "MCP"
+      "List": {
+        "title": "Connections",
+        "search": "Search connections",
+        "filter": "Filter",
+        "filters": {
+          "all": "All",
+          "connected": "Connected",
+          "available": "Available",
+          "team": "Shared by your team"
+        },
+        "groups": {
+          "calendar-mail": "Calendar & mail",
+          "social": "Social",
+          "marketing-data": "Marketing & data",
+          "communication": "Communication",
+          "crm-sales": "CRM & sales",
+          "developer": "Developer tools",
+          "docs-storage": "Docs & storage",
+          "productivity": "Projects & productivity",
+          "finance": "Finance",
+          "media-design": "Media & design",
+          "people": "People & learning",
+          "other": "More tools"
+        },
+        "status": {
+          "connected": "Connected",
+          "needs_reconnect": "Needs reconnect",
+          "not_connected": "Not connected"
+        },
+        "actions": {
+          "connect": "Connect",
+          "manage": "Manage",
+          "reconnect": "Reconnect"
+        },
+        "empty": "No connections match.",
+        "loadError": "Could not load connections.",
+        "retry": "Try again",
+        "connected": "Connected.",
+        "connectError": "Could not start the connection. Try again, and accept every permission the provider asks for.",
+        "disconnected": "{name} disconnected.",
+        "disconnectError": "Could not disconnect. Try again.",
+        "account": "Account",
+        "owner": "Owner",
+        "ownerYou": "You",
+        "connectedOn": "Connected",
+        "usedIn": "Used in",
+        "open": "Open",
+        "cancel": "Cancel",
+        "disconnect": "Disconnect",
+        "manageElsewhere": "Manage",
+        "confirm": "Disconnect {name}? {uses} will stop reading it.",
+        "uses": {
+          "soko-bot": "Soko Bot",
+          "calendar": "Calendar",
+          "contacts": "Contacts",
+          "fundraising": "Fundraising",
+          "social": "Social",
+          "content-studio": "Content Studio",
+          "seo": "SEO",
+          "ads": "Ads"
+        },
+        "showMore": "Show {count} more",
+        "notConnected": "{name} did not connect. Try again, and accept every permission it asks for.",
+        "connectedBy": "Connected by {name}",
+        "connectedAs": "Connected as {account}",
+        "teammate": "A teammate",
+        "showInCalendar": "Show in calendar",
+        "useLines": {
+          "soko-bot": "Reads it when you ask",
+          "calendar": "Shows your events",
+          "contacts": "Finds people from meetings and mail",
+          "fundraising": "Drafts investor outreach",
+          "social": "Posts and reads",
+          "content-studio": "Posts from the studio",
+          "seo": "Reads search and traffic data",
+          "ads": "Runs and reports campaigns"
+        },
+        "needsReconnectBy": "Needs reconnect · {name}",
+        "projects": "Projects",
+        "subtitle": "Accounts Sokosumi can use, and where each one is used.",
+        "groupNotes": {
+          "calendar-mail": "Events and mail for your calendar, contacts and Soko Bot.",
+          "social": "Accounts to post from and read.",
+          "marketing-data": "Search, ads, analytics and the other tools Soko Bot can use."
+        },
+        "searchPlaceholder": "Search",
+        "viaSokoBot": "via Soko Bot",
+        "serviceTitle": "Connect a service to Sokosumi",
+        "serviceNote": "Sokosumi reaches into these accounts. Your Soko Bots and features read them; each card says which.",
+        "agentTitle": "Connect your agent to Sokosumi",
+        "agentNote": "The other direction: your own agent reaches into Sokosumi through the MCP server.",
+        "accountHidden": "Connected account",
+        "moreAccounts": "+{count} more",
+        "accounts": "{count, plural, one {Account} other {# accounts}}",
+        "sokoBots": "Soko Bots that can use it",
+        "sokoBotFallback": "Soko Bot"
+      },
+      "Mcp": {
+        "name": "Sokosumi MCP",
+        "hosted": "Hosted",
+        "description": "Use Sokosumi from your own agent: Claude, Cursor, Codex or any MCP client.",
+        "anyClient": "Any MCP client",
+        "setUp": "Set up",
+        "authorizedApps": "Apps that signed in this way are listed under",
+        "authorizedAppsLink": "Account › Sign-in & authorized apps."
       }
     },
     "Channels": {
@@ -11099,6 +11216,66 @@
         "mention": "Mention {name}"
       }
     },
+    "Documents": {
+      "back": "Back",
+      "saved": "Saved",
+      "saving": "Saving…",
+      "offline": "Offline, changes kept",
+      "readonly": "Read only",
+      "saveFailed": "Not saved",
+      "more": "More",
+      "share": "Share",
+      "showSource": "Show source",
+      "showDocument": "Show document",
+      "focus": "Focus mode",
+      "outline": "Outline",
+      "exportMarkdown": "Export as Markdown",
+      "exportHtml": "Export as HTML",
+      "exportPdf": "Export as PDF",
+      "copyMarkdown": "Copy as Markdown",
+      "copied": "Copied",
+      "words": "{count, plural, one {# word} other {# words}}",
+      "hint": "Type / for commands. Select text to format.",
+      "conflict": "Changed elsewhere.",
+      "reload": "Reload",
+      "keepMine": "Keep mine",
+      "compare": "Compare",
+      "newDocument": "New document",
+      "untitled": "Untitled",
+      "openAsDocument": "Open as document",
+      "editor": {
+        "placeholder": "Type '/' for commands",
+        "editor": "Document",
+        "slashTitle": "Insert block",
+        "toolbar": "Format",
+        "slash_h1": "Heading 1",
+        "slash_h2": "Heading 2",
+        "slash_h3": "Heading 3",
+        "slash_bullet": "Bulleted list",
+        "slash_number": "Numbered list",
+        "slash_task": "Task list",
+        "slash_quote": "Quote",
+        "slash_code": "Code block",
+        "slash_table": "Table",
+        "slash_divider": "Divider",
+        "slash_callout": "Callout",
+        "slash_image": "Image",
+        "slash_fileLink": "Link to a file",
+        "tool_bold": "Bold",
+        "tool_italic": "Italic",
+        "tool_code": "Code",
+        "tool_link": "Link",
+        "tool_heading": "Heading",
+        "tool_indent": "Indent",
+        "tool_quote": "Quote",
+        "accessory": "Formatting"
+      },
+      "breadcrumb": "Files",
+      "formatting": "Formatting",
+      "source": "Source",
+      "titleLabel": "Document title",
+      "renameFailed": "Could not rename"
+    },
     "Drive": {
       "breadcrumbNavLabel": "Files folder navigation",
       "myDrive": "My files",
@@ -11777,7 +11954,8 @@
         "connectedNotRead": "Connected · read when a briefing or meeting needs it",
         "lastRead": "Connected · read {when}",
         "connectedTools": "Connected",
-        "manage": "Manage"
+        "manage": "Manage",
+        "manageInConnections": "Manage in connections"
       },
       "Schedules": {
         "builtIn": "Built-in",
@@ -12393,8 +12571,7 @@
         "filtered": "Nothing here with these filters.",
         "socialOnly": "No social posts are scheduled in this period.",
         "nothingComing": "Nothing planned. Press C to add something.",
-        "noLeave": "No days away yet.",
-        "connect": "Connect a calendar"
+        "noLeave": "No days away yet."
       },
       "agenda": {
         "leftOut": "{count, plural, one {# automated run or post in these two weeks is not listed here. See it in Week or Month.} other {# automated runs and posts in these two weeks are not listed here. See them in Week or Month.}}"
@@ -12433,7 +12610,7 @@
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
         "calendars": "Calendars",
-        "connect": "Connect a calendar",
+        "connect": "Connect Google or Outlook calendar",
         "manage": "Manage",
         "showAll": "Show all {count}",
         "showFewer": "Show fewer",
@@ -12579,7 +12756,7 @@
       "connections": {
         "title": "Connected calendars",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
-        "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
+        "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Hide a single event from its popover on the Calendar. What teammates see is your choice.",
@@ -12600,7 +12777,8 @@
         "manageAll": "Manage all connections",
         "connectFailed": "Could not start the sign-in.",
         "disconnectFailed": "Could not disconnect.",
-        "disconnected": "Disconnected {name}."
+        "disconnected": "Disconnected {name}.",
+        "ownNote": "Always on · your own events"
       },
       "fold": {
         "label": "Folded runs",
@@ -12653,7 +12831,11 @@
         "freeNone": "No free time we can see in this view. Try a later date.",
         "freeUnseen": "Calendars we can't see: {names}.",
         "freeFound": "{count, plural, one {# time found} other {# times found}}",
-        "undo": "Undo"
+        "undo": "Undo",
+        "destOwn": "Event in your Sokosumi calendar",
+        "wherePlaceholderOwn": "A place or a link",
+        "deletedOwn": "Event deleted.",
+        "deleteBodyOwn": "The event is removed from your Sokosumi calendar. This cannot be undone."
       },
       "show": {
         "title": "Show",

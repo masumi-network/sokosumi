@@ -14,6 +14,7 @@ import { expect, vi } from "vitest";
 import { restoreEventDebitCatalog } from "@/test/historical-task-event-database";
 import type { Network } from "../lib/network";
 import { historyReadsLinkReverseSql } from "../test-fixtures/history-reads-link-reverse";
+import { comparingRecordedSql, recordingBaseline } from "./parity-baseline";
 import { copyPostgresTestDatabase } from "./postgres-database-copy";
 import { type Statement, statementDigest } from "./spend-comparison";
 import { onSplitLayout, testSchemaNames } from "./split-layout";
@@ -350,6 +351,13 @@ export async function transactionsWithoutChargeLinks<S extends Statement>(
   events: readonly { id: string }[],
   network: Network = "mainnet",
 ): Promise<S[][]> {
+  if (!comparingRecordedSql() && !recordingBaseline()) {
+    const byNetwork = await chargeLinksOf(events.map(({ id }) => id));
+    for (const other of LINK_NETWORKS.filter((name) => name !== network))
+      expect(byNetwork[other]).toEqual([]);
+    // The fixture compares each event's persisted debit from fixtureChargeIds.
+    return transactions;
+  }
   const kept = await withoutChargeLinks(transactions, network);
   const charged = events
     .flatMap(({ id }) => {

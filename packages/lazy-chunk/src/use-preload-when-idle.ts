@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { preloadChunk } from "./lazy-chunk.js";
+import { scheduleWhenIdle } from "./schedule-when-idle.js";
 
 /**
  * Runs `load` once the browser is idle on mount, falling back to a 2s timeout
@@ -10,19 +11,8 @@ import { preloadChunk } from "./lazy-chunk.js";
  * load is swallowed: the render that needs the chunk shows the failure.
  */
 export function usePreloadWhenIdle(load: () => unknown): void {
-  useEffect(() => {
-    // Both read now: fake timers or a stub may swap the globals before unmount.
-    const { requestIdleCallback, cancelIdleCallback } = window;
-    if (
-      typeof requestIdleCallback === "function" &&
-      typeof cancelIdleCallback === "function"
-    ) {
-      const handle = requestIdleCallback(() => void preloadChunk(load), {
-        timeout: 2000,
-      });
-      return () => cancelIdleCallback(handle);
-    }
-    const timeout = window.setTimeout(() => void preloadChunk(load), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [load]);
+  useEffect(
+    () => scheduleWhenIdle(() => void preloadChunk(load), 2000),
+    [load],
+  );
 }

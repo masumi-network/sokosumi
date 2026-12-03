@@ -66,7 +66,7 @@ describe("AppSidebarFallback", () => {
   it("renders the real nav links rather than placeholders", () => {
     renderFallback();
 
-    for (const href of ["/agents", "/tasks", "/schedules"]) {
+    for (const href of ["/personal-assistant", "/tasks", "/schedules"]) {
       expect(
         screen.getByRole("link", {
           name: (_, element) => element.getAttribute("href") === href,
@@ -215,12 +215,12 @@ describe("AppSidebarFallback", () => {
       ).toHaveLength(1);
     }
 
-    // The account chip: an avatar over name and plan lines.
+    // The account row: a face and a name, like the organization switcher.
     expect(
       container
         .querySelector('[data-slot="sidebar-footer"]')
         ?.querySelectorAll('[data-slot="skeleton"]').length,
-    ).toBe(3);
+    ).toBe(2);
   });
 
   // As the loaded sidebar: the nav runs into the chat area under its Chats

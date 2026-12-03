@@ -23,7 +23,7 @@ The workspace had three calendars wearing one name: Work › Calendar, the Socia
 
 - **Three calendars kept in step by convention.** Rejected: they had drifted within a week of the third one landing.
 - **Collapsing runs in Web only.** Rejected: the CLI and MCP read the same Calendar and would keep reading a run log; Core folds, Web only stitches a day across a page boundary.
-- **A `calendar_event` table of imported events.** Rejected: a copy of someone's calendar is a second truth and a privacy liability; a five-minute cache in front of the existing read is enough for a calendar view.
+- **A `calendar_event` table of imported events.** Rejected: a copy of someone's calendar is a second truth and a privacy liability; a five-minute cache in front of the existing read is enough for a calendar view. A table of the person's _own_ events is a different thing, see Own events below.
 - **Owners see teammates' calendars in full.** Rejected on Patrick's answer: the setting is the person's, and planning needs busy time, not titles.
 - **A model-backed sentence parser.** Rejected for now: five kinds and a handful of time shapes parse deterministically, instantly and offline; the preview shows what was understood before anything is written.
 
@@ -40,3 +40,15 @@ The workspace had three calendars wearing one name: Work › Calendar, the Socia
 - **Popovers, no side panel.** An event's details and the new-event form open in a popover anchored to the block or the slot (a bottom sheet on a phone), so the grid always has the full width. The draft block on the grid follows the form.
 - **Connected calendars lists every calendar the viewer connected,** including ones that need a new sign-in (`status` on `CalendarConnection`), with the Calendar switch, visibility, Disconnect and a Connect row per provider that starts the Soko Bot's own connect flow and returns to the page.
 - **Interactions.** Own meetings move and resize by drag (4 px threshold, 15-minute snap, edge scroll, ⌥ copies) and by ⌥-arrows; a move can be undone from its toast or with ⌘Z. Arrow keys walk between entries while a popover is open, and closing it returns focus to the block.
+
+## Own events (amends the decisions above)
+
+Patrick asked whether the Calendar needs a connected Google or Outlook calendar. It did not to read it, but a plain event could only be written through a connection, so a person with none could not create their own. They can now.
+
+- **A Sokosumi calendar every member has.** Table `calendar_event` (Core, shared schema): workspace, owner, title, start, end, all-day, location, notes, guests, `visibility` (`PRIVATE`, `BUSY`, `SHARED`, default `BUSY`). It is the first row under Connected calendars, always on, with no connect step; a member can switch it off like any layer. Its fixed id is `00000000-0000-4000-8000-000000000000` (`SOKOSUMI_CALENDAR_ID`) and its provider is `sokosumi`.
+- **Why a table now.** A connected calendar stays the truth for its own events and is still only read and written through the provider. Native events are the person's own, made here, and never copies of provider events: nothing is imported, nothing is mirrored. That is why the rejected import table above stays rejected.
+- **Same routes, same entry.** `POST`, `PATCH` and `DELETE /workspaces/calendar/events` take the Sokosumi id as `connectionId` and write the table; `GET /workspaces/calendar/connections` lists it first. Native events come back as `meeting` entries with provider `sokosumi`, so move, resize, drag, edit, duplicate and delete are the ones own meetings already have. No new operation, so the agent-surface rows, CLI commands and MCP tools carry it as they are.
+- **Visibility is per event** (a calendar-wide setting would hide a lunch and a plan together) and is applied in Core before the response, as for a connected calendar: private is not read for a teammate, busy is time and person only, shared adds the title; location, guests and notes reach the owner only. Only the owner writes; any other caller gets 404. Team and Me/People read them with the Meetings layer.
+- **Guests are stored, not invited.** Nothing is sent out of Sokosumi.
+- **No sync out for now.** A native event is not written to Google or Outlook. Recurrence is not built either; it can be added to the table when asked for.
+- **Creating.** The calendar picker in the new-event form defaults to the last calendar used, else a connected one, else the Sokosumi calendar. With nothing connected the Calendar is complete; "Connect Google or Outlook calendar" is one quiet optional row, not a gate or a banner.

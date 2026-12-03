@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, ExternalLink, Loader2 } from "lucide-react";
+import { Download, ExternalLink, FileText, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
@@ -12,6 +13,10 @@ import { TeamFileView } from "@/components/team/team-view";
 import { Button } from "@/components/ui/button";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
 import { isCapTableFileName } from "@/lib/cap-table-file";
+import {
+  isDocumentFile,
+  prefetchDocumentEditor,
+} from "@/lib/documents/is-document";
 import { spreadsheetKind } from "@/lib/spreadsheet-file";
 import { isTeamFileName } from "@/lib/team-file";
 import { classifyFilePreview } from "@/lib/utils/file-preview";
@@ -160,6 +165,7 @@ export function DriveFilePreview({
   sizeBytes: number | null;
 }) {
   const t = useTranslations("App.Drive.Files");
+  const tDocuments = useTranslations("App.Documents");
   const type = effectiveType(mimeType, displayName);
   const source = contentUrl({ resourceId, store });
   const isTeam = isTeamFileName(displayName);
@@ -185,6 +191,17 @@ export function DriveFilePreview({
           {t("previewOpen")}
         </a>
       </Button>
+      {isDocumentFile({ displayName }) ? (
+        <Button asChild variant="outline" size="sm">
+          <Link
+            href={`/documents/${resourceId}`}
+            onMouseEnter={prefetchDocumentEditor}
+          >
+            <FileText className="size-4" />
+            {tDocuments("openAsDocument")}
+          </Link>
+        </Button>
+      ) : null}
       {rendersAsMarkdown(type) ? (
         <MarkdownDownloadMenu
           url={source}

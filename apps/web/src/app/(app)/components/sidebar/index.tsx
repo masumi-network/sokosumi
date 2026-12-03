@@ -85,7 +85,7 @@ export function mapAccountCreditsChrome(
 
 interface SidebarProps {
   workspaceSwitcher: ReactNode;
-  accountFooter: ReactNode;
+  accountFooter?: ReactNode;
   chatList: ReactNode;
   newsletterEnabled: boolean;
   companyManage: boolean;
@@ -93,7 +93,6 @@ interface SidebarProps {
 
 export default function Sidebar({
   workspaceSwitcher,
-  accountFooter,
   chatList,
   newsletterEnabled,
   companyManage,
@@ -129,14 +128,13 @@ export default function Sidebar({
         position where a DM row lands flush against it the chip reads as one
         more room. It marks the footer as chrome.
       */}
-      <SidebarFooter className="border-sidebar-border relative mt-auto shrink-0 border-t px-0">
+      <SidebarFooter className="border-sidebar-border relative mt-auto shrink-0 px-0">
         <AnnouncementCards />
         {/* No bottom padding of its own: `SidebarFooter` already contributes
             8px there, matching the 8px this adds on the sides. The inset only
             grows on phones, where the home indicator sits in that 8px. */}
-        <div className="p-2 pt-0 pb-[env(safe-area-inset-bottom)]">
-          {accountFooter}
-        </div>
+        {/* Room for the account row, fixed at the bottom of the rail and the sidebar (SidebarAccountRow). */}
+        <div aria-hidden className="hidden h-12 md:block" />
       </SidebarFooter>
     </ShadcnSidebar>
   );

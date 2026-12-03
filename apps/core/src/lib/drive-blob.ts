@@ -254,18 +254,26 @@ export interface DriveReadResult {
   access: BlobAccessType;
   /** Set when a `range` was asked for and honoured. */
   contentRange: string | null;
+  /** The stored object's own tag: it names exactly the bytes in `stream`. */
+  etag: string;
 }
 
 /** The bytes of a Drive object, or null when no store has it. */
 export async function driveRead(
   pathname: string,
-  options: { range?: string; abortSignal?: AbortSignal } = {},
+  options: {
+    range?: string;
+    abortSignal?: AbortSignal;
+    /** False reads from storage, past the CDN's copy of an overwritten file. */
+    useCache?: boolean;
+  } = {},
 ): Promise<DriveReadResult | null> {
   for (const store of (await routeOf(pathname)).read) {
     const result = await get(pathname, {
       access: store.access,
       token: store.token,
       abortSignal: options.abortSignal,
+      useCache: options.useCache,
       // Blob compresses text (SVG, Markdown, HTML) and then sends no
       // content-length, which `get` reports as size 0; routes send that size.
       headers: {
@@ -285,6 +293,7 @@ export async function driveRead(
       size: result.blob.size,
       access: store.access,
       contentRange: result.headers.get("content-range"),
+      etag: result.blob.etag,
     };
   }
   return null;

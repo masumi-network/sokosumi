@@ -5344,6 +5344,59 @@ export type ClaimCoupon = {
     organizationId?: string | null;
 };
 
+export type Connections = {
+    configured: boolean;
+    connections: Array<Connection>;
+    hiddenToolkits: Array<{
+        provider: string;
+        name: string;
+        reason: 'not-one-click' | 'sokosumi-owned' | 'ads-project' | 'tiktok';
+    }>;
+};
+
+export type Connection = {
+    provider: string;
+    name: string;
+    description: string;
+    logoUrl: string | null;
+    category: string;
+    categoryName: string;
+    source: 'composio' | 'social' | 'seo' | 'ads';
+    status: 'connected' | 'needs_reconnect' | 'not_connected';
+    via: string | null;
+    owner: 'you' | 'team';
+    ownerName: string | null;
+    accountLabel: string | null;
+    accounts: Array<{
+        id: string;
+        label: string | null;
+        avatarUrl: string | null;
+        projects: Array<string>;
+        bots: Array<{
+            id: string;
+            name: string | null;
+            avatarImageUrl: string | null;
+            avatarSeed: string | null;
+        }>;
+    }>;
+    bots: Array<{
+        id: string;
+        name: string | null;
+        avatarImageUrl: string | null;
+        avatarSeed: string | null;
+    }>;
+    connectionId: string | null;
+    usedBy: Array<{
+        feature: string;
+        href: string;
+    }>;
+    scopes: Array<string>;
+    projects: Array<string>;
+    connectedAt: Date | null;
+    needsReconnect: boolean;
+    manageHref: string | null;
+};
+
 export type CreditCost = {
     id: string;
     createdAt: Date;
@@ -11414,7 +11467,7 @@ export type MeetingCalendarItem = {
      * The connected calendar the event comes from
      */
     connectionId: string;
-    provider: 'googlecalendar' | 'outlook';
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
     eventId: string;
     /**
      * A busy block: the owner shares the time, not the title
@@ -20763,7 +20816,7 @@ export type CalendarTeamPerson = CalendarPerson & {
 
 export type CalendarConnection = {
     id: string;
-    provider: 'googlecalendar' | 'outlook';
+    provider: 'googlecalendar' | 'outlook' | 'sokosumi';
     name: string;
     /**
      * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
@@ -20802,7 +20855,7 @@ export type CalendarEventWriteResult = {
 
 export type CreateCalendarEventRequest = {
     /**
-     * One of the caller's own connected calendars
+     * One of the caller's own connected calendars, or `00000000-0000-4000-8000-000000000000` for their Sokosumi calendar
      */
     connectionId: string;
     title: string;
@@ -20822,6 +20875,11 @@ export type CreateCalendarEventRequest = {
     location?: string | null;
     description?: string | null;
     conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
 };
 
 export type UpdateCalendarEventRequest = {
@@ -20843,6 +20901,11 @@ export type UpdateCalendarEventRequest = {
     location?: string | null;
     description?: string | null;
     conference?: boolean;
+    /**
+     * What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too
+     */
+    visibility?: 'PRIVATE' | 'BUSY' | 'SHARED';
+    allDay?: boolean;
 };
 
 export type WorkspaceSocialPost = {
@@ -47002,6 +47065,64 @@ export type ClaimCouponResponses = {
 
 export type ClaimCouponResponse = ClaimCouponResponses[keyof ClaimCouponResponses];
 
+export type ListConnectionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/connections';
+};
+
+export type ListConnectionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListConnectionsError = ListConnectionsErrors[keyof ListConnectionsErrors];
+
+export type ListConnectionsResponses = {
+    /**
+     * Everything the caller can connect, with status and where each is used
+     */
+    200: {
+        data: Connections;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListConnectionsResponse = ListConnectionsResponses[keyof ListConnectionsResponses];
+
 export type GetCreditCostsData = {
     body?: never;
     path?: never;
@@ -52481,6 +52602,165 @@ export type GetDriveResourcesByIdContentResponses = {
 };
 
 export type GetDriveResourcesByIdContentResponse = GetDriveResourcesByIdContentResponses[keyof GetDriveResourcesByIdContentResponses];
+
+export type PutDriveResourcesByIdContentData = {
+    body: string;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * Drive file owner scope: 'me' for personal, 'org' for organization
+         */
+        scope: 'me' | 'org';
+        organizationId?: string;
+    };
+    url: '/drive/resources/{id}/content';
+};
+
+export type PutDriveResourcesByIdContentErrors = {
+    /**
+     * Bad Request - If-Match missing
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - the file changed since If-Match
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - not a text file
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutDriveResourcesByIdContentError = PutDriveResourcesByIdContentErrors[keyof PutDriveResourcesByIdContentErrors];
+
+export type PutDriveResourcesByIdContentResponses = {
+    /**
+     * Saved
+     */
+    200: {
+        data: {
+            entityTag: string;
+            contentRevision: number;
+            sizeBytes: number;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutDriveResourcesByIdContentResponse = PutDriveResourcesByIdContentResponses[keyof PutDriveResourcesByIdContentResponses];
 
 export type GetDriveResourcesByIdGoogleSheetData = {
     body?: never;

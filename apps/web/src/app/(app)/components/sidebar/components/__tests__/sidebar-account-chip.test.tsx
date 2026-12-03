@@ -108,23 +108,15 @@ describe("SidebarAccountChip", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows the plan badge and compact credits next to the profile picture", () => {
+  it("shows the name and compact credits in one row, like the organization switcher", () => {
     renderChip({ totalCredits: 943_580.9 });
 
-    expect(screen.getByText("Patrick Tobler")).toBeInTheDocument();
-    expect(screen.getByText("Pro")).toBeInTheDocument();
+    const name = screen.getByText("Patrick Tobler");
     // Never rounds up past what the account holds.
-    expect(
-      screen.getByText("compactCredits 943580 943.5K"),
-    ).toBeInTheDocument();
+    const credits = screen.getByText("compactCredits 943580 943.5K");
     expect(screen.getByText("PT")).toBeInTheDocument();
-    // The name gets the whole first line; the plan sits beside the credits.
-    expect(screen.getByText("Pro").parentElement).toContainElement(
-      screen.getByText("compactCredits 943580 943.5K"),
-    );
-    expect(screen.getByText("Pro").parentElement).not.toHaveTextContent(
-      "Patrick Tobler",
-    );
+    expect(name.parentElement).toContainElement(credits);
+    expect(name.parentElement).toHaveClass("h-8", "rounded-full");
   });
 
   it("keeps the exact plan and balance in the chip's accessible name", () => {
@@ -144,7 +136,7 @@ describe("SidebarAccountChip", () => {
     expect(screen.getByText("compactCredits 15750 15.7K")).toBeInTheDocument();
   });
 
-  it("keeps name line-height above 1 so truncate does not clip descenders", () => {
+  it("truncates a long name on the switcher's name class", () => {
     renderChip({
       sessionUser: {
         ...sessionUser,
@@ -153,9 +145,8 @@ describe("SidebarAccountChip", () => {
     });
 
     const name = screen.getByText("Andreas Osberghaus");
-    expect(name.className).toContain("leading-tight");
-    expect(name.className).not.toContain("leading-none");
     expect(name.className).toContain("truncate");
+    expect(name.className).toContain("font-medium");
   });
 
   it("flags a balance under the low-credits threshold", () => {

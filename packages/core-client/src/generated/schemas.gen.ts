@@ -19791,6 +19791,306 @@ export const ClaimCouponSchema = {
     }
 } as const;
 
+export const ConnectionsSchema = {
+    type: 'object',
+    properties: {
+        configured: {
+            type: 'boolean'
+        },
+        connections: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/Connection'
+            }
+        },
+        hiddenToolkits: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    provider: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    reason: {
+                        type: 'string',
+                        enum: [
+                            'not-one-click',
+                            'sokosumi-owned',
+                            'ads-project',
+                            'tiktok'
+                        ]
+                    }
+                },
+                required: [
+                    'provider',
+                    'name',
+                    'reason'
+                ]
+            }
+        }
+    },
+    required: [
+        'configured',
+        'connections',
+        'hiddenToolkits'
+    ]
+} as const;
+
+export const ConnectionSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        description: {
+            type: 'string'
+        },
+        logoUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        category: {
+            type: 'string'
+        },
+        categoryName: {
+            type: 'string'
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'composio',
+                'social',
+                'seo',
+                'ads'
+            ]
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'connected',
+                'needs_reconnect',
+                'not_connected'
+            ]
+        },
+        via: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        owner: {
+            type: 'string',
+            enum: [
+                'you',
+                'team'
+            ]
+        },
+        ownerName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        accountLabel: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        accounts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    label: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    avatarUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    projects: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    },
+                    bots: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                id: {
+                                    type: 'string',
+                                    format: 'uuid'
+                                },
+                                name: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                avatarImageUrl: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                },
+                                avatarSeed: {
+                                    type: [
+                                        'string',
+                                        'null'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'id',
+                                'name',
+                                'avatarImageUrl',
+                                'avatarSeed'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'id',
+                    'label',
+                    'avatarUrl',
+                    'projects',
+                    'bots'
+                ]
+            }
+        },
+        bots: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    name: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    avatarImageUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    avatarSeed: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'name',
+                    'avatarImageUrl',
+                    'avatarSeed'
+                ]
+            }
+        },
+        connectionId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        usedBy: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    feature: {
+                        type: 'string'
+                    },
+                    href: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'feature',
+                    'href'
+                ]
+            }
+        },
+        scopes: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        projects: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        connectedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        needsReconnect: {
+            type: 'boolean'
+        },
+        manageHref: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'provider',
+        'name',
+        'description',
+        'logoUrl',
+        'category',
+        'categoryName',
+        'source',
+        'status',
+        'via',
+        'owner',
+        'ownerName',
+        'accountLabel',
+        'accounts',
+        'bots',
+        'connectionId',
+        'usedBy',
+        'scopes',
+        'projects',
+        'connectedAt',
+        'needsReconnect',
+        'manageHref'
+    ]
+} as const;
+
 export const CreditCostSchema = {
     type: 'object',
     properties: {
@@ -45023,7 +45323,8 @@ export const MeetingCalendarItemSchema = {
             type: 'string',
             enum: [
                 'googlecalendar',
-                'outlook'
+                'outlook',
+                'sokosumi'
             ]
         },
         eventId: {
@@ -85178,7 +85479,8 @@ export const CalendarConnectionSchema = {
             type: 'string',
             enum: [
                 'googlecalendar',
-                'outlook'
+                'outlook',
+                'sokosumi'
             ]
         },
         name: {
@@ -85291,7 +85593,7 @@ export const CreateCalendarEventRequestSchema = {
         connectionId: {
             type: 'string',
             format: 'uuid',
-            description: 'One of the caller\'s own connected calendars'
+            description: 'One of the caller\'s own connected calendars, or `00000000-0000-4000-8000-000000000000` for their Sokosumi calendar'
         },
         title: {
             type: 'string',
@@ -85342,6 +85644,19 @@ export const CreateCalendarEventRequestSchema = {
         conference: {
             type: 'boolean',
             default: true
+        },
+        visibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        allDay: {
+            type: 'boolean'
         }
     },
     required: [
@@ -85410,6 +85725,19 @@ export const UpdateCalendarEventRequestSchema = {
         conference: {
             type: 'boolean',
             default: true
+        },
+        visibility: {
+            type: 'string',
+            enum: [
+                'PRIVATE',
+                'BUSY',
+                'SHARED'
+            ],
+            description: 'What teammates see of a connected calendar: PRIVATE nothing, BUSY a busy block with the time, SHARED the title too',
+            example: 'BUSY'
+        },
+        allDay: {
+            type: 'boolean'
         }
     },
     required: [

@@ -743,4 +743,61 @@ describe("WorkspaceCalendar", () => {
     // Switched off, the calendar's meetings leave the grid.
     expect(screen.queryAllByTestId("calendar-entry")).toHaveLength(0);
   });
+
+  describe("with no connected calendar", () => {
+    const SOKOSUMI = "00000000-0000-4000-8000-000000000000";
+    const own = {
+      id: SOKOSUMI,
+      provider: "sokosumi" as const,
+      name: "Sokosumi calendar",
+      calendarVisibility: "BUSY" as const,
+      hiddenEventCount: 0,
+      status: "CONNECTED" as const,
+      connectedAt: null,
+    };
+
+    it("lists the Sokosumi calendar switched on, with one quiet optional connect row", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      const rail = screen.getByTestId("calendar-rail");
+      expect(
+        within(rail).getByRole("checkbox", { name: "Sokosumi calendar" }),
+      ).toBeChecked();
+      // Its events carry their own visibility: no calendar-wide menu.
+      expect(
+        within(rail).queryByRole("button", { name: "visibility.title" }),
+      ).toBeNull();
+      expect(
+        within(rail).getByRole("link", { name: "rail.connect" }),
+      ).toHaveAttribute("href", "/calendar/connections");
+      // The empty grid is not a gate.
+      expect(screen.queryByRole("link", { name: "empty.connect" })).toBeNull();
+    });
+
+    it("creates an event in the Sokosumi calendar with its own visibility", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e1", link: null } },
+      });
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [],
+      });
+      fireEvent.keyDown(document, { key: "c" });
+      fireEvent.change(screen.getByTestId("calendar-event-title"), {
+        target: { value: "Lunch" },
+      });
+      expect(
+        screen.getByTestId("calendar-event-destination"),
+      ).toHaveTextContent("form.destOwn");
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        connectionId: SOKOSUMI,
+        title: "Lunch",
+        visibility: "BUSY",
+      });
+    });
+  });
 });

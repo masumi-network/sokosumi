@@ -8,7 +8,12 @@ import type {
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { hourOf, layerStyle } from "@/app/calendar/calendar-model";
+import {
+  defaultCalendar,
+  hourOf,
+  layerStyle,
+  providerLabel,
+} from "@/app/calendar/calendar-model";
 import {
   eventMinutes,
   type FreeSlot,
@@ -52,6 +57,8 @@ export interface EventFormValues {
   start: string;
   end: string;
   connectionId: string | null;
+  /** Sokosumi calendar only: what teammates see of the event. */
+  visibility: CalendarConnection["calendarVisibility"];
   guests: string[];
   location: string;
   description: string;
@@ -134,13 +141,9 @@ export function CalendarEventForm({
   const parse = editingId ? null : parseQuickAdd(values.title, input);
   const connection =
     connections.find((row) => row.id === values.connectionId) ??
-    connections[0] ??
-    null;
-  const providerName = connection
-    ? connection.provider === "outlook"
-      ? "Outlook"
-      : "Google"
-    : null;
+    defaultCalendar(connections, null);
+  const own = connection?.provider === "sokosumi";
+  const providerName = connection ? providerLabel(connection.provider) : null;
   const kindKey = parse
     ? parse.kind === "tasks" && !parse.repeat
       ? "taskOnce"
@@ -149,7 +152,9 @@ export function CalendarEventForm({
   const destination =
     kindKey === "meetings"
       ? providerName
-        ? t("form.destEvent", { provider: providerName })
+        ? own
+          ? t("form.destOwn")
+          : t("form.destEvent", { provider: providerName })
         : t("quickAdd.dest.noCalendar")
       : kindKey
         ? t(`quickAdd.dest.${kindKey}`)
@@ -406,6 +411,40 @@ export function CalendarEventForm({
                 </Select>
               )}
             </div>
+            {own ? (
+              <div className="grid gap-1">
+                <span className="text-muted-foreground">
+                  {t("visibility.title")}
+                </span>
+                <Select
+                  onValueChange={(value) =>
+                    set(
+                      "visibility",
+                      value as CalendarConnection["calendarVisibility"],
+                    )
+                  }
+                  value={values.visibility}
+                >
+                  <SelectTrigger
+                    aria-label={t("visibility.title")}
+                    className="h-8"
+                    size="sm"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {t(`visibility.${value}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <span className="text-muted-foreground leading-4">
+                  {t(`visibility.${values.visibility}_hint`)}
+                </span>
+              </div>
+            ) : null}
             <div className="grid gap-1.5">
               <span className="text-muted-foreground">{t("form.guests")}</span>
               {values.guests.length > 0 ? (
@@ -576,9 +615,11 @@ export function CalendarEventForm({
                 className="h-8"
                 onChange={(event) => set("location", event.target.value)}
                 placeholder={
-                  providerName === "Outlook"
-                    ? t("form.wherePlaceholderOutlook")
-                    : t("form.wherePlaceholderGoogle")
+                  own
+                    ? t("form.wherePlaceholderOwn")
+                    : providerName === "Outlook"
+                      ? t("form.wherePlaceholderOutlook")
+                      : t("form.wherePlaceholderGoogle")
                 }
                 value={values.location}
               />
@@ -604,7 +645,7 @@ export function CalendarEventForm({
             )}
           </>
         ) : null}
-        {scopeError && providerName ? (
+        {scopeError && providerName && !own ? (
           <p
             className="bg-muted rounded-lg p-2.5 text-xs leading-4"
             data-testid="calendar-event-scope"

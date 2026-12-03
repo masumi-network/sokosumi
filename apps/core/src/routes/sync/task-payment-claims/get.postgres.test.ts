@@ -1,3 +1,11 @@
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  expectRecordedParity,
+  recordingBaseline,
+  sqlFieldsFor,
+  withoutRecordedFields,
+  writeRecordedBaseline,
+} from "@/test/parity-baseline";
 /**
  * `GET /sync/task-payment-claims` and `GET /sync/preprod/task-payment-claims`
  * on a real PostgreSQL: the real route, the real handler and lease, the real
@@ -30,7 +38,7 @@
 // `.openapi` on the ones `@sokosumi/utils` exports.
 import "@hono/zod-openapi";
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { err, ok } from "neverthrow";
@@ -253,7 +261,7 @@ const url = process.env.DATABASE_URL;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   url?.startsWith("postgres");
-const recording = process.env.RECORD_CLAIMS_MAINNET_BASE === "true";
+const recording = recordingBaseline();
 const LAYOUT = onSplitLayout ? "split layout" : "today's layout";
 const BASE_FILE = new URL("./claims-mainnet.base.json", import.meta.url);
 
@@ -507,6 +515,7 @@ async function observedMainnetTick() {
     },
     { trackResponses: true },
   );
+  await inspectParityStatements(log);
   return stable({
     outcome,
     sql: inSendOrder(log),
@@ -535,16 +544,22 @@ function expectAsRecorded(
     }
   };
   if (recording && seededRows === undefined) {
-    writeFileSync(
-      BASE_FILE,
-      `${JSON.stringify({ ...recorded(), [key]: observed }, null, 2)}\n`,
-    );
+    writeRecordedBaseline(BASE_FILE, { ...recorded(), [key]: observed });
     return;
   }
   const base = recorded()[key];
-  if (base === undefined) throw new Error(`The base file has no case "${key}"`);
-  expect(observed).toEqual(
+  if (base === undefined) {
+    expectRecordedParity(observed, base, { caseName: key });
+    return;
+  }
+  expectRecordedParity(
+    observed,
     seededRows === undefined ? base : { ...(base as object), rows: seededRows },
+    {
+      caseName: key,
+      business: (value) =>
+        withoutRecordedFields(value, sqlFieldsFor("claims-mainnet")),
+    },
   );
 }
 
@@ -610,6 +625,32 @@ afterEach(() => {
 });
 
 describe.runIf(enabled)("the Task payment claim cron", () => {
+  it("keeps the claim pending and the ledger intact when the refund bucket cannot be written", async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { refundFailedTaskPaymentClaim } = await import(
+      "@/services/task-payment-claim.service"
+    );
+    await seedPayer();
+    const claim = await seedClaim({ n: 1 });
+    // Reserve the refund's unique bucket reference so its ledger write fails.
+    await db("mainnet").creditBucket.update({
+      where: { id: ids.bucket },
+      data: {
+        referenceId: `task-payment:${claim.id}`,
+        referenceType: "REFUND",
+      },
+    });
+    const before = await rowsOf("mainnet");
+    await expect(
+      refundFailedTaskPaymentClaim(
+        createNetworkScope("mainnet"),
+        claim.id,
+        "node refused",
+      ),
+    ).rejects.toMatchObject({ code: "P2002" });
+    expect(await rowsOf("mainnet")).toEqual(before);
+  });
+
   it("reports one Mainnet refusal for a pending batch when only CI excludes production", async () => {
     const policy = await import("@/config/masumi-payment-writes");
     const actual = await vi.importActual<typeof policy>(

@@ -6,9 +6,13 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import {
   calendarEventWriteResultSchema,
+  SOKOSUMI_CALENDAR_ID,
   updateCalendarEventRequestSchema,
 } from "@/schemas/workspace-calendar.schema";
-import { updateCalendarEvent } from "@/services/calendar-events.service";
+import {
+  updateCalendarEvent,
+  updateNativeCalendarEvent,
+} from "@/services/calendar-events.service";
 import { requireOwnConnection } from "../../connections/shared.js";
 import { eventParamsSchema } from "./shared.js";
 
@@ -16,7 +20,7 @@ const route = createRoute({
   method: "patch",
   path: "/calendar/events/{id}",
   description:
-    "Change the title, times, guests, place or notes of an event in one of the caller's own connected calendars. 403 with kind `calendar_write_scope` when the connection may only read.",
+    "Change the title, times, guests, place, notes or visibility of an event in the caller's Sokosumi calendar or one of their own connected calendars. 403 with kind `calendar_write_scope` when the connection may only read.",
   tags: ["Workspaces"],
   request: {
     params: eventParamsSchema,
@@ -43,6 +47,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
+    if (body.connectionId === SOKOSUMI_CALENDAR_ID)
+      return ok(
+        c,
+        await updateNativeCalendarEvent(
+          workspace.workspaceId,
+          user.userId,
+          id,
+          body,
+        ),
+      );
     const row = await requireOwnConnection(
       body.connectionId,
       workspace.workspaceId,
