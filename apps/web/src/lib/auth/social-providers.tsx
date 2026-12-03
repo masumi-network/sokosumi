@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { SiX } from "react-icons/si";
 
-import { GoogleIcon, MicrosoftIcon } from "@/components/social-icons";
+import { GoogleIcon, MicrosoftIcon, XIcon } from "@/components/social-icons";
 import { AccountProvider } from "@/lib/auth/types";
 
 /** The providers a viewer can link an account with, besides a password. */
@@ -26,5 +25,5 @@ export const SOCIAL_PROVIDER_NAMES: Record<SocialProvider, string> = {
 export const SOCIAL_PROVIDER_ICONS: Record<SocialProvider, ReactNode> = {
   [AccountProvider.GOOGLE]: <GoogleIcon />,
   [AccountProvider.MICROSOFT]: <MicrosoftIcon />,
-  [AccountProvider.TWITTER]: <SiX className="size-5" aria-hidden />,
+  [AccountProvider.TWITTER]: <XIcon />,
 };
