@@ -90,7 +90,7 @@ vi.mock("@/helpers/coworker-user-context-binding", () => ({
 }));
 
 vi.mock("@/helpers/organization-assigned-seat", () => ({
-  requireAssignedOrganizationSeat: async () => undefined,
+  requireAssignedOrganizationSeat: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -191,6 +191,7 @@ describe("POST /me/usage", () => {
     waitUntilCapturedPromises.length = 0;
     notifyLowBalanceAfterChargeMock.mockResolvedValue(undefined);
     requireCoworkerCapabilityMock.mockResolvedValue(undefined);
+    vi.mocked(requireAssignedOrganizationSeat).mockResolvedValue(undefined);
     assertCoworkerUserContextBindingMock.mockResolvedValue(undefined);
     recordSpendMock.mockResolvedValue("txn_123");
     preprod.on = false;
