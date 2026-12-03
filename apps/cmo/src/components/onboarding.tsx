@@ -1,6 +1,7 @@
 "use client";
 
 import "./onboarding/onboarding.css";
+import "./onboarding/onboarding-landing.css";
 
 import { ArrowRight, Loader2 } from "lucide-react";
 import { useActionState, useSyncExternalStore } from "react";
@@ -100,14 +101,17 @@ export function Onboarding({
               width={640}
               height={640}
             />
-            <span className="ob-tilt ob-tilt-a">Reads your site</span>
-            <span className="ob-tilt ob-tilt-b">Spots your competitors</span>
-            <span className="ob-tilt ob-tilt-c ob-tilt-ink">
-              Drafts your first posts
-            </span>
+            <div className="ob-stage-pills">
+              <span className="ob-tilt ob-tilt-a">Reads your site</span>
+              <span className="ob-tilt ob-tilt-b">Spots your competitors</span>
+              <span className="ob-tilt ob-tilt-c ob-tilt-ink">
+                Drafts your first posts
+              </span>
+            </div>
           </div>
           <h1 className="ob-display">
-            Give me your website. I'll show you a plan and the first posts.
+            Give me your website. I'll show you{" "}
+            <span className="ob-hl">a plan and the first posts.</span>
           </h1>
           <p className="muted">
             {AGENT_NAME} is your AI CMO. He reads your site, plans your month

@@ -175,11 +175,20 @@ A page that leads with a lockup (the hero pages) hides the header's, so one logo
 - Status is never colour alone: each disc carries its glyph and an accessible name.
 - Every image has `alt`; decorative Cuso avatars use `alt=""`.
 
+## Onboarding thin-line theme (`.ob`)
+
+Onboarding (`onboarding.tsx` and `flow.tsx`, styled by `components/onboarding/onboarding-landing.css` and scoped strictly under `.ob`) follows the `cmo.xyz` landing page's thin-line editorial system while leaving the main CMO app (`.app`) unchanged:
+
+- **Type:** `Dela Gothic One` (`--font-ob-display`) for screen display headlines, step titles, goal headlines and Subscribe prices; `Inter` (`--font-ob-ui`) for onboarding UI copy. Key headline phrases carry an Electric Iris highlight pill (`.ob-hl`).
+- **Lines & radii:** crisp `1px` borders (`--ob-border` for active/primary elements, `--ob-hairline` for secondary cards and dividers), `6px` controls (`--ob-radius-sm`), `8px` accent blocks (`--ob-radius-md`), and `12px` soft rounded trays (`--ob-tray`, `--ob-radius-tray`) wrapping `1px` cards (`--ob-card`).
+- **Actions & elevation:** primary buttons carry a `1px` border and a `3px 3px 0` Electric Iris offset shadow (`--ob-shadow-iris`); active/focus cards (Question card, Brand promise, picked Subscribe card) carry `--ob-shadow-card` or `--ob-shadow-iris`; text inputs stay flat `1px`.
+- **Cuso in onboarding:** Cuso stands cleanly inside a circular `--stage` frame with subtle `1px` hairline and live status pills below (no solid pink 3px box or angled stickers).
+
 ## Deliberate deviations from the Masumi guide
 
-- Thick ink lines and hard offset shadows (the guide asks for flat surfaces).
+- Thick ink lines and hard offset shadows in the main app (`.app`), thin `1px` editorial lines with Electric Iris offset shadows in onboarding (`.ob`).
 - Dark Iris at `#D141D1`.
 
 Raise these with the guide owner rather than drifting further.
 
-Last updated: 2026-11-29 (Subscribe: 920px layout, compact Cuso avatar lead, grouped price/deliverables card hierarchy, CTA directly under cards above quote and credits footnote)
+Last updated: 2026-12-03 (Onboarding `.ob` redesigned to match `cmo.xyz` landing page thin-line system; main app unchanged)

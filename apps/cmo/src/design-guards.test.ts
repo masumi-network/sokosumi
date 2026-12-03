@@ -218,12 +218,12 @@ describe("accessibility", () => {
 /** One rule per line pattern, each proven by a bad and a good sample. */
 const SHADOW_DECLARATION = /\bbox-?[sS]hadow\s*:\s*["'`]?([^;"'`,}]*)/;
 const SHADOW_OK =
-  /^(?:none|var\(--shadow(?:-big|-iris|-on-strip)?\)|inset 0 0 0 1px var\(--[\w-]+\))$/;
+  /^(?:none|var\(--(?:shadow(?:-big|-iris|-on-strip)?|ob-shadow-(?:iris|card))\)|inset 0 0 0 1px var\(--[\w-]+\))$/;
 const BLUR = /\bblur\(|backdrop-filter|\bbackdropFilter/;
 const RADIUS_DECLARATION =
   /\b(?:border(?:-[a-z]+)*-radius|border(?:[A-Z][a-z]+)*Radius)\s*:\s*["'`]?([^;"'`}]*)/;
 const RADIUS_OK =
-  /^(?:var\(--radius-(?:mark|control|card|pill)\)|50%|0|inherit)$/;
+  /^(?:var\(--(?:radius-(?:mark|control|card|pill)|ob-radius-(?:sm|md|tray))\)|50%|0|inherit)$/;
 const IRIS_TEXT =
   /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--primary(?:-hover)?\)/;
 const SIGNAL_TEXT = /(?<![\w-])(?:color|stroke)\s*:[^;]*var\(--(?:ok|warn)\)/;
@@ -431,7 +431,8 @@ describe("shadows mean action", () => {
  */
 const PICKED = /\[aria-(?:pressed|selected)="true"\](?=(?::not\([^)]*\))?$)/;
 /** Shared button classes, which cast their shadow in their own rule. */
-const SHARED_BUTTON = /^\.(?:button(?:-small|-secondary)?|chip)(?![\w-])/;
+const SHARED_BUTTON =
+  /^(?:\.ob\s+)?\.(?:button(?:-small|-secondary)?|chip)(?![\w-])/;
 
 function rulesOf(css: string): { selector: string; body: string }[] {
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -446,7 +447,9 @@ function flatChoices(css: string): string[] {
   const rules = rulesOf(css);
   const casts = new Set(
     rules
-      .filter(({ body }) => /box-shadow:\s*var\(--shadow\)/.test(body))
+      .filter(({ body }) =>
+        /box-shadow:\s*var\(--(?:shadow|ob-shadow-(?:iris|card))\)/.test(body),
+      )
       .map(({ selector }) => selector),
   );
   const bases = rules

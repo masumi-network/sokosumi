@@ -1,0 +1,729 @@
+/*
+ * Landing-page (cmo.xyz) thin-line design system, scoped strictly to
+ * onboarding (`.ob`). The main CMO app (`.app`) stays untouched.
+ *
+ * Visual language: Dela Gothic One display headlines + Inter UI copy,
+ * crisp 1px borders, soft rounded trays (`--ob-tray`) wrapping 1px white/dark
+ * cards (`--ob-card`), Electric Iris highlight pills, and 3px Electric Iris
+ * hard offset shadows on primary actions.
+ */
+
+.ob {
+  --surface: var(--ob-tray);
+  --card: var(--ob-card);
+  --line: var(--ob-border);
+  --border: var(--ob-hairline);
+  --line-width: 1px;
+  --line-width-small: 1px;
+  --radius-mark: var(--ob-radius-sm);
+  --radius-control: var(--ob-radius-sm);
+  --radius-card: var(--ob-radius-tray);
+  --offset: var(--ob-offset);
+  --offset-big: var(--ob-offset);
+  background: var(--ob-bg);
+  font-family: var(--font-ob-ui);
+}
+
+/* ── Typography: Dela Gothic One display + Inter UI ── */
+.ob .ob-display,
+.ob .ob-h1,
+.ob .ob-goal-headline {
+  font-family: var(--font-ob-display);
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+}
+
+.ob .ob-display {
+  font-size: clamp(2.25rem, 4.5vw, 2.75rem);
+}
+
+.ob .ob-h1,
+.ob .ob-goal-headline {
+  font-size: clamp(1.75rem, 3.2vw, 2.25rem);
+  line-height: 1.12;
+}
+
+.ob .ob-hl {
+  display: inline-block;
+  padding: 2px 14px 5px;
+  border-radius: var(--ob-radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob .ob-statement {
+  font-size: 1.5rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.ob .ob-question-text {
+  font-size: 1.5rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* ── Header: airy 1px hairline, calm step markers, clean account button ── */
+.ob .ob-top {
+  padding: 14px 32px;
+  border-bottom: 1px solid var(--ob-hairline);
+  background: var(--ob-bg);
+}
+
+.ob .ob-top .logo img {
+  height: 30px;
+}
+
+.ob .ob-steps {
+  gap: 6px;
+}
+
+.ob .ob-step > span,
+.ob .ob-step > button {
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--clear);
+  border-radius: var(--ob-radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ob .ob-step.now > span,
+.ob .ob-step.now > button {
+  border-color: var(--ob-border);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob .ob-step > button:hover {
+  background: var(--ob-hover);
+}
+
+.ob .ob-who-button {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  box-shadow: none;
+  font-weight: 600;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+}
+
+.ob .ob-who-button:hover,
+.ob .ob-who-button[aria-expanded="true"] {
+  border-color: var(--ob-border);
+  background: var(--ob-hover);
+}
+
+.ob .ob-who-menu {
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-md);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-card);
+}
+
+.ob .ob-who-item {
+  border-radius: var(--ob-radius-sm);
+}
+
+.ob .ob-who-item:hover {
+  background: var(--ob-hover);
+}
+
+/* ── Main column rhythm ── */
+.ob .ob-main {
+  padding: 28px 32px 48px;
+}
+
+.ob .ob-main > .ob-hire {
+  --ob-col: 780px;
+  gap: 20px;
+}
+
+/* ── Controls: exact cmo.xyz .cmo-btn + .cmo-input feel ── */
+.ob .button {
+  min-height: 46px;
+  padding: 0 22px;
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  color: var(--foreground);
+  font-weight: 700;
+  box-shadow: var(--ob-shadow-iris);
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.ob .button:hover:not(:disabled) {
+  background: var(--ob-hover);
+}
+
+.ob .button:active:not(:disabled),
+.ob .button-down {
+  transform: translate(var(--ob-offset), var(--ob-offset));
+  box-shadow: none;
+  background: var(--ob-press);
+}
+
+.ob .button:disabled {
+  border-color: var(--ob-hairline);
+  background: var(--ob-tray);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.ob .button-secondary {
+  border: 1px solid var(--ob-hairline);
+  background: var(--ob-card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.ob .button-secondary:hover:not(:disabled) {
+  border-color: var(--ob-border);
+  background: var(--ob-hover);
+}
+
+.ob .button-small {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.ob .button-small:hover:not(:disabled) {
+  border-color: var(--ob-border);
+  background: var(--ob-hover);
+  box-shadow: var(--ob-shadow-iris);
+}
+
+.ob .button-small[aria-pressed="true"]:not(.button-ghost) {
+  border-color: var(--ob-border);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--ob-shadow-card);
+}
+
+.ob .button-ghost {
+  border-color: var(--clear);
+  background: none;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.ob .button-ghost:hover:not(:disabled) {
+  border-color: var(--clear);
+  background: var(--ob-hover);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.ob .ob-hire-row .button {
+  box-shadow: var(--ob-shadow-iris);
+}
+
+.ob .ob-hire-row .button:active:not(:disabled) {
+  transform: translate(var(--ob-offset), var(--ob-offset));
+  box-shadow: none;
+}
+
+.ob .ob-hire-row input,
+.ob .ob-change-row input,
+.ob .ob-textarea,
+.ob .ob-question-details {
+  min-height: 48px;
+  padding: 0 15px;
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.ob .ob-textarea {
+  padding: 12px 15px;
+}
+
+/* ── Hire Hero: clean unboxed Cuso + capability pills + tray form ── */
+.ob .ob-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: auto;
+  height: auto;
+  margin: 8px 0 0;
+}
+
+.ob .ob-stage .ob-stage-art {
+  position: static;
+  width: 116px;
+  height: 116px;
+  padding: 10px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: 50%;
+  background: var(--stage);
+  object-fit: contain;
+  object-position: 50% 50%;
+}
+
+.ob .ob-stage-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ob .ob-stage .ob-tilt {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transform: none;
+  animation: none;
+}
+
+.ob .ob-stage .ob-tilt-ink {
+  border-color: var(--ob-border);
+  background: var(--ob-tray);
+  color: var(--foreground);
+}
+
+.ob .ob-hire .field {
+  max-width: 600px;
+  padding: 18px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-hire .field > label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ob .ob-hire .ob-where {
+  max-width: 600px;
+  padding: 16px 18px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-card);
+}
+
+/* ── Step Scenes (Research, Brand, Plan, Launch): clean circular Cuso + live status pill ── */
+.ob .ob-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: auto;
+  height: auto;
+  margin-bottom: 4px;
+}
+
+.ob .ob-scene .ob-stage-art {
+  position: static;
+  width: 96px;
+  height: 96px;
+  padding: 10px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: 50%;
+  background: var(--stage);
+  object-fit: contain;
+  object-position: 50% 50%;
+}
+
+.ob .ob-scene:has(.ob-scene-now) .ob-stage-art {
+  padding-bottom: 10px;
+}
+
+.ob .ob-scene .ob-scene-now {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+  padding: 6px 14px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-tray);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  transform: none;
+  animation: none;
+}
+
+.ob .ob-scene .ob-scene-now.ob-scene-call {
+  border-color: var(--ob-border);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob .ob-scene .ob-scene-bar {
+  position: relative;
+  inset: auto;
+  width: 180px;
+  height: 4px;
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-hairline);
+}
+
+.ob .ob-scene .ob-scene-bar::after {
+  background: var(--primary);
+}
+
+.ob .ob-lead .cuso-avatar {
+  border: 1px solid var(--ob-hairline);
+  margin-bottom: 4px;
+}
+
+/* ── Checklist in a crisp .u-tray ── */
+.ob .ob-lead .ob-checklist {
+  width: 100%;
+  max-width: 480px;
+  padding: 14px 18px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-box {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+}
+
+.ob .done > .ob-box {
+  border-color: var(--ob-border);
+  background: var(--ok);
+}
+
+.ob .working > .ob-box {
+  border: 1px dashed var(--ob-border);
+}
+
+/* ── Cards, Question Card, Brand Tiles, Folds, Side Sheet ── */
+.ob .card {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-card);
+  box-shadow: none;
+}
+
+.ob .ob-question {
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-card);
+}
+
+.ob .ob-progress li {
+  height: 6px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+}
+
+.ob .ob-progress li.now {
+  border-color: var(--ob-border);
+  background: var(--primary);
+}
+
+.ob .ob-answers .button-secondary {
+  border-color: var(--ob-border);
+  box-shadow: var(--ob-shadow-iris);
+}
+
+.ob .ob-answers .button-secondary:active:not(:disabled) {
+  transform: translate(var(--ob-offset), var(--ob-offset));
+  box-shadow: none;
+}
+
+.ob .ob-brand .ob-hero-row .card {
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-card);
+}
+
+/* Brand Brain tiles: landing-page .u-tray wrapping crisp 1px white/dark cards */
+.ob .ob-tiles {
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-tile {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease,
+    background-color 140ms ease;
+}
+
+.ob .ob-tile:hover,
+.ob .ob-tile.open {
+  border-color: var(--ob-border);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-iris);
+  transform: translateY(-1px);
+}
+
+.ob .ob-fold {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-side {
+  border: 1px solid var(--ob-border);
+  border-bottom: 0;
+  border-radius: var(--ob-radius-tray) var(--ob-radius-tray) 0 0;
+  background: var(--ob-card);
+}
+
+.ob .ob-side-close {
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-sm);
+  box-shadow: var(--ob-shadow-iris);
+}
+
+/* ── Strategy / Plan step ── */
+.ob .ob-plan .ob-goal-facts {
+  padding: 16px 20px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-plan .ob-checks {
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-plan .ob-checks > * {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+}
+
+.ob .ob-plan .ob-checks > h2 {
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+}
+
+.ob .ob-fullplan-head button {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-fullplan-head button:hover {
+  border-color: var(--ob-border);
+}
+
+.ob .ob-tabs button {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-iris);
+}
+
+.ob .ob-tabs button[aria-selected="true"],
+.ob .ob-tabs button[aria-pressed="true"] {
+  border-color: var(--ob-border);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--ob-shadow-card);
+}
+
+.ob .ob-tabpanel {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-weeks {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-md);
+  background: var(--ob-card);
+}
+
+/* ── Subscribe step: thin-line pricing cards matching cmo.xyz ── */
+.ob .ob-networks-row {
+  gap: 8px;
+}
+
+.ob .ob-networks-row li {
+  padding: 6px 10px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+}
+
+.ob .ob-billing button {
+  border-radius: var(--ob-radius-sm);
+}
+
+.ob .ob-plan-option {
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-card);
+  box-shadow: var(--ob-shadow-card);
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+
+.ob .ob-plan-option:hover {
+  border-color: var(--ob-border);
+  transform: translateY(-2px);
+}
+
+.ob .ob-plan-option .ob-value {
+  font-family: var(--font-ob-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.ob .ob-plan-option .ob-value .ob-small {
+  font-family: var(--font-ob-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.ob .ob-plan-option[aria-pressed="true"] {
+  border-color: var(--ob-border);
+  background: var(--ob-iris-tint);
+  color: var(--foreground);
+  box-shadow: var(--ob-shadow-iris);
+}
+
+.ob .ob-plan-option[aria-pressed="true"] .muted {
+  color: var(--muted);
+}
+
+.ob .ob-plan-option[aria-pressed="true"] .ob-plan-includes {
+  border-top-color: var(--ob-hairline);
+}
+
+.ob .ob-plan-fit {
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-sm);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob .ob-plan-option[aria-pressed="true"] .ob-plan-fit {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ob .ob-plan-frame {
+  border-radius: var(--ob-radius-sm);
+}
+
+.ob .ob-quote {
+  padding: 18px 20px;
+  border: 1px solid var(--ob-hairline);
+  border-left: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+/* ── Launch step: landing-page .u-tray wrapping crisp channel cards ── */
+.ob .ob-launch > .card,
+.ob .ob-networks.card {
+  padding: 12px;
+  border: 0;
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+.ob .ob-networks {
+  gap: 8px;
+}
+
+.ob .ob-network {
+  padding: 14px 16px;
+  border: 1px solid var(--ob-hairline);
+  border-radius: var(--ob-radius-sm);
+  background: var(--ob-card);
+}
+
+.ob .ob-network + .ob-network {
+  border-top: 1px solid var(--ob-hairline);
+}
+
+.ob .ob-celebration {
+  padding: 24px;
+  border: 1px solid var(--ob-border);
+  border-radius: var(--ob-radius-tray);
+  background: var(--ob-tray);
+}
+
+/* ── Sticky bottom action bar ── */
+.ob .ob-main .ob-bar::before {
+  border-top: 1px solid var(--ob-hairline);
+  background: var(--ob-bg);
+}
+
+@media (max-width: 768px) {
+  .ob .ob-top {
+    padding: 12px 16px;
+  }
+
+  .ob .ob-main {
+    padding: 20px 16px 48px;
+  }
+
+  .ob .ob-stage {
+    width: auto;
+    height: auto;
+  }
+
+  .ob .ob-stage .ob-tilt {
+    font-size: 0.75rem;
+  }
+
+  .ob .ob-lead .cuso-avatar,
+  .ob .ob-scene {
+    zoom: 1;
+  }
+
+  .ob .ob-start {
+    border-top: 1px solid var(--ob-hairline);
+    background: var(--ob-bg);
+  }
+}
