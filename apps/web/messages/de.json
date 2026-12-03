@@ -11245,7 +11245,7 @@
       "copyMarkdown": "Als Markdown kopieren",
       "copied": "Kopiert",
       "copiedFormatted": "Mit Formatierung kopiert",
-      "copyFailed": "Kopieren fehlgeschlagen. Versuche es erneut.",
+      "copyFailed": "Kopieren fehlgeschlagen",
       "words": "{count, plural, one {# Wort} other {# Wörter}}",
       "hint": "Tippe / für Befehle. Markiere Text zum Formatieren.",
       "conflict": "Anderswo geändert.",

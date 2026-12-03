@@ -81,5 +81,5 @@ it("says so when the copy fails", async () => {
 
   await copyWithFormatting();
 
-  expect(m.error).toHaveBeenCalledWith("Unable to copy. Try again.");
+  expect(m.error).toHaveBeenCalledWith("Failed to copy");
 });

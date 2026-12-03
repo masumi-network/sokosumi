@@ -11245,7 +11245,7 @@
       "copyMarkdown": "Copy as Markdown",
       "copied": "Copied",
       "copiedFormatted": "Copied with formatting",
-      "copyFailed": "Unable to copy. Try again.",
+      "copyFailed": "Failed to copy",
       "words": "{count, plural, one {# word} other {# words}}",
       "hint": "Type / for commands. Select text to format.",
       "conflict": "Changed elsewhere.",
