@@ -171,13 +171,13 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   // Work, Calendar, Records, Company and Marketing: the close control sits in
   // the workspace row, so the labels get the rail's full width.
   expect(within(rail).getAllByRole("button")).toHaveLength(5);
+  expect(
+    within(drawer).getByRole("link", { name: "allChats" }),
+  ).toHaveAttribute("href", "/chat/rooms");
   const close = within(drawer).getByRole("button", { name: "hide" });
   expect(rail).not.toContainElement(close);
   fireEvent.click(close);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(
-    within(drawer).getByRole("link", { name: "allChats" }),
-  ).toHaveAttribute("href", "/chat/rooms");
 });
 
 it("overlays the compact panel and dismisses it on second click, Escape or navigation", () => {
