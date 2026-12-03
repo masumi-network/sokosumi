@@ -297,6 +297,94 @@ describe("ordinary calendar reads", () => {
       );
     },
   );
+
+  it("extracts calendar visibility, status, and declined flags from Google and Outlook events", async () => {
+    mocks.findMany.mockResolvedValue([
+      { ...existing, provider: "googlecalendar" },
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            items: [
+              {
+                id: "google-private",
+                summary: "Private Block",
+                start: { dateTime: "2026-11-19T15:00:00Z" },
+                visibility: "Private",
+                status: "confirmed",
+                attendees: [
+                  {
+                    email: "owner@studio.example",
+                    self: true,
+                    responseStatus: "declined",
+                  },
+                ],
+              },
+              {
+                id: "google-plain",
+                summary: "Team Sync",
+                start: { dateTime: "2026-11-19T16:00:00Z" },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const [google] = await activeIntegrationsForBot("bot", "calendar");
+    const googleEvents = await fetchCalendarEvents(google, {
+      from: new Date("2026-11-19T00:00:00Z"),
+      to: new Date("2026-11-20T00:00:00Z"),
+      limit: 10,
+    });
+    expect(googleEvents[0]).toMatchObject({
+      id: "google-private",
+      visibility: "private",
+      status: "confirmed",
+      declined: true,
+    });
+    expect(googleEvents[1]).not.toHaveProperty("visibility");
+    expect(googleEvents[1]).not.toHaveProperty("status");
+    expect(googleEvents[1]).not.toHaveProperty("declined");
+
+    mocks.findMany.mockResolvedValue([{ ...existing, provider: "outlook" }]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            value: [
+              {
+                id: "outlook-cancelled",
+                subject: "Partner Call",
+                start: { dateTime: "2026-11-19T17:00:00Z" },
+                sensitivity: "Confidential",
+                isCancelled: true,
+                responseStatus: { response: "declined" },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const [outlook] = await activeIntegrationsForBot("bot", "calendar");
+    const outlookEvents = await fetchCalendarEvents(outlook, {
+      from: new Date("2026-11-19T00:00:00Z"),
+      to: new Date("2026-11-20T00:00:00Z"),
+      limit: 10,
+    });
+    expect(outlookEvents[0]).toMatchObject({
+      id: "outlook-cancelled",
+      visibility: "confidential",
+      status: "cancelled",
+      declined: true,
+    });
+  });
 });
 
 describe("Soko Bot OAuth replacement", () => {

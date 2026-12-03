@@ -49,9 +49,36 @@ export function blockStyle(
     "--k": mine
       ? entry.provider === "outlook"
         ? "var(--calendar-outlook)"
-        : "var(--calendar-google)"
+        : entry.provider === "sokosumi"
+          ? "var(--calendar-meeting)"
+          : "var(--calendar-google)"
       : "var(--calendar-contact)",
   } as React.CSSProperties;
+}
+
+/** The person's own Sokosumi calendar: always there, no connection behind it. */
+export const SOKOSUMI_CALENDAR = "sokosumi";
+
+/** Short provider name for toasts and labels. */
+export function providerLabel(provider: string): string {
+  return provider === "outlook"
+    ? "Outlook"
+    : provider === "sokosumi"
+      ? "Sokosumi"
+      : "Google";
+}
+
+/** The calendar a new event goes to: the last one used, else a connected one, else Sokosumi's own. */
+export function defaultCalendar<T extends { id: string; provider: string }>(
+  connections: readonly T[],
+  lastUsedId: string | null,
+): T | null {
+  return (
+    connections.find((row) => row.id === lastUsedId) ??
+    connections.find((row) => row.provider !== SOKOSUMI_CALENDAR) ??
+    connections[0] ??
+    null
+  );
 }
 
 export const HOUR_PX = 44;

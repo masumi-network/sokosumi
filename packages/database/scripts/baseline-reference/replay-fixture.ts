@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, escapeIdentifier as ident } from "pg";
 import placement from "../../prisma/network-tables.json" with { type: "json" };
@@ -32,8 +33,9 @@ function run(program: string, args: string[], url: URL, input?: Buffer) {
   return result.stdout;
 }
 
-export function reviewedMigrations() {
-  const inventory = new URL("./inventory.tsv", import.meta.url);
+export function reviewedMigrations(
+  inventory: string | URL = new URL("./inventory.tsv", import.meta.url),
+) {
   return readFileSync(inventory, "utf8")
     .trimEnd()
     .split("\n")
@@ -41,15 +43,72 @@ export function reviewedMigrations() {
     .map((line) => line.split("\t"));
 }
 
-export async function checkLegacyLedger(db: Client) {
+const PLACEHOLDERS = [
+  "<reviewed decision and effect>",
+  "<reviewed statement locations or —>",
+];
+
+/** One keyed problem per migration input or row; no totals, so independent additions compose. */
+export function migrationInventoryProblems(
+  migrations: string,
+  rows: string[][],
+): string[] {
+  const problems: string[] = [];
+  const files = readdirSync(migrations, {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) =>
+      join(entry.parentPath, entry.name).slice(migrations.length + 1),
+    );
+  const byPath = new Map<string, string[]>();
+  for (const row of rows) {
+    const [path] = row;
+    if (row.length !== 4) problems.push(`${path}: malformed row`);
+    else if (byPath.has(path)) problems.push(`${path}: duplicate row`);
+    else byPath.set(path, row);
+  }
+  for (const path of files) {
+    const digest = createHash("sha256")
+      .update(readFileSync(join(migrations, path)))
+      .digest("hex");
+    const row = byPath.get(path);
+    byPath.delete(path);
+    if (!row) {
+      problems.push(
+        `${path}: no reviewed row. Append this row to packages/database/scripts/baseline-reference/inventory.tsv after replacing both review fields:\n${[path, digest, ...PLACEHOLDERS].join("\t")}`,
+      );
+      continue;
+    }
+    if (row[1] !== digest)
+      problems.push(
+        `${path}: bytes changed (reviewed ${row[1]}, now ${digest})`,
+      );
+    for (const field of row.slice(2))
+      if (!field.trim() || PLACEHOLDERS.includes(field))
+        problems.push(`${path}: review field not filled`);
+  }
+  for (const path of byPath.keys())
+    problems.push(`${path}: row for a missing file`);
+  return problems;
+}
+
+export async function checkLegacyLedger(
+  db: Pick<Client, "query">,
+  rows = reviewedMigrations(),
+) {
   const completed = await db.query<{ name: string; checksum: string }>(
     `SELECT migration_name AS name, checksum FROM public._prisma_migrations
      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name COLLATE "C"`,
   );
-  const expected = reviewedMigrations()
+  // Sorted copies: the inventory's row order is presentation, not authority.
+  const byName = (left: { name: string }, right: { name: string }) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+  const expected = rows
     .filter(([path]) => path.endsWith("/migration.sql"))
     .map(([path, checksum]) => ({ name: path.split("/")[0], checksum }));
-  assert.deepEqual(completed.rows, expected);
+  assert.deepEqual([...completed.rows].sort(byName), expected.sort(byName));
 }
 
 export async function connect(url: URL) {

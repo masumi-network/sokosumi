@@ -1,5 +1,13 @@
 import "@hono/zod-openapi";
 import { describe, expect, it, vi } from "vitest";
+
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import * as config from "@/config/env";
 import {
   taskEventReadInclude,

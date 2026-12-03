@@ -3,7 +3,7 @@ import "@hono/zod-openapi";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
+import { copyHistoricalTaskEventDatabase } from "@/test/historical-task-event-database";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 interface Statement {
@@ -321,12 +321,15 @@ async function seed() {
 }
 
 describe.runIf(enabled)("Task event readers", () => {
-  let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
+  let database: Awaited<ReturnType<typeof copyHistoricalTaskEventDatabase>>;
   let world: Awaited<ReturnType<typeof seed>>;
   beforeAll(async () => {
     if (!source)
       throw new Error("Task reader test requires a PostgreSQL template");
-    database = await copyPostgresTestDatabase(source, "task_readers_test");
+    database = await copyHistoricalTaskEventDatabase(
+      source,
+      "task_readers_test",
+    );
     vi.stubEnv("DATABASE_URL", database.url);
     vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
     vi.stubEnv("NETWORK_PREPROD_ENABLED", String(onSplitLayout));

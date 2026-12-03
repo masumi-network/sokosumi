@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CmoApp } from "../components/app/cmo-app";
+import { LazyCmoApp } from "../components/app/cmo-app-entry";
 import { CusoPicker } from "../components/cuso-picker";
 import { NameSetup } from "../components/name-setup";
 import { Onboarding } from "../components/onboarding";
@@ -158,7 +158,7 @@ describe("CMO home page", () => {
     cookieJar.set("cmo-last-cuso", "project-1");
     const page = await open({ project: "project-2" });
 
-    expect(page.type).toBe(CmoApp);
+    expect(page.type).toBe(LazyCmoApp);
     expect(page.props.overview?.projectId).toBe("project-2");
     expect(loadOverview).toHaveBeenCalledExactlyOnceWith("project-2");
     // Only for the sidebar's "Your Cusos", never to pick the Cuso.
@@ -271,7 +271,7 @@ describe("CMO home page", () => {
 
       await expect(render()).rejects.toThrow("redirect /?project=project-1");
       cookieJar.set("cmo-last-cuso", "project-1");
-      expect((await render()).type).toBe(CmoApp);
+      expect((await render()).type).toBe(LazyCmoApp);
     });
 
     it("shows the invite-only page for the hire form's address", async () => {
@@ -425,7 +425,7 @@ describe("CMO home page", () => {
         view: "channels",
       })) as Page;
 
-      expect(page.type).toBe(CmoApp);
+      expect(page.type).toBe(LazyCmoApp);
       expect(page.props.adsError).toBe(expectedError);
     },
   );
@@ -439,7 +439,7 @@ describe("CMO home page", () => {
       view: "today",
     })) as Page;
 
-    expect(page.type).toBe(CmoApp);
+    expect(page.type).toBe(LazyCmoApp);
     expect(page.props.name).toBe("Ada Lovelace");
   });
 
@@ -452,7 +452,7 @@ describe("CMO home page", () => {
       view: "results",
     })) as Page;
 
-    expect(page.type).toBe(CmoApp);
+    expect(page.type).toBe(LazyCmoApp);
     expect(page.props.measureError).toBe(
       "That connection didn't finish. Try again.",
     );

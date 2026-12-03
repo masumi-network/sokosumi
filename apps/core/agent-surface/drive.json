@@ -81,6 +81,11 @@
       "mcp": false,
       "reason": "Returns file bytes, not JSON; `drive get` returns the file's details."
     },
+    "PUT /drive/resources/{id}/content": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Raw text body, which the JSON-only runner cannot send; Soko Bot replaces a file's text with `upload_file` and `overwrite`."
+    },
     "PATCH /drive/resources/{id}/metadata": {
       "cli": "drive update-metadata",
       "mcp": "drive_update_metadata"

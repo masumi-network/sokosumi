@@ -26,8 +26,12 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { Client, type Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
-
 import { coreLogEntries, expectCoreLog } from "@/test/core-log";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  comparingRecordedSql,
+  recordingBaseline,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   baseFile,
@@ -126,7 +130,7 @@ const BASE_FILE = fileURLToPath(
 );
 const { expectAsOnBase } = baseFile(
   BASE_FILE,
-  process.env.RECORD_GRANT_PLANS_BASE === "true",
+  recordingBaseline(),
   // No debit is written: every statement is compared as recorded.
   { debitMoved: false },
 );
@@ -621,9 +625,9 @@ async function observe(
       await Promise.all(state.background.splice(0));
     return result;
   });
+  await inspectParityStatements(log);
   const ended = Date.now();
-  if (sql) expect(log.length).toBeGreaterThan(0);
-  else expect(log).toEqual([]);
+  if (comparingRecordedSql()) expect(log.length > 0).toBe(sql);
   const firstSent = new Map<string, number>();
   log.forEach(({ values }, at) => {
     for (const value of values) {

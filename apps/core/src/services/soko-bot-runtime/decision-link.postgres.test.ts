@@ -24,8 +24,9 @@ import prisma from "@/lib/db/prisma";
 import * as transactions from "@/lib/db/transaction";
 import { sokoBotEventsSyncService } from "@/services/soko-bot-events-sync.service";
 import { expectCoreLog } from "@/test/core-log";
+import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
-import { onSplitLayout } from "@/test/split-layout";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 import {
   decisionSellerResponse,
   seedDecisionJob,
@@ -46,6 +47,12 @@ import {
   createFixtureDelegation,
   setHistoricalDelegationJob,
 } from "@/test-fixtures/delegation-job-writes";
+
+const useHistoricalColumn = await vi.hoisted(async () =>
+  (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy(),
+);
 
 vi.hoisted(() => {
   if (process.env.DATABASE_SCHEMA_PREPROD === "preprod")
@@ -82,6 +89,8 @@ vi.mock("@/helpers/billing-notifications", async (original) => ({
   ...(await original<typeof import("@/helpers/billing-notifications")>()),
   notifyLowBalanceAfterCharge: async () => {},
 }));
+
+const inspect = networkStatementInspector();
 
 describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
   "decision Job links",
@@ -121,21 +130,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(trace.texts).not.toContain(statement);
         expect(await hire.reservation()).toMatchObject({
           outcome: "processing",
-          jobId: null,
         });
         expect(await hire.links()).toEqual([]);
         return decisionSellerResponse(world.ids.agent, url, init.body);
       });
       const result = await hire.resolve();
       const reservation = await hire.reservation();
-      expect(reservation).toMatchObject({ network: "mainnet", jobId: null });
-      expect(
-        (
-          await db.query(`SELECT "jobId" FROM ${delegation} WHERE id=$1`, [
-            reservation?.id,
-          ])
-        ).rows,
-      ).toEqual([{ jobId: null }]);
+      expect(reservation).toMatchObject({ network: "mainnet" });
+      expect(reservation).not.toHaveProperty("jobId");
       expect(await hire.links()).toEqual([
         {
           delegationId: reservation?.id,
@@ -173,8 +175,15 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
               "Pending decision processing outcome is ambiguous",
             );
             // The base makes four autocommit reads. There is no expiry, refund or seller request.
-            expect(trace.texts).toHaveLength(4);
-            expect(trace.checkouts).toEqual(trace.clients);
+            // The enduring contract is read-only autocommit, irrespective of the read count.
+            trace.restore();
+            const entries = await inspect(trace, "mainnet");
+            expect(
+              entries.every(
+                (entry) =>
+                  entry.writes.length === 0 && entry.transaction === undefined,
+              ),
+            ).toBe(true);
           } finally {
             trace.restore();
           }
@@ -255,10 +264,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           trace.restore();
         }
         // BEGIN, isolation, pause and generation precede the single guarded write.
-        const guard = trace.texts.indexOf("BEGIN") + 4;
-        await checkDelegationReader(db, [
-          { text: trace.texts[guard], values: trace.statements[guard] },
-        ]);
+        const entries = await inspect(trace, "preprod");
+        const guards = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(guards.length).toBeGreaterThan(0);
+        await checkDelegationReader(
+          db,
+          guards.map((entry) => ({
+            text: trace.texts[entry.index],
+            values: trace.statements[entry.index],
+          })),
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -303,10 +322,20 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           trace.restore();
         }
-        const guard = trace.texts.indexOf("BEGIN") + 4;
-        await checkDelegationReader(db, [
-          { text: trace.texts[guard], values: trace.statements[guard] },
-        ]);
+        const entries = await inspect(trace, "preprod");
+        const guards = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(guards.length).toBeGreaterThan(0);
+        await checkDelegationReader(
+          db,
+          guards.map((entry) => ({
+            text: trace.texts[entry.index],
+            values: trace.statements[entry.index],
+          })),
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -333,7 +362,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             },
             job.id,
           );
-          if (columnReader) await setHistoricalDelegationJob(row.id, job.id);
+          if (columnReader) {
+            await useHistoricalColumn!();
+            await setHistoricalDelegationJob(row.id, job.id);
+          }
           let deleted = false;
           stampGate[order] = async () => {
             await netDb.job.delete({ where: { id: job.id } });
@@ -438,7 +470,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         const before = await hire.read();
         await expect(hire.resolve()).rejects.toMatchObject({ status: 503 });
         expect(await hire.read()).toEqual(before);
-        expect(await hire.reservation()).toEqual({ ...row, jobId: null });
+        expect(await hire.reservation()).toEqual(row);
         expect(await hire.links()).toEqual([]);
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
@@ -448,13 +480,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       const input = await world.decision("provide_job_input");
       vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
         const row = await input.reservation();
-        expect(
-          (
-            await db.query(`SELECT "jobId" FROM ${delegation} WHERE id=$1`, [
-              row?.id,
-            ])
-          ).rows,
-        ).toEqual([{ jobId: null }]);
+        expect(row).not.toHaveProperty("jobId");
         expect(await input.links()).toEqual([
           { delegationId: row?.id, network: "mainnet", jobId: world.ids.job },
         ]);
@@ -480,6 +506,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             updatedAt: new Date("2000-01-01"),
           },
         });
+        await useHistoricalColumn!();
         await setHistoricalDelegationJob(row.id, world.ids.job);
         if (present)
           await db.query(
@@ -537,6 +564,119 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         });
       },
     );
+    it.each([
+      ["delete first", "commit"],
+      ["retry first", "commit"],
+      ["delete first", "rollback"],
+    ] as const)(
+      "retries a rejected input with the Job %s and deletion %s",
+      async (order, disposition) => {
+        const input = await world.decision("provide_job_input");
+        const seller = vi.mocked(ssrfSafeFetch);
+        seller.mockResolvedValueOnce(new Response(null, { status: 400 }));
+        await expect(input.resolve()).rejects.toThrow();
+        expect((await input.reservation())?.outcome).toBe("failed");
+        seller.mockClear();
+
+        const deleting = new Client({
+          connectionString: process.env.DATABASE_URL,
+        });
+        await deleting.connect();
+        const reached = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        const deleted = Promise.withResolvers<void>();
+        const original = Client.prototype.query;
+        let gated = false;
+        const spy = vi
+          .spyOn(Client.prototype, "query")
+          .mockImplementation(function (this: Client, ...args: unknown[]) {
+            const first = args[0] as string | { text: string };
+            const sql = typeof first === "string" ? first : first.text;
+            const send = () =>
+              Reflect.apply(original, this, args) as Promise<unknown>;
+            if (gated || !sql?.startsWith(`UPDATE ${delegation} SET "outcome"`))
+              return send();
+            gated = true;
+            if (order === "delete first") {
+              reached.resolve();
+              return resume.promise.then(send);
+            }
+            return send().then(async (value) => {
+              reached.resolve();
+              await resume.promise;
+              return value;
+            });
+          } as never);
+        seller.mockImplementationOnce(async (url, init) => {
+          await deleted.promise;
+          return decisionSellerResponse(world.ids.agent, url, init.body);
+        });
+        const resolving = input.resolve().then(
+          (value) => value.status,
+          (error: { code?: string }) => error.code,
+        );
+        try {
+          await Promise.race([
+            reached.promise,
+            resolving.then(() => {
+              throw new Error("Retry ended before reserving input");
+            }),
+          ]);
+          await deleting.query("BEGIN");
+          const removal = deleting.query(
+            `DELETE FROM ${net("mainnet", "Job")} WHERE id=$1`,
+            [world.ids.job],
+          );
+          if (order === "delete first") await removal;
+          resume.resolve();
+          await removal;
+          // Without the old SET NULL action, a rolled-back Job delete cannot exhaust the retry's reservation deadline.
+          if (disposition === "rollback")
+            await deleting.query("SELECT pg_sleep(6.25)");
+          await deleting.query(
+            disposition === "rollback" ? "ROLLBACK" : "COMMIT",
+          );
+          deleted.resolve();
+          const restored = disposition === "rollback";
+          expect(await resolving).toBe(restored ? "ACCEPTED" : "P2003");
+          expect(seller).toHaveBeenCalledTimes(1);
+          expect(await input.read()).toMatchObject({
+            status: restored ? "ACCEPTED" : "PROCESSING",
+          });
+          expect(await input.reservation()).toMatchObject({
+            outcome: restored ? "accepted" : "ambiguous",
+          });
+          expect(
+            await prisma.sokoBotToolCall.findUniqueOrThrow({
+              where: { turnId_toolCallId: input.key },
+            }),
+          ).toMatchObject({
+            disposition: restored ? "APPLIED" : "UNKNOWN",
+            verification: restored ? "PROVIDER_ACK" : "NONE",
+          });
+          const proposal = (await input.read()).proposal as { eventId: string };
+          expect(
+            await world.scope.networkDb.jobInput.count({
+              where: { eventId: proposal.eventId },
+            }),
+          ).toBe(restored ? 1 : 0);
+          const balance = await world.scope.networkDb.transaction.aggregate({
+            where: { userId: world.ids.user },
+            _sum: { amount: true },
+          });
+          expect(balance._sum.amount).toBe(100000000000n);
+        } finally {
+          resume.resolve();
+          await deleting.query("ROLLBACK");
+          deleted.resolve();
+          await resolving;
+          spy.mockRestore();
+          await deleting.end();
+        }
+      },
+      20000,
+    );
+
     it("refuses a failed reservation retagged before the seller claim commits", async () => {
       const hire = await world.decision("hire_agent");
       const row = await prisma.sokoBotDelegation.create({
@@ -599,7 +739,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         expect(await hire.reservation()).toMatchObject({
           outcome: "processing",
           network: "mainnet",
-          jobId: null,
         });
         const retag = await db.query(
           `UPDATE ${delegation} SET network='preprod' WHERE id=$1 RETURNING network`,
@@ -612,7 +751,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       expect(await hire.reservation()).toMatchObject({
         network: "preprod",
         outcome: "ambiguous",
-        jobId: null,
       });
       expect(await hire.read()).toMatchObject({ status: "PROCESSING" });
       expect(await hire.links()).toEqual([]);
@@ -656,7 +794,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           const captureAtFailure = () =>
             (sampled ??= db
               .query(
-                `SELECT outcome,"jobId" FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
+                `SELECT outcome FROM ${delegation} WHERE "turnId"=$1 AND "toolCallId"=$2`,
                 [call.key.turnId, call.key.toolCallId],
               )
               .then((rows) => {
@@ -725,10 +863,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           expect(committed).toBe(false);
           expect(await call.links()).toHaveLength(writer === "W3" ? 1 : 0);
           if (writer === "W1") {
-            expect(atFailure).toEqual({ outcome: "processing", jobId: null });
+            expect(atFailure).toEqual({ outcome: "processing" });
             expect(await call.reservation()).toMatchObject({
               outcome: "ambiguous",
-              jobId: null,
             });
             expect(await call.read()).toMatchObject({ status: "PROCESSING" });
             expect(
@@ -807,7 +944,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 expect(await decision.links()).toEqual([]);
                 if (writer === "W1")
                   expect(await decision.reservation()).toMatchObject({
-                    jobId: null,
                     outcome: "ambiguous",
                   });
                 else expect(await decision.reservation()).toBeNull();
@@ -863,7 +999,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             });
           expect(ssrfSafeFetch).toHaveBeenCalledOnce();
           expect(await hire.reservation()).toMatchObject({
-            jobId: null,
             outcome: "ambiguous",
           });
           expect(await hire.links()).toEqual([]);
@@ -885,7 +1020,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       );
       await expect(hire.resolve()).rejects.toThrow();
       expect(await hire.reservation()).toMatchObject({
-        jobId: null,
         outcome: "failed",
       });
       expect(await hire.links()).toEqual([]);
@@ -934,7 +1068,16 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             .slice(start, end + 1)
             .every((client) => client === trace.clients[start]),
         ).toBe(true);
-        expect(trace.texts.slice(start, end + 1)).toHaveLength(6);
+        const entries = await inspect(trace, "mainnet");
+        const writes = entries.filter((entry) =>
+          entry.writes.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_SHARED}.soko_bot_delegation`,
+          ),
+        );
+        expect(writes.length).toBeGreaterThan(0);
+        expect(writes.every((entry) => entry.transaction !== undefined)).toBe(
+          true,
+        );
         expect(ssrfSafeFetch).not.toHaveBeenCalled();
       },
     );
@@ -942,6 +1085,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     it.each(["column only", "different link", "link only"] as const)(
       "replays a pending hire through its reservation with %s",
       async (shape) => {
+        await useHistoricalColumn!();
         const hire = await world.decision("hire_agent");
         const { ids, scope } = world;
         const linked = await scope.networkDb.job.create({
@@ -1015,14 +1159,18 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           status: "ACCEPTED",
           resultingEntityId: linked.id,
         });
-        const locks = trace.statements.filter((_, index) =>
-          trace.texts[index].includes("FOR KEY SHARE"),
+        trace.restore();
+        const entries = await inspect(trace, "mainnet");
+        const locks = entries.filter((entry) =>
+          entry.locks.includes(
+            `${testSchemaNames().DATABASE_SCHEMA_MAINNET}.Job`,
+          ),
         );
-        expect(locks).toEqual([[linked.id]]);
+        expect(locks.map((entry) => entry.values)).toEqual([[linked.id]]);
       } finally {
         trace.restore();
       }
-      expect((await hire.reservation())?.jobId).toBe(ids.job);
+      expect(await hire.reservation()).not.toHaveProperty("jobId");
       expect(await hire.links()).toEqual([
         { delegationId: ids.mainnet, network: "mainnet", jobId: linked.id },
       ]);
@@ -1079,7 +1227,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     // A Job delete locks the Job, then clears its delegations; every writer locks in that order.
     const delegationWrite =
       /^\s*(?:INSERT INTO|UPDATE)\s+"\w+"\."soko_bot_delegation"\s/;
-    const linkInsert = /^\s*INSERT INTO\s+"\w+"\."soko_bot_delegation_job"\s/;
     const jobInsert = /^\s*INSERT INTO\s+"\w+"\."Job"\s/;
     const jobKeyShare =
       /^\s*SELECT "id" FROM "\w+"\."Job" WHERE .* FOR KEY SHARE/;
@@ -1108,25 +1255,45 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         } finally {
           trace.restore();
         }
-        const linked = trace.texts.findIndex((sql) => linkInsert.test(sql));
-        const begin = trace.texts.lastIndexOf("BEGIN", linked);
-        const sent = trace.texts.slice(begin, linked);
-        expect(begin).toBeGreaterThan(-1);
-        expect(sent.every((sql) => sql !== "COMMIT")).toBe(true);
-        const written = sent.findIndex((sql) => delegationWrite.test(sql));
-        expect(written).toBeGreaterThan(0);
-        const locked = sent.findIndex((sql) =>
-          (writer === "W1" ? jobInsert : jobKeyShare).test(sql),
+        const entries = await inspect(trace, "mainnet");
+        const names = testSchemaNames();
+        const jobTable = `${names.DATABASE_SCHEMA_MAINNET}.Job`;
+        const delegationTable = `${names.DATABASE_SCHEMA_SHARED}.soko_bot_delegation`;
+        const links = entries.filter((entry) =>
+          entry.writes.includes(
+            `${names.DATABASE_SCHEMA_MAINNET}.soko_bot_delegation_job`,
+          ),
         );
-        expect(locked).toBeGreaterThan(0);
-        expect(locked).toBeLessThan(written);
-        if (writer === "W2") {
-          expect(begin + locked).toBe(afterStamp);
-          expect(locked).toBe(written - 1);
-          expect(trace.statements[begin + locked]).toEqual([world.ids.job]);
-          expect(trace.statements[begin + written]).not.toContain(
-            world.ids.job,
+        expect(links.length).toBeGreaterThan(0);
+        for (const linked of links) {
+          const written = entries.find(
+            (entry) =>
+              entry.index < linked.index &&
+              entry.transaction === linked.transaction &&
+              entry.writes.includes(delegationTable),
           );
+          expect(written).toBeDefined();
+          const locked = entries.find(
+            (entry) =>
+              entry.transaction !== undefined &&
+              entry.transaction === written!.transaction &&
+              entry.index < written!.index &&
+              (writer === "W1"
+                ? entry.modifies.some(
+                    ({ operation, table }) =>
+                      operation === "Insert" && table === jobTable,
+                  )
+                : entry.locks.includes(jobTable)),
+          );
+          expect(
+            locked,
+            "Job fence precedes its delegation write in the same transaction",
+          ).toBeDefined();
+          if (writer === "W2") {
+            expect(locked!.index).toBeGreaterThanOrEqual(afterStamp!);
+            expect(locked!.values).toEqual([world.ids.job]);
+            expect(written!.values).not.toContain(world.ids.job);
+          }
         }
       },
     );

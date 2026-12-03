@@ -201,34 +201,36 @@ export function CalendarRail({
               />
               <span className="min-w-0 truncate">{connection.name}</span>
             </label>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  aria-label={t("visibility.title")}
-                  className="text-muted-foreground hover:text-foreground rounded-sm p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                  type="button"
-                >
-                  <Ellipsis aria-hidden className="size-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuRadioGroup
-                  onValueChange={(value) =>
-                    onConnectionVisibility(
-                      connection,
-                      value as CalendarConnection["calendarVisibility"],
-                    )
-                  }
-                  value={connection.calendarVisibility}
-                >
-                  {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
-                      {t(`visibility.${value}`)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {connection.provider === "sokosumi" ? null : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    aria-label={t("visibility.title")}
+                    className="text-muted-foreground hover:text-foreground rounded-sm p-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                    type="button"
+                  >
+                    <Ellipsis aria-hidden className="size-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup
+                    onValueChange={(value) =>
+                      onConnectionVisibility(
+                        connection,
+                        value as CalendarConnection["calendarVisibility"],
+                      )
+                    }
+                    value={connection.calendarVisibility}
+                  >
+                    {(["PRIVATE", "BUSY", "SHARED"] as const).map((value) => (
+                      <DropdownMenuRadioItem key={value} value={value}>
+                        {t(`visibility.${value}`)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         ))}
         <Link
@@ -236,7 +238,9 @@ export function CalendarRail({
           href="/calendar/connections"
         >
           <Plus aria-hidden className="size-4" />
-          {connections.length === 0 ? t("rail.connect") : t("rail.manage")}
+          {connections.every((row) => row.provider === "sokosumi")
+            ? t("rail.connect")
+            : t("rail.manage")}
         </Link>
       </div>
 

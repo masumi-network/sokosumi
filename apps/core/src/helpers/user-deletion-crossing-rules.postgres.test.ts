@@ -3,6 +3,13 @@ import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+await vi.hoisted(async () => {
+  const { useHistoricalTaskEventDatabase } = await import(
+    "@/test/historical-task-event-database"
+  );
+  await useHistoricalTaskEventDatabase();
+});
+
 import {
   NETWORK_TO_SHARED_KEYS,
   SHARED_TO_NETWORK_KEYS,
@@ -243,7 +250,7 @@ describe.runIf(ON_POSTGRES)(
       await expect(
         prisma.$transaction(
           async (tx) => {
-            const world = await seedDeletionWorld(tx, networks);
+            const world = await seedDeletionWorld(tx, networks, "pre-drop");
             if (preprod === "open") {
               await insertRow(tx, sharedTable("sync_metadata"), {
                 id: world.id("pause"),
@@ -381,6 +388,7 @@ describe.runIf(ON_POSTGRES)(
           await backToTheWorld(tx);
           await withTheEventDebitKey();
 
+          await tx.$executeRaw`ALTER TABLE ${sharedTable("taskEvent")} DROP CONSTRAINT "taskEvent_transactionId_fkey"`;
           droppedKeys = await dropCrossingKeys(tx);
           await deleteAccount(tx, ada, { rules: true });
           changedAlone = core.counts;

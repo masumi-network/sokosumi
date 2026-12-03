@@ -1,6 +1,9 @@
 "use server";
 
-import type { SokoBotIntegrationCatalogEntry } from "@sokosumi/core-client";
+import type {
+  Connections,
+  SokoBotIntegrationCatalogEntry,
+} from "@sokosumi/core-client";
 import {
   type InstallSokoBotSkillResponse,
   type SokoBot,
@@ -463,11 +466,24 @@ export const setSokoBotFollowBoardAction = withSession<
   }
 });
 
+const teamStandupInputSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    shareWorkContext: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.enabled !== undefined || value.shareWorkContext !== undefined,
+  );
+
 export const setSokoBotTeamStandupAction = withSession<
-  BotScopedParams & { enabled: unknown },
+  BotScopedParams & { enabled?: unknown; shareWorkContext?: unknown },
   ActionResultDto<SokoBot, ActionError>
->(async ({ enabled, botId }) => {
-  const parsed = z.boolean().safeParse(enabled);
+>(async ({ enabled, shareWorkContext, botId }) => {
+  const parsed = teamStandupInputSchema.safeParse({
+    enabled,
+    shareWorkContext,
+  });
   const parsedBot = botIdSchema.safeParse(botId);
   if (!parsed.success || !parsedBot.success)
     return toActionResult(err(invalidInput()));
@@ -694,6 +710,17 @@ const providerSchema = z
   .string()
   .trim()
   .regex(/^[a-z0-9_-]{1,40}$/);
+
+export const listConnectionsAction = withSession<
+  AuthenticatedRequest,
+  ActionResultDto<Connections, ActionError>
+>(async () => {
+  try {
+    return toActionResult(ok(await sokoBotService.listConnections()));
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
 
 export const searchSokoBotIntegrationCatalogAction = withSession<
   AuthenticatedRequest & { query: unknown },

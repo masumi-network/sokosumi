@@ -105,6 +105,10 @@ vi.mock(
     SidebarEdgeHandle: () => null,
   }),
 );
+vi.mock("../sidebar-deferred-account", () => ({
+  default: () => null,
+  SidebarAccountChipFallback: () => null,
+}));
 vi.mock("../private-cached-app-sidebar", () => ({
   default: () => null,
 }));

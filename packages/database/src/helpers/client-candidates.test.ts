@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   watch,
   writeFileSync,
@@ -69,11 +70,28 @@ const VIEWS = new Set(
   ),
 );
 let scratch: string;
+let checkout: ReturnType<typeof checkoutGeneration>;
+// Private package copy holding the baseline generation; tests never write the checkout.
+let base: string;
 let metadata: Datamodel;
 let clean: Record<(typeof SIDES)[number], ReturnType<typeof hashDirectory>>;
 
 function candidate(root: string, side: keyof CandidateClients) {
   return path.join(root, `src/generated/prisma-${side}`);
+}
+// Identity of every checkout generated file, so a rewrite with equal bytes still shows.
+function checkoutGeneration() {
+  const dir = path.join(ROOT, "src/generated");
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const file = path.join(entry.parentPath, entry.name);
+        const { ino, mtimeMs } = statSync(file);
+        return [path.relative(dir, file), `${ino}:${mtimeMs}`];
+      }),
+  );
 }
 function makeCopy() {
   const root = mkdtempSync(path.join(scratch, "package-"));
@@ -137,12 +155,14 @@ function assertSet(actual: string[], expected: string[]) {
 }
 
 beforeAll(() => {
+  checkout = checkoutGeneration();
   scratch = mkdtempSync(path.join(tmpdir(), "sokosumi-candidates-"));
   metadata = captureDatamodel(SOURCES);
-  generateClientCandidates();
+  base = makeCopy();
+  generateClientCandidates(base);
   clean = {
-    shared: hashDirectory(candidate(ROOT, "shared")),
-    network: hashDirectory(candidate(ROOT, "network")),
+    shared: hashDirectory(candidate(base, "shared")),
+    network: hashDirectory(candidate(base, "network")),
   };
 }, CLIENT_CANDIDATE_TIMEOUT_MS);
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -156,7 +176,7 @@ describe("restricted client candidates", {
     );
     for (const side of SIDES) {
       const input = readFileSync(
-        path.join(ROOT, `src/generated/client-inputs/${side}/schema.prisma`),
+        path.join(base, `src/generated/client-inputs/${side}/schema.prisma`),
         "utf8",
       );
       const subset = readFileSync(
@@ -203,13 +223,13 @@ describe("restricted client candidates", {
         ),
       });
       assertSet(
-        readdirSync(path.join(candidate(ROOT, side), "models")).map((name) =>
+        readdirSync(path.join(candidate(base, side), "models")).map((name) =>
           name.replace(/\.ts$/, ""),
         ),
         models.map((model) => model.name),
       );
       const enums = readFileSync(
-        path.join(candidate(ROOT, side), "enums.ts"),
+        path.join(candidate(base, side), "enums.ts"),
         "utf8",
       );
       assertSet(
@@ -447,12 +467,9 @@ describe("restricted client candidates", {
           negativeCases: negativeCases.length,
         }),
       );
-      const probe = path.join(
-        ROOT,
-        `.candidate-probes-${path.basename(scratch)}-${side}`,
-      );
+      const probe = path.join(base, `.candidate-probes-${side}`);
       try {
-        const result = runTscCheck(ROOT, probe, {
+        const result = runTscCheck(base, probe, {
           "positive.ts": positives.join("\n"),
           "negative.ts": negatives.join("\n"),
         });
@@ -868,9 +885,17 @@ describe("restricted client candidates", {
       path.join(root, "src/barrel.ts"),
       'export type {Candidate} from "./generated/prisma-shared/client.js";',
     );
+    symlinkSync(
+      path.join(root, "src/barrel.ts"),
+      path.join(root, "src/linked.ts"),
+    );
     for (const statement of [
       'import type {Candidate} from "./generated/prisma-shared/client.js";',
       'import type {Candidate} from "@/barrel";',
+      'export type Linked = import("./linked.js").Candidate;',
+      'import candidate = require("./generated/prisma-shared/client.js");',
+      'const candidate = require("./generated/prisma-shared/client.js");',
+      'const candidate = await import("@/barrel");',
     ]) {
       writeFileSync(path.join(root, "src/entry.ts"), statement);
       expect(() =>
@@ -881,5 +906,10 @@ describe("restricted client candidates", {
     }
     writeFileSync(path.join(root, "src/entry.ts"), "export interface Clear {}");
     assertNoCandidateImports(inventoryCandidateImports(root, ["src/entry.ts"]));
+  });
+
+  // Runs last: the live import scan reads the checkout's generated clients.
+  it("leaves the checkout's generated clients untouched", () => {
+    expect(checkoutGeneration()).toEqual(checkout);
   });
 });

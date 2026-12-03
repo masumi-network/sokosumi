@@ -21,13 +21,7 @@ import {
   decisionSellerResponse,
   seedDecisionJob,
 } from "@/test-fixtures/decision-job";
-import {
-  delegation,
-  delegationJobGateSql,
-  link,
-  net,
-  shared,
-} from "@/test-fixtures/delegation-job";
+import { delegation, link, net, shared } from "@/test-fixtures/delegation-job";
 import {
   delegationRole,
   grantDelegationRole,
@@ -179,10 +173,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                   world.ids.job,
                 );
                 await tx.$executeRawUnsafe(
-                  `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network,"jobId") VALUES ($1,now(),$2,'peer','JOB','hire_agent','preprod',$3)`,
+                  `INSERT INTO ${delegation}(id,"updatedAt","turnId","toolCallId",kind,action,network) VALUES ($1,now(),$2,'peer','JOB','hire_agent','preprod')`,
                   peer.delegation,
                   peer.turn,
-                  current.jobId,
                 );
                 await tx.$executeRawUnsafe(
                   `INSERT INTO ${link("preprod")}("delegationId",network,"jobId") VALUES ($1,'preprod',$2)`,
@@ -253,9 +246,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 );
                 if (onSplitLayout) {
                   const [peerState] = await tx.$queryRawUnsafe<
-                    { linkJob: string; columnJob: string | null }[]
+                    { linkJob: string }[]
                   >(
-                    `SELECT l."jobId" AS "linkJob",d."jobId" AS "columnJob" FROM ${link("preprod")} l JOIN ${delegation} d ON d.id=l."delegationId" WHERE d.id=$1`,
+                    `SELECT l."jobId" AS "linkJob" FROM ${link("preprod")} l JOIN ${delegation} d ON d.id=l."delegationId" WHERE d.id=$1`,
                     peer.delegation,
                   );
                   expect(peerState.linkJob).toBe(current.jobId);
@@ -267,33 +260,8 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                         "hireRecovery",
                       ),
                     ).toMatchObject({ jobId: current.jobId });
-                    const counts = await tx.$queryRawUnsafe(
-                      delegationJobGateSql("preprod", "id"),
-                      "-infinity",
-                      peer.delegation,
-                    );
-                    expect(counts).toEqual([
-                      {
-                        job_without_link: 0,
-                        link_differs_from_column: 1,
-                        link_differs_from_tag: 0,
-                        column_names_missing_job: 0,
-                      },
-                    ]);
-                    if (process.env.DECISION_GATE_OUT)
-                      appendFileSync(
-                        process.env.DECISION_GATE_OUT,
-                        JSON.stringify({
-                          network: "preprod",
-                          after: "account deletion",
-                          counts,
-                        }) + "\n",
-                      );
                   }
                   // The old shared FK points to Mainnet until slice 54-13.
-                  expect(peerState.columnJob).toBe(
-                    path === "account" ? null : current.jobId,
-                  );
                 }
                 expect(remaining.n).toBe(path === "workspace" ? 1 : 0);
                 await tx.$executeRawUnsafe(

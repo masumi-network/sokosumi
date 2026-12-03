@@ -16,11 +16,6 @@ vi.mock("next/headers", () => ({
   headers: () => headersMock(),
 }));
 
-vi.mock("@/lib/clients/utils/core-api-base-url", () => ({
-  getServerCoreApiBaseUrl: () => "http://localhost:8787/v1",
-  getCoreApiBaseUrl: () => "http://localhost:8787/v1",
-}));
-
 vi.mock("@sokosumi/core-client/client", () => ({
   createClient: (...args: unknown[]) => createClientMock(...args),
 }));
@@ -55,8 +50,10 @@ describe("core.catalog.client", () => {
       response: new Response("{}", { status: 200 }),
     });
 
-    const { coreCatalogClient } = await import("./core.catalog.client");
-    await coreCatalogClient.getAgents({ limit: 100 });
+    const { createCoreCatalogClient } = await import("./core.catalog.client");
+    await createCoreCatalogClient("http://localhost:8787/v1").getAgents({
+      limit: 100,
+    });
 
     expect(headersMock).not.toHaveBeenCalled();
     expect(createClientMock).toHaveBeenCalledWith({
@@ -82,8 +79,10 @@ describe("core.catalog.client", () => {
       response: new Response("{}", { status: 200 }),
     });
 
-    const { coreCatalogClient } = await import("./core.catalog.client");
-    const response = await coreCatalogClient.getCategories();
+    const { createCoreCatalogClient } = await import("./core.catalog.client");
+    const response = await createCoreCatalogClient(
+      "http://localhost:8787/v1",
+    ).getCategories();
 
     expect(headersMock).not.toHaveBeenCalled();
     expect(getCategoriesMock).toHaveBeenCalledWith({

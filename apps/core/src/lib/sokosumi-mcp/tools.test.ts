@@ -72,6 +72,7 @@ describe("feature toolsets", () => {
         "categories",
         "chats",
         "company",
+        "connections",
         "contacts",
         "coworker-access",
         "coworkers",

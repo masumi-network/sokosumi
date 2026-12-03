@@ -3,7 +3,7 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
 import {
-  projectImageCharges,
+  projectMediaCharges,
   turnChargesSince,
 } from "@/lib/credits/commercial-funding";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -31,13 +31,31 @@ export interface CmoSpend {
   evalLane: boolean;
   ownerEmail: string;
   turns: number;
-  /** What Cuso's work cost us: his loop, search, Exa and overhead. */
+  /** All-in spend in USD: LLM turns, search, Exa, overhead, plus fal.ai media (100 credits = $1.00). */
   totalUsd: number;
+  /** LLM spend in USD: model loop, web search, Exa, and overhead. */
+  llmUsd: number;
   /** The routing classifier and the quality judge; not billed to the owner. */
   overheadUsd: number;
-  /** Credits charged for images he made. */
+  /** Credits charged for generated or edited pictures (`GENERATE`, `EDIT`). */
+  picturesCredits: number;
+  /** USD cost of `picturesCredits` at 100 credits = $1.00 USD. */
+  picturesUsd: number;
+  /** Credits charged for short videos (`TEXT_TO_VIDEO`, `IMAGE_TO_VIDEO`, or formatted `TALKING_VIDEO`). */
+  shortVideosCredits: number;
+  /** USD cost of `shortVideosCredits` at 100 credits = $1.00 USD. */
+  shortVideosUsd: number;
+  /** Credits charged for presenter talking videos (`TALKING_VIDEO` without short `format`). */
+  talkingVideosCredits: number;
+  /** USD cost of `talkingVideosCredits` at 100 credits = $1.00 USD. */
+  talkingVideosUsd: number;
+  /** Total media credits across pictures, short videos, and talking videos. */
+  mediaCredits: number;
+  /** Total media USD (`mediaCredits / 100`). */
+  mediaUsd: number;
+  /** @deprecated Equals `mediaCredits`; kept for existing API consumers. */
   imagesCredits: number;
-  /** Credits charged to the owner: his turns plus the images he made. */
+  /** Credits charged to the owner: his turns plus the media he made. */
   chargedCredits: number;
   bySource: CmoSpendLine[];
   /** Tool calls per tool, most used first. */
@@ -93,6 +111,7 @@ export function planChecks(
 }
 
 const MICROS = 1_000_000;
+const CREDITS_PER_USD = 100;
 
 function number(value: unknown): number {
   const parsed = typeof value === "bigint" ? Number(value) : Number(value ?? 0);
@@ -140,7 +159,9 @@ export async function cmoSpend(
   }));
   if (hires.length === 0) return [];
   const bots = hires.map((cuso) => cuso.sokoBotId);
-  const projects = hires.map((cuso) => cuso.projectId);
+  const projects = hires.flatMap((cuso) =>
+    cuso.projectId ? [cuso.projectId] : [],
+  );
   // A customer's Cuso can carry our lab runs and the runs below them; they
   // are ours, as on the fleet charts. An eval lane's Cuso is all ours anyway,
   // and shown as it is. Tool calls and charges in the period can belong to a
@@ -157,7 +178,7 @@ export async function cmoSpend(
         );
 
   const scope = createNetworkScope("mainnet");
-  const [owners, turns, sources, tools, images, charged, saves] =
+  const [owners, turns, sources, tools, media, charged, saves] =
     await Promise.all([
       prisma.user.findMany({
         where: {
@@ -222,7 +243,9 @@ export async function cmoSpend(
       WHERE t."sokoBotId" = ANY(${bots}::uuid[]) AND c."createdAt" >= ${since}
         AND NOT (t.id = ANY(${lab}::uuid[]))
       GROUP BY t."sokoBotId", c.capability`,
-      projectImageCharges(scope, projects, since),
+      projects.length === 0
+        ? Promise.resolve([])
+        : projectMediaCharges(scope, projects, since),
       turnChargesSince(scope, bots, lab, since),
       // Newest first, so the first save with problems is the latest.
       prisma.sokoBotToolCall.findMany({
@@ -265,8 +288,25 @@ export async function cmoSpend(
         (a, b) => b.costUsd - a.costUsd,
       );
       const overheadUsd = number(turn?.overhead) / MICROS;
-      const imagesCredits = convertCentsToCredits(
-        images.find((row) => row.projectId === cuso.projectId)?.cents ?? 0n,
+      const llmUsd =
+        bySource.reduce((sum, line) => sum + line.costUsd, 0) + overheadUsd;
+      const mediaRow = cuso.projectId
+        ? media.find((row) => row.projectId === cuso.projectId)
+        : undefined;
+      const picturesCents = BigInt(mediaRow?.picturesCents ?? 0n);
+      const shortVideosCents = BigInt(mediaRow?.shortVideosCents ?? 0n);
+      const talkingVideosCents = BigInt(mediaRow?.talkingVideosCents ?? 0n);
+      const mediaCents = picturesCents + shortVideosCents + talkingVideosCents;
+      const picturesCredits = convertCentsToCredits(picturesCents);
+      const shortVideosCredits = convertCentsToCredits(shortVideosCents);
+      const talkingVideosCredits = convertCentsToCredits(talkingVideosCents);
+      const mediaCredits = convertCentsToCredits(mediaCents);
+      const picturesUsd = picturesCredits / CREDITS_PER_USD;
+      const shortVideosUsd = shortVideosCredits / CREDITS_PER_USD;
+      const talkingVideosUsd = talkingVideosCredits / CREDITS_PER_USD;
+      const mediaUsd = mediaCredits / CREDITS_PER_USD;
+      const turnChargedCents = BigInt(
+        charged.find((row) => row.sokoBotId === cuso.sokoBotId)?.cents ?? 0n,
       );
       return {
         sokoBotId: cuso.sokoBotId,
@@ -276,15 +316,19 @@ export async function cmoSpend(
           owners.find((owner) => owner.id === cuso.createdByUserId)?.email ??
           "",
         turns: number(turn?.turns),
-        totalUsd:
-          bySource.reduce((sum, line) => sum + line.costUsd, 0) + overheadUsd,
+        totalUsd: llmUsd + mediaUsd,
+        llmUsd,
         overheadUsd,
-        imagesCredits,
-        chargedCredits:
-          convertCentsToCredits(
-            charged.find((row) => row.sokoBotId === cuso.sokoBotId)?.cents ??
-              0n,
-          ) + imagesCredits,
+        picturesCredits,
+        picturesUsd,
+        shortVideosCredits,
+        shortVideosUsd,
+        talkingVideosCredits,
+        talkingVideosUsd,
+        mediaCredits,
+        mediaUsd,
+        imagesCredits: mediaCredits,
+        chargedCredits: convertCentsToCredits(turnChargedCents + mediaCents),
         bySource,
         tools: tools
           .filter((row) => row.sokoBotId === cuso.sokoBotId)

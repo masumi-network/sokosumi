@@ -478,6 +478,15 @@ describe.runIf(enabled)(
         const scope = createNetworkScope("mainnet");
         const id = "wallet-" + kind;
         await seed(id, null, 1);
+        // Its own payer: a slow refund of an earlier case lands on the shared one.
+        const { createPasswordUser } = await import(
+          "@/test-fixtures/core-session"
+        );
+        const ownPayer = (await createPasswordUser("Wallet payer")).id;
+        await writer.query(
+          `UPDATE ${n}."Transaction" SET "userId"=$1 WHERE id=$2`,
+          [ownPayer, "debit-" + id],
+        );
         const organizationId = kind === "Organization" ? "refund-org" : null;
         if (organizationId) {
           await scope.sharedDb.organization.create({
@@ -492,7 +501,10 @@ describe.runIf(enabled)(
             data: { organizationId },
           });
         }
-        const owner = { organizationId, userId: organizationId ? null : payer };
+        const owner = {
+          organizationId,
+          userId: organizationId ? null : ownPayer,
+        };
         const where = organizationId ? { organizationId } : owner;
         const wallet = async () => ({
           balance: await getBalance(

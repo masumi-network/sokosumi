@@ -1,6 +1,5 @@
 // The public-layout recording commit ran the writers at de314fe8c.
 // The notification statement and matched rows reflect the Network predicate.
-import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import {
@@ -13,10 +12,20 @@ import {
   vi,
 } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { expectCoreLog } from "@/test/core-log";
 import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
+import {
+  baselineValue,
+  comparingRecordedSql,
+  expectRecordedParity,
+  fieldsInEachCase,
+  recordedStatementContract,
+  withoutRecordedFields,
+} from "@/test/parity-baseline";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
   observing,
@@ -138,6 +147,55 @@ if (enabled) {
   }, 60_000);
 }
 
+it.runIf(enabled)(
+  "rolls back a new Agent when its example output cannot be saved",
+  async () => {
+    const { createNetworkScope } = await import("@/lib/db/network-scope");
+    const { masumiClients } = await import("@/clients/masumi");
+    const { agentSyncService } = await import("./agent-sync.service");
+    const scope = createNetworkScope("mainnet");
+    const db = scope.networkDb;
+    const { registry, payment } = masumiClients("mainnet");
+    const node = stubMasumiSyncHttp();
+    const entry = registrySyncRevision(1);
+    node.registryEntries = [entry];
+    await agentSyncService.syncCardanoV2RailReadiness(scope, payment);
+    const sync = () =>
+      agentSyncService.syncRegistryAgents(scope, registry, "rollback", {
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        lease: projectionLease(scope),
+      });
+    const where = { blockchainIdentifier: entry.agentIdentifier };
+    const outputs = scope.networkTable("ExampleOutput");
+    await db.$executeRaw`ALTER TABLE ${outputs} ADD CONSTRAINT reject_output CHECK (false) NOT VALID`;
+    try {
+      expectCoreLog(
+        "error",
+        "Could not save an agent from the registry, so the batch stopped for a retry",
+        1,
+      );
+      expectCoreLog(
+        "warn",
+        "The agents sync processed no registry entry, so its cursor did not move",
+        1,
+      );
+      await sync();
+      expect(await db.agent.findUnique({ where })).toBeNull();
+      expect(await db.exampleOutput.count()).toBe(0);
+    } finally {
+      await db.$executeRaw`ALTER TABLE ${outputs} DROP CONSTRAINT reject_output`;
+    }
+    await sync();
+    expect(
+      await db.agent.findUniqueOrThrow({
+        where,
+        select: { _count: { select: { exampleOutput: true } } },
+      }),
+    ).toEqual({ _count: { exampleOutput: 2 } });
+  },
+);
+
 it
   .skipIf(!enabled)
   .each(
@@ -244,7 +302,12 @@ it
       phase: string;
       requests: typeof node.registryRequests;
       transactions: unknown[][];
-      queries: { sql: string; values: unknown[]; pending?: number[] }[];
+      queries: {
+        sql: string;
+        contract: ReturnType<typeof recordedStatementContract>;
+        values: unknown[];
+        pending?: number[];
+      }[];
       rows: Awaited<ReturnType<typeof snapshot>>;
     }[] = [];
     const registry = () =>
@@ -252,8 +315,9 @@ it
     const tick = async (phase: string, run: () => Promise<void>) => {
       vi.setSystemTime(clock + (ticks.length + 1) * 60_000);
       const { log, outcome } = await observing(run, { trackResponses: true });
+      await inspectParityStatements(log, scope.network);
       expect(outcome).toBeUndefined();
-      expect(log.length).toBeGreaterThan(0);
+      if (comparingRecordedSql()) expect(log.length).toBeGreaterThan(0);
       ticks.push({
         phase,
         requests: node.registryRequests.splice(0),
@@ -264,6 +328,7 @@ it
         ).transactions.map((tx) => tx.map((query) => query.values[0])),
         queries: log.map((q) => ({
           sql: statementDigest(q.text),
+          contract: recordedStatementContract(q.text),
           values: q.values,
           pending: q.pendingAtSend,
         })),
@@ -482,7 +547,10 @@ it
         await expect(crossed()).rejects.toThrow("does not belong");
       expect(node.requests).toHaveLength(sends);
     }
-    expect(actual).toEqual(JSON.parse(readFileSync(file, "utf8")));
+    expectRecordedParity(actual, baselineValue(file, actual), {
+      business: (value) =>
+        withoutRecordedFields(value, fieldsInEachCase("agent-sync-registry")),
+    });
   },
   60_000,
 );

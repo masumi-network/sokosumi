@@ -340,6 +340,42 @@ describe("native SEO connection ownership", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 
+  it("tells a retryable activation from an approval that failed", async () => {
+    const callback = () =>
+      completeSeoConnectionCallback({
+        connectionId: "ca-google",
+        userId: "alice",
+        sessionUri: "one-use",
+      });
+    const account = (status: string) =>
+      m.account.mockResolvedValue({
+        id: "ca-google",
+        toolkitSlug: "google_analytics",
+        authConfigId: "ac-google",
+        connectorUserId: identity,
+        status,
+      });
+    const closed = { data: { expiresAt: expect.any(Date) } };
+    account("INITIATED");
+    await expect(callback()).rejects.toMatchObject({ status: 409 });
+    expect(m.redeemed).not.toHaveBeenCalledWith(
+      expect.objectContaining(closed),
+    );
+    for (const status of ["FAILED", "EXPIRED", "INACTIVE"]) {
+      account(status);
+      m.redeemed.mockClear();
+      await expect(callback()).rejects.toMatchObject({ status: 422 });
+      // The failed attempt closes, so the status stops offering its retry.
+      expect(m.redeemed).toHaveBeenCalledWith({
+        where: { connectionId: "ca-google", finalizedAt: null },
+        ...closed,
+      });
+      // Expired now, not later: a future time would keep the retry on offer.
+      const [{ data }] = m.redeemed.mock.calls.at(-1) ?? [];
+      expect(data.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
   it("executes a read-only provider tool under its real native entity", async () => {
     m.selection.mockResolvedValue({
       status: "ACTIVE",

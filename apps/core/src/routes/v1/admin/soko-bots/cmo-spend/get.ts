@@ -12,7 +12,7 @@ import { cmoSpend } from "@/services/cmo-spend.service";
 
 const DAY_MS = 86_400_000;
 
-// What every CMO bot (Cuso) spent and where: models, search, Exa, images.
+// What every CMO bot (Cuso) spent and where: models, search, Exa, pictures, and videos.
 const cmoSpendRoute = createRoute({
   method: "get",
   path: "/cmo-spend",

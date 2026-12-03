@@ -18,6 +18,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   FileUp,
   Folder,
   FolderInput,
@@ -134,6 +135,7 @@ import { dataRoomOf, fetchDataRooms } from "@/lib/utils/data-room.client";
 import {
   driveStoreForActiveWorkspace,
   driveWorkspaceRootLabel,
+  listDriveItems,
 } from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
@@ -237,6 +239,7 @@ function DrivePageWorkspace({
   defaultFilesViewMode,
 }: DrivePageWorkspaceProps): ReactElement {
   const t = useTranslations("App.Drive");
+  const tDocuments = useTranslations("App.Documents");
   const formatter = useFormatter();
   const { data: session } = useSession();
   const queryClient = useQueryClient();
@@ -907,6 +910,37 @@ function DrivePageWorkspace({
     );
   }
 
+  /**
+   * `Untitled.md` in the folder on screen, opened as a Document. When that
+   * name is taken the number goes one past the highest `Untitled N.md` there,
+   * found in one listing rather than by trying names until one is free.
+   */
+  async function createDocument() {
+    try {
+      const existing = await listDriveItems({
+        ...driveStore,
+        q: "Untitled",
+        ...(currentFolder ? { folder: currentFolder } : {}),
+      });
+      let highest = 0;
+      for (const item of existing) {
+        const m = /^Untitled(?:[ _](\d+))?\.md$/.exec(
+          item.name.split("/").at(-1) ?? "",
+        );
+        if (m) highest = Math.max(highest, Number(m[1] ?? 1));
+      }
+      const name = highest === 0 ? "Untitled.md" : `Untitled ${highest + 1}.md`;
+      const result = await uploadDriveFile(
+        new File(["\n"], name, { type: "text/markdown" }),
+        { ...driveStore, ...(currentFolder ? { folder: currentFolder } : {}) },
+      );
+      if (result.resourceId) router.push(`/documents/${result.resourceId}`);
+      else refreshDriveItems();
+    } catch {
+      toast.error(t("uploadError"));
+    }
+  }
+
   function openCreateFolderDialog() {
     setSnapshotFolder(currentFolder);
     setCreateFolderDialogOpen(true);
@@ -1490,6 +1524,10 @@ function DrivePageWorkspace({
                     <FolderPlus className="size-4" aria-hidden />
                     {t("createFolder")}
                   </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={createDocument}>
+                    <FileText className="size-4" aria-hidden />
+                    {tDocuments("newDocument")}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => setLinkSheetDialogOpen(true)}
                     data-testid="files-mobile-link-sheet"
@@ -1544,6 +1582,16 @@ function DrivePageWorkspace({
                 >
                   <FolderPlus className="size-4" aria-hidden />
                   {t("createFolder")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={createDocument}
+                >
+                  <FileText className="size-4" aria-hidden />
+                  {tDocuments("newDocument")}
                 </Button>
                 <Button
                   type="button"

@@ -122,6 +122,7 @@ model User {
 
   dataRoomColleagues DataRoomColleague[]
   companyPeople      CompanyPerson[]
+  calendarEvents     CalendarEvent[]
 
   createdChatRooms                 ChatRoom[]                    @relation("ChatRoomCreator")
   chatRoomMemberships              ChatRoomUserMember[]

@@ -121,7 +121,7 @@ interface CrossingForeignKeyEntry {
   targetColumns: string[];
   onDelete: string;
   onUpdate: string;
-  status: "kept" | "retires in 54-7" | "retires in 54-13";
+  status: "kept";
 }
 
 function renderTemplate(
@@ -186,19 +186,6 @@ function normalizeReferentialAction(
     SetDefault: "SET DEFAULT",
   };
   return mapping[value] ?? value;
-}
-
-function retirementStatus(
-  ownerModel: string,
-  fieldName: string,
-): CrossingForeignKeyEntry["status"] {
-  if (ownerModel === "TaskEvent" && fieldName === "transaction") {
-    return "retires in 54-7";
-  }
-  if (ownerModel === "SokoBotDelegation" && fieldName === "job") {
-    return "retires in 54-13";
-  }
-  return "kept";
 }
 
 function extractCrossingRelationsFromDmmf(
@@ -284,7 +271,7 @@ function extractCrossingForeignKeysFromDmmf(
           defaultDelete,
         ),
         onUpdate: normalizeReferentialAction(field.relationOnUpdate, "Cascade"),
-        status: retirementStatus(model.name, field.name),
+        status: "kept",
       });
     }
   }
@@ -440,7 +427,6 @@ interface PositiveCaseSpec {
 function buildPositiveProbeSource(
   clientImportPath: string,
   enumsImportPath: string,
-  phase: Phase,
   candidate: Candidate,
   side: Side,
   ownModels: string[],
@@ -495,28 +481,18 @@ function buildPositiveProbeSource(
       "    data: { workspaceId: ws.id, day: '2026-12-01', transactionId: 'tx-1' },",
       "  });",
     );
-    if (phase === "current") {
-      lines.push(
-        "  void db.taskEvent.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', transactionId: 'tx-1' },",
-        "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet', jobId: 'job-1' },",
-        "  });",
-      );
-    } else {
-      lines.push(
-        "  void db.taskEvent.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet' },",
-        "  });",
-        "  void db.sokoBotDelegation.create({",
-        "    data: { workspaceId: ws.id, network: 'mainnet' },",
-        "  });",
-      );
-    }
     lines.push(
+      "  void db.taskEvent.create({",
+      "    data: { workspaceId: ws.id, network: 'mainnet' },",
+      "  });",
+      "  void db.sokoBotDelegation.create({",
+      "    data: { workspaceId: ws.id, network: 'mainnet' },",
+      "  });",
       "  const payloadCheck: Prisma.$WorkspacePayload | null = null;",
       "  void payloadCheck;",
+      "  // @ts-expect-error The debit belongs to TaskEventCharge.",
+      "  const debitField = { transactionId: true } satisfies Prisma.TaskEventSelect;",
+      "  void debitField;",
     );
   } else {
     lines.push(
@@ -789,6 +765,19 @@ function buildNegativeProbeSource(
     }
   }
 
+  if (side === "shared") {
+    addCase(
+      "neg:shared:special:retired-delegation-job",
+      `export const retiredJob = { jobId: "job-1" } satisfies Prisma.SokoBotDelegationUncheckedCreateInput;`,
+      ["TS2353", "TS2561"],
+    );
+    addCase(
+      "neg:shared:special:retired-delegation-job-select",
+      `export const retiredJobSelect = { jobId: true } satisfies Prisma.SokoBotDelegationSelect;`,
+      ["TS2353", "TS2561"],
+    );
+  }
+
   // 4. Special cases: opposite enum type in Candidate 2, and CreateInput boundary
   if (candidate === "c2") {
     const oppositeEnum = side === "shared" ? "NetworkJobKind" : "SharedRole";
@@ -1051,18 +1040,8 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
 
       // Guard the complete real crossing FK table (identities, column orders,
       // nullabilities, onDelete, onUpdate, and ticket-54 retirements).
-      // @ignore hides this physical FK from Prisma. 54-7 removes its entry with the column.
-      const physicalOnlyForeignKeys = new Set([
-        "taskEvent_transactionId_fkey",
-        "soko_bot_delegation_jobId_fkey",
-      ]);
-      const exposedForeignKeys = expectedRealCrossingFks.filter(
-        (fk) => !physicalOnlyForeignKeys.has(fk.constraintName),
-      );
-      expect(exposedForeignKeys).toHaveLength(
-        expectedRealCrossingFks.length - physicalOnlyForeignKeys.size,
-      );
-      expect(inventory.crossingForeignKeys).toEqual(exposedForeignKeys);
+      expect(expectedRealCrossingFks).toHaveLength(35);
+      expect(inventory.crossingForeignKeys).toEqual(expectedRealCrossingFks);
       const retiredFks = inventory.crossingForeignKeys.filter(
         (fk) => fk.status !== "kept",
       );
@@ -1152,7 +1131,7 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         sideOf,
       );
       expect(mutatedInventory.crossingForeignKeys).not.toEqual(
-        exposedForeignKeys,
+        expectedRealCrossingFks,
       );
 
       // Enum users derived strictly from freshly generated runtime metadata.
@@ -1600,7 +1579,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             const positiveProbe = buildPositiveProbeSource(
               "../gen/client.ts",
               "../gen/enums.ts",
-              phase,
               candidate,
               side,
               ownModels,
@@ -1740,7 +1718,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
             const pos = buildPositiveProbeSource(
               "../gen/client.ts",
               "../gen/enums.ts",
-              phase,
               "c2",
               side,
               ownModels,
@@ -1779,7 +1756,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         const netWithoutJob = buildPositiveProbeSource(
           "../gen/client.ts",
           "../gen/enums.ts",
-          phase,
           "c2",
           "network",
           allModels.filter(
@@ -1845,7 +1821,6 @@ describe("52-1: restricted Prisma client fixture and compiler proof", () => {
         const sharedWithJob = buildPositiveProbeSource(
           "../gen/client.ts",
           "../gen/enums.ts",
-          phase,
           "c2",
           "shared",
           [

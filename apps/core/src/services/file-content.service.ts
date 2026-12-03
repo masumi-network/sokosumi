@@ -1,13 +1,18 @@
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { BlobNotFoundError } from "@vercel/blob";
+import { BlobNotFoundError, BlobPreconditionFailedError } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
 
-import { notFound } from "@/helpers/error";
+import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
-import { driveRead, driveReadUrl } from "@/lib/drive-blob";
+import { drivePut, driveRead, driveReadUrl } from "@/lib/drive-blob";
 import type { FileActor } from "@/lib/files/actor";
 import { buildAuthorizedResourceSql } from "@/lib/files/evidence-scope";
+import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import {
+  activateDriveUploadResource,
+  reserveDriveUploadResource,
+} from "@/services/file-catalog.service";
 
 /**
  * A validator that changes when the bytes change, and reveals nothing.
@@ -183,7 +188,7 @@ export function contentDispositionFor(
   return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-interface AuthorizedVersionRow {
+export interface AuthorizedVersionRow {
   resourceId: string;
   displayName: string;
   mimeType: string | null;
@@ -245,22 +250,12 @@ async function redirectLargeFile(
   return { kind: "redirect", location };
 }
 
-/**
- * Resolve one authorized resource to its current bytes.
- *
- * Throws `notFound` for both "no such resource" and "not yours", so the
- * answer never confirms a file exists to someone who cannot open it — the
- * same rule the metadata route follows.
- */
-export async function openFileContentStream(input: {
+/** The current version of one resource this actor may read, or a 404. */
+export async function findAuthorizedVersion(input: {
   workspaceId: string;
   actor: FileActor;
   resourceId: string;
-  /** Force a download even for a type that could render in place. */
-  download?: boolean;
-  /** The browser's `Range` header, passed through for seeking and media playback. */
-  range?: string;
-}): Promise<FileContentResult> {
+}): Promise<AuthorizedVersionRow> {
   const authorized = buildAuthorizedResourceSql({
     workspaceId: input.workspaceId,
     actor: input.actor,
@@ -282,6 +277,26 @@ export async function openFileContentStream(input: {
 
   const row = rows[0];
   if (!row) throw notFound("File unavailable");
+  return row;
+}
+
+/**
+ * Resolve one authorized resource to its current bytes.
+ *
+ * Throws `notFound` for both "no such resource" and "not yours", so the
+ * answer never confirms a file exists to someone who cannot open it — the
+ * same rule the metadata route follows.
+ */
+export async function openFileContentStream(input: {
+  workspaceId: string;
+  actor: FileActor;
+  resourceId: string;
+  /** Force a download even for a type that could render in place. */
+  download?: boolean;
+  /** The browser's `Range` header, passed through for seeking and media playback. */
+  range?: string;
+}): Promise<FileContentResult> {
+  const row = await findAuthorizedVersion(input);
 
   return openStoredFileContentStream({
     objectKey: row.objectKey,
@@ -311,17 +326,20 @@ export async function openStoredFileContentStream(input: {
 
   // From whichever store holds it: a data room's files are in the private
   // one, and this route is the only way in to them.
-  const read = await driveRead(input.objectKey, { range: input.range }).catch(
-    (error: unknown) => {
-      // Distinct from 404: the entry is real, the store is simply not reachable
-      // from this deployment. A caller should retry, not conclude it is gone.
-      if (error instanceof HTTPException) throw error;
-      if (input.range && isRangeNotSatisfiableBlobError(error)) {
-        throw new HTTPException(416, { message: "Range Not Satisfiable" });
-      }
-      return null;
-    },
-  );
+  // Text is what a person edits and saves back: a CDN copy of the text from
+  // before the last save would be edited as if it were current.
+  const read = await driveRead(input.objectKey, {
+    range: input.range,
+    useCache: !(input.mimeType ?? "").startsWith("text/"),
+  }).catch((error: unknown) => {
+    // Distinct from 404: the entry is real, the store is simply not reachable
+    // from this deployment. A caller should retry, not conclude it is gone.
+    if (error instanceof HTTPException) throw error;
+    if (input.range && isRangeNotSatisfiableBlobError(error)) {
+      throw new HTTPException(416, { message: "Range Not Satisfiable" });
+    }
+    return null;
+  });
   if (!read) throw notFound("File bytes are no longer available");
 
   const totalSize = totalSizeFromContentRange(read.contentRange);
@@ -342,8 +360,73 @@ export async function openStoredFileContentStream(input: {
     contentType,
     size: read.size,
     displayName: input.displayName,
-    entityTag: input.entityTag,
+    // Text is edited and saved back, so its tag is the stored object's own:
+    // the tag then always names the bytes it came with, even when storage
+    // answers with a copy from before the last save.
+    entityTag: contentType.startsWith("text/") ? read.etag : input.entityTag,
     inline: !input.download && isInlineRenderable(contentType),
     contentRange: read.contentRange,
+  };
+}
+
+/** A document is plain text; 5 MB matches what a bot may read whole. */
+export const DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Replace the text of a Drive file when the caller still holds its latest
+ * revision. A new version of the same resource, as a re-upload is, so tags,
+ * shares and the deep link survive.
+ */
+export async function saveFileText(input: {
+  workspaceId: string;
+  actor: FileActor;
+  scope: "user" | "organization";
+  ownerId: string;
+  resourceId: string;
+  ifMatch: string;
+  text: string;
+  /** Checks write access to the file's path once its pathname is known. */
+  authorizeWrite: (objectKey: string) => Promise<void>;
+}): Promise<{ entityTag: string; contentRevision: number; sizeBytes: number }> {
+  const row = await findAuthorizedVersion(input);
+  await input.authorizeWrite(row.objectKey);
+  const mime = row.mimeType ?? "";
+  if (!mime.startsWith("text/") || !row.objectKey.startsWith("drive/")) {
+    throw unprocessableEntity("Only text files in Files can be edited");
+  }
+  const sizeBytes = Buffer.byteLength(input.text, "utf8");
+  const key = {
+    workspaceId: input.workspaceId,
+    scope: input.scope,
+    ownerId: input.ownerId,
+    pathname: row.objectKey,
+  };
+  // The write itself is the check: storage refuses it unless the object is
+  // still the one the caller read. A proxy may have weakened the tag
+  // (`W/"…"`) and the header wraps it in quotes.
+  const put = await drivePut(row.objectKey, input.text, {
+    contentType: mime,
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    ifMatch: input.ifMatch.replace(/^W\//, "").replace(/^"|"$/g, ""),
+  }).catch((error: unknown) => {
+    if (error instanceof BlobPreconditionFailedError) {
+      throw conflict("The file changed since you opened it");
+    }
+    throw error;
+  });
+  await reserveDriveUploadResource({
+    key,
+    displayName: row.displayName,
+    mimeType: mime,
+    sizeBytes,
+  });
+  await activateDriveUploadResource({ key, sizeBytes, mimeType: mime });
+  nudgeFileIndexing();
+  const contentRevision = row.contentRevision + 1;
+  return {
+    entityTag: put.etag,
+    contentRevision,
+    sizeBytes,
   };
 }

@@ -1,5 +1,5 @@
 import { badRequest } from "@/helpers/error";
-import { seoPageComparisonKey } from "@/lib/seo/related-page-selection";
+import { seoPageIdentityKey } from "@/lib/seo/related-page-selection";
 import { skippedPages } from "./project-seo-public-report";
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 
@@ -29,17 +29,14 @@ export function seoReportPageScope(
   );
   // The worker compares pages with escaped unreserved characters decoded and http read as https, so
   // http://host/%61bout is https://host/about.
-  const pageKey = (url: string) => {
-    const page = new URL(url);
-    if (page.protocol === "http:") page.protocol = "https:";
-    return seoPageComparisonKey(page.href);
-  };
-  const excluded = new Set((request.excludePageUrls ?? []).map(pageKey));
+  const excluded = new Set(
+    (request.excludePageUrls ?? []).map(seoPageIdentityKey),
+  );
   // Every frozen page is reported or named as skipped, never both.
   if (
     new Set(reported).size !== reported.length ||
     added.length > (fullAudit ? (request.autoPages ?? 0) : 0) ||
-    added.some((url) => excluded.has(pageKey(url))) ||
+    added.some((url) => excluded.has(seoPageIdentityKey(url))) ||
     frozen.some((url) => !reported.includes(url) && !skipped.includes(url)) ||
     skipped.some((url) => reported.includes(url))
   )
