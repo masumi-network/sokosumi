@@ -5,13 +5,11 @@ import { quote, RehearsalError } from "./catalog.js";
 import { admitDestination } from "./destination.js";
 import {
   boundCounts,
-  heapFilenodes,
   inventory,
   lockRelations,
   lockSchemas,
   membership,
   refuseOutsideReferences,
-  wipeWitness,
 } from "./placement.js";
 
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
@@ -171,6 +169,18 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     (await db.query(`SELECT count(*)::int AS count FROM ONLY ${name}`)).rows[0]
       .count;
 
+  // Which heap an OID has now: shows that a rewrite took place.
+  const filenodes = async (db: Client, relations: { oid: string }[]) =>
+    new Map(
+      (
+        await db.query<{ oid: string; filenode: string }>(
+          `SELECT oid::text, relfilenode::text AS filenode FROM pg_catalog.pg_class
+           WHERE oid = ANY($1::oid[])`,
+          [relations.map(({ oid }) => oid)],
+        )
+      ).rows.map(({ oid, filenode }) => [oid, filenode]),
+    );
+
   async function record(db: Client) {
     await begin(db);
     const namespaces = await lockSchemas(db);
@@ -285,7 +295,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   it("Ordinary rewrites retain placement", async () => {
     const db = await connect(await copy());
     const was = await record(db);
-    const before = await heapFilenodes(db, was.relations);
+    const before = await filenodes(db, was.relations);
     await db.query("VACUUM FULL mainnet.p");
     await db.query("CLUSTER preprod.p USING p_pkey");
     // A rewriting ALTER TABLE that keeps the column's type.
@@ -296,7 +306,7 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     const namespaces = await lockSchemas(db, was.namespaces);
     await lockRelations(db, was.relations, "ACCESS SHARE");
     expect(await membership(db, namespaces)).toEqual(was.members);
-    const after = await heapFilenodes(db, was.relations);
+    const after = await filenodes(db, was.relations);
     const rewritten = was.relations.filter(
       ({ oid }) => before.get(oid) !== after.get(oid),
     );
@@ -320,6 +330,86 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     );
   });
 
+  // An earlier transaction's inventory of a heap with no key, trigger or
+  // child: no fingerprint of its edges can tell for it.
+  const earlier = async (db: Client) => {
+    await begin(db);
+    await lockSchemas(db);
+    const found = await inventory(db, [table("mainnet", "extra")]);
+    await db.query("COMMIT");
+    return found;
+  };
+
+  it("An earlier inventory refuses once its schema is another namespace", async () => {
+    const database = await copy();
+    const [a, b] = [await connect(database), await connect(database)];
+    const was = await record(b);
+    const found = await earlier(b);
+    // Every table under its old name, in a namespace that took the old name.
+    await b.query(`CREATE SCHEMA fresh;
+      ALTER TABLE mainnet.c SET SCHEMA fresh; ALTER TABLE mainnet.p SET SCHEMA fresh;
+      ALTER TABLE mainnet.extra SET SCHEMA fresh;
+      DROP SCHEMA mainnet; ALTER SCHEMA fresh RENAME TO mainnet;
+      GRANT USAGE ON SCHEMA mainnet TO ${quote(reader)}`);
+    await asReader(a);
+    const namespaces = await lockSchemas(a);
+    expect(namespaces.mainnet).not.toBe(was.namespaces.mainnet);
+    await expect(lockRelations(a, found, "ACCESS SHARE")).rejects.toThrow(
+      "is not the relation that was inventoried",
+    );
+    await a.query("ROLLBACK");
+    // What a binding returns is what it read under its locks.
+    await asReader(a);
+    await lockSchemas(a);
+    const [bound] = await lockRelations(
+      a,
+      await inventory(a, found),
+      "ACCESS SHARE",
+    );
+    expect(bound).toMatchObject({
+      oid: found[0].oid,
+      namespace: namespaces.mainnet,
+      locked: "ACCESS SHARE",
+    });
+    expect(bound).not.toHaveProperty("held");
+  });
+
+  it("An earlier inventory refuses once the catalog gives another row type", async () => {
+    const db = await connect(await copy());
+    const found = await earlier(db);
+    await begin(db);
+    // No DDL changes a living table's row type: only a catalog write can.
+    await db.query(`UPDATE pg_catalog.pg_class SET reltype = 'preprod.loose'::regtype
+      WHERE oid = 'mainnet.extra'::regclass`);
+    await lockSchemas(db);
+    await expect(lockRelations(db, found, "ACCESS SHARE")).rejects.toThrow(
+      "is not the relation that was inventoried",
+    );
+  });
+
+  it("refuses a lock that was acknowledged and not taken", async () => {
+    const db = await connect(tiny);
+    await begin(db);
+    await lockSchemas(db);
+    const found = await inventory(db, [
+      table("preprod", "c"),
+      table("preprod", "p"),
+    ]);
+    // The other target is locked in the same mode: only the relation tells.
+    const faulty = new Proxy(db, {
+      get: (target, key) =>
+        key === "query"
+          ? (...query: Parameters<Client["query"]>) =>
+              String(query[0]).startsWith('LOCK TABLE ONLY "preprod"."p"')
+                ? Promise.resolve({ rows: [] })
+                : target.query(...query)
+          : Reflect.get(target, key),
+    });
+    await expect(lockRelations(faulty, found, "ACCESS SHARE")).rejects.toThrow(
+      "is not the relation that was inventoried",
+    );
+  });
+
   it("A rewrite between inventory and lock leaves the count a fresh session's", async () => {
     const database = await copy();
     const [a, b] = [await connect(database), await connect(database)];
@@ -327,11 +417,11 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     await lockSchemas(a);
     const found = await inventory(a, [table("preprod", "loose")]);
     // Same columns, same OID, same row type, a new heap.
-    const before = await heapFilenodes(b, found);
+    const before = await filenodes(b, found);
     await b.query(
       "ALTER TABLE preprod.loose ALTER COLUMN note TYPE text USING note || ''",
     );
-    expect(await heapFilenodes(b, found)).not.toEqual(before);
+    expect(await filenodes(b, found)).not.toEqual(before);
     const [loose] = await lockRelations(a, found, "ACCESS SHARE");
     expect(await boundCounts(a, loose)).toEqual([
       { key: null, count: await fresh(b, "preprod.loose") },
@@ -605,6 +695,12 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       "ALTER TABLE preprod.p ADD COLUMN network text",
     ],
     [
+      // Nothing of an inventoried table changes: only its schema's members.
+      "a table that entered the schema",
+      "is not the relation that was inventoried",
+      "CREATE TABLE preprod.late (id int)",
+    ],
+    [
       "an added foreign key",
       "is not the relation that was inventoried",
       "ALTER TABLE preprod.c ADD FOREIGN KEY (id) REFERENCES preprod.p",
@@ -630,100 +726,4 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       expect(await sentinels(db)).toEqual(untouched);
     },
   );
-
-  it("Wipe witnesses distinguish intended heaps even for zero rows", async () => {
-    const database = await copy();
-    const [db, other] = [await connect(database), await connect(database)];
-    const preprod = "ONLY preprod.c, ONLY preprod.empty, ONLY preprod.p";
-    const wipe = async (
-      truncate = preprod,
-      cleanup = "shared.sync_metadata",
-      during = "",
-      session = db,
-    ) => {
-      await begin(db);
-      try {
-        const namespaces = await lockSchemas(db);
-        const wiped = await inventory(db, targets);
-        const others = await inventory(db, kept);
-        await lockRelations(db, wiped, "ACCESS EXCLUSIVE");
-        // Proved again here, under the lock that makes a new key wait.
-        await refuseOutsideReferences(db, wiped);
-        const before = {
-          filenodes: await heapFilenodes(db, [...wiped, ...others]),
-          namespaces,
-          members: await membership(db, namespaces),
-          wiped,
-          written: others.filter(({ name }) =>
-            ["sync_metadata", "anchor"].includes(name),
-          ),
-        };
-        await db.query(`TRUNCATE ${truncate} CONTINUE IDENTITY RESTRICT`);
-        await db.query(`DELETE FROM ONLY ${cleanup} WHERE key = 'absent'`);
-        await db.query("INSERT INTO public.anchor VALUES ('receipt')");
-        await session.query(during);
-        await wipeWitness(db, before);
-        await db.query("COMMIT");
-        return { wiped, others, before: before.filenodes };
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      }
-    };
-    // Each refusal has one witness that tells: a cleanup on the other shared
-    // heap changes no heap, so only its lock does; a target left out keeps
-    // its lock, so only its heap does. Then a misbound target, a table this
-    // transaction drops or creates, and one another session creates or rewrites.
-    await expect(wipe(preprod, 'shared."Lock"')).rejects.toThrow(
-      "The wipe did not lock exactly its targets and cleanup tables",
-    );
-    await expect(wipe("ONLY preprod.c, ONLY preprod.empty")).rejects.toThrow(
-      "preprod.p was not given a new heap",
-    );
-    await expect(wipe("ONLY mainnet.c, ONLY mainnet.p")).rejects.toThrow(
-      RehearsalError,
-    );
-    await expect(
-      wipe(preprod, undefined, "DROP TABLE mainnet.extra"),
-    ).rejects.toThrow("The wipe's transaction dropped a relation");
-    await expect(
-      wipe(preprod, undefined, "CREATE TABLE preprod.own (id int)"),
-    ).rejects.toThrow(
-      "The wipe did not lock exactly its targets and cleanup tables",
-    );
-    await expect(
-      wipe(preprod, undefined, "CREATE TABLE preprod.late (id int)", other),
-    ).rejects.toThrow("A table entered or left a schema during the wipe");
-    await other.query("DROP TABLE preprod.late");
-    await expect(
-      wipe(preprod, undefined, "VACUUM FULL mainnet.p", other),
-    ).rejects.toThrow("A heap outside the wipe changed");
-    // A key committed before the wipe, from a table outside the set.
-    await other.query(
-      "CREATE TABLE mainnet.outside (id text REFERENCES preprod.p)",
-    );
-    await expect(wipe()).rejects.toThrow(
-      "A foreign key outside the set points into it",
-    );
-    await other.query("DROP TABLE mainnet.outside");
-    expect(await sentinels(db)).toEqual(untouched);
-    expect(await fresh(db, "preprod.p")).toBe(3);
-    expect(await fresh(db, "mainnet.extra")).toBe(0);
-
-    const { wiped, others, before } = await wipe();
-    const after = await heapFilenodes(db, [...wiped, ...others]);
-    for (const { oid } of wiped) {
-      expect(after.get(oid)).toBeTruthy();
-      expect(after.get(oid)).not.toBe(before.get(oid));
-    }
-    for (const { oid } of others) expect(after.get(oid)).toBe(before.get(oid));
-    for (const { schema, name } of wiped)
-      expect(await fresh(db, `${schema}.${name}`)).toBe(0);
-    expect(await fresh(db, "preprod.ledger")).toBe(1);
-    expect(await sentinels(db)).toEqual({ ...untouched, receipts: 1 });
-    expect(
-      (await db.query("SELECT nextval('preprod.empty_id_seq')::int AS next"))
-        .rows[0].next,
-    ).toBe(2);
-  });
 });

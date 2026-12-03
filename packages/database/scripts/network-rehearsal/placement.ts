@@ -14,7 +14,7 @@ import { qualified, quote, RehearsalError, sqlState } from "./catalog.js";
 // becoming a child wait. It does not hold a child attached to the table, a
 // foreign key, a trigger, or a new table in the schema: a read under it is
 // true at its own statement and no later. A writer proves again, in its own
-// transaction, under ACCESS EXCLUSIVE.
+// transaction, under ACCESS EXCLUSIVE; its witness is built with the writer.
 export const placementSchemas = [
   "public",
   "shared",
@@ -194,6 +194,7 @@ export async function inventory(
  * that begins after the last lock, and refuses any difference from the
  * inventory or a name this backend holds no lock on. The inventory may come
  * from this transaction or from an earlier one. Needs `lockSchemas` first.
+ * Returns the binding it read under the locks.
  */
 export async function lockRelations(
   db: Client,
@@ -214,18 +215,21 @@ export async function lockRelations(
       refuse(`${label(relation)} cannot be locked: ${sqlState(error)}.`);
     }
   }
-  const live = await read(db, ordered, mode);
-  for (const [index, relation] of ordered.entries()) {
+  const live = await read(db, relations, mode);
+  return relations.map((relation, index) => {
+    const { held, ...now } = live[index];
     if (
-      !live[index].held ||
-      // The membership hash holds every name and OID of the schema.
-      (["columns", "edges", "members"] as const).some(
-        (field) => live[index][field] !== relation[field],
+      !held ||
+      // The OID needs no comparison of its own: with the namespace equal, the
+      // membership hash holds this name's OID, and the name is the same.
+      (["rowType", "namespace", "columns", "edges", "members"] as const).some(
+        (field) => now[field] !== relation[field],
       )
     )
       refuse(`${label(relation)} is not the relation that was inventoried.`);
-  }
-  return relations.map((relation) => ({ ...relation, locked: mode }));
+    // What was read under the locks, not what the caller brought.
+    return { ...now, locked: mode };
+  });
 }
 
 /** Per schema, a hash of its tables' names and OIDs: it survives a rewrite and
@@ -304,91 +308,4 @@ export async function boundCounts(
   return rows
     .filter(({ count }) => count !== "0")
     .map(({ key, count }) => ({ key, count: Number(count) }));
-}
-
-export async function heapFilenodes(
-  db: Client,
-  relations: Pick<BoundRelation, "oid">[],
-) {
-  const { rows } = await db.query<{ oid: string; filenode: string | null }>(
-    `SELECT oid::text AS oid, pg_catalog.pg_relation_filenode(oid)::text AS filenode
-     FROM unnest($1::oid[]) AS oid`,
-    [relations.map(({ oid }) => oid)],
-  );
-  return new Map(rows.map(({ oid, filenode }) => [oid, filenode]));
-}
-
-export interface Wipe {
-  /** Heaps and schema membership as they were before the first write. */
-  filenodes: Awaited<ReturnType<typeof heapFilenodes>>;
-  namespaces: Namespaces;
-  members: Namespaces;
-  wiped: BoundRelation[];
-  written: BoundRelation[];
-}
-
-/**
- * The wipe contract, checked after the writes and before COMMIT: exactly the
- * `wiped` tables hold ACCESS EXCLUSIVE and have a new heap, exactly the
- * `written` tables hold ROW EXCLUSIVE (a DELETE that matched nothing still
- * takes it), no table holds another write or definition lock, no relation
- * this transaction locked is gone, every other heap in `filenodes` is the one
- * it was, and no table entered or left a schema. The caller rolls back on a
- * refusal, and calls `refuseOutsideReferences` under its ACCESS EXCLUSIVE
- * locks before the TRUNCATE.
- */
-export async function wipeWitness(
-  db: Client,
-  { filenodes, namespaces, members, wiped, written }: Wipe,
-) {
-  await settled(db);
-  // A relation dropped here keeps its lock and loses its pg_class row.
-  const { rows } = await db.query<{
-    oid: string;
-    mode: string;
-    gone: boolean;
-  }>(
-    `SELECT l.relation::text AS oid, l.mode, c.oid IS NULL AS gone
-     FROM pg_catalog.pg_locks l LEFT JOIN pg_catalog.pg_class c ON c.oid = l.relation
-     WHERE ${MINE} AND l.locktype = 'relation'
-       AND l.mode NOT IN ('AccessShareLock', 'RowShareLock')
-       AND (c.oid IS NULL OR c.relkind IN ('r', 'p')
-         AND c.relnamespace <> 'pg_catalog'::pg_catalog.regnamespace)`,
-  );
-  if (rows.some(({ gone }) => gone))
-    refuse("The wipe's transaction dropped a relation.");
-  // A wiped table holds ACCESS EXCLUSIVE (TRUNCATE adds a SHARE lock of its
-  // own); any other table holds ROW EXCLUSIVE alone, and only if written.
-  const emptied = new Set(wiped.map(({ oid }) => oid));
-  const cleaned = new Set(written.map(({ oid }) => oid));
-  const taken = (mode: string) =>
-    new Set(rows.filter((row) => row.mode === mode).map(({ oid }) => oid));
-  const exclusive = taken("AccessExclusiveLock");
-  const writing = taken("RowExclusiveLock");
-  if (
-    [...emptied].some((oid) => !exclusive.has(oid)) ||
-    [...cleaned].some((oid) => !writing.has(oid)) ||
-    rows.some(
-      ({ oid, mode }) =>
-        !emptied.has(oid) && !(cleaned.has(oid) && mode === "RowExclusiveLock"),
-    )
-  )
-    refuse("The wipe did not lock exactly its targets and cleanup tables.");
-  const after = await heapFilenodes(
-    db,
-    [...filenodes.keys()].map((oid) => ({ oid })),
-  );
-  for (const relation of wiped) {
-    const [was, now] = [filenodes.get(relation.oid), after.get(relation.oid)];
-    if (!was || !now || was === now)
-      refuse(`${label(relation)} was not given a new heap.`);
-  }
-  for (const [oid, was] of filenodes) {
-    if (!emptied.has(oid) && (!was || after.get(oid) !== was))
-      refuse("A heap outside the wipe changed.");
-  }
-  if (
-    JSON.stringify(await membership(db, namespaces)) !== JSON.stringify(members)
-  )
-    refuse("A table entered or left a schema during the wipe.");
 }
