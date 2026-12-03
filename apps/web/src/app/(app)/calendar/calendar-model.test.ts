@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   dayKeyOf,
+  defaultCalendar,
   foldCounts,
   hourOf,
   isLoop,
@@ -158,5 +159,24 @@ describe("recurringMeetingIds", () => {
     expect(
       [...recurringMeetingIds([...daily, ...other], "UTC")].sort(),
     ).toEqual(["d01", "d02", "d03", "d04"]);
+  });
+});
+
+describe("defaultCalendar", () => {
+  const own = { id: "own", provider: "sokosumi" };
+  const google = { id: "g", provider: "googlecalendar" };
+  const outlook = { id: "o", provider: "outlook" };
+
+  it("is Sokosumi's own when nothing is connected", () => {
+    expect(defaultCalendar([own], null)).toBe(own);
+  });
+
+  it("is the last one used when it still exists", () => {
+    expect(defaultCalendar([own, google, outlook], "o")).toBe(outlook);
+    expect(defaultCalendar([own], "gone")).toBe(own);
+  });
+
+  it("is a connected calendar before Sokosumi's own when none was used", () => {
+    expect(defaultCalendar([own, google], null)).toBe(google);
   });
 });

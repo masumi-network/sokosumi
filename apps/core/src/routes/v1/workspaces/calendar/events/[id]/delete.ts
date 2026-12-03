@@ -4,7 +4,11 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
-import { deleteCalendarEvent } from "@/services/calendar-events.service";
+import { SOKOSUMI_CALENDAR_ID } from "@/schemas/workspace-calendar.schema";
+import {
+  deleteCalendarEvent,
+  deleteNativeCalendarEvent,
+} from "@/services/calendar-events.service";
 import { requireOwnConnection } from "../../connections/shared.js";
 import { eventConnectionQuerySchema, eventParamsSchema } from "./shared.js";
 
@@ -14,7 +18,7 @@ const route = createRoute({
   method: "delete",
   path: "/calendar/events/{id}",
   description:
-    "Delete an event from one of the caller's own connected calendars (`connectionId` in the query). Guests are told. 403 with kind `calendar_write_scope` when the connection may only read.",
+    "Delete an event from the caller's Sokosumi calendar or one of their own connected calendars (`connectionId` in the query). Guests are told. 403 with kind `calendar_write_scope` when the connection may only read.",
   tags: ["Workspaces"],
   request: { params: eventParamsSchema, query: eventConnectionQuerySchema },
   responses: {
@@ -32,6 +36,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const workspace = requireWorkspaceContext(c.var.workspaceContext);
     const { id } = c.req.valid("param");
     const { connectionId } = c.req.valid("query");
+    if (connectionId === SOKOSUMI_CALENDAR_ID) {
+      await deleteNativeCalendarEvent(workspace.workspaceId, user.userId, id);
+      return ok(c, responseSchema.parse({ ok: true }));
+    }
     const row = await requireOwnConnection(
       connectionId,
       workspace.workspaceId,

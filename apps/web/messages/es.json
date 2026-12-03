@@ -12306,8 +12306,7 @@
         "filtered": "Nada programado coincide con estos filtros.",
         "socialOnly": "No hay publicaciones sociales programadas en este periodo.",
         "nothingComing": "Nada planeado. Pulsa C para añadir algo.",
-        "noLeave": "No days away yet.",
-        "connect": "Conectar Google u Outlook"
+        "noLeave": "No days away yet."
       },
       "agenda": {
         "leftOut": "{count, plural, one {# ejecución o publicación automática de estas dos semanas no aparece aquí. Mírala en Semana o Mes.} other {# ejecuciones y publicaciones automáticas de estas dos semanas no aparecen aquí. Míralas en Semana o Mes.}}"
@@ -12346,7 +12345,7 @@
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
         "calendars": "Calendarios",
-        "connect": "Conectar un calendario",
+        "connect": "Conectar calendario de Google u Outlook",
         "manage": "Gestionar",
         "showAll": "Mostrar los {count}",
         "showFewer": "Mostrar menos",
@@ -12492,7 +12491,7 @@
       "connections": {
         "title": "Calendarios conectados",
         "description": "Calendarios que conectaste, aquí y para tu Soko Bot. Elige qué ve tu equipo de cada uno; invitados, notas y enlaces nunca salen de ti.",
-        "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
+        "none": "Opcional: conecta Google Calendar u Outlook a tu Soko Bot y esas reuniones también aparecerán aquí.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Oculta un evento suelto desde su ventana en el Calendario. Lo que ve tu equipo lo decides tú.",
@@ -12513,7 +12512,8 @@
         "manageAll": "Gestionar todas las conexiones",
         "connectFailed": "No se pudo iniciar el inicio de sesión.",
         "disconnectFailed": "No se pudo desconectar.",
-        "disconnected": "{name} desconectado."
+        "disconnected": "{name} desconectado.",
+        "ownNote": "Siempre activo · tus propios eventos"
       },
       "fold": {
         "label": "Ejecuciones plegadas",
@@ -12566,7 +12566,11 @@
         "freeNone": "No vemos tiempo libre en esta vista. Prueba una fecha posterior.",
         "freeUnseen": "Calendarios que no vemos: {names}.",
         "freeFound": "{count, plural, one {# hora encontrada} other {# horas encontradas}}",
-        "undo": "Deshacer"
+        "undo": "Deshacer",
+        "destOwn": "Evento en tu calendario de Sokosumi",
+        "wherePlaceholderOwn": "Un lugar o un enlace",
+        "deletedOwn": "Evento eliminado.",
+        "deleteBodyOwn": "El evento se elimina de tu calendario de Sokosumi. No se puede deshacer."
       },
       "show": {
         "title": "Mostrar",

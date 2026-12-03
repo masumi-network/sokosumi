@@ -17,15 +17,30 @@ vi.mock("@/services/composio-integration-tools.service", async () => {
 vi.mock("@/routes/v1/workspaces/calendar/read-meetings", () => ({
   clearMeetingsCache,
 }));
+const { eventCreate, eventUpdateMany, eventDeleteMany } = vi.hoisted(() => ({
+  eventCreate: vi.fn(),
+  eventUpdateMany: vi.fn(),
+  eventDeleteMany: vi.fn(),
+}));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { sokoBotIntegration: { update: vi.fn().mockResolvedValue({}) } },
+  default: {
+    sokoBotIntegration: { update: vi.fn().mockResolvedValue({}) },
+    calendarEvent: {
+      create: eventCreate,
+      updateMany: eventUpdateMany,
+      deleteMany: eventDeleteMany,
+    },
+  },
 }));
 
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import {
   createCalendarEvent,
+  createNativeCalendarEvent,
   deleteCalendarEvent,
+  deleteNativeCalendarEvent,
   updateCalendarEvent,
+  updateNativeCalendarEvent,
 } from "./calendar-events.service";
 
 const google = {
@@ -46,6 +61,7 @@ const input = {
   location: null,
   description: null,
   conference: true,
+  allDay: false,
 };
 
 beforeEach(() => {
@@ -153,5 +169,69 @@ describe("updateCalendarEvent and deleteCalendarEvent", () => {
       { event_id: "AAMk" },
     );
     expect(clearMeetingsCache).toHaveBeenCalledWith("conn-2");
+  });
+});
+
+describe("own events on the Sokosumi calendar", () => {
+  beforeEach(() => {
+    eventCreate.mockReset();
+    eventUpdateMany.mockReset();
+    eventDeleteMany.mockReset();
+  });
+
+  it("creates for the caller in the workspace and never calls a provider", async () => {
+    eventCreate.mockResolvedValue({ id: "evt-9" });
+    const result = await createNativeCalendarEvent("ws-1", "user-1", {
+      ...input,
+      visibility: "SHARED",
+    });
+    expect(result).toEqual({ eventId: "evt-9", link: null });
+    expect(eventCreate.mock.calls[0][0].data).toMatchObject({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      title: "Standup",
+      visibility: "SHARED",
+    });
+    expect(executeIntegrationTool).not.toHaveBeenCalled();
+  });
+
+  it("leaves visibility to the column default when none is sent", async () => {
+    eventCreate.mockResolvedValue({ id: "evt-9" });
+    await createNativeCalendarEvent("ws-1", "user-1", input);
+    expect(eventCreate.mock.calls[0][0].data).not.toHaveProperty("visibility");
+  });
+
+  it("refuses an end before the start", async () => {
+    await expect(
+      createNativeCalendarEvent("ws-1", "user-1", {
+        ...input,
+        endsAt: input.startsAt,
+      }),
+    ).rejects.toThrow("endsAt must be after startsAt");
+  });
+
+  it("updates and deletes only the owner's own row, else 404", async () => {
+    eventUpdateMany.mockResolvedValue({ count: 1 });
+    await updateNativeCalendarEvent("ws-1", "user-1", "evt-9", input);
+    expect(eventUpdateMany.mock.calls[0][0].where).toEqual({
+      id: "evt-9",
+      workspaceId: "ws-1",
+      userId: "user-1",
+    });
+    eventUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      updateNativeCalendarEvent("ws-1", "user-2", "evt-9", input),
+    ).rejects.toThrow("Calendar event not found");
+    eventDeleteMany.mockResolvedValue({ count: 0 });
+    await expect(
+      deleteNativeCalendarEvent("ws-1", "user-2", "evt-9"),
+    ).rejects.toThrow("Calendar event not found");
+    eventDeleteMany.mockResolvedValue({ count: 1 });
+    await deleteNativeCalendarEvent("ws-1", "user-1", "evt-9");
+    expect(eventDeleteMany.mock.lastCall?.[0].where).toEqual({
+      id: "evt-9",
+      workspaceId: "ws-1",
+      userId: "user-1",
+    });
   });
 });

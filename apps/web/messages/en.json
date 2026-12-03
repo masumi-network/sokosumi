@@ -12306,8 +12306,7 @@
         "filtered": "Nothing here with these filters.",
         "socialOnly": "No social posts are scheduled in this period.",
         "nothingComing": "Nothing planned. Press C to add something.",
-        "noLeave": "No days away yet.",
-        "connect": "Connect a calendar"
+        "noLeave": "No days away yet."
       },
       "agenda": {
         "leftOut": "{count, plural, one {# automated run or post in these two weeks is not listed here. See it in Week or Month.} other {# automated runs and posts in these two weeks are not listed here. See them in Week or Month.}}"
@@ -12346,7 +12345,7 @@
         "previousMonth": "Previous month",
         "nextMonth": "Next month",
         "calendars": "Calendars",
-        "connect": "Connect a calendar",
+        "connect": "Connect Google or Outlook calendar",
         "manage": "Manage",
         "showAll": "Show all {count}",
         "showFewer": "Show fewer",
@@ -12492,7 +12491,7 @@
       "connections": {
         "title": "Connected calendars",
         "description": "Calendars you connected, here and for your Soko Bot. Choose what teammates see of each; guests, notes and links never leave you.",
-        "none": "No calendar connected yet. Connect Google Calendar or Outlook for your Soko Bot and your meetings show here.",
+        "none": "Optional: connect Google Calendar or Outlook for your Soko Bot and those meetings show here too.",
         "connect": "Open your Soko Bot",
         "hiddenCount": "{count, plural, =0 {No hidden events} one {# hidden event} other {# hidden events}}",
         "note": "Hide a single event from its popover on the Calendar. What teammates see is your choice.",
@@ -12513,7 +12512,8 @@
         "manageAll": "Manage all connections",
         "connectFailed": "Could not start the sign-in.",
         "disconnectFailed": "Could not disconnect.",
-        "disconnected": "Disconnected {name}."
+        "disconnected": "Disconnected {name}.",
+        "ownNote": "Always on · your own events"
       },
       "fold": {
         "label": "Folded runs",
@@ -12566,7 +12566,11 @@
         "freeNone": "No free time we can see in this view. Try a later date.",
         "freeUnseen": "Calendars we can't see: {names}.",
         "freeFound": "{count, plural, one {# time found} other {# times found}}",
-        "undo": "Undo"
+        "undo": "Undo",
+        "destOwn": "Event in your Sokosumi calendar",
+        "wherePlaceholderOwn": "A place or a link",
+        "deletedOwn": "Event deleted.",
+        "deleteBodyOwn": "The event is removed from your Sokosumi calendar. This cannot be undone."
       },
       "show": {
         "title": "Show",

@@ -5,7 +5,10 @@ import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
-import { calendarConnectionSchema } from "@/schemas/workspace-calendar.schema";
+import {
+  calendarConnectionSchema,
+  SOKOSUMI_CALENDAR_ID,
+} from "@/schemas/workspace-calendar.schema";
 import {
   CONNECTION_SELECT,
   connectionDto,
@@ -16,7 +19,7 @@ const route = createRoute({
   method: "get",
   path: "/calendar/connections",
   description:
-    "The caller's connected Google and Outlook calendars in the active workspace, with what teammates see of each (private, busy, shared) and how many events are hidden one by one",
+    "The caller's calendars in the active workspace: their own Sokosumi calendar first, then the connected Google and Outlook ones, with what teammates see of each (private, busy, shared) and how many events are hidden one by one",
   tags: ["Workspaces"],
   responses: {
     200: jsonSuccessResponse(
@@ -37,12 +40,22 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       orderBy: [{ provider: "asc" }, { id: "asc" }],
       select: CONNECTION_SELECT,
     });
-    return ok(
-      c,
-      rows.flatMap((row) => {
+    return ok(c, [
+      // The caller's own Sokosumi calendar is always the first row; each of
+      // its events carries its own visibility.
+      calendarConnectionSchema.parse({
+        id: SOKOSUMI_CALENDAR_ID,
+        provider: "sokosumi",
+        name: "Sokosumi calendar",
+        calendarVisibility: "BUSY",
+        hiddenEventCount: 0,
+        status: "CONNECTED",
+        connectedAt: null,
+      }),
+      ...rows.flatMap((row) => {
         const dto = connectionDto(row);
         return dto ? [dto] : [];
       }),
-    );
+    ]);
   });
 }

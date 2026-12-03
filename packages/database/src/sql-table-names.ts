@@ -11,6 +11,7 @@ export type SharedTableName =
   | "badge_campaign"
   | "badge_campaign_seen"
   | "brand_brain"
+  | "calendar_event"
   | "calendar_invalidation_outbox"
   | "chat_catch_up_summary"
   | "chat_message_signal"

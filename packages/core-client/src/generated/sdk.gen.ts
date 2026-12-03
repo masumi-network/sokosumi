@@ -9711,7 +9711,7 @@ export const getWorkspacesCalendarSources = <ThrowOnError extends boolean = fals
 });
 
 /**
- * The caller's connected Google and Outlook calendars in the active workspace, with what teammates see of each (private, busy, shared) and how many events are hidden one by one
+ * The caller's calendars in the active workspace: their own Sokosumi calendar first, then the connected Google and Outlook ones, with what teammates see of each (private, busy, shared) and how many events are hidden one by one
  */
 export const getWorkspacesCalendarConnections = <ThrowOnError extends boolean = false>(options?: Options<GetWorkspacesCalendarConnectionsData, ThrowOnError>): RequestResult<GetWorkspacesCalendarConnectionsResponses, GetWorkspacesCalendarConnectionsErrors, ThrowOnError> => (options?.client ?? client).get<GetWorkspacesCalendarConnectionsResponses, GetWorkspacesCalendarConnectionsErrors, ThrowOnError>({
     responseTransformer: getWorkspacesCalendarConnectionsResponseTransformer,
@@ -9746,7 +9746,7 @@ export const postWorkspacesCalendarConnectionsByIdHide = <ThrowOnError extends b
 });
 
 /**
- * Create an event in one of the caller's own connected calendars (Google or Outlook) through that connection. Adds a Meet or Teams link unless `conference` is false. A connection without write scope answers 403 with kind `calendar_write_scope`: reconnect it.
+ * Create an event in the caller's Sokosumi calendar (`connectionId` is the nil-like id `00000000-0000-4000-8000-000000000000`, no connection needed; `visibility` PRIVATE, BUSY or SHARED, default BUSY) or in one of their connected calendars (Google or Outlook) through that connection. Adds a Meet or Teams link unless `conference` is false. A connection without write scope answers 403 with kind `calendar_write_scope`: reconnect it.
  */
 export const postWorkspacesCalendarEvents = <ThrowOnError extends boolean = false>(options: Options<PostWorkspacesCalendarEventsData, ThrowOnError>): RequestResult<PostWorkspacesCalendarEventsResponses, PostWorkspacesCalendarEventsErrors, ThrowOnError> => (options.client ?? client).post<PostWorkspacesCalendarEventsResponses, PostWorkspacesCalendarEventsErrors, ThrowOnError>({
     responseTransformer: postWorkspacesCalendarEventsResponseTransformer,
@@ -9759,7 +9759,7 @@ export const postWorkspacesCalendarEvents = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Delete an event from one of the caller's own connected calendars (`connectionId` in the query). Guests are told. 403 with kind `calendar_write_scope` when the connection may only read.
+ * Delete an event from the caller's Sokosumi calendar or one of their own connected calendars (`connectionId` in the query). Guests are told. 403 with kind `calendar_write_scope` when the connection may only read.
  */
 export const deleteWorkspacesCalendarEventsById = <ThrowOnError extends boolean = false>(options: Options<DeleteWorkspacesCalendarEventsByIdData, ThrowOnError>): RequestResult<DeleteWorkspacesCalendarEventsByIdResponses, DeleteWorkspacesCalendarEventsByIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWorkspacesCalendarEventsByIdResponses, DeleteWorkspacesCalendarEventsByIdErrors, ThrowOnError>({
     responseTransformer: deleteWorkspacesCalendarEventsByIdResponseTransformer,
@@ -9768,7 +9768,7 @@ export const deleteWorkspacesCalendarEventsById = <ThrowOnError extends boolean 
 });
 
 /**
- * Change the title, times, guests, place or notes of an event in one of the caller's own connected calendars. 403 with kind `calendar_write_scope` when the connection may only read.
+ * Change the title, times, guests, place, notes or visibility of an event in the caller's Sokosumi calendar or one of their own connected calendars. 403 with kind `calendar_write_scope` when the connection may only read.
  */
 export const patchWorkspacesCalendarEventsById = <ThrowOnError extends boolean = false>(options: Options<PatchWorkspacesCalendarEventsByIdData, ThrowOnError>): RequestResult<PatchWorkspacesCalendarEventsByIdResponses, PatchWorkspacesCalendarEventsByIdErrors, ThrowOnError> => (options.client ?? client).patch<PatchWorkspacesCalendarEventsByIdResponses, PatchWorkspacesCalendarEventsByIdErrors, ThrowOnError>({
     responseTransformer: patchWorkspacesCalendarEventsByIdResponseTransformer,
