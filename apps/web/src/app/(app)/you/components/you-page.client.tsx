@@ -203,7 +203,7 @@ export function YouPageClient({
             <YouRowLink
               href="/calendar"
               icon={<CalendarDays className="size-4 shrink-0" aria-hidden />}
-              label={tMenu("calendar")}
+              label={tMenu("calendarPage")}
               testId="you-calendar"
             />
             <YouRowLink
@@ -247,7 +247,7 @@ export function YouPageClient({
             />
             {newsletterEnabled ? (
               <YouRowLink
-                href="/newsletter"
+                href={hrefFor("/newsletter")}
                 icon={<Mail className="size-4 shrink-0" />}
                 label={tMenu("newsletter")}
                 testId="you-newsletter"
