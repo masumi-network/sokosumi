@@ -3,7 +3,10 @@ import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { APP_SHELL_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import {
+  APP_SHELL_MESSAGE_PATHS,
+  GLOBAL_MESSAGE_PATHS,
+} from "@/i18n/message-namespaces";
 import { pickMessages } from "@/i18n/pick-messages";
 import en from "@/messages/en.json";
 import { ProjectScopeActivity } from "./project-scope-activity";
@@ -57,7 +60,10 @@ it("shows linked activity on shell routes and drops late data from the previous 
         <NextIntlClientProvider
           locale="en"
           timeZone="UTC"
-          messages={pickMessages(en, APP_SHELL_MESSAGE_PATHS)}
+          messages={pickMessages(en, [
+            ...GLOBAL_MESSAGE_PATHS,
+            ...APP_SHELL_MESSAGE_PATHS,
+          ])}
         >
           {children}
         </NextIntlClientProvider>

@@ -81,10 +81,7 @@ import { useSession } from "@/lib/auth/auth.client";
 import { contactsService } from "@/lib/services/contacts.client";
 import { cn } from "@/lib/utils";
 import { ChannelTypeSelect } from "./channel-type-select";
-import {
-  CopyContactLinkItem,
-  useContactWorkspaceId,
-} from "./contact-link-workspace";
+import { useContactWorkspaceId } from "./contact-link-workspace";
 import { ContactListDialog } from "./contact-list-dialog";
 import {
   ChannelIcon,
@@ -97,6 +94,7 @@ import {
   StageChip,
 } from "./contact-visuals";
 import { GroupedRadioItems, useStageOptions } from "./contacts-toolbar";
+import { CopyContactLinkItem } from "./copy-contact-link-item";
 import { InlineField } from "./inline-field";
 import { useContactArchive } from "./use-contact-archive";
 import {

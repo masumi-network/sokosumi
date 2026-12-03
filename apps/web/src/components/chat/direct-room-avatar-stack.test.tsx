@@ -8,6 +8,9 @@ vi.mock("next-intl", () => ({
       "Presence.online": "Online",
       "Presence.afk": "Away",
       "Presence.offline": "Offline",
+      online: "Online",
+      afk: "Away",
+      offline: "Offline",
     };
     return labels[key] ?? key;
   },

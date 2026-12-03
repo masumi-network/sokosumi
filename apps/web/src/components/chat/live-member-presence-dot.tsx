@@ -7,16 +7,16 @@ import { PresenceDot } from "@/components/chat/presence-dot";
 import { useMemberPresence } from "@/contexts/org-presence-provider";
 
 function presenceLabel(
-  t: ReturnType<typeof useTranslations<"App.Channels">>,
+  t: ReturnType<typeof useTranslations<"App.Channels.Presence">>,
   presence: ChatRoomPresence,
 ) {
   if (presence === "online") {
-    return t("Presence.online");
+    return t("online");
   }
   if (presence === "afk") {
-    return t("Presence.afk");
+    return t("afk");
   }
-  return t("Presence.offline");
+  return t("offline");
 }
 
 interface LiveMemberPresenceDotProps {
@@ -38,7 +38,7 @@ export function LiveMemberPresenceDot({
   className,
   ground,
 }: LiveMemberPresenceDotProps) {
-  const t = useTranslations("App.Channels");
+  const t = useTranslations("App.Channels.Presence");
   const live = useMemberPresence(userId, fallback);
   const presence: ChatRoomPresence = isCoworker ? "online" : live;
 
@@ -90,7 +90,7 @@ export function LiveMemberPresenceText({
   fallback = "offline",
   className,
 }: LiveMemberPresenceTextProps) {
-  const t = useTranslations("App.Channels");
+  const t = useTranslations("App.Channels.Presence");
   const presence = useLiveMemberPresence(userId, { isCoworker, fallback });
 
   return <span className={className}>{presenceLabel(t, presence)}</span>;
