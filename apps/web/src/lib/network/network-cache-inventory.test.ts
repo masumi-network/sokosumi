@@ -292,7 +292,7 @@ function discover(program: ts.Program): CacheSite[] {
         lifetime:
           kind === "request-cache" || kind === "use cache: private"
             ? "request; private output also contributes to the Router cache"
-            : kind === "use cache"
+            : kind === "use cache" || kind === "use cache: remote"
               ? "cross-request"
               : kind === "map"
                 ? "reviewed Map lifetime"
@@ -378,7 +378,7 @@ src/components/notifications/notification-waiting-tasks.tsx#NotificationWaitingT
 src/components/notifications/notification-waiting-tasks.tsx#WaitingTaskAnswer/queryFn|query-client|invalidateQueries|1
 src/components/notifications/notification-waiting-tasks.tsx#useNeedsYouTasks|query-wrapper|needsYouTasksQueryOptions|1
 src/components/notifications/notification-waiting-tasks.tsx#useNeedsYouTasks|query|useQuery|1
-src/lib/agents/core-loaders.ts#getMainnetCoreAgents|use cache|use cache|1
+src/lib/agents/mainnet-catalog.ts#getMainnetCoreAgents|use cache: remote|use cache: remote|1
 src/queries/jobs.ts#getJobQueryOptions/queryFn|query-client|cancelQueries|1
 src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1

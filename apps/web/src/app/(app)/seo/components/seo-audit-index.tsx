@@ -35,6 +35,7 @@ import {
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import { usePreloadWhenIdle } from "@/hooks/effects/use-preload-when-idle";
 import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived";
 import { cn } from "@/lib/utils";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
@@ -45,11 +46,19 @@ import {
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-shared";
+import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
 import { useSeoAuditList } from "./use-seo-audit-list";
 
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
+
+/** A link into a workspace warms its chunk on the way to a click, a tap or Enter. */
+const SEO_WORKSPACE_INTENT = {
+  onPointerEnter: loadSeoWorkspace,
+  onTouchStart: loadSeoWorkspace,
+  onFocus: loadSeoWorkspace,
+};
 
 export function SeoAuditIndex({
   audits: serverAudits,
@@ -77,6 +86,8 @@ export function SeoAuditIndex({
 }) {
   const t = useTranslations("App.Seo");
   const tSearch = useTranslations("App.PageSearch");
+  // An Audit opens the workspace next: its chunk loads while the list is idle.
+  usePreloadWhenIdle(loadSeoWorkspace);
   const { audits, nextCursor } = useSeoAuditList(
     { audits: serverAudits, nextCursor: serverNextCursor },
     { projectId, archived, cursor, searching },
@@ -139,7 +150,10 @@ export function SeoAuditIndex({
             <>
               {projectId ? (
                 <Button variant="outline" asChild>
-                  <Link href={seoProjectHref(projectId)}>
+                  <Link
+                    href={seoProjectHref(projectId)}
+                    {...SEO_WORKSPACE_INTENT}
+                  >
                     {t("audits.projectWorkspace")}
                   </Link>
                 </Button>
@@ -247,6 +261,7 @@ export function SeoAuditIndex({
                   ) : (
                     <Link
                       href={seoAuditHref(audit.id, projectId)}
+                      {...SEO_WORKSPACE_INTENT}
                       className={cn(
                         HOLDER_ITEM_CLASS,
                         HOLDER_ITEM_HOVER_CLASS,
