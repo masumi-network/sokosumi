@@ -21,11 +21,14 @@ import {
 } from "./catalog.js";
 import {
   historyJobTagsGate,
+  type LinkBinding,
   layouts,
+  linkBinding,
   linkNetworkCheckGate,
   linkTables,
   nonemptyPreprodGate,
   orphanGate,
+  requireReadCommitted,
   sokoBotCatchUpGate,
   sokoBotScheduleTagsGate,
   taskEventTagsGate,
@@ -328,6 +331,8 @@ async function transaction(
 ) {
   await db.query("BEGIN");
   try {
+    // Forward and reversal: every gate below reads after the locks it needs.
+    await requireReadCommitted(db, "The move");
     await db.query("SET LOCAL lock_timeout = '5s'");
     await db.query("SET LOCAL statement_timeout = '5min'");
     await db.query("SET LOCAL standard_conforming_strings = on");
@@ -444,6 +449,15 @@ export async function move(
         return rows;
       },
     );
+    // The link tables and their parents as the inventory found them: a
+    // relocation keeps an OID, so the gate before COMMIT compares with these.
+    const bound = {} as Record<(typeof linkTables)[number], LinkBinding>;
+    for (const table of linkTables)
+      bound[table] = await linkBinding(db, table, {
+        mainnet: "public",
+        preprod: "preprod",
+        parent: "public",
+      });
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -511,6 +525,8 @@ export async function move(
         await db.query(`ALTER TABLE preprod.${table}
         DROP CONSTRAINT ${table}_network_check,
         ADD CONSTRAINT ${table}_network_check CHECK (network = 'preprod')`);
+        // This transaction's own table: no other session can see it yet.
+        bound[table].preprod = (await linkBinding(db, table)).preprod;
       }
     });
 
@@ -571,8 +587,16 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
-        await linkNetworkCheckGate(db, "task_event_charge"),
-        await linkNetworkCheckGate(db, "soko_bot_delegation_job"),
+        await linkNetworkCheckGate(
+          db,
+          "task_event_charge",
+          bound.task_event_charge,
+        ),
+        await linkNetworkCheckGate(
+          db,
+          "soko_bot_delegation_job",
+          bound.soko_bot_delegation_job,
+        ),
         await orphanGate(
           db,
           split.filter(

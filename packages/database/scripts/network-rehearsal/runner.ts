@@ -24,8 +24,10 @@ import {
   applicationRoles,
   type Check,
   historyJobTagsGate,
+  type LinkBinding,
   layouts,
   ledger,
+  linkBinding,
   linkNetworkCheck,
   linkNetworkCheckGate,
   linkTables,
@@ -717,6 +719,23 @@ export async function rehearse(
     const appRoles = reverse ? [] : await applicationRoles(db, roles);
     await db.query("SET search_path = pg_catalog");
 
+    // The link tables and parents the evidence after the move described.
+    const bound = {} as Record<(typeof linkTables)[number], LinkBinding>;
+    const linkGates = async () => {
+      const checks: Check[] = [];
+      for (const table of linkTables)
+        checks.push(await linkNetworkCheckGate(db, table, bound[table]));
+      return checks;
+    };
+    // A write proves again, in its own transaction, what the evidence saw.
+    const proveLinks = async () => {
+      const failed = (await linkGates()).filter(({ pass }) => !pass);
+      if (failed.length)
+        throw new RehearsalError(
+          failed.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
+        );
+    };
+
     let before: CatalogObject[] = [];
     let beforeCatalog = baseline?.catalog;
     let beforeMetrics = baseline?.metrics;
@@ -753,11 +772,15 @@ export async function rehearse(
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
-            await validatedKeysGate(db),
             crossingInventory(before, expectedCrossingKeys),
           );
         });
       });
+      await readOnly(
+        db,
+        async () => gates.push(await validatedKeysGate(db)),
+        "READ COMMITTED",
+      );
       await writeJson(join(directory, "baseline.json"), {
         databaseChecksum,
         runId,
@@ -855,9 +878,10 @@ export async function rehearse(
           const preprod = after.filter(
             ({ kind, schema }) => kind === "table" && schema === "preprod",
           );
+          for (const table of linkTables)
+            bound[table] = await linkBinding(db, table);
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await validatedKeysGate(db),
             await orphanGate(
               db,
               after.filter(
@@ -878,8 +902,7 @@ export async function rehearse(
         readOnly(
           db,
           async () => {
-            for (const table of linkTables)
-              gates.push(await linkNetworkCheckGate(db, table));
+            gates.push(await validatedKeysGate(db), ...(await linkGates()));
           },
           "READ COMMITTED",
         ),
@@ -891,7 +914,7 @@ export async function rehearse(
     ) {
       stage = "Exercise trigger writes under application search paths";
       const { checks, evidence } = await time(stage, () =>
-        writeSmoke(db, appRoles, probes),
+        writeSmoke(db, appRoles, probes, proveLinks),
       );
       gates.push(
         ...checks,
@@ -907,11 +930,19 @@ export async function rehearse(
       smokeEvidence = evidence;
       stage = "Analyze relocated tables";
       await time(stage, async () => {
-        const { rows } = await db.query<{ tables: string }>(`
+        await db.query("BEGIN");
+        try {
+          const { rows } = await db.query<{ tables: string }>(`
           SELECT string_agg(format('%I.%I', schemaname, tablename), ', ' ORDER BY schemaname, tablename) AS tables
           FROM pg_catalog.pg_tables WHERE schemaname IN ('shared', 'mainnet', 'preprod')
         `);
-        await db.query(`ANALYZE ${rows[0].tables}`);
+          await proveLinks();
+          await db.query(`ANALYZE ${rows[0].tables}`);
+          await db.query("COMMIT");
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
       });
       stage = "Explain Transaction History list";
       const plans = await time(stage, () =>

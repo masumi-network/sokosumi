@@ -23,7 +23,7 @@ const ALLOWED: Record<string, string> = {
   "packages/database/scripts/network-rehearsal/catalog.ts":
     "standalone rehearsal only: reads role settings for catalog comparison and sets a transaction-local path to deparse definitions on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/checks.ts":
-    "standalone rehearsal only: reads application login paths and sets a transaction-local path for the write smoke on its dedicated connection to the caller's isolated database",
+    "standalone rehearsal only: reads application login paths and sets a transaction-local path for the write smoke, and a transaction-local path and identifier quoting for the link gate to deparse CHECK definitions, on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/move.ts":
     "standalone rehearsal only: sets a transaction-local path to replay catalog definitions into Preprod on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/runner.ts":

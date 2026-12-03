@@ -235,6 +235,70 @@ export const linkTables = [
   "soko_bot_delegation_job",
 ] as const;
 
+// Each link's parent is a shared table, reached by one foreign key.
+export const linkParents = {
+  task_event_charge: {
+    table: "taskEvent",
+    columns: ["taskEventId", "network"],
+    references: ["id", "network"],
+  },
+  soko_bot_delegation_job: {
+    table: "soko_bot_delegation",
+    columns: ["delegationId", "network"],
+    references: ["id", "network"],
+  },
+} as const;
+
+/** The OIDs a caller trusts: a link's two tables and its shared parent. */
+export type LinkBinding = Partial<
+  Record<"mainnet" | "preprod" | "parent", string>
+>;
+
+/**
+ * Reads a link's binding by name: the OID of each name that is an ordinary
+ * table now. It proves nothing by itself; the gate compares it after its
+ * locks. `schemas` says where each name lives before the move.
+ */
+export async function linkBinding(
+  db: Client,
+  table: (typeof linkTables)[number],
+  schemas: Record<keyof LinkBinding, string> = {
+    mainnet: "mainnet",
+    preprod: "preprod",
+    parent: "shared",
+  },
+): Promise<LinkBinding> {
+  const { rows } = await db.query<{ role: keyof LinkBinding; oid: string }>(
+    `SELECT w.role, c.oid::text AS oid
+     FROM unnest($1::text[], $2::text[], $3::text[]) AS w(role, schema, name)
+     JOIN pg_catalog.pg_namespace n ON n.nspname = w.schema
+     JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = w.name
+       AND c.relkind = 'r'`,
+    [
+      Object.keys(schemas),
+      Object.values(schemas),
+      Object.keys(schemas).map((role) =>
+        role === "parent" ? linkParents[table].table : table,
+      ),
+    ],
+  );
+  return Object.fromEntries(rows.map(({ role, oid }) => [role, oid]));
+}
+
+async function setting(db: Client, name: string) {
+  const { rows } = await db.query<{ value: string }>(
+    "SELECT pg_catalog.current_setting($1) AS value",
+    [name],
+  );
+  return rows[0].value;
+}
+
+/** A proof read must begin after its locks: a frozen snapshot cannot. */
+export async function requireReadCommitted(db: Client, what: string) {
+  if ((await setting(db, "transaction_isolation")) !== "read committed")
+    throw new RehearsalError(`${what} needs READ COMMITTED.`);
+}
+
 export const linkNetworkCheck = (network: string) =>
   `CHECK (network = '${network}'::text)`;
 
@@ -254,11 +318,17 @@ export const enforced = (row: string) =>
  * is exactly the canonical text, under a pinned search path, on a `text`
  * column with a deterministic collation and with no dependency outside its
  * table, accepts its own tag and no other by PostgreSQL's built-in equality.
+ *
+ * The same locks and statement require what the links hang on: the shared
+ * parent as an ordinary table, and from each link table one validated,
+ * enforced foreign key to it on the expected column pairs. The parent's rows
+ * are not read. A caller that writes afterwards calls this in the writing
+ * transaction: the proof ends with the transaction's locks.
  */
 export async function linkNetworkCheckGate(
   db: Client,
   table: (typeof linkTables)[number],
-  bound?: Record<"mainnet" | "preprod", string>,
+  bound: LinkBinding,
 ): Promise<Check> {
   const networks = ["mainnet", "preprod"] as const;
   const result = (counts: Record<string, number>): Check => ({
@@ -268,35 +338,28 @@ export async function linkNetworkCheckGate(
       .map(([label, count]) => `${label} = ${count}`)
       .join(", ")}`,
   });
-  const setting = async (name: string) =>
-    (
-      await db.query<{ value: string }>(
-        "SELECT pg_catalog.current_setting($1) AS value",
-        [name],
-      )
-    ).rows[0].value;
+  const parent = linkParents[table];
   // A repeatable-read snapshot can predate the locks and cannot tell.
-  if ((await setting("transaction_isolation")) !== "read committed")
-    throw new RehearsalError(
-      `The ${table} CHECK gate reads after its locks: it needs READ COMMITTED.`,
-    );
+  await requireReadCommitted(db, `The ${table} CHECK gate`);
   // A missing table refuses here: a failed LOCK would cost the caller a statement.
-  const { rows: present } = await db.query(
-    `SELECT FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = ANY($1) AND c.relname = $2 AND c.relkind = 'r'`,
-    [networks, table],
-  );
-  const unproven = { wrong_checks: 0, invalid_checks: 0, unsafe_checks: 0 };
-  if (present.length < networks.length)
-    return result({
-      missing_tables: networks.length - present.length,
-      ...unproven,
-    });
+  const present = Object.keys(await linkBinding(db, table)).length;
+  const unproven = {
+    wrong_checks: 0,
+    invalid_checks: 0,
+    unsafe_checks: 0,
+    missing_keys: 0,
+  };
+  if (present < 3) return result({ missing_tables: 3 - present, ...unproven });
   // The savepoint keeps the caller's transaction usable when the lock fails.
   await db.query("SAVEPOINT link_check_gate");
   try {
     await db.query(
-      `LOCK TABLE ${networks.map((network) => `ONLY ${qualified(network, table)}`).join(", ")} IN ACCESS SHARE MODE`,
+      `LOCK TABLE ${[
+        ...networks.map((network) => qualified(network, table)),
+        qualified("shared", parent.table),
+      ]
+        .map((name) => `ONLY ${name}`)
+        .join(", ")} IN ACCESS SHARE MODE`,
     );
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT link_check_gate");
@@ -306,29 +369,51 @@ export async function linkNetworkCheckGate(
   }
   // The deparser qualifies whatever the path does not show: under pg_catalog
   // alone an operator, function or type of ours cannot print as a built-in.
-  const path = await setting("search_path");
-  await db.query("SET LOCAL search_path = pg_catalog");
+  // It also quotes every identifier when the session asks for that.
+  const pinned = ["search_path", "quote_all_identifiers"] as const;
+  const was = [await setting(db, pinned[0]), await setting(db, pinned[1])];
+  await db.query(
+    "SET LOCAL search_path = pg_catalog; SET LOCAL quote_all_identifiers = off",
+  );
+  // pg_locks is not a snapshot: it shows what this backend holds now. The
+  // kind is read here, after the last lock, as the names are.
+  const held = (relation: string) =>
+    `${relation}.relkind = 'r' AND EXISTS (SELECT FROM pg_catalog.pg_locks l
+        WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted AND l.locktype = 'relation'
+          AND l.mode = 'AccessShareLock' AND l.relation = ${relation}.oid
+          AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
+            WHERE d.datname = pg_catalog.current_database()))`;
+  const named = (relation: string, key: string, parameter: string) =>
+    `(SELECT array_agg(a.attname::text ORDER BY u.position)
+        FROM unnest(${key}) WITH ORDINALITY AS u(attnum, position)
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = ${relation} AND a.attnum = u.attnum)
+      = ${parameter}::text[]`;
   const { rows } = await db.query<{
     network: (typeof networks)[number];
     oid: string | null;
+    parent: string | null;
+    keyed: boolean;
     definitions: string[];
     valid: boolean;
     safe: boolean | null;
   }>(
     `
-    SELECT n.network, t.oid::text AS oid,
+    SELECT n.network, t.oid::text AS oid, p.oid::text AS parent,
+      EXISTS (SELECT FROM pg_catalog.pg_constraint k
+        WHERE k.contype = 'f' AND k.conrelid = t.oid AND k.confrelid = p.oid
+          AND k.convalidated AND ${enforced("k")}
+          AND ${named("k.conrelid", "k.conkey", "$4")}
+          AND ${named("k.confrelid", "k.confkey", "$5")}) AS keyed,
       checks.definitions, checks.valid,
       a.atttypid = 'pg_catalog.text'::pg_catalog.regtype AND coll.collisdeterministic
         AND NOT checks.foreign_code AS safe
     FROM unnest($2::text[]) AS n(network)
     LEFT JOIN pg_catalog.pg_namespace ns ON ns.nspname = n.network
-    -- pg_locks is not a snapshot: it shows what this backend holds now.
     LEFT JOIN pg_catalog.pg_class t ON t.relname = $1
-      AND t.relnamespace = ns.oid AND EXISTS (SELECT FROM pg_catalog.pg_locks l
-        WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted AND l.locktype = 'relation'
-          AND l.mode = 'AccessShareLock' AND l.relation = t.oid
-          AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
-            WHERE d.datname = pg_catalog.current_database()))
+      AND t.relnamespace = ns.oid AND ${held("t")}
+    LEFT JOIN pg_catalog.pg_class p ON p.relname = $3 AND ${held("p")}
+      AND p.relnamespace = (SELECT s.oid FROM pg_catalog.pg_namespace s
+        WHERE s.nspname = 'shared')
     LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attname = 'network'
       AND NOT a.attisdropped
     LEFT JOIN pg_catalog.pg_collation coll ON coll.oid = a.attcollation
@@ -344,16 +429,20 @@ export async function linkNetworkCheckGate(
     ) checks
     ORDER BY n.network
   `,
-    [table, networks],
+    [table, networks, parent.table, parent.columns, parent.references],
   );
-  await db.query("SELECT pg_catalog.set_config('search_path', $1, true)", [
-    path,
-  ]);
+  await db.query(
+    "SELECT pg_catalog.set_config($1, $2, true), pg_catalog.set_config($3, $4, true)",
+    [pinned[0], was[0], pinned[1], was[1]],
+  );
   const found = rows.filter(
-    ({ network, oid }) => oid && (!bound || bound[network] === oid),
+    ({ network, oid }) => oid && bound[network] === oid,
+  );
+  const parented = rows.every(
+    (row) => row.parent && row.parent === bound.parent,
   );
   return result({
-    missing_tables: rows.length - found.length,
+    missing_tables: rows.length - found.length + Number(!parented),
     wrong_checks: found.filter(
       ({ network, definitions }) =>
         JSON.stringify(definitions) !==
@@ -361,6 +450,7 @@ export async function linkNetworkCheckGate(
     ).length,
     invalid_checks: found.filter(({ valid }) => !valid).length,
     unsafe_checks: found.filter(({ safe }) => !safe).length,
+    missing_keys: found.filter(({ keyed }) => !keyed).length,
   });
 }
 
@@ -393,7 +483,8 @@ export function orphanGate(db: Client, keys: CatalogObject[]) {
   );
 }
 
-export function validatedKeysGate(db: Client) {
+export async function validatedKeysGate(db: Client) {
+  await requireReadCommitted(db, "The foreign key gate");
   return zeroGate(
     db,
     "Native foreign key validation",
@@ -564,11 +655,14 @@ async function probeTransaction(
   set: ProbeSet,
   evidence: Map<string, TriggerProbeEvidence>,
   where: string,
+  prove: () => Promise<void>,
 ): Promise<Smoke> {
   const smoke: Smoke = { failures: [], skipped: [], writes: 0 };
-  let step = "Set application role and search path";
+  let step = "Prove what the writes depend on";
   await db.query("BEGIN");
   try {
+    await prove();
+    step = "Set application role and search path";
     await db.query("SET LOCAL track_functions = 'pl'");
     await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
     const useSchema = (schema: string) =>
@@ -730,6 +824,8 @@ export async function writeSmoke(
   db: Client,
   roles: ApplicationRole[],
   build: () => ProbeSet = writeProbes,
+  // Runs first in each probe transaction, as the session's own role.
+  prove: () => Promise<void> = async () => {},
 ) {
   const checks: Check[] = [];
   const evidence = new Map<string, TriggerProbeEvidence>();
@@ -774,6 +870,7 @@ export async function writeSmoke(
           build(),
           evidence,
           `role ${index + 1}, ${pathName} path`,
+          prove,
         );
       } catch {
         // ROLLBACK itself failed: the connection is gone.

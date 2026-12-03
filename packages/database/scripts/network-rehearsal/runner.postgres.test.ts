@@ -15,16 +15,21 @@ import {
 import {
   type CatalogObject,
   quote,
+  RehearsalError,
   readCatalog,
   userSchemas,
 } from "./catalog.js";
 import {
   applicationRoles,
   enforced,
+  type LinkBinding,
+  linkBinding,
   linkNetworkCheckGate,
+  linkParents,
   linkTables,
   orphanGate,
   summarizeTable,
+  validatedKeysGate,
   writeSmoke,
 } from "./checks.js";
 import { crossingKeys, move, recordTiming } from "./move.js";
@@ -980,13 +985,28 @@ describe.skipIf(!databaseUrl)(
       "Both link CHECKs accept precisely one own tag: %s",
       (link) => {
         const moved = `${prefix}_moved_${link}`;
+        // A copy of a database keeps every OID, so one binding fits them all.
+        let trusted: LinkBinding;
         beforeAll(async () => {
           await copy(moved);
           await withDatabase(moved, async (db) => {
             await db.query("SET search_path = pg_catalog");
             await move(db, recordTiming([]), "move", () => {}, randomUUID());
+            trusted = await linkBinding(db, link);
           });
         }, 60_000);
+        const parent = `shared.${quote(linkParents[link].table)}`;
+        const parentKey = (network: string) =>
+          `conrelid = '${network}.${link}'::regclass AND confrelid = '${parent}'::regclass`;
+        // Preprod's copy is empty: any key on it validates.
+        const rekey = (columns: string) =>
+          `DO $$ DECLARE k record; BEGIN
+             SELECT conname INTO k FROM pg_catalog.pg_constraint WHERE ${parentKey("preprod")};
+             EXECUTE format('ALTER TABLE preprod.${link} DROP CONSTRAINT %I', k.conname);
+           END $$;
+           ${columns && `ALTER TABLE preprod.${link} ADD FOREIGN KEY ${columns}`}`;
+        const own = quote(linkParents[link].columns[0]);
+        const spare = link === "task_event_charge" ? "text" : "uuid";
         const check = `${link}_network_check`;
         const replace = (network: string, definition: string) =>
           `ALTER TABLE ${network}.${link} DROP CONSTRAINT ${check},
@@ -1001,7 +1021,7 @@ describe.skipIf(!databaseUrl)(
           CREATE OPERATOR shared.= (LEFTARG = text, RIGHTARG = text, FUNCTION = shared.fault_equal);
           ${replace("mainnet", "network OPERATOR(shared.=) 'mainnet'")}`;
         const detail = (counts: readonly number[]) =>
-          `Expected zero. missing_tables = ${counts[0]}, wrong_checks = ${counts[1]}, invalid_checks = ${counts[2]}, unsafe_checks = ${counts[3]}`;
+          `Expected zero. missing_tables = ${counts[0]}, wrong_checks = ${counts[1]}, invalid_checks = ${counts[2]}, unsafe_checks = ${counts[3]}, missing_keys = ${counts[4] ?? 0}`;
         const extra = `ALTER TABLE mainnet.${link} ADD CONSTRAINT extra CHECK (network <> 'none')`;
 
         // Every case is one transaction on the moved database, never committed.
@@ -1067,12 +1087,52 @@ describe.skipIf(!databaseUrl)(
                deterministic = false, rules = '&m=p=n=r=a &e=i=o &t=d');
              ${dropKeys};
              ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-            [0, 0, 0, 1],
+            [0, 0, 0, 1, 1],
           ],
           [
             "a changed column type",
             `${dropKeys}; ALTER TABLE mainnet.${link} ALTER COLUMN network TYPE varchar`,
-            [0, 1, 0, 1],
+            [0, 1, 0, 1, 1],
+          ],
+          [
+            "a view under the shared parent's name",
+            `ALTER TABLE ${parent} RENAME TO genuine;
+             CREATE VIEW ${parent} AS SELECT * FROM shared.genuine`,
+            [1, 0, 0, 0],
+          ],
+          [
+            // The keys follow the heap: they no longer reach the name.
+            "another table under the shared parent's name",
+            `ALTER TABLE ${parent} RENAME TO genuine;
+             CREATE TABLE ${parent} (LIKE shared.genuine INCLUDING ALL)`,
+            [1, 0, 0, 0, 2],
+          ],
+          ["no key to the shared parent", rekey(""), [0, 0, 0, 0, 1]],
+          [
+            // The parent's columns as expected, another of the link's own.
+            "a key from another column of the link table",
+            `ALTER TABLE preprod.${link} ADD COLUMN spare ${spare};
+             ${rekey(`(spare, network) REFERENCES ${parent} (id, network)`)}`,
+            [0, 0, 0, 0, 1],
+          ],
+          [
+            // The link's columns as expected, another of the parent's.
+            "a key to another column of the shared parent",
+            `ALTER TABLE ${parent} ADD COLUMN spare ${spare}, ADD UNIQUE (spare, network);
+             ${rekey(`(${own}, network) REFERENCES ${parent} (spare, network)`)}`,
+            [0, 0, 0, 0, 1],
+          ],
+          [
+            "a key to the shared parent that is NOT VALID",
+            `UPDATE pg_catalog.pg_constraint SET convalidated = false
+               WHERE ${parentKey("preprod")}`,
+            [0, 0, 0, 0, 1],
+          ],
+          [
+            "a key to the shared parent the catalog marks NOT ENFORCED",
+            `UPDATE pg_catalog.pg_constraint SET conenforced = false
+               WHERE ${parentKey("preprod")}`,
+            [0, 0, 0, 0, 1],
           ],
           ["a changed operator", ownOperator, [0, 1, 0, 1]],
           [
@@ -1081,6 +1141,12 @@ describe.skipIf(!databaseUrl)(
             `${ownOperator}; ${replace("preprod", "network OPERATOR(shared.=) 'preprod'")};
              SET LOCAL search_path = shared, pg_catalog`,
             [0, 2, 0, 2],
+          ],
+          [
+            // The deparser then prints "network" and "text" in quotes.
+            "a session that quotes every identifier",
+            "SET LOCAL quote_all_identifiers = on",
+            [0, 0, 0, 0],
           ],
         ] as const)("%s", async ([name, fault, counts], { skip }) => {
           await withDatabase(moved, async (db) => {
@@ -1091,12 +1157,17 @@ describe.skipIf(!databaseUrl)(
             skip(name.endsWith("NOT ENFORCED") && Number(version) < 180000);
             // Read only from here: the gate may not write.
             await db.query(`BEGIN; ${fault}; SET TRANSACTION READ ONLY`);
-            const path = () => db.query("SHOW search_path");
+            const path = () =>
+              db.query(
+                "SELECT current_setting('search_path') AS path, current_setting('quote_all_identifiers') AS quoting",
+              );
             const before = (await path()).rows;
-            expect(await linkNetworkCheckGate(db, link)).toMatchObject({
-              pass: counts.every((count) => count === 0),
-              detail: detail(counts),
-            });
+            expect(await linkNetworkCheckGate(db, link, trusted)).toMatchObject(
+              {
+                pass: counts.every((count) => count === 0),
+                detail: detail(counts),
+              },
+            );
             // A refusal costs the caller neither its transaction nor its path.
             expect((await path()).rows).toEqual(before);
           });
@@ -1163,6 +1234,7 @@ describe.skipIf(!databaseUrl)(
               await linkNetworkCheckGate(
                 at(a, beforeLock, () => b.query(extra)),
                 link,
+                trusted,
               ),
             ).toMatchObject({ pass: false, detail: detail([0, 1, 1, 0]) });
           });
@@ -1177,13 +1249,14 @@ describe.skipIf(!databaseUrl)(
                 change = await blocked(b, extra);
               }),
               link,
+              trusted,
             );
             expect(change?.waited).toBe(true);
             expect(gate).toMatchObject({ pass: true });
             await a.query("ROLLBACK");
             await change?.statement;
             await a.query("BEGIN READ ONLY");
-            expect(await linkNetworkCheckGate(a, link)).toMatchObject({
+            expect(await linkNetworkCheckGate(a, link, trusted)).toMatchObject({
               detail: detail([0, 1, 1, 0]),
             });
           });
@@ -1191,13 +1264,6 @@ describe.skipIf(!databaseUrl)(
 
         it("refuses a replaced table against the caller's OIDs", async () => {
           await twoSessions(async (a, b) => {
-            const { rows } = await a.query<{
-              mainnet: string;
-              preprod: string;
-            }>(
-              `SELECT 'mainnet.${link}'::regclass::oid::text AS mainnet,
-                 'preprod.${link}'::regclass::oid::text AS preprod`,
-            );
             await a.query("BEGIN READ ONLY");
             // The same definition under the same name: only the OID tells.
             const replaced = at(a, beforeLock, () =>
@@ -1206,37 +1272,79 @@ describe.skipIf(!databaseUrl)(
                   CONSTRAINT ${check} CHECK (network = 'mainnet'))`),
             );
             expect(
-              await linkNetworkCheckGate(replaced, link, rows[0]),
+              await linkNetworkCheckGate(replaced, link, trusted),
             ).toMatchObject({ pass: false, detail: detail([1, 0, 0, 0]) });
-            expect(await linkNetworkCheckGate(a, link)).toMatchObject({
-              pass: true,
-            });
+            // Bound to the newcomer, only its missing key refuses: the OID decided.
+            expect(
+              await linkNetworkCheckGate(a, link, await linkBinding(a, link)),
+            ).toMatchObject({ detail: detail([0, 0, 0, 0, 1]) });
+          });
+        }, 30_000);
+
+        it("refuses a partitioned table that took the name before its locks", async () => {
+          await twoSessions(async (a, b) => {
+            // The canonical CHECK on a partitioned newcomer, and a caller
+            // that trusts its OID: only the kind, read after the locks, tells.
+            const {
+              rows: [{ oid }],
+            } = await b
+              .query<{ oid: string }>(
+                `CREATE TABLE mainnet.newcomer (network text,
+                 CONSTRAINT ${check} CHECK (network = 'mainnet'))
+                 PARTITION BY LIST (network);
+               SELECT 'mainnet.newcomer'::regclass::oid::text AS oid`,
+              )
+              .then((results) => (results as unknown as (typeof results)[])[1]);
+            await a.query("BEGIN READ ONLY");
+            // An ordinary table at entry, the newcomer before the locks.
+            const swapped = at(a, beforeLock, () =>
+              b.query(`ALTER TABLE mainnet.${link} RENAME TO aside;
+                ALTER TABLE mainnet.newcomer RENAME TO ${link}`),
+            );
+            expect(
+              await linkNetworkCheckGate(swapped, link, {
+                ...trusted,
+                mainnet: oid,
+              }),
+            ).toMatchObject({ pass: false, detail: detail([1, 0, 0, 0]) });
           });
         }, 30_000);
 
         it("refuses a table it holds no lock on", async () => {
           await twoSessions(async (a, b) => {
-            await a.query("BEGIN READ ONLY");
             // A table lock does not hold the schema's name: a canonical decoy
-            // takes the name after the locks.
+            // takes the name after the locks. The caller trusts the decoy's
+            // OID, so only the missing lock tells.
+            const {
+              rows: [{ oid }],
+            } = await b
+              .query<{ oid: string }>(
+                `CREATE SCHEMA decoy;
+               CREATE TABLE decoy.${link} (network text,
+                 CONSTRAINT ${check} CHECK (network = 'mainnet'));
+               SELECT 'decoy.${link}'::regclass::oid::text AS oid`,
+              )
+              .then((results) => (results as unknown as (typeof results)[])[2]);
+            await a.query("BEGIN READ ONLY");
             const decoy = at(a, afterLock, () =>
-              b.query(`ALTER SCHEMA mainnet RENAME TO aside; CREATE SCHEMA mainnet;
-                CREATE TABLE mainnet.${link} (network text,
-                  CONSTRAINT ${check} CHECK (network = 'mainnet'))`),
+              b.query(`ALTER SCHEMA mainnet RENAME TO aside;
+                ALTER SCHEMA decoy RENAME TO mainnet`),
             );
-            expect(await linkNetworkCheckGate(decoy, link)).toMatchObject({
-              pass: false,
-              detail: detail([1, 0, 0, 0]),
-            });
+            expect(
+              await linkNetworkCheckGate(decoy, link, {
+                ...trusted,
+                mainnet: oid,
+              }),
+            ).toMatchObject({ pass: false, detail: detail([1, 0, 0, 0]) });
           });
         }, 30_000);
 
         it("refuses a snapshot that can predate its locks", async () => {
           await withDatabase(moved, async (db) => {
             await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-            await expect(linkNetworkCheckGate(db, link)).rejects.toThrow(
-              "needs READ COMMITTED",
-            );
+            await expect(
+              linkNetworkCheckGate(db, link, trusted),
+            ).rejects.toThrow("needs READ COMMITTED");
           });
         });
 
@@ -1246,9 +1354,9 @@ describe.skipIf(!databaseUrl)(
               `BEGIN; LOCK TABLE preprod.${link} IN ACCESS EXCLUSIVE MODE`,
             );
             await a.query("BEGIN READ ONLY; SET LOCAL lock_timeout = '50ms'");
-            await expect(linkNetworkCheckGate(a, link)).rejects.toThrow(
-              `${link} cannot be locked`,
-            );
+            await expect(
+              linkNetworkCheckGate(a, link, trusted),
+            ).rejects.toThrow(`${link} cannot be locked`);
             expect((await a.query("SELECT 1 AS usable")).rows).toEqual([
               { usable: 1 },
             ]);
@@ -1257,6 +1365,227 @@ describe.skipIf(!databaseUrl)(
         }, 30_000);
       },
     );
+
+    // Same name, CHECK and keys on another heap: only the OID tells.
+    const impostor = (schema: string, link: string) =>
+      `CREATE TABLE ${schema}.impostor (LIKE ${schema}.${link} INCLUDING ALL);
+       DO $$ DECLARE k record; BEGIN
+         FOR k IN SELECT conname, pg_get_constraintdef(oid) AS definition
+           FROM pg_catalog.pg_constraint
+           WHERE conrelid = '${schema}.${link}'::regclass AND contype = 'f' LOOP
+           EXECUTE format('ALTER TABLE ${schema}.${link} DROP CONSTRAINT %I', k.conname);
+           EXECUTE format('ALTER TABLE ${schema}.impostor ADD CONSTRAINT %I %s',
+             k.conname, k.definition);
+         END LOOP; END $$;
+       DROP TABLE ${schema}.${link};
+       ALTER TABLE ${schema}.impostor RENAME TO ${link}`;
+    const directMove = (db: Client, mode: "move" | "rollback", runId: string) =>
+      move(db, recordTiming([]), mode, () => {}, runId);
+
+    // A second owner's change, committed before the move or during it. The
+    // writer itself must refuse: nothing after its COMMIT can undo it.
+    describe.each(linkTables)(
+      "The move requires %s's parent and key",
+      (link) => {
+        const parent = quote(linkParents[link].table);
+        it.each([
+          [
+            "the shared parent is a view",
+            `DROP TABLE public.${parent} CASCADE;
+           CREATE VIEW public.${parent} AS SELECT 'e'::text AS id, 'mainnet'::text AS network`,
+          ],
+          [
+            "the key to the shared parent is gone",
+            `DO $$ DECLARE k record; BEGIN
+             FOR k IN SELECT conname FROM pg_catalog.pg_constraint
+               WHERE conrelid = 'public.${link}'::regclass
+                 AND confrelid = 'public.${parent}'::regclass LOOP
+               EXECUTE format('ALTER TABLE public.${link} DROP CONSTRAINT %I', k.conname);
+             END LOOP; END $$`,
+          ],
+          [
+            "the key to the shared parent is NOT VALID",
+            `UPDATE pg_catalog.pg_constraint SET convalidated = false
+             WHERE conrelid = 'public.${link}'::regclass
+               AND confrelid = 'public.${parent}'::regclass`,
+          ],
+        ])(
+          "rolls back when %s",
+          async (_, change) => {
+            const database = await copy(
+              `${prefix}_${randomBytes(4).toString("hex")}`,
+            );
+            await withDatabase(database, (other) => other.query(change));
+            await withDatabase(database, async (db) => {
+              await db.query("SET search_path = pg_catalog");
+              await expect(
+                directMove(db, "move", randomUUID()),
+              ).rejects.toThrow(RehearsalError);
+              expect(await userSchemas(db)).toEqual(["public"]);
+            });
+          },
+          30_000,
+        );
+
+        it("rolls back when the link table is replaced after the inventory", async () => {
+          const database = await copy(
+            `${prefix}_${randomBytes(4).toString("hex")}`,
+          );
+          await withDatabase(database, (other) =>
+            withDatabase(database, async (db) => {
+              await db.query("SET search_path = pg_catalog");
+              let pending = true;
+              const swapped = new Proxy(db, {
+                get: (target, key) =>
+                  key === "query"
+                    ? async (...query: Parameters<Client["query"]>) => {
+                        if (
+                          pending &&
+                          String(query[0]).includes("CREATE SCHEMA")
+                        ) {
+                          pending = false;
+                          await other.query(impostor("public", link));
+                        }
+                        return target.query(...query);
+                      }
+                    : Reflect.get(target, key),
+              });
+              await expect(
+                directMove(swapped, "move", randomUUID()),
+              ).rejects.toThrow(RehearsalError);
+              expect(pending).toBe(false);
+              expect(await userSchemas(db)).toEqual(["public"]);
+            }),
+          );
+        }, 30_000);
+      },
+    );
+
+    // The runner's writes come after its evidence transactions: each one must
+    // prove again, under its own locks, what it writes to.
+    const view = `ALTER TABLE shared."taskEvent" RENAME TO genuine;
+      CREATE VIEW shared."taskEvent" AS SELECT * FROM shared.genuine`;
+    it.each([
+      [
+        "a view holds the shared parent's name before the link gate's transaction",
+        "BEGIN ISOLATION LEVEL READ COMMITTED",
+        view,
+      ],
+      [
+        "a view holds the shared parent's name before the smoke transactions",
+        "SET LOCAL track_functions",
+        view,
+      ],
+      [
+        "a view holds the shared parent's name before ANALYZE",
+        "FROM pg_catalog.pg_tables WHERE schemaname IN",
+        view,
+      ],
+      [
+        // Same name, CHECK and keys on another heap: only the evidence's OID tells.
+        "another heap holds a link table's name before the link gate's transaction",
+        "BEGIN ISOLATION LEVEL READ COMMITTED",
+        impostor("mainnet", "task_event_charge"),
+      ],
+    ])(
+      "writes nothing once %s",
+      async (_, marker, change) => {
+        const database = await copy(
+          `${prefix}_${randomBytes(4).toString("hex")}`,
+        );
+        await prepareSmokeFixture(database);
+        let moved = false;
+        let pending = true;
+        const later: string[] = [];
+        const runMove: Move = async (...args) => {
+          await move(...args);
+          moved = true;
+        };
+        const query = Client.prototype.query;
+        const spy = vi
+          .spyOn(Client.prototype, "query")
+          .mockImplementation(async function (
+            this: Client,
+            ...args: unknown[]
+          ) {
+            const first = args[0] as string | { text: string };
+            const sql = typeof first === "string" ? first : first.text;
+            if (moved && pending && sql.includes(marker)) {
+              pending = false;
+              // The keys still point at the renamed heap.
+              await withDatabase(database, (other) => other.query(change));
+            } else if (!pending && /^\s*(INSERT|ANALYZE)\b/i.test(sql))
+              later.push(sql.trim().split(/\s+/, 1)[0]);
+            return (query as (...query: unknown[]) => unknown).apply(
+              this,
+              args,
+            );
+          } as never);
+        try {
+          expect(
+            await execute(
+              "run",
+              database,
+              join(output, randomBytes(4).toString("hex")),
+              runMove,
+            ),
+          ).toBe(1);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(pending).toBe(false);
+        expect(later).toEqual([]);
+      },
+      60_000,
+    );
+
+    describe("outside READ COMMITTED", () => {
+      const repeatable =
+        "SET default_transaction_isolation = 'repeatable read'";
+      it("refuses a move before its first change", async () => {
+        const database = await copy(`${prefix}_level_move`);
+        await withDatabase(database, async (db) => {
+          await db.query(`SET search_path = pg_catalog; ${repeatable}`);
+          const statements: string[] = [];
+          const logged = new Proxy(db, {
+            get: (target, key) =>
+              key === "query"
+                ? (...query: Parameters<Client["query"]>) => {
+                    statements.push(String(query[0]));
+                    return target.query(...query);
+                  }
+                : Reflect.get(target, key),
+          });
+          await expect(
+            directMove(logged, "move", randomUUID()),
+          ).rejects.toThrow("READ COMMITTED");
+          expect(statements.filter((sql) => sql.includes("CREATE"))).toEqual(
+            [],
+          );
+        });
+      }, 30_000);
+
+      it("refuses a reversal", async () => {
+        const database = await copy(`${prefix}_level_back`);
+        await withDatabase(database, async (db) => {
+          const runId = randomUUID();
+          await db.query("SET search_path = pg_catalog");
+          await directMove(db, "move", runId);
+          await db.query(repeatable);
+          await expect(directMove(db, "rollback", runId)).rejects.toThrow(
+            "READ COMMITTED",
+          );
+          expect(await userSchemas(db)).toHaveLength(4);
+        });
+      }, 30_000);
+
+      it("refuses the foreign key gate", async () => {
+        await withDatabase(template, async (db) => {
+          await db.query("BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY");
+          await expect(validatedKeysGate(db)).rejects.toThrow("READ COMMITTED");
+        });
+      });
+    });
 
     it("counts a CHECK as enforced only where the catalog says so", async () => {
       const state = async (rows: string) =>
