@@ -82,6 +82,18 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const skipLink = page.getByRole("link", { name: "Skip to main content" });
       const box = await skipLink.boundingBox();
       assert.ok(box && box.width > 24, "the skip link shows when focused");
+      // Nothing (the phone's fixed top bar once did) covers it.
+      assert.ok(
+        await skipLink.evaluate((link) => {
+          const r = link.getBoundingClientRect();
+          const top = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + r.height / 2,
+          );
+          return top === link || link.contains(top);
+        }),
+        "the focused skip link is on top",
+      );
       await shot("0-skip-link");
       await page.keyboard.press("Enter");
       assert.equal(
