@@ -131,6 +131,30 @@ export async function getCalendarAccessWhere(
   };
 }
 
+/**
+ * The most JSON one calendar page may carry. Vercel refuses a buffered
+ * response over 4.5 MB, and an entry may hold a long event description, so a
+ * page ends early when it would pass this and the cursor continues from there.
+ */
+export const CALENDAR_PAGE_BYTES = 3_000_000;
+
+/** The first entries, at most `limit` and `bytes` of JSON; never none while one is left. */
+export function takeWithinBytes(
+  entries: readonly CalendarEntry[],
+  limit: number,
+  bytes: number,
+): CalendarEntry[] {
+  const page: CalendarEntry[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    if (page.length >= limit) break;
+    used += Buffer.byteLength(JSON.stringify(entry)) + 1;
+    if (used > bytes && page.length > 0) break;
+    page.push(entry);
+  }
+  return page;
+}
+
 function encodeCursor(item: { id: string; scheduledAt: string }): string {
   return Buffer.from(JSON.stringify(item), "utf8").toString("base64url");
 }
@@ -311,7 +335,7 @@ export async function readWorkspaceCalendar(
   const merged: CalendarEntry[] = results
     .flatMap((result) => result.items)
     .sort(compareEntries);
-  const page = merged.slice(0, query.limit);
+  const page = takeWithinBytes(merged, query.limit, CALENDAR_PAGE_BYTES);
   const hasMore = merged.length > page.length;
 
   return {

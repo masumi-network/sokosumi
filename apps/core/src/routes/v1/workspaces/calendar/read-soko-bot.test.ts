@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { runTimes } from "./read-soko-bot";
+import { runTimes, upcomingRuns } from "./read-soko-bot";
 
 const FROM = new Date("2026-06-01T00:00:00.000Z");
 const TO = new Date("2026-06-08T00:00:00.000Z");
@@ -76,5 +76,51 @@ describe("runTimes", () => {
         100,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("upcomingRuns", () => {
+  const schedules = Array.from({ length: 10 }, (_, index) => ({
+    id: `schedule-${index}`,
+    cronExpression: "*/15 * * * *",
+    timezone: "UTC",
+    runOnce: false,
+    nextRunAt: FROM,
+    runChanges:
+      index === 0
+        ? [
+            // Moved onto another cron time, and one skipped.
+            {
+              originalAt: new Date("2026-06-01T00:15:00.000Z"),
+              scheduledAt: new Date("2026-06-01T00:30:00.000Z"),
+            },
+            {
+              originalAt: new Date("2026-06-01T00:45:00.000Z"),
+              scheduledAt: null,
+            },
+          ]
+        : [],
+  }));
+  const key = (scheduleId: string, at: Date) =>
+    `${at.toISOString()}|${scheduleId}`;
+
+  it("computes about one page of runs, not a page per schedule, and keeps the page", () => {
+    const limit = 1000;
+    const runs = upcomingRuns(schedules, FROM, TO, limit + 1);
+    // Every schedule walked a page on its own before: about 10 x 672 runs.
+    const perSchedule = schedules.flatMap((schedule) =>
+      runTimes(schedule, FROM, TO, limit + 2).map((run) =>
+        key(schedule.id, run.at),
+      ),
+    );
+
+    expect(perSchedule.length).toBeGreaterThan(6700);
+    // Plus each schedule's run at `from` and the ties at the last time.
+    expect(runs.length).toBeLessThanOrEqual(limit + 1 + 2 * schedules.length);
+    expect(
+      runs
+        .map(({ schedule, run }) => key(schedule.id, run.at))
+        .slice(0, limit + 1),
+    ).toEqual(perSchedule.sort().slice(0, limit + 1));
   });
 });

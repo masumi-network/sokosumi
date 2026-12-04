@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/network-scope";
 import {
   type EffectiveRun,
-  effectiveRuns,
+  iterateEffectiveRuns,
 } from "@/lib/soko-bot/schedule-run-changes";
 import { sokoBotRunCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
@@ -185,21 +185,21 @@ export const readSokoBot: CalendarReader = async (ctx) => {
 
   const upcoming = killSwitch
     ? []
-    : schedules
-        .filter(
+    : upcomingRuns(
+        schedules.filter(
           (schedule) =>
             schedule.enabled &&
             schedule.nextRunAt < query.to &&
             schedule.sokoBot.status !== "PAUSED" &&
             !schedule.sokoBot.proactivePaused,
-        )
-        .flatMap((schedule) =>
-          // The walk includes the cursor's own run, which the page then drops;
-          // one more than a page beyond it tells whether another page follows.
-          runTimes(schedule, from, query.to, query.limit + 2).map((run) =>
-            entry(schedule, run, "upcoming"),
-          ),
-        );
+        ),
+        from,
+        query.to,
+        // The walk includes runs at the cursor's own time, which the page
+        // then drops; one more than a page beyond them tells whether another
+        // page follows.
+        query.limit + 1,
+      ).map(({ schedule, run }) => entry(schedule, run, "upcoming"));
   const past = pastRuns.flatMap((run) => {
     const schedule = byId.get(run.scheduleId);
     return schedule
@@ -217,28 +217,91 @@ export const readSokoBot: CalendarReader = async (ctx) => {
 };
 
 /**
+ * The runs of every schedule in [from, to), in page order (time, then
+ * schedule), until `after` runs fall later than `from` and the time of the
+ * last one is complete. Each schedule's runs are computed only as the merge
+ * reaches them, so a page costs about its own size, not a page per schedule.
+ */
+export function upcomingRuns<S extends RunTimesSchedule & { id: string }>(
+  schedules: readonly S[],
+  from: Date,
+  to: Date,
+  after: number,
+): { schedule: S; run: EffectiveRun }[] {
+  const heads = schedules.flatMap((schedule) => {
+    const runs = iterateRunTimes(schedule, from, to);
+    const first = runs.next();
+    return first.done ? [] : [{ schedule, runs, run: first.value }];
+  });
+  const out: { schedule: S; run: EffectiveRun }[] = [];
+  let later = 0;
+  while (heads.length > 0) {
+    let min = 0;
+    for (let i = 1; i < heads.length; i++) {
+      const a = heads[i]!;
+      const b = heads[min]!;
+      const byTime = a.run.at.getTime() - b.run.at.getTime();
+      if (byTime < 0 || (byTime === 0 && a.schedule.id < b.schedule.id)) {
+        min = i;
+      }
+    }
+    const head = heads[min]!;
+    const last = out[out.length - 1];
+    if (
+      later >= after &&
+      last &&
+      head.run.at.getTime() > last.run.at.getTime()
+    ) {
+      break;
+    }
+    out.push({ schedule: head.schedule, run: head.run });
+    if (head.run.at > from) later++;
+    const next = head.runs.next();
+    if (next.done) heads.splice(min, 1);
+    else head.run = next.value;
+  }
+  return out;
+}
+
+interface RunTimesSchedule {
+  cronExpression: string;
+  timezone: string;
+  runOnce: boolean;
+  nextRunAt: Date;
+  runChanges: { originalAt: Date; scheduledAt: Date | null }[];
+}
+
+/**
  * The schedule's first `max` runs in [from, to), as the scheduler fires
  * them: `nextRunAt` itself, even when moved off the cron, then the runs after
  * it with their moves and skips. A one-time schedule runs at `nextRunAt` only.
  */
 export function runTimes(
-  schedule: {
-    cronExpression: string;
-    timezone: string;
-    runOnce: boolean;
-    nextRunAt: Date;
-    runChanges: { originalAt: Date; scheduledAt: Date | null }[];
-  },
+  schedule: RunTimesSchedule,
   from: Date,
   to: Date,
   max: number,
 ): EffectiveRun[] {
+  const runs: EffectiveRun[] = [];
+  if (max <= 0) return runs;
+  for (const run of iterateRunTimes(schedule, from, to)) {
+    runs.push(run);
+    if (runs.length >= max) break;
+  }
+  return runs;
+}
+
+/** `runTimes` one run at a time. */
+function* iterateRunTimes(
+  schedule: RunTimesSchedule,
+  from: Date,
+  to: Date,
+): Generator<EffectiveRun, void, undefined> {
   const first = schedule.nextRunAt;
   if (schedule.runOnce) {
-    return first >= from && first < to
-      ? [{ at: first, originalAt: first }]
-      : [];
+    if (first >= from && first < to) yield { at: first, originalAt: first };
+    return;
   }
   const after = new Date(Math.max(from.getTime(), first.getTime()) - 1);
-  return effectiveRuns(schedule, schedule.runChanges, after, to, max);
+  yield* iterateEffectiveRuns(schedule, schedule.runChanges, after, to);
 }

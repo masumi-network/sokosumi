@@ -18,6 +18,7 @@ import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { getSession, getSessionResult } from "@/lib/auth/auth.server";
 import { CoreAuthUnavailableError } from "@/lib/auth/errors";
 import { coreClient } from "@/lib/clients/core.client";
+import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
@@ -43,6 +44,20 @@ import {
 
 /** Core's calendar maximum: each page re-reads every layer, so most views take one. */
 const CALENDAR_PAGE_SIZE = 1000;
+/**
+ * The maximum of a Core from before `CALENDAR_PAGE_SIZE`, which Web and Core
+ * may meet during a deploy or a rollback; it refuses a larger page with 422.
+ */
+const LEGACY_CALENDAR_PAGE_SIZE = 100;
+
+/** Whether Core refused the page size, as a Core with the old maximum does. */
+function refusesPageSize(error: unknown): boolean {
+  return (
+    error instanceof CoreApiRequestError &&
+    error.status === 422 &&
+    /\blimit\b/.test(error.message)
+  );
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -188,10 +203,6 @@ export async function readWorkspaceCalendarPage(
   session: Session | null,
 ): Promise<LoadedWorkspaceCalendarPage | null> {
   const activeOrganizationId = session?.session?.activeOrganizationId ?? null;
-  const catalogRead = loadCalendarPageContext(activeOrganizationId);
-  const projectRead = routeProjectId
-    ? projectService.getProjectById(routeProjectId)
-    : Promise.resolve(null);
   const calendarTimezone = isValidTimezone(timezone) ? timezone : "UTC";
   const todayKey = Temporal.Now.plainDateISO(calendarTimezone).toString();
   const view = parseCalendarView(requested.view) ?? defaultView ?? null;
@@ -213,6 +224,12 @@ export async function readWorkspaceCalendarPage(
     view === null || view === "week" || view === "day"
       ? undefined
       : ("day" as const);
+  // Started once the range is known, so a bad date throws before any read is
+  // left without a handler.
+  const catalogRead = loadCalendarPageContext(activeOrganizationId);
+  const projectRead = routeProjectId
+    ? projectService.getProjectById(routeProjectId)
+    : Promise.resolve(null);
   // The entries need only the Project and the layers, so they are read beside
   // the sources and the team, not after them; `viewAs` alone waits for
   // whether the viewer may use it.
@@ -233,18 +250,29 @@ export async function readWorkspaceCalendarPage(
       to: to > horizon ? horizon : to,
       types: typesQuery,
       timeZone: calendarTimezone,
-      limit: CALENDAR_PAGE_SIZE,
       collapse,
       viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
     };
-    const load = (cursor?: string) => {
-      const query = { ...calendarQuery, ...(cursor && { cursor }) };
+    let limit = CALENDAR_PAGE_SIZE;
+    const read = (cursor?: string) => {
+      const query = { ...calendarQuery, limit, ...(cursor && { cursor }) };
       return project
         ? projectService.getProjectCalendar(project.id, query)
         : taskService.getWorkspaceCalendar({
             ...query,
             projectId: requested.projectId,
           });
+    };
+    const load = async (cursor?: string) => {
+      try {
+        return await read(cursor);
+      } catch (error) {
+        if (limit === LEGACY_CALENDAR_PAGE_SIZE || !refusesPageSize(error)) {
+          throw error;
+        }
+        limit = LEGACY_CALENDAR_PAGE_SIZE;
+        return read(cursor);
+      }
     };
     const firstPage = await load();
     const everyItem = await collectCursorPages(

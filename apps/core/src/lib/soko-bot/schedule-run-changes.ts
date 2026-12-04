@@ -38,12 +38,44 @@ export function effectiveRuns(
   max: number,
   firstCron?: Date | null,
 ): EffectiveRun[] {
+  const runs: EffectiveRun[] = [];
+  if (max <= 0) return runs;
+  for (const run of iterateEffectiveRuns(
+    schedule,
+    changes,
+    after,
+    to,
+    firstCron,
+  )) {
+    runs.push(run);
+    if (runs.length >= max) break;
+  }
+  return runs;
+}
+
+/**
+ * `effectiveRuns` one run at a time, so a caller merging many schedules
+ * computes only the runs it keeps. A moved run comes before a cron run at the
+ * same time.
+ */
+export function* iterateEffectiveRuns(
+  schedule: CronSchedule,
+  changes: readonly ScheduleRunChange[],
+  after: Date,
+  to: Date,
+  firstCron?: Date | null,
+): Generator<EffectiveRun, void, undefined> {
   const changed = new Set(changes.map((change) => change.originalAt.getTime()));
-  const runs: EffectiveRun[] = changes.flatMap((change) =>
-    change.scheduledAt && change.scheduledAt > after && change.scheduledAt < to
-      ? [{ at: change.scheduledAt, originalAt: change.originalAt }]
-      : [],
-  );
+  const moved: EffectiveRun[] = changes
+    .flatMap((change) =>
+      change.scheduledAt &&
+      change.scheduledAt > after &&
+      change.scheduledAt < to
+        ? [{ at: change.scheduledAt, originalAt: change.originalAt }]
+        : [],
+    )
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  let next = 0;
   let cron =
     firstCron !== undefined
       ? firstCron
@@ -52,12 +84,12 @@ export function effectiveRuns(
           timezone: schedule.timezone,
           from: after,
         });
-  // Changed cron times do not count toward `max`; there are only so many.
-  let cronRuns = 0;
   while (cron && cron < to) {
     if (!changed.has(cron.getTime())) {
-      runs.push({ at: cron, originalAt: cron });
-      if (++cronRuns >= max) break;
+      while (next < moved.length && moved[next]!.at <= cron) {
+        yield moved[next++]!;
+      }
+      yield { at: cron, originalAt: cron };
     }
     cron = computeNextRun({
       cron: schedule.cronExpression,
@@ -65,7 +97,7 @@ export function effectiveRuns(
       from: cron,
     });
   }
-  return runs.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, max);
+  while (next < moved.length) yield moved[next++]!;
 }
 
 const FAR_FUTURE = new Date(8.64e15);
