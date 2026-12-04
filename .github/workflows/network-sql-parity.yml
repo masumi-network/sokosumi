@@ -32,15 +32,11 @@ jobs:
         with:
           base: ${{ github.event.merge_group.base_sha }}
           ref: ${{ github.event.merge_group.head_sha }}
+          predicate-quantifier: "every"
           filters: |
             relevant:
-              - '.github/workflows/network-sql-parity.yml'
-              - '.github/actions/setup/**'
-              - 'apps/core/**'
-              - 'apps/web/src/**'
-              - 'apps/web/tsconfig.json'
-              - 'packages/database/**'
-              - 'pnpm-lock.yaml'
+              - '{.github/workflows/network-sql-parity.yml,.github/actions/setup/**,apps/core/**,apps/web/src/**,apps/web/tsconfig.json,packages/database/**,pnpm-lock.yaml}'
+              - '!**/*.md'
 
   parity-today:
     name: parity (today)
