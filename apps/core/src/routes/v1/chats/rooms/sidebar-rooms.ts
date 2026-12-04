@@ -55,7 +55,14 @@ export async function mapSidebarRooms(
     ),
     getChatRoomUnreadMentionCounts(roomIds, userId, prisma),
     getChatRoomNeedsYouCounts(roomIds, userId, prisma),
-    getChatRoomSidebarFlags(roomIds, userId, prisma),
+    getChatRoomSidebarFlags(
+      roomIds,
+      userId,
+      prisma,
+      rooms.flatMap((room) =>
+        room.userMembers.filter((member) => member.userId === userId),
+      ),
+    ),
     getChatRoomPinnedMessageCounts(roomIds, prisma),
     getPeerInActiveOrganizationFlags(
       rooms,

@@ -5,6 +5,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { testSchemaNames } from "@/test/split-layout";
 
 import { membershipVisibleActiveRoomWhere } from "./helpers";
+import {
+  getChatRoomUnreadCounts,
+  listChatRoomUnreadThreads,
+} from "./room-unread";
 
 const url = process.env.DATABASE_URL;
 const enabled =
@@ -143,7 +147,7 @@ async function sidebarRooms(
   return rows.map((row) => names.get(row.id)).sort();
 }
 
-describe.skipIf(!enabled)("sidebar room visibility against PostgreSQL", () => {
+describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
   it("shows the personal workspace its own AI Directs plus the rooms shown everywhere", async () => {
     await withRooms(async (tx) => {
       expect(await sidebarRooms(tx, null)).toEqual([
@@ -181,6 +185,89 @@ describe.skipIf(!enabled)("sidebar room visibility against PostgreSQL", () => {
         "otherOrgChannel",
         "personalHumanDirect",
       ]);
+    });
+  });
+
+  it("counts and previews threads joined by a reply or a mention", async () => {
+    await withRooms(async (tx) => {
+      const roomId = ROOMS.publicChannel;
+      const ownReplyParent = randomUUID();
+      const mentionedParent = randomUUID();
+      const mentionedReplyParent = randomUUID();
+      const lurkerParent = randomUUID();
+      const olderMentionedReply = randomUUID();
+      const readAt = new Date("2026-07-02T10:00:00Z");
+      const unreadAt = new Date("2026-07-02T11:00:00Z");
+      const parents = [
+        ownReplyParent,
+        mentionedParent,
+        mentionedReplyParent,
+        lurkerParent,
+      ];
+      await tx.chatRoomReadState.create({
+        data: { roomId, userId: READER, createdAt: readAt, lastReadAt: readAt },
+      });
+      await tx.chatRoomMessage.createMany({
+        data: [
+          ...parents.map((id) => ({
+            id,
+            roomId,
+            senderUserId: PEER,
+            content: "parent",
+            createdAt: readAt,
+          })),
+          {
+            roomId,
+            parentMessageId: ownReplyParent,
+            senderUserId: READER,
+            content: "own reply",
+            createdAt: readAt,
+          },
+          {
+            id: olderMentionedReply,
+            roomId,
+            parentMessageId: mentionedReplyParent,
+            senderUserId: PEER,
+            content: "earlier mention",
+            createdAt: readAt,
+          },
+          {
+            roomId,
+            parentMessageId: lurkerParent,
+            senderUserId: READER,
+            content: "deleted own reply",
+            createdAt: readAt,
+            deletedAt: readAt,
+          },
+          ...parents.map((parentMessageId) => ({
+            roomId,
+            parentMessageId,
+            senderUserId: PEER,
+            content: "follow-up",
+            createdAt: unreadAt,
+          })),
+        ],
+      });
+      await tx.chatRoomUserMention.createMany({
+        data: [mentionedParent, olderMentionedReply].map((messageId) => ({
+          messageId,
+          userId: READER,
+        })),
+      });
+
+      const page = [ROOMS.hostedExternal, roomId];
+      const counts = await getChatRoomUnreadCounts(page, READER, tx);
+      expect([...counts]).toEqual([
+        [roomId, { channel: 0, thread: 3, total: 3 }],
+      ]);
+
+      const previews = await listChatRoomUnreadThreads(page, READER, tx);
+      expect(
+        previews
+          .get(roomId)
+          ?.threads.map((thread) => thread.parentMessageId)
+          .sort(),
+      ).toEqual([ownReplyParent, mentionedParent, mentionedReplyParent].sort());
     });
   });
 });
