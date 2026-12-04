@@ -87,14 +87,22 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // What a person copies from the address bar.
       const taskUrl = page.url().split("?")[0];
 
-      await page.goto(`${BASE_URL}/drive`);
+      await page.goto(`${BASE_URL}/drive?view=workspace`);
+      const newDocument = page.getByRole("button", { name: "New document" });
       await page
-        .getByRole("button", { name: "New document" })
-        .or(page.getByRole("menuitem", { name: "New document" }))
-        .first()
-        .click();
+        .getByRole("tab", { name: "Workspace", selected: true })
+        .waitFor();
+      // Narrow screens fold it into the More actions menu.
+      if (await newDocument.isVisible()) await newDocument.click();
+      else {
+        await page.getByTestId("files-mobile-actions").click();
+        await page.getByRole("menuitem", { name: "New document" }).click();
+      }
       await page.waitForURL(/\/documents\//);
-      const editor = page.getByRole("textbox", { name: "Document" });
+      const editor = page.getByRole("textbox", {
+        name: "Document",
+        exact: true,
+      });
       await editor.click();
       await page.keyboard.type(
         // Enter after a list line starts the next "- " itself.
