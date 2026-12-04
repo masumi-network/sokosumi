@@ -238,8 +238,8 @@ const LOGO_WIDTH = 1024;
  * Null for anything that is not one still image.
  */
 export async function logoPng(bytes: Buffer): Promise<Buffer | null> {
+  const { default: sharp } = await import("sharp");
   try {
-    const { default: sharp } = await import("sharp");
     const first = await sharp(bytes, {
       limitInputPixels: 16_000_000,
     }).metadata();

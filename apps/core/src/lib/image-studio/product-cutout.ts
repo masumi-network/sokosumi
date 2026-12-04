@@ -10,8 +10,8 @@ export async function validateStudioProductCutout(
     unprocessableEntity(
       "Choose a still PNG with a transparent background for the original product photo.",
     );
+  const { default: sharp } = await import("sharp");
   try {
-    const { default: sharp } = await import("sharp");
     const source = sharp(bytes, { limitInputPixels: MAX_CUTOUT_PIXELS });
     const { format, hasAlpha, pages } = await source.metadata();
     if (format === "png" && hasAlpha && (pages ?? 1) === 1) {

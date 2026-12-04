@@ -1669,8 +1669,8 @@ export async function logoForPicture(
   corner: StudioLogoPosition = "bottom-right",
 ): Promise<Uint8Array | null> {
   if (!style.logo || !style.darkLogo) return style.logo ?? style.darkLogo;
+  const { default: sharp } = await import("sharp");
   try {
-    const { default: sharp } = await import("sharp");
     const { width = 0, height = 0 } = await sharp(picture).metadata();
     const area = {
       width: Math.max(1, Math.round(width * 0.26)),

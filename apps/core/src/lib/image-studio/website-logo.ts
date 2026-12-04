@@ -87,9 +87,9 @@ export async function prepareWebsiteLogo(icon: {
   const mime = sniffImageMimeFromBytes(bytes);
   const svg = icon.contentType === "image/svg+xml";
   if (!svg && (!mime || !isStudioLogoMime(mime))) return null;
+  const { default: sharp } = await import("sharp");
   try {
     // Decode from memory with no base URL, and publish only the rendered pixels.
-    const { default: sharp } = await import("sharp");
     const image = sharp(bytes, { limitInputPixels: 4_000_000 });
     const { format, pages = 1 } = await image.metadata();
     if (pages !== 1 || (svg && format !== "svg")) return null;

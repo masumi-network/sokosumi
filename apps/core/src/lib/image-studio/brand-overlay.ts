@@ -15,8 +15,8 @@ const LIGHT_LOGO_LUMA = 180;
 export async function flattenSurfaceColor(
   bytes: Uint8Array,
 ): Promise<"#111111" | "#ffffff"> {
+  const { default: sharp } = await import("sharp");
   try {
-    const { default: sharp } = await import("sharp");
     const { hasAlpha } = await sharp(bytes, {
       limitInputPixels: MAX_IMAGE_PIXELS,
     }).metadata();

@@ -31,8 +31,8 @@ export async function setCmoPresenter(input: {
     throw unprocessableEntity("Choose a photo under 3 MB.");
   const cuso = await requireCuso(input);
   let jpeg: Buffer;
+  const { default: sharp } = await import("sharp");
   try {
-    const { default: sharp } = await import("sharp");
     jpeg = await sharp(input.photo)
       .rotate()
       .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })

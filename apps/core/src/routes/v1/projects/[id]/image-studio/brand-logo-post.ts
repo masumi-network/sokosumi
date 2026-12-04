@@ -92,8 +92,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw unprocessableEntity(invalidLogo);
     }
 
+    const { default: sharp } = await import("sharp");
     try {
-      const { default: sharp } = await import("sharp");
       const image = sharp(bytes, { limitInputPixels: 4_000_000 });
       const { pages = 1 } = await image.metadata();
       if (pages > 1) throw new Error("The logo has multiple frames");
