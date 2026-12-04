@@ -11,6 +11,12 @@ describe("nextEditionTitle", () => {
     );
   });
 
+  it("finds the date in a name Files stored with underscores", () => {
+    expect(nextEditionTitle("Team_standup_2026-11-27", today)).toBe(
+      "Team_standup_2026-12-04",
+    );
+  });
+
   it("adds today's date when the title has none", () => {
     expect(nextEditionTitle("Weekly update", today)).toBe(
       "Weekly update 2026-12-04",

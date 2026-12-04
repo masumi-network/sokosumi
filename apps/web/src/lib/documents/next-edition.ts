@@ -1,6 +1,7 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 
-const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
+// Not `\b`: Files stores spaces as `_`, and `_2026` has no word boundary.
+const ISO_DATE = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/;
 
 function isoDay(day: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
