@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+
+import type { CmoOverview } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+
+import { fixtureActions } from "../../app/design-system/app/fixture-app";
+import type { CusoMessage } from "../../lib/chat-messages";
+import { cmoOverview } from "../../test-fixtures/cmo";
+import { CmoApp, type CmoAppActions } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a page shows in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Element.prototype.scrollIntoView = vi.fn();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+/** A promise the test settles by hand. */
+function later<T>() {
+  let settle!: (value: T) => void;
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  return { promise, settle, fail };
+}
+
+function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
+  act(() =>
+    root.render(
+      <CmoApp
+        overview={overview}
+        messages={[]}
+        name="Ada"
+        email="ada@acme.io"
+        initialView="chat"
+        actions={{ ...fixtureActions, ...actions }}
+      />,
+    ),
+  );
+}
+
+function type(text: string) {
+  const box = host.querySelector<HTMLTextAreaElement>(".composer textarea");
+  if (!box) throw new Error("No composer");
+  act(() => {
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    box.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  return box;
+}
+
+const thread = () => host.querySelector(".thread")?.textContent ?? "";
+
+const stored: CusoMessage = {
+  id: "sent-1",
+  fromCuso: false,
+  author: "Ada",
+  content: "Post about the launch",
+  createdAt: new Date().toISOString(),
+};
+
+it("shows the message the moment it is sent, then Cuso at work once it is in", async () => {
+  const sending = later<CusoMessage | null>();
+  render(cmoOverview(), { sendMessage: () => sending.promise });
+
+  const box = type("Post about the launch");
+  expect(box.value).toBe("");
+  expect(thread()).toContain("Post about the launch");
+  expect(thread()).toContain("Sending…");
+  expect(host.querySelector(".thread .working")).toBeNull();
+
+  await act(async () => sending.settle(stored));
+  expect(thread()).not.toContain("Sending…");
+  expect(thread().match(/Post about the launch/g)).toHaveLength(1);
+  expect(host.querySelector(".thread .working")?.textContent).toContain(
+    "Cuso is working",
+  );
+});
+
+it("puts a message that did not send back in the box, and out of the thread", async () => {
+  const sending = later<CusoMessage | null>();
+  render(cmoOverview(), { sendMessage: () => sending.promise });
+
+  const box = type("Post about the launch");
+  await act(async () => sending.fail(new Error("down")));
+  expect(box.value).toBe("Post about the launch");
+  expect(thread()).not.toContain("Post about the launch");
+  expect(host.textContent).toContain("Your message didn't send. Try again.");
+});
+
+it("reads the app in one call, and never starts a read while one is still out", async () => {
+  const reading = later<Awaited<ReturnType<CmoAppActions["loadApp"]>>>();
+  const loadApp = vi.fn(() => reading.promise);
+  render(cmoOverview(), { loadApp });
+
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(loadApp).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    reading.settle({ overview: cmoOverview(), messages: [], work: [] }),
+  );
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(loadApp).toHaveBeenCalledTimes(2);
+});
+
+it("takes no second message while one is still sending: Enter waits like the button", async () => {
+  const sending = later<CusoMessage | null>();
+  const sendMessage = vi.fn(() => sending.promise);
+  render(cmoOverview(), { sendMessage });
+
+  type("Post about the launch");
+  const box = type("And one for Friday");
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(box.value).toBe("And one for Friday");
+  expect(thread()).toContain("Post about the launch");
+  expect(thread()).not.toContain("And one for Friday");
+
+  await act(async () => sending.settle(stored));
+  expect(thread()).toContain("Post about the launch");
+});

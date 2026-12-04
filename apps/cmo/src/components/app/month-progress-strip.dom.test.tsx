@@ -53,7 +53,11 @@ const connectedChannel = {
 
 function render(
   overview: CmoOverview,
-  loadState?: () => Promise<{ overview: CmoOverview | null; messages: [] }>,
+  loadApp?: () => Promise<{
+    overview: CmoOverview | null;
+    messages: [];
+    work: [];
+  }>,
   initialView: View = "chat",
 ) {
   act(() =>
@@ -66,7 +70,7 @@ function render(
         initialView={initialView}
         actions={{
           ...fixtureActions,
-          ...(loadState ? { loadState } : {}),
+          ...(loadApp ? { loadApp } : {}),
         }}
       />,
     ),
@@ -143,7 +147,11 @@ it("keeps a stopped month on screen with when it runs again, and leaves once the
     writerFailed: true,
     retryAt: new Date(Date.now() + 60_000).toISOString(),
   });
-  render(polled, async () => ({ overview: polled, messages: [] }), "chat");
+  render(
+    polled,
+    async () => ({ overview: polled, messages: [], work: [] }),
+    "chat",
+  );
   const strip = host.querySelector(".month-strip");
   expect(strip?.hasAttribute("data-paused")).toBe(true);
   expect(strip?.textContent).toMatch(

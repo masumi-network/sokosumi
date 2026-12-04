@@ -1706,6 +1706,15 @@ a.cuso-says:focus-visible {
   gap: 12px;
 }
 
+/* The owner's message on its way: muted words and a line saying so. */
+.msg:has(.msg-sending) .txt {
+  color: var(--muted);
+}
+
+.msg-sending {
+  margin: 2px 0 0;
+}
+
 .mav {
   width: 36px;
   height: 36px;

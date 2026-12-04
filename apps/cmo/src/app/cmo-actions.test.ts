@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cmoOverview } from "../test-fixtures/cmo";
+import { cmoChatMessage, cmoOverview } from "../test-fixtures/cmo";
 
 const startCmoOnboarding = vi.fn();
 const listCmoCusos = vi.fn();
@@ -117,6 +117,7 @@ const {
   launchAd,
   loadAdCampaigns,
   loadAdChoices,
+  loadApp,
   loadMessages,
   loadPieceText,
   loadState,
@@ -884,18 +885,66 @@ describe("the Cuso on screen", () => {
     });
     await loadState("project-2");
     await loadMessages("project-2");
-    await sendMessage("project-2", "hi");
-    expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledTimes(2);
+    const app = await loadApp("project-2");
+    expect(app).toMatchObject({ messages: [], work: [] });
+    expect(app.overview?.roomId).toBe("room-2");
+    expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledTimes(3);
     expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledWith(
       expect.objectContaining({ ...chatInBeta, path: { id: "room-2" } }),
     );
+  });
+
+  it("sends to the room the page names, without reading the Cuso again, and hands back the stored message", async () => {
+    standardRoutes.postChatsRoomsByIdMessages.mockResolvedValue({
+      data: {
+        data: cmoChatMessage({
+          id: "sent-1",
+          roomId: "room-2",
+          content: "hi",
+          sender: {
+            type: "user",
+            user: {
+              id: "u1",
+              name: "Ada",
+              email: "ada@acme.io",
+              image: null,
+              presence: "online",
+            },
+          },
+        }),
+      },
+    });
+    const sent = await sendMessage(
+      "project-2",
+      { roomId: "room-2", sokoBotId: "bot-2", organizationSlug: "beta" },
+      "  hi ",
+    );
+    expect(getCmoOverviewForProject).not.toHaveBeenCalled();
     expect(standardRoutes.postChatsRoomsByIdMessages).toHaveBeenCalledWith(
       expect.objectContaining({
-        ...chatInBeta,
+        headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
         path: { id: "room-2" },
         body: { content: "hi", mentionedSokoBotIds: ["bot-2"] },
       }),
     );
+    expect(sent).toMatchObject({
+      id: "sent-1",
+      fromCuso: false,
+      content: "hi",
+    });
+  });
+
+  it("refuses a send Core turned down, so the words go back to the box", async () => {
+    standardRoutes.postChatsRoomsByIdMessages.mockResolvedValue({
+      error: { message: "Forbidden" },
+    });
+    await expect(
+      sendMessage(
+        "project-2",
+        { roomId: "room-2", sokoBotId: "bot-2", organizationSlug: "beta" },
+        "hi",
+      ),
+    ).rejects.toThrow("Could not send the message");
   });
 
   it("finishes a measurement session on the bot of the Cuso on screen", async () => {
