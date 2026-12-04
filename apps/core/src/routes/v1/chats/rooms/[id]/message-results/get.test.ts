@@ -84,6 +84,7 @@ describe("batched room result hydration", () => {
     expect(mocks.budget).toHaveBeenCalledWith("reader");
     expect(mocks.messages).toHaveBeenCalledWith({
       where: { id: { in: [first, second] }, roomId, deletedAt: null },
+      orderBy: { id: "asc" },
       select: { id: true, metadata: true },
     });
     expect(mocks.hydrate).toHaveBeenCalledTimes(2);
