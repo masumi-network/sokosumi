@@ -796,6 +796,15 @@ export const taskScheduleTestPrisma = {
       });
       return { count };
     }),
+    updateManyAndReturn: vi.fn(
+      async ({ where, data }: { where: Where; data: Data }) => {
+        const rows = taskScheduleTestDb.tasks.filter((row) =>
+          matchesRow(row, where),
+        );
+        await taskScheduleTestPrisma.task.updateMany({ where, data });
+        return rows.map((row) => ({ ...row, ...data }));
+      },
+    ),
     delete: vi.fn(),
     deleteMany: vi.fn(),
   },
