@@ -24,14 +24,6 @@ vi.mock("@/lib/utils/drive-file-upload.client", async (importOriginal) => ({
   uploadDriveFile: (...args: unknown[]) => uploadDriveFileMock(...args),
 }));
 
-vi.mock("@/lib/auth/auth.client", () => ({
-  authClient: {
-    getSession: async () => ({
-      data: { session: { activeOrganizationId: "org-1" } },
-    }),
-  },
-}));
-
 vi.mock("@/queries/drive", () => ({ invalidateDrive: async () => {} }));
 
 vi.mock("next/navigation", () => ({
@@ -72,6 +64,7 @@ function renderButton() {
     <QueryClientProvider client={new QueryClient()}>
       <ThreadSaveDocumentButton
         roomId="room-1"
+        store={{ scope: "org", organizationId: "org-1" }}
         parentMessage={parent}
         coworkersById={new Map()}
       />
@@ -143,6 +136,28 @@ describe("ThreadSaveDocumentButton", () => {
     expect((uploadDriveFileMock.mock.calls[1]?.[0] as File).name).toMatch(
       /^Launch plan \d{4}-\d{2}-\d{2} \(2\)\.md$/,
     );
+  });
+
+  it("points to Files, without a second copy, when the saved file cannot be opened", async () => {
+    uploadDriveFileMock.mockResolvedValue({
+      pathname: "drive/organizations/org-1/Launch plan.md",
+      fileUrl: null,
+    });
+
+    renderButton();
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "saveDocumentNotOpened",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "openFiles" }),
+        }),
+      ),
+    );
+    expect(uploadDriveFileMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).not.toHaveBeenCalled();
+    toastErrorMock.mock.calls[0]?.[1].action.onClick();
+    expect(pushMock).toHaveBeenCalledWith("/drive?view=workspace");
   });
 
   it("says so and stays in chat when the thread cannot be loaded", async () => {

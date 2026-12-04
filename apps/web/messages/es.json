@@ -10788,7 +10788,9 @@
         "saveDocument": "Guardar como documento",
         "saveDocumentFailed": "No se pudo guardar el hilo como documento. Inténtalo de nuevo.",
         "documentOpenThread": "Abrir el hilo en el chat",
-        "documentFallbackTitle": "Hilo del chat"
+        "documentFallbackTitle": "Hilo del chat",
+        "saveDocumentNotOpened": "Guardado en Archivos, pero el documento no se abrió.",
+        "openFiles": "Abrir Archivos"
       },
       "loadOlder": "Cargar mensajes anteriores",
       "jumpToLatest": "Ir a los mensajes más recientes",

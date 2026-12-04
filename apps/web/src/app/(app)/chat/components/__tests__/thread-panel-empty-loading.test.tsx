@@ -27,7 +27,7 @@ vi.mock("next-intl", () => ({
 
 // Saving a thread as a document has its own test with the providers it needs.
 vi.mock("../thread-save-document-button", () => ({
-  ThreadSaveDocumentButton: () => null,
+  ThreadSaveDocumentButton: () => <div data-testid="thread-save-document" />,
 }));
 
 vi.mock("../room-file-drop-zone", () => ({
@@ -98,6 +98,7 @@ function renderPanel(options: {
   onBack?: () => void;
   composerDisabledMessage?: string;
   savingMessageIds?: ReadonlySet<string>;
+  saveDocumentStore?: { scope: "me" } | null;
 }) {
   return render(
     <ThreadPanel
@@ -118,6 +119,7 @@ function renderPanel(options: {
       roomId="room-1"
       composerDisabledMessage={options.composerDisabledMessage}
       savingMessageIds={options.savingMessageIds}
+      saveDocumentStore={options.saveDocumentStore}
     />,
   );
 }
@@ -174,6 +176,24 @@ describe("ThreadPanel empty vs loading", () => {
 
     expect(screen.getByLabelText("Thread.close")).toBeTruthy();
     expect(screen.queryByTestId("thread-panel-back")).toBeNull();
+  });
+
+  it("offers Save as document only where the room allows a store", async () => {
+    const replies = [parentMessage({ id: "r1", parentMessageId: "parent-1" })];
+    const { unmount } = await act(async () =>
+      renderPanel({ isLoading: false, replies, saveDocumentStore: null }),
+    );
+    expect(screen.queryByTestId("thread-save-document")).toBeNull();
+    unmount();
+
+    await act(async () =>
+      renderPanel({
+        isLoading: false,
+        replies,
+        saveDocumentStore: { scope: "me" },
+      }),
+    );
+    expect(screen.getByTestId("thread-save-document")).toBeTruthy();
   });
 
   it("marks only the rows whose change Core has not answered", async () => {

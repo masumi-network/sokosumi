@@ -5,6 +5,7 @@ import {
   loadAllThreadReplies,
   threadDocumentFileName,
   threadDocumentMarkdown,
+  threadDocumentStore,
 } from "./thread-document";
 
 const ADA = "0190c7e4-0000-7000-8000-000000000001";
@@ -151,5 +152,39 @@ describe("loadAllThreadReplies", () => {
 
     await expect(loadAllThreadReplies(load, 3)).rejects.toThrow();
     expect(load).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("threadDocumentStore", () => {
+  it("saves to organization Files only from channels every member can join", () => {
+    for (const discoverability of ["public", "external"] as const) {
+      expect(
+        threadDocumentStore({
+          kind: "channel",
+          discoverability,
+          organizationId: "org-1",
+        }),
+      ).toEqual({ scope: "org", organizationId: "org-1" });
+    }
+  });
+
+  it("offers no save where organization Files would reach people outside the chat", () => {
+    for (const room of [
+      { kind: "channel", discoverability: "private", organizationId: "org-1" },
+      { kind: "channel", discoverability: "matched", organizationId: "org-1" },
+      { kind: "direct", discoverability: null, organizationId: "org-1" },
+    ] as const) {
+      expect(threadDocumentStore(room)).toBeNull();
+    }
+  });
+
+  it("saves a chat outside any organization to the reader's own Files", () => {
+    expect(
+      threadDocumentStore({
+        kind: "direct",
+        discoverability: null,
+        organizationId: null,
+      }),
+    ).toEqual({ scope: "me" });
   });
 });

@@ -13,22 +13,20 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useTransition } from "react";
 import { toast } from "sonner";
 
+import { listThreadMessagesAction } from "@/app/chat/actions";
+import {
+  loadAllThreadReplies,
+  threadDocumentFileName,
+  threadDocumentMarkdown,
+} from "@/app/chat/utils/thread-document";
 import { Button } from "@/components/ui/button";
-import { authClient } from "@/lib/auth/auth.client";
-import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
+import type { DriveWorkspaceStore } from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import { invalidateDrive } from "@/queries/drive";
-
-import { listThreadMessagesAction } from "../actions";
-import {
-  loadAllThreadReplies,
-  threadDocumentFileName,
-  threadDocumentMarkdown,
-} from "../utils/thread-document";
 
 /** Tries with a numbered name when the first is taken, as Files has no overwrite. */
 const MAX_NAME_ATTEMPTS = 5;
@@ -39,17 +37,20 @@ function localDay(date: Date): string {
 }
 
 /**
- * Saves the open thread, parent and every reply, as a Markdown Document in the
- * workspace's Files, then opens it.
+ * Saves the open thread, parent and every reply, as a Markdown Document in
+ * `store`, then opens it. The caller picks a store whose readers can all read
+ * the thread (`threadDocumentStore`).
  */
 export function ThreadSaveDocumentButton({
   roomId,
+  store,
   parentMessage,
   usersById,
   coworkersById,
   sokoBotsById,
 }: {
   roomId: string;
+  store: DriveWorkspaceStore;
   parentMessage: ChatRoomMessage;
   usersById?: Map<string, Pick<ChatRoomUserParticipant, "id" | "name">>;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
@@ -87,11 +88,6 @@ export function ThreadSaveDocumentButton({
       formatTime: (date) => format.dateTime(date, "dateTimeMedium"),
     });
 
-    const { data } = await authClient.getSession();
-    if (!data) throw new Error("No session to save the thread with");
-    const store = driveStoreForActiveWorkspace(
-      data.session.activeOrganizationId ?? null,
-    );
     const day = localDay(new Date());
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt++) {
       const name = threadDocumentFileName(title, day, attempt);
@@ -101,8 +97,17 @@ export function ThreadSaveDocumentButton({
           store,
         );
         void invalidateDrive(queryClient, store);
-        if (!result.resourceId) throw new Error("Document not finalized");
-        router.push(`/documents/${result.resourceId}`);
+        if (result.resourceId) {
+          router.push(`/documents/${result.resourceId}`);
+        } else {
+          // The bytes are stored, so a retry would only make a second copy.
+          toast.error(t("saveDocumentNotOpened"), {
+            action: {
+              label: t("openFiles"),
+              onClick: () => router.push("/drive?view=workspace"),
+            },
+          });
+        }
         return;
       } catch (error) {
         if (!isDriveFileUploadDuplicate(error)) throw error;

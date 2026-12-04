@@ -1,7 +1,8 @@
-import type { ChatRoomMessage } from "@sokosumi/core-client";
+import type { ChatRoom, ChatRoomMessage } from "@sokosumi/core-client";
 import { chatMessageTextWithNames } from "@sokosumi/utils";
 import { messageSender } from "@/app/chat/components/room-helpers";
 import { isRoomStatusMessage } from "@/app/chat/utils/room-status-message";
+import type { DriveWorkspaceStore } from "@/lib/utils/drive-file-list.client";
 
 const TITLE_MAX_LENGTH = 80;
 const FILE_TITLE_MAX_LENGTH = 60;
@@ -94,4 +95,22 @@ export async function loadAllThreadReplies(
     cursor = result.nextCursor;
   }
   throw new Error("Thread has more replies than can be saved at once");
+}
+
+/**
+ * Where a thread may be saved: Files whose readers can all read the thread
+ * already, or null when no such Files exists. Organization Files is open to
+ * every member, so only channels every member can join qualify; a chat outside
+ * any organization goes to the reader's own Files.
+ */
+export function threadDocumentStore(
+  room: Pick<ChatRoom, "kind" | "discoverability" | "organizationId">,
+): DriveWorkspaceStore | null {
+  if (!room.organizationId) return { scope: "me" };
+  const everyMemberCanJoin =
+    room.kind === "channel" &&
+    (room.discoverability === "public" || room.discoverability === "external");
+  return everyMemberCanJoin
+    ? { scope: "org", organizationId: room.organizationId }
+    : null;
 }

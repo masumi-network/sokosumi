@@ -10788,7 +10788,9 @@
         "saveDocument": "Als Dokument speichern",
         "saveDocumentFailed": "Der Thread konnte nicht als Dokument gespeichert werden. Versuche es noch einmal.",
         "documentOpenThread": "Thread im Chat öffnen",
-        "documentFallbackTitle": "Chat-Thread"
+        "documentFallbackTitle": "Chat-Thread",
+        "saveDocumentNotOpened": "In Dateien gespeichert, aber das Dokument hat sich nicht geöffnet.",
+        "openFiles": "Dateien öffnen"
       },
       "loadOlder": "Ältere Nachrichten laden",
       "jumpToLatest": "Zu den neuesten Nachrichten",
