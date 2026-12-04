@@ -215,7 +215,7 @@ export function SeoPlanMessage({
               data-testid="seo-plan-remaining"
               className="-mx-2 [&>li>button]:border-0 [&>li>button]:px-2"
             >
-              <SeoActionsLinkRow model={model}>
+              <SeoActionsLinkRow model={model} toList>
                 {ui("planMessage.remaining", {
                   count: message.remaining.length,
                 })}

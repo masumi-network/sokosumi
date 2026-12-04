@@ -424,10 +424,16 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     }
   }
   // A row that names the strategy actions (Agent tab, Competitors list) leads to their group. The group opens in
-  // full and takes the focus once.
-  const [shownStrategy, setShownStrategy] = useState(false);
+  // full and takes the focus once. A count of other actions (the plan) leads to the top of the list and opens no group.
+  const [shownStrategy, setShownStrategy] = useState<
+    false | "strategy" | "list"
+  >(false);
   function showStrategy() {
-    setShownStrategy(true);
+    setShownStrategy("strategy");
+    void setFilters({ tab: "actions" });
+  }
+  function showActions() {
+    setShownStrategy("list");
     void setFilters({ tab: "actions" });
   }
   // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
@@ -669,6 +675,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     shownStrategy,
     setShownStrategy,
     showStrategy,
+    showActions,
     shownAction,
     setShownAction,
     showAction,

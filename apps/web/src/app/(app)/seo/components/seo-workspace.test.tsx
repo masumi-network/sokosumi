@@ -10716,6 +10716,8 @@ it("counts every waiting recommendation of the selected check under the plan, le
   workspace.reviewDismissals = [
     { kind: "plan_step", observationId: audit.id, targetId: "1" },
   ];
+  // The keyword strategy has its own group on the Actions tab: the plan's count does not lead there.
+  workspace.strategy = seoTestStrategy();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -10750,6 +10752,12 @@ it("counts every waiting recommendation of the selected check under the plan, le
         .contains(document.activeElement),
     ).toBe(true),
   );
+  expect(document.activeElement?.closest("[data-strategy-row]")).toBeNull();
+  expect(
+    screen
+      .getByRole("tabpanel", { name: "Actions" })
+      .querySelector('[data-strategy-row] [aria-expanded="true"]'),
+  ).toBeNull();
   // An earlier check shows its plan block, as before: no row of the newer check stays behind.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
   await screen.findByRole("region", { name: "Strategy" });
