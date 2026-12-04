@@ -14,6 +14,7 @@ import { Onboarding } from "../components/onboarding";
 import { LazyOnboardingFlow } from "../components/onboarding/flow-entry";
 import { SignedIn } from "../components/signed-in";
 import { getAuth } from "../lib/auth";
+import { cusoRoom } from "../lib/chat-messages";
 import {
   adsReturnErrorFromCode,
   connectReturnError,
@@ -51,6 +52,7 @@ import {
   fixBrandSection,
   launchAd,
   loadAdCampaigns,
+  loadApp,
   loadChatWork,
   loadChatWorkTable,
   loadChatWorkText,
@@ -318,6 +320,7 @@ export async function Home({ searchParams, view }: HomeProps) {
   // Every Cuso action names the Project of the overview this page rendered,
   // so a workspace switch elsewhere cannot move them to another Cuso.
   const { projectId } = overview;
+  const room = cusoRoom(overview);
   const adsError = adsReturnErrorFromCode(first(params.ads) ?? null);
   const measureError = measureReturnError(first(params.measure) ?? null);
   if (overview.onboardingStep !== "done" || backInHiring) {
@@ -344,7 +347,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         returnedFromCheckout={step === "subscribed"}
         actions={{
           loadState: loadState.bind(null, projectId),
-          sendMessage: sendMessage.bind(null, projectId),
+          sendMessage: sendMessage.bind(null, projectId, room),
           retryLearning: retryLearning.bind(null, projectId),
           requestStrategy: requestStrategy.bind(null, projectId),
           saveBrandBrain: saveBrandBrain.bind(null, projectId),
@@ -403,11 +406,10 @@ export async function Home({ searchParams, view }: HomeProps) {
       adsError={adsError}
       measureError={measureError}
       actions={{
-        loadState: loadState.bind(null, projectId),
-        loadChatWork: loadChatWork.bind(null, projectId),
+        loadApp: loadApp.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
-        sendMessage: sendMessage.bind(null, projectId),
+        sendMessage: sendMessage.bind(null, projectId, room),
         loadPieceText: loadPieceText.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),

@@ -107,7 +107,11 @@ import {
   gaIds,
 } from "../lib/analytics";
 import type { BrandSectionKey } from "../lib/brand-sections";
-import { type CusoMessage, toCusoMessages } from "../lib/chat-messages";
+import {
+  type CusoMessage,
+  type CusoRoom,
+  toCusoMessages,
+} from "../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
 import {
   CONNECT_SIGN_IN_COOKIE,
@@ -567,7 +571,10 @@ export async function revertUpdate(
 
 type Core = Awaited<ReturnType<typeof requireCore>>;
 
-function chatHeaders(core: Core, overview: CmoOverview) {
+function chatHeaders(
+  core: Core,
+  overview: Pick<CmoOverview, "organizationSlug">,
+) {
   return overview.organizationSlug
     ? { ...core.headers, "X-Organization-Slug": overview.organizationSlug }
     : core.headers;
@@ -659,22 +666,49 @@ export async function loadState(projectId: string): Promise<{
   return { overview, messages: await messagesFor(core, overview) };
 }
 
-export async function sendMessage(
-  projectId: string,
-  content: string,
-): Promise<void> {
-  const text = content.trim();
-  if (!text) return;
+/**
+ * Overview, messages and chat work in one action, for the app's polling. The
+ * app's server actions run one at a time, so one call a poll (its reads in
+ * parallel here) keeps the queue short enough that a send never waits long.
+ */
+export async function loadApp(projectId: string): Promise<{
+  overview: CmoOverview | null;
+  messages: CusoMessage[];
+  work: ChatWork[];
+}> {
   const core = await requireCore();
-  const overview = await overviewOf(core, projectId);
-  if (!overview) throw new Error(`${AGENT_NAME} is not hired yet`);
-  const { error } = await postChatsRoomsByIdMessages({
+  const [overview, work] = await Promise.all([
+    loadOverview(projectId),
+    loadChatWork(projectId).catch(() => []),
+  ]);
+  if (!overview) return { overview: null, messages: [], work };
+  return { overview, messages: await messagesFor(core, overview), work };
+}
+
+/**
+ * Posts the owner's message to the room the page was rendered with, without
+ * reading the Cuso again, and hands back the message as Core stored it.
+ */
+export async function sendMessage(
+  // Bound like every action here; the room already names where it goes.
+  _projectId: string,
+  room: CusoRoom,
+  content: string,
+): Promise<CusoMessage | null> {
+  const text = content.trim();
+  if (!text) return null;
+  if (typeof room?.roomId !== "string" || typeof room.sokoBotId !== "string") {
+    throw new Error(`${AGENT_NAME}'s room is missing`);
+  }
+  const core = await requireCore();
+  const { data, error } = await postChatsRoomsByIdMessages({
     client: core.client,
-    headers: chatHeaders(core, overview),
-    path: { id: overview.roomId },
-    body: { content: text, mentionedSokoBotIds: [overview.sokoBotId] },
+    headers: chatHeaders(core, room),
+    path: { id: room.roomId },
+    body: { content: text, mentionedSokoBotIds: [room.sokoBotId] },
   });
   if (error) throw new Error("Could not send the message");
+  return data ? (toCusoMessages([data.data])[0] ?? null) : null;
 }
 
 function errorText(error: unknown, fallback: string): string {

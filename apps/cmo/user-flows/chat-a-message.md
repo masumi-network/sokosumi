@@ -1,0 +1,12 @@
+# Asking Cuso in chat
+
+1. The owner types a question or a change in the chat and presses Enter.
+2. Their message shows in the thread at once, muted with "Sending…" under it, and the box clears.
+3. Once Core has it, "Sending…" goes and Cuso's working row shows under it, then his step as he works.
+4. His reply lands in the thread on the next read, without a reload.
+
+If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
+
+**Expected:** the owner never wonders whether the message went: something changes the moment they press Enter.
+
+**Missing today:** Cuso's reply arrives with the app's 4-second read, not streamed.

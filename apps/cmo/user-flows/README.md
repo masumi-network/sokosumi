@@ -30,5 +30,6 @@ What an owner typically does with Cuso, from hiring on, and what they expect. Ro
 | [SEO pages](seo-pages.md)                                 | The owner's website                 | Weekly report, before and after, articles on ask                                  |
 | [Newsletter](newsletter.md)                               | Email                               | Not finished: no sending from CMO                                                 |
 | [Month review](month-review.md)                           | All                                 | Works; weekly metrics adaptation + optional 3-lens Marketing Council stress-test  |
+| [Asking Cuso in chat](chat-a-message.md)                  | Chat                                | Works; the message shows at once with "Sending…", then Cuso's working row         |
 | [Chat failures](chat-usage-limit.md)                      | Chat                                | Shows a usage-limit notice or a safe fallback                                     |
 | [Cuso got better](cuso-upgrade.md)                        | Any                                 | Works; one dialog per member per version move (`cmo-v30` adds 3 `whatsNew` lines) |

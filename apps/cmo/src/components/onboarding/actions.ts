@@ -19,7 +19,7 @@ export interface OnboardingResearchActions {
     overview: CmoOverview | null;
     messages: CusoMessage[];
   }>;
-  sendMessage: (content: string) => Promise<void>;
+  sendMessage: (content: string) => Promise<CusoMessage | null>;
   retryLearning: () => Promise<{
     overview: CmoOverview;
     error: string | null;
@@ -132,7 +132,7 @@ export function inertOnboardingActions(
   });
   return {
     loadState: async () => ({ overview: null, messages: [] }),
-    sendMessage: async () => {},
+    sendMessage: async () => null,
     retryLearning: async () => ({ overview, error: null }),
     requestStrategy: result,
     approveStrategy: same,

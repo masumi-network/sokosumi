@@ -26,8 +26,7 @@ import {
 /** Actions that change nothing: every call hands the same overview back. */
 export const fixtureActions: CmoAppActions = {
   // The same data every time, so the app's polling never changes the screen.
-  loadState: async () => ({ overview, messages }),
-  loadChatWork: async () => [],
+  loadApp: async () => ({ overview, messages, work: [] }),
   loadChatWorkText: async () =>
     "## Three trends\n\n- Loyalty passes replace one-off drops\n- Brands mint on their own site\n- Buyers pay by card",
   loadChatWorkTable: async () => ({
@@ -39,7 +38,18 @@ export const fixtureActions: CmoAppActions = {
     ]),
     total: 12,
   }),
-  sendMessage: async () => {},
+  // Hands the message back as Core would, after a moment, so the chat's
+  // sending state shows; the next read leaves the fixture as it was.
+  sendMessage: async (content) => {
+    await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    return {
+      id: `sent-${Date.now()}`,
+      fromCuso: false,
+      author: "Francis Luz",
+      content,
+      createdAt: new Date().toISOString(),
+    };
+  },
   changeChannel: async () => ({ url: null, error: null }),
   disconnectChannel: async () => ({ overview, error: null }),
   skipSubscription: async () => ({ error: null }),
@@ -313,9 +323,10 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
       mayHire
       actions={{
         ...fixtureActions,
-        loadState: async () => ({
+        loadApp: async () => ({
           ...data,
           overview: applyDisconnected(data.overview),
+          work: view === "chat" ? chat.work : [],
         }),
         disconnectChannel: async (socialConnectionId) => {
           disconnectedIdsRef.current.add(socialConnectionId);
@@ -328,7 +339,6 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               },
             }
           : {}),
-        loadChatWork: async () => (view === "chat" ? chat.work : []),
         competitors: { ...fixtureActions.competitors, loadCompetitors },
         trends: {
           ...fixtureActions.trends,
