@@ -27,7 +27,10 @@ import {
   TASK_DETAIL_SHELL_CLASS,
   TASK_DETAIL_SIDEBAR_CLASS,
 } from "@/app/tasks/constants";
-import { getTaskEventChargePresentation } from "@/app/tasks/utils/task-event-charge-presentation";
+import {
+  formatTaskEventComment,
+  getTaskEventChargePresentation,
+} from "@/app/tasks/utils/task-event-charge-presentation";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
 import { JobStatusBadge } from "@/components/jobs/job-status-badge";
@@ -271,11 +274,12 @@ export async function SharedTaskView({ task }: SharedTaskViewProps) {
                         : chargePresentation.actionKind === "charged"
                           ? (chargedLabel ?? tTaskDetail("actionUpdatedStatus"))
                           : tTaskDetail("actionUpdatedStatus");
-                  const formattedComment = chargePresentation.hasComment
-                    ? formatMentionsAsMarkdownLinks(
-                        event.comment ?? "",
-                        new Map(),
-                      )
+                  const displayComment = formatTaskEventComment(
+                    event.comment,
+                    event.status,
+                  );
+                  const formattedComment = displayComment
+                    ? formatMentionsAsMarkdownLinks(displayComment, new Map())
                     : null;
                   const sourceFiles = formattedComment
                     ? extractFileLikeLinks(formattedComment).map(

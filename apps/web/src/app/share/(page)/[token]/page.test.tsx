@@ -283,8 +283,8 @@ describe("canonical share page", () => {
     ).toHaveAttribute("href", "/share/job-share-token");
     expect(screen.getByText("Private job")).toBeVisible();
     expect(screen.getByText("Ada Lovelace")).toBeVisible();
-    expect(screen.getByText("commented")).toBeVisible();
-    expect(screen.getByText("changed status to")).toBeVisible();
+    expect(screen.queryByText("commented")).not.toBeInTheDocument();
+    expect(screen.getAllByText("changed status to")).toHaveLength(2);
     expect(screen.getByText("from Email")).toBeVisible();
     expect(screen.getByText("from Sokosumi")).toBeVisible();
     expect(screen.getByText("Detailed update from coworker")).toBeVisible();

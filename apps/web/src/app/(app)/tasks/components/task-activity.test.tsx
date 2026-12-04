@@ -875,6 +875,37 @@ describe("TaskActivitySection", () => {
     expect(screen.getByText("charged 2 credits")).toBeInTheDocument();
   });
 
+  it("uses updated status label and hides internal Start reference UUID on RUNNING events", () => {
+    const events: TaskEvent[] = [
+      createEvent("running-with-ref", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.RUNNING,
+        comment:
+          "SEO audit started. A one-page audit takes a few minutes.\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a",
+      }),
+      createEvent("completed-with-charge", {
+        createdAt: "2026-01-01T12:30:00.000Z",
+        status: TaskStatus.COMPLETED,
+        comment: "Your SEO audit is ready.",
+        credits: 750,
+        transactionId: "txn_750",
+      }),
+    ];
+
+    render(<TaskActivitySection {...baseProps} events={events} />);
+
+    expect(screen.getAllByText("updated status")).toHaveLength(2);
+    expect(screen.queryByText("commented")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "SEO audit started. A one-page audit takes a few minutes.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Start reference:/)).not.toBeInTheDocument();
+    expect(screen.getByText("Your SEO audit is ready.")).toBeInTheDocument();
+    expect(screen.getByText("charged 750 credits")).toBeInTheDocument();
+  });
+
   describe("task creation event", () => {
     const owner = { name: "Ada Lovelace", image: null };
 

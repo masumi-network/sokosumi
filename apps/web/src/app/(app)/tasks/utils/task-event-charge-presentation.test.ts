@@ -1,6 +1,46 @@
 import { describe, expect, it } from "vitest";
 
-import { getTaskEventChargePresentation } from "./task-event-charge-presentation";
+import {
+  formatTaskEventComment,
+  getTaskEventChargePresentation,
+} from "./task-event-charge-presentation";
+
+describe("formatTaskEventComment", () => {
+  it("strips the internal trailing Start reference UUID on RUNNING events", () => {
+    expect(
+      formatTaskEventComment(
+        "SEO audit started.\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a",
+        "RUNNING",
+      ),
+    ).toBe("SEO audit started.");
+    expect(
+      formatTaskEventComment(
+        "SEO audit started.\r\n\r\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a\r\n",
+        "RUNNING",
+      ),
+    ).toBe("SEO audit started.");
+  });
+
+  it("keeps Start reference lines on non-RUNNING events or non-UUID values", () => {
+    const withUuid =
+      "Note\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a";
+    expect(formatTaskEventComment(withUuid, null)).toBe(withUuid);
+    expect(formatTaskEventComment(withUuid, "COMPLETED")).toBe(withUuid);
+    expect(
+      formatTaskEventComment("Note\n\nStart reference: manual-note", "RUNNING"),
+    ).toBe("Note\n\nStart reference: manual-note");
+  });
+
+  it("returns null when only whitespace or the Start reference footer remains", () => {
+    expect(formatTaskEventComment("   ", "RUNNING")).toBeNull();
+    expect(
+      formatTaskEventComment(
+        "\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a",
+        "RUNNING",
+      ),
+    ).toBeNull();
+  });
+});
 
 describe("getTaskEventChargePresentation", () => {
   it.each([
@@ -105,6 +145,38 @@ describe("getTaskEventChargePresentation", () => {
       event: {
         comment: null,
         status: null,
+        credits: null,
+        transactionId: null,
+      },
+      expected: {
+        hasComment: false,
+        hasCharge: false,
+        isAttemptedCharge: false,
+        actionKind: "updatedStatus",
+        shouldShowSecondaryChargeLine: false,
+      },
+    },
+    {
+      name: "status with comment and settled charge uses updatedStatus",
+      event: {
+        comment: "Your SEO audit is ready.",
+        status: "COMPLETED",
+        credits: 750,
+        transactionId: "txn_750",
+      },
+      expected: {
+        hasComment: true,
+        hasCharge: true,
+        isAttemptedCharge: false,
+        actionKind: "updatedStatus",
+        shouldShowSecondaryChargeLine: true,
+      },
+    },
+    {
+      name: "RUNNING status with only Start reference footer treats comment as empty",
+      event: {
+        comment: "\n\nStart reference: 93bbe835-e1fc-43a6-89b2-bd06145cbe8a",
+        status: "RUNNING",
         credits: null,
         transactionId: null,
       },
