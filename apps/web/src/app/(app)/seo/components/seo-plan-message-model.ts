@@ -12,14 +12,36 @@ import {
   seoReviewDismissals,
   seoReviewTargetId,
 } from "./seo-review-dismissals";
+import { seoActionKey } from "./use-seo-workspace";
 
 type Report = ProjectSeoWorkspace["observations"][number];
 type PlanStep = NonNullable<Report["auditPlan"]>["steps"][number];
+type PlanLever = NonNullable<
+  NonNullable<Report["auditPlan"]>["levers"]
+>[number];
+type PlanStepKind = NonNullable<PlanStep["kind"]>;
 type Status = ProjectSeoAction["status"];
 /** The worker's rating of a step; absent on plans written before it rated steps. */
 export type SeoPlanPriority = NonNullable<
   NonNullable<Report["auditPlan"]>["steps"][number]["priority"]
 >;
+
+/** Maps each strategic lever to the plan step kinds it covers. */
+export const SEO_LEVER_STEP_KINDS: Record<
+  PlanLever["lever"],
+  readonly PlanStepKind[]
+> = {
+  foundations: ["access", "fix"],
+  content: ["content"],
+  internal_links: ["links"],
+  authority: ["offsite"],
+  measurement: ["measure"],
+};
+
+export interface SeoPlanLeverSummary extends PlanLever {
+  /** Number of active first-wave steps in this plan that belong to this lever. */
+  stepCount: number;
+}
 
 /**
  * How a reader dismisses a step: a measurement, a step without an action, or one that stands on several
@@ -125,6 +147,29 @@ export function seoPlanMessage(
   const visibleSteps = steps.filter(
     (step) => !step.dismissed && !settledSteps.has(step.index),
   );
+  const linkedActionKeys = new Set(
+    visibleSteps.flatMap((step) =>
+      step.actions.map((action) => seoActionKey(action)),
+    ),
+  );
+  const doneStepCount = visibleSteps.filter(
+    (step) => step.state === "done",
+  ).length;
+  const remainingSeverity = SEO_ISSUE_SEVERITY_NAMES.map((name) => ({
+    severity: name,
+    count: remaining.filter((action) => severity(action) === name).length,
+  })).filter((part) => part.count > 0);
+  const rawLevers = plan.levers ?? [];
+  const levers: SeoPlanLeverSummary[] = [
+    ...rawLevers.filter((lever) => lever.status === "in_plan"),
+    ...rawLevers.filter((lever) => lever.status === "not_now"),
+  ].map((lever) => {
+    const kinds = SEO_LEVER_STEP_KINDS[lever.lever];
+    const stepCount = visibleSteps.filter(
+      (step) => step.kind !== undefined && kinds.includes(step.kind),
+    ).length;
+    return { ...lever, stepCount };
+  });
   // The writer explained the original first move. If its findings are dismissed, lead with the next active step's evidence.
   const leadSettled = settledSteps.has(0);
   return {
@@ -136,12 +181,17 @@ export function seoPlanMessage(
       (insight, index, all) =>
         all.findIndex((other) => other.fact === insight.fact) === index,
     ),
+    /** Every lever the worker weighed, active levers first, with active first-wave step counts. */
+    levers,
     /** The levers the worker weighed and left out for now, with its reason. */
-    leftOut: (plan.levers ?? []).filter((lever) => lever.status === "not_now"),
+    leftOut: rawLevers.filter((lever) => lever.status === "not_now"),
     ...seoPlanReasoning(leadSettled ? {} : plan),
     steps: visibleSteps,
     dismissedSteps: steps.filter((step) => step.dismissed),
     remaining,
+    linkedActionKeys,
+    doneStepCount,
+    remainingSeverity,
   };
 }
 

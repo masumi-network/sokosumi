@@ -9994,18 +9994,25 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     ),
   ).toBeVisible();
   // The written plan is the one result of the tab: no second plan, no verdict, no row for an action.
-  // No copy of the whole plan: each step holds the instructions for its own action.
+  // No copy of the whole plan: each step lives in First wave on the Actions tab.
   expect(
     card.queryByRole("button", { name: "Copy agent instructions" }),
   ).toBeNull();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
-  // The action no step names is no step: it waits on the Actions tab, and the plan counts it in one row.
+  // The floating Ask button stays hidden while inline chat is rendered inside the Strategy card.
+  expect(
+    screen.queryByRole("button", { name: "Ask the SEO agent" }),
+  ).toBeNull();
+  expect(card.getByTestId("seo-plan-inline-chat")).toBeVisible();
+  // Revisit reasoning is shown directly inline on the Strategy card (not hidden behind a collapsed fold).
+  expect(card.getByText("A price that changes each week.")).toBeVisible();
+  // The action no step names waits on the Actions tab; the handoff banner counts both first-wave and other items.
   expect(screen.queryByText("Shorten the page title")).toBeNull();
   expect(
-    within(screen.getByTestId("seo-plan-remaining")).getByText(
-      "1 more recommendation from this check is on Actions",
-    ),
+    within(screen.getByTestId("seo-plan-remaining")).getByRole("button", {
+      name: "Open actions (3)",
+    }),
   ).toBeVisible();
   // The search figures and the chart sit above the plan, outside it.
   const search = screen.getByRole("region", { name: "Search performance" });
@@ -10048,38 +10055,70 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.getByRole("heading", { name: "The agent proposes" }),
   ).toBeVisible();
-  // Both texts are whole in the lead: the closed reasoning fold holds the revisit note alone.
-  const reasoningFold = card.getByText("Reasoning").closest("details")!;
-  expect(reasoningFold.open).toBe(false);
-  expect(reasoningFold).toHaveTextContent(
-    "Revisit: A price that changes each week.",
+  // Inline chat inside the unified Strategy card sends grounded in the active report's plan.
+  const inlineChat = within(card.getByTestId("seo-plan-inline-chat"));
+  await user.type(
+    inlineChat.getByLabelText("Your question"),
+    "Why start here?",
   );
-  expect(card.getByText("A price that changes each week.")).not.toBeVisible();
-  const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
+  await user.click(inlineChat.getByRole("button", { name: "Send question" }));
+  const sent = vi
+    .mocked(fetch)
+    .mock.calls.find(
+      ([url, init]) => String(url).includes("/chat") && init?.method === "POST",
+    );
+  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
+    question: "Why start here?",
+    plan: { observationId: audit.id, audience: "public" },
+  });
+  // An earlier report that carries a written auditPlan stays on the unified Strategy layout (no legacy revert).
+  await user.click(card.getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: /2025/ }));
+  const earlierCard = within(
+    await screen.findByRole("region", { name: "Strategy" }),
+  );
+  expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
+  expect(
+    earlierCard.getByText("A price that changes each week."),
+  ).toBeVisible();
+  await user.click(earlierCard.getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: /2026/ }));
+  // Clicking the handoff button opens Actions with First wave pinned above All other recommendations.
+  const remaining = await screen.findByTestId("seo-plan-remaining");
+  await user.click(
+    within(remaining).getByRole("button", { name: "Open actions (3)" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  // On Actions, the floating Ask button returns for cross-tab access to the same conversation.
+  expect(
+    screen.getByRole("button", { name: "Ask the SEO agent" }),
+  ).toBeVisible();
+  const firstWave = within(await screen.findByTestId("seo-first-wave"));
+  const steps = within(
+    firstWave.getByRole("list", { name: "Steps of the plan" }),
+  );
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
   ).toEqual(["Give the page one price", "Read the next audit"]);
-  // Each step is one disclosure: its summary toggles a body that holds the action and its copy.
   const firstFold = steps
     .getByText("Give the page one price")
     .closest("details")!;
-  expect(steps.queryAllByText("Details")).toHaveLength(0);
   expect(
     within(firstFold).getByText(
       "A search result can show the wrong price today.",
     ),
   ).toBeVisible();
-  // The ranked step supplies both the instruction and the verification.
-  expect(
-    within(firstFold).queryByText("Make the markup price match the page"),
-  ).toBeNull();
   expect(
     within(firstFold).getByText("How you will know it worked"),
   ).toBeVisible();
   expect(
     within(firstFold).getByText("The next audit reads one price."),
   ).toBeVisible();
-  // The step takes the rating of the issue its action fixes, named as the issue's severity.
   expect(steps.getByText("Issue severity: High")).toBeVisible();
   const writePlan = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(
@@ -10105,80 +10144,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(nextToggle);
   expect(nextToggle.closest("details")!.open).toBe(true);
   expect(firstFold.open).toBe(true);
-  expect(
-    within(firstFold).queryByRole("button", { name: "Open action details" }),
-  ).toBeNull();
-  // A question about the plan names its first step. It goes into the chat field: nothing is sent.
-  expect(card.queryByRole("button", { name: "How do I start?" })).toBeNull();
-  expect(card.queryByRole("button", { name: "Why this order?" })).toBeNull();
-  await user.click(card.getByRole("button", { name: "Discuss this plan" }));
-  expect(
-    within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-  ).toHaveDisplayValue(/Give the page one price/);
-  expect(
-    vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([url, init]) =>
-          String(url).includes("/chat") && init?.method === "POST",
-      ),
-  ).toHaveLength(0);
-  const sheet = within(screen.getByRole("dialog"));
-  await user.clear(sheet.getByLabelText("Your question"));
-  await user.type(sheet.getByLabelText("Your question"), "Why start here?");
-  await user.click(sheet.getByRole("button", { name: "Send question" }));
-  const sent = vi
-    .mocked(fetch)
-    .mock.calls.find(
-      ([url, init]) => String(url).includes("/chat") && init?.method === "POST",
-    );
-  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
-    question: "Why start here?",
-    plan: { observationId: audit.id, audience: "public" },
-  });
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  // An earlier report shows in the plan block, with or without a written plan.
-  await user.click(card.getByRole("combobox"));
-  await user.click(await screen.findByRole("option", { name: /2025/ }));
-  const block = await screen.findByRole("region", { name: "Recommended plan" });
-  expect(block).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Strategy" })).toBeNull();
-  // The earlier report's written plan has its reasoning in the fold and one way to discuss it, as an unsent draft.
-  await user.click(within(block).getByText("Why this plan?"));
-  expect(
-    within(block).getByText("A price that changes each week."),
-  ).toBeVisible();
-  expect(
-    within(block).getByText(
-      "Make the page say one thing before any new content.",
-    ),
-  ).toBeVisible();
-  await user.click(
-    within(block).getByRole("button", { name: "Discuss this plan" }),
-  );
-  expect(
-    within(await screen.findByRole("dialog")).getByLabelText("Your question"),
-  ).toHaveDisplayValue(/Give the page one price/);
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await user.click(within(block).getByRole("combobox"));
-  await user.click(await screen.findByRole("option", { name: /2026/ }));
-  // The action no step names is one press away, under the plan: the row leads to the Actions tab that lists it.
-  const remaining = await screen.findByTestId("seo-plan-remaining");
-  await user.click(
-    within(remaining).getByRole("button", {
-      name: "1 more recommendation from this check is on Actions",
-    }),
-  );
-  await waitFor(() =>
-    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    ),
-  );
+  // The unlinked action waits below First wave under All other recommendations, while linked actions are deduplicated.
   expect(await screen.findByText("Shorten the page title")).toBeVisible();
-  // The way back to the plan keeps the row for the next visit.
+  expect(screen.queryByText("Make the markup price match the page")).toBeNull();
+  // The way back to the plan keeps the handoff banner for the next visit.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Agent" })).toHaveAttribute(
@@ -10250,6 +10219,13 @@ it.each([true, false])(
       ],
       auditPlan: {
         summary: "A private summary.",
+        levers: [
+          {
+            lever: "authority",
+            status: "not_now",
+            why: "Wait for core fixes first.",
+          },
+        ],
         alternative: {
           option: "Rewrite the whole template",
           whyNot: "It touches every page.",
@@ -10278,22 +10254,27 @@ it.each([true, false])(
     );
     await user.click(card.getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: /2025/ }));
+    // Historical reports with a written auditPlan stay on the unified Strategy layout.
     const block = within(
-      await screen.findByRole("region", { name: "Recommended plan" }),
+      await screen.findByRole("region", { name: "Strategy" }),
     );
-    await user.click(block.getByText("Why this plan?"));
+    expect(
+      screen.queryByRole("region", { name: "Recommended plan" }),
+    ).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
     if (!chatAvailable) {
       expect(
-        block.queryByRole("button", { name: "Discuss this plan" }),
+        block.queryByRole("button", { name: "Ask why Authority is on hold" }),
       ).toBeNull();
       return;
     }
-    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
-    const question = within(await screen.findByRole("dialog")).getByLabelText(
-      "Your question",
+    await user.click(
+      block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
+    const question = within(
+      block.getByTestId("seo-plan-inline-chat"),
+    ).getByLabelText("Your question");
     expect(question).toHaveDisplayValue("Discuss this plan");
     expect((question as HTMLTextAreaElement).value).not.toContain("Private");
   },
@@ -10306,6 +10287,7 @@ describe("an earlier report whose written plan has no supported action left", ()
       earlier: ReturnType<typeof seoTestCheckedAudit>["observations"][number],
       pageUrl: string,
     ) => void,
+    expectedRegion: "Strategy" | "Recommended plan" = "Strategy",
   ) {
     const user = userEvent.setup(),
       workspace = seoTestCheckedAudit();
@@ -10331,6 +10313,13 @@ describe("an earlier report whose written plan has no supported action left", ()
       planCandidates: [],
       auditPlan: {
         summary: "A private summary.",
+        levers: [
+          {
+            lever: "authority" as const,
+            status: "not_now" as const,
+            why: "Wait for core fixes first.",
+          },
+        ],
         alternative: {
           option: "Rewrite the whole template",
           whyNot: "It touches every page.",
@@ -10364,7 +10353,7 @@ describe("an earlier report whose written plan has no supported action left", ()
     return {
       user,
       block: within(
-        await screen.findByRole("region", { name: "Recommended plan" }),
+        await screen.findByRole("region", { name: expectedRegion }),
       ),
     };
   }
@@ -10375,12 +10364,13 @@ describe("an earlier report whose written plan has no supported action left", ()
     });
     expect(block.getByText("A private summary.")).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
-    await user.click(block.getByText("Why this plan?"));
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
-    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
-    const question = within(await screen.findByRole("dialog")).getByLabelText(
-      "Your question",
+    await user.click(
+      block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
+    const question = within(
+      block.getByTestId("seo-plan-inline-chat"),
+    ).getByLabelText("Your question");
     expect(question).toHaveDisplayValue("Discuss this plan");
   });
 
@@ -10397,12 +10387,18 @@ describe("an earlier report whose written plan has no supported action left", ()
       block.getByText("Fix the price first, then widen the content."),
     ).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
-    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
-    expect(await screen.findByRole("dialog")).toBeVisible();
+    await user.click(
+      block.getByRole("button", { name: "Ask why Authority is on hold" }),
+    );
+    expect(
+      within(block.getByTestId("seo-plan-inline-chat")).getByLabelText(
+        "Your question",
+      ),
+    ).toHaveDisplayValue("Discuss this plan");
   });
 
   it("shows a computed alternative that repeats the written one once", async () => {
-    const { user, block } = await openEarlier((earlier, pageUrl) => {
+    const { block } = await openEarlier((earlier, pageUrl) => {
       earlier.planCandidates = [
         {
           kind: "content" as const,
@@ -10414,19 +10410,18 @@ describe("an earlier report whose written plan has no supported action left", ()
         },
       ];
     });
-    await user.click(block.getByText("Why this plan?"));
     expect(block.getAllByText("Rewrite the whole template")).toHaveLength(1);
   });
 
   it("keeps the empty message for a report with no written plan", async () => {
     const { block } = await openEarlier((earlier) => {
       earlier.auditPlan = undefined;
-    });
+    }, "Recommended plan");
     expect(block.getByText(/no supported next action/)).toBeVisible();
   });
 });
 
-it("shows the brief and every step in one list, rates a step only where the worker did, and dismisses a step as a plan step", async () => {
+it("shows the brief and strategic posture on Agent, and rates and dismisses First wave steps on Actions", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
@@ -10484,21 +10479,36 @@ it("shows the brief and every step in one list, rates a step only where the work
   );
   renderWorkspace(workspace);
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
-  // The thesis leads; the facts it stands on sit under it; only a lever left out of the plan shows, with its reason.
+  // The thesis leads; the facts it stands on sit under it; the posture list shows both active and held levers.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
     within(
       card.getByRole("list", { name: "What the plan stands on" }),
     ).getByText("2 prices on the home page"),
   ).toBeVisible();
-  const leftOut = within(
-    screen.getByRole("list", { name: "Not in this plan:" }),
+  const posture = within(card.getByTestId("seo-plan-posture"));
+  expect(posture.getByText("Content")).toBeVisible();
+  expect(posture.getByText("Push now")).toBeVisible();
+  expect(posture.getByText("The guide.")).toBeVisible();
+  expect(posture.getByText("Authority")).toBeVisible();
+  expect(posture.getByText("Hold")).toBeVisible();
+  expect(posture.getByText("Fix the page first.")).toBeVisible();
+  // Clicking Ask on a held lever prefills the inline composer without opening a modal sheet.
+  await user.click(
+    posture.getByRole("button", { name: "Ask why Authority is on hold" }),
   );
-  expect(leftOut.getByText("Authority")).toBeVisible();
-  expect(leftOut.getByText("Fix the page first.")).toBeVisible();
-  expect(leftOut.queryByText("Content")).toBeNull();
-  // Every step is in the one list, in the plan's order and numbering.
-  const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    within(card.getByTestId("seo-plan-inline-chat")).getByLabelText(
+      "Your question",
+    ),
+  ).toHaveDisplayValue("Why are we holding Authority for now?");
+  // Opening Actions reveals every First wave step in the plan's order and numbering.
+  await user.click(card.getByRole("button", { name: "Open actions (5)" }));
+  const firstWave = within(await screen.findByTestId("seo-first-wave"));
+  const steps = within(
+    firstWave.getByRole("list", { name: "Steps of the plan" }),
+  );
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
   ).toEqual([
@@ -10537,25 +10547,27 @@ it("shows the brief and every step in one list, rates a step only where the work
   });
   await waitFor(() =>
     expect(
-      within(card.getByRole("list", { name: "Steps of the plan" })).queryByText(
-        "Read the next audit",
-      ),
+      within(
+        firstWave.getByRole("list", { name: "Steps of the plan" }),
+      ).queryByText("Read the next audit"),
     ).toBeNull(),
   );
-  // The step left the plan and stands once in the fold of dismissed steps, with its Restore.
-  const fold = card.getByText("Dismissed (1)").closest("details")!;
-  expect(card.getAllByText("Read the next audit")).toHaveLength(1);
+  // The step left First wave and stands once in the fold of dismissed steps, with its Restore.
+  const fold = firstWave.getByText("Dismissed (1)").closest("details")!;
+  expect(firstWave.getAllByText("Read the next audit")).toHaveLength(1);
   await user.click(within(fold).getByText("Dismissed (1)"));
   await user.click(within(fold).getByRole("button", { name: "Restore" }));
   expect(mutate.mock.lastCall?.[0].command).toMatchObject({
     kind: "set_review_dismissed",
     body: { targetId: "1", dismissed: false },
   });
-  await waitFor(() => expect(card.queryByText("Dismissed (1)")).toBeNull());
+  await waitFor(() =>
+    expect(firstWave.queryByText("Dismissed (1)")).toBeNull(),
+  );
   expect(
-    within(card.getByRole("list", { name: "Steps of the plan" })).getByText(
-      "Read the next audit",
-    ),
+    within(
+      firstWave.getByRole("list", { name: "Steps of the plan" }),
+    ).getByText("Read the next audit"),
   ).toBeVisible();
 });
 
@@ -10749,11 +10761,16 @@ it("counts every waiting recommendation of the selected check under the plan, le
   renderWorkspace(workspace);
   await screen.findByRole("region", { name: "Strategy" });
   // The count leaves out the step's own action, the dismissed one and the earlier check's, and takes back the two
-  // the dismissed compound step stood on.
-  const row = within(await screen.findByTestId("seo-plan-remaining")).getByRole(
-    "button",
-    { name: "48 more recommendations from this check are on Actions" },
-  );
+  // the dismissed compound step stood on: 1 first-wave move + 48 other recommendations = 49.
+  const handoff = await screen.findByTestId("seo-plan-remaining");
+  expect(
+    within(handoff).getByText(
+      "Ready to act? 1 first-wave move + 48 other recommendations",
+    ),
+  ).toBeVisible();
+  const row = within(handoff).getByRole("button", {
+    name: "Open actions (49)",
+  });
   expect(row).toBeVisible();
   expect(screen.queryByText("Recommendation c1")).toBeNull();
   await user.click(row);
@@ -10778,23 +10795,26 @@ it("counts every waiting recommendation of the selected check under the plan, le
       .getByRole("tabpanel", { name: "Actions" })
       .querySelector('[data-strategy-row] [aria-expanded="true"]'),
   ).toBeNull();
-  // An earlier check shows its plan block, as before: no row of the newer check stays behind.
+  // An earlier check with a written auditPlan stays on the Strategy card and switches to its own counts.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
   await screen.findByRole("region", { name: "Strategy" });
   const plan = within(screen.getByRole("region", { name: "Strategy" }));
   await user.click(plan.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2025/ }));
+  const earlierHandoff = await screen.findByTestId("seo-plan-remaining");
   expect(
-    await screen.findByRole("region", { name: "Recommended plan" }),
+    within(earlierHandoff).getByText(
+      "Ready to act? 1 first-wave move + 2 other recommendations",
+    ),
   ).toBeVisible();
-  expect(screen.queryByTestId("seo-plan-remaining")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   // Back on the newer check, its count is whole again.
-  const block = screen.getByRole("region", { name: "Recommended plan" });
-  await user.click(within(block).getByRole("combobox"));
+  const updatedPlan = within(screen.getByRole("region", { name: "Strategy" }));
+  await user.click(updatedPlan.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "48 more recommendations from this check are on Actions",
+      "Ready to act? 1 first-wave move + 48 other recommendations",
     ),
   ).toBeVisible();
 });
@@ -10943,31 +10963,31 @@ it("keeps long audit text available on demand and background refresh below the s
   );
   renderWorkspace(workspace, "?tab=agent");
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
-  const summaryDetails = card.getByText("Reasoning").closest("details")!;
-  expect(summaryDetails.open).toBe(false);
-  expect(summaryDetails).toHaveTextContent("Fix both.");
-  const heading = card.getByRole("heading", { name: "Strategy" });
-  expect(heading.nextElementSibling).toHaveTextContent(
+  // The lead sentence stands as the headline and the rest of the introduction stays readable below it.
+  const headline = card.getByRole("heading", { level: 3 });
+  expect(headline).toHaveTextContent(
     "The audit found two prices on the home page.",
   );
-  expect(heading.nextElementSibling).not.toHaveTextContent("Fix both.");
-  await user.click(card.getByText("Reasoning"));
-  expect(summaryDetails.open).toBe(true);
-  const steps = card.getByRole("list", { name: "Steps of the plan" });
-  expect(within(steps).getByText(/Today\.$/)).toBeVisible();
-  // A read that runs does not stand between the introduction and the steps.
+  expect(headline).not.toHaveTextContent("Fix both.");
+  expect(card.getByText(/Fix both\./)).toBeVisible();
+  // A read that runs stays below the strategy handoff and above the inline conversation.
+  const handoff = card.getByTestId("seo-plan-handoff");
   const refreshing = await screen.findByText("Refreshing Google statistics.");
   expect(
-    steps.compareDocumentPosition(refreshing) &
+    handoff.compareDocumentPosition(refreshing) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
     card
-      .getByRole("button", { name: "Discuss this plan" })
+      .getByTestId("seo-plan-inline-chat")
       .compareDocumentPosition(refreshing) & Node.DOCUMENT_POSITION_PRECEDING,
   ).toBeTruthy();
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
+  // Full step body text lives inside First wave on the Actions tab.
+  await user.click(card.getByRole("button", { name: "Open actions (1)" }));
+  const firstWave = within(await screen.findByTestId("seo-first-wave"));
+  expect(firstWave.getByText(/Today\.$/)).toBeVisible();
 });
 
 it("keeps the clicks chart behind the trend control when totals are missing", async () => {
@@ -11156,7 +11176,18 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     ),
   ).toBeVisible();
   expect(within(search).queryByText(/data through/)).toBeNull();
-  const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
+  // The alternative waits inline on the Strategy brief, never inside step instructions.
+  expect(
+    card.getByText(
+      "Make the main content load faster on phones, on every page",
+    ),
+  ).toBeVisible();
+  // Open Actions to inspect First wave steps and their copied agent instructions.
+  await user.click(card.getByRole("button", { name: "Open actions (3)" }));
+  const firstWave = within(await screen.findByTestId("seo-first-wave"));
+  const steps = within(
+    firstWave.getByRole("list", { name: "Steps of the plan" }),
+  );
   const first = steps
     .getByText("Choose one price for the home page")
     .closest("details")!;
@@ -11213,8 +11244,6 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
       "How you will know it worked: Compare the mobile measurements for this URL.",
     ].join("\n\n"),
   );
-  // Both actions are placed, so none waits outside the plan.
-  expect(card.queryByRole("button", { name: /more action/ })).toBeNull();
   // A step without an action keeps a body with its own text and instructions, and nothing invented.
   await user.click(steps.getByText("Ask the app lists to review the site"));
   const third = steps
@@ -11241,14 +11270,6 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   // The speed alternative is a note on what was not chosen, never an instruction to copy.
   for (const call of write.mock.calls)
     expect(call[0]).not.toContain("load faster on phones");
-  expect(card.queryByText("What would change this plan")).toBeNull();
-  expect(card.queryByText("Revisit the plan")).toBeNull();
-  // The alternative waits in the closed Reasoning fold, out of the steps and out of sight.
-  expect(
-    card.getByText(
-      "Make the main content load faster on phones, on every page",
-    ),
-  ).not.toBeVisible();
 });
 
 describe("SEO site crawl page links", () => {

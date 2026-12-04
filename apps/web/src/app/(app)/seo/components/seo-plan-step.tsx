@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { SeoCopyButton, useSeoPlanStepInstructions } from "./seo-action-copy";
+import { SeoActionTaskButton } from "./seo-action-finding";
 import {
   type SeoPlanMessageModel,
   seoPlanExcerpt,
@@ -234,7 +235,31 @@ export function SeoPlanStep({
               </ul>
             </div>
           )}
+          {!step.dismissed && step.actions.length > 1 ? (
+            <ul
+              role="list"
+              className="border-border divide-border divide-y rounded-lg border"
+            >
+              {step.actions.map((action) => (
+                <li
+                  key={`${action.observationId}:${action.id}`}
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
+                >
+                  <span
+                    lang="en"
+                    className="min-w-0 flex-1 text-xs font-medium break-words"
+                  >
+                    {action.title}
+                  </span>
+                  <SeoActionTaskButton action={action} model={model} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {!step.dismissed && step.actions.length === 1 ? (
+              <SeoActionTaskButton action={step.actions[0]} model={model} />
+            ) : null}
             <SeoCopyButton
               text={instructions}
               label={ui("actions.copyInstructions")}

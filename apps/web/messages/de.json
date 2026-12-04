@@ -15318,6 +15318,12 @@
           "notMeasuredNote": "Kein Audit hat die täglichen Search-Console-Daten dieser Seite für den ganzen Zeitraum gelesen. Ein neues Audit liest die 400 Tage davor.",
           "lowCounts": "Ein Zeitraum hat weniger als {min, number} Impressionen oder Klicks. Das ist zu wenig für eine Prozentangabe.",
           "caveat": "Das sind Search-Console-Zahlen nur für diese Seite. Sie schließen die Saisonalität, andere Änderungen an der Seite oder ein Google-Update nicht aus."
+        },
+        "otherTitle": "Alle weiteren Empfehlungen",
+        "firstWave": {
+          "title": "Erste Welle",
+          "subtitle": "Wichtigste Schritte aus dem Strategiebriefing",
+          "progress": "{done} von {total} erledigt"
         }
       },
       "pages": {
@@ -16067,7 +16073,6 @@
         "title": "Strategie",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
-        "reasoning": "Begründung",
         "direction": "Richtung:",
         "alternative": "Erwogene Alternative:",
         "whyNot": "Warum nicht:",
@@ -16078,7 +16083,6 @@
         "wording": "Vorgeschlagener Wortlaut",
         "check": "Woran du erkennst, dass es gewirkt hat",
         "window": "Zielmonat: {month}",
-        "more": "Mehr Details",
         "kinds": {
           "access": "Zugriff",
           "fix": "Seitenkorrektur",
@@ -16096,7 +16100,6 @@
           "competitors": "Wettbewerber",
           "backlinks": "Backlinks"
         },
-        "notInPlan": "Nicht in diesem Plan:",
         "levers": {
           "foundations": "Grundlagen",
           "content": "Inhalte",
@@ -16123,9 +16126,47 @@
           "low": "Erledige dies, sobald die wichtigeren Schritte erledigt sind.",
           "uncertain": "Die Belege haben nicht geklärt, wo dieser Schritt steht."
         },
-        "remaining": "{count, plural, one {# weitere Empfehlung dieser Prüfung steht unter Aktionen} other {# weitere Empfehlungen dieser Prüfung stehen unter Aktionen}}",
         "discuss": "Diesen Plan besprechen",
-        "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt."
+        "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt.",
+        "authorName": "Sokosumi SEO",
+        "briefLabel": "Strategiebriefing",
+        "skippedForNow": "Vorerst zurückgestellt:",
+        "revisitWhen": "Erneut prüfen, wenn:",
+        "followUpDiscussion": "Anschlussgespräch",
+        "scorecard": {
+          "demandValue": "{total} / Monat",
+          "demandDetail": "{count, plural, one {Nachfrage bei # Keyword} other {Nachfrage bei # Keywords}}",
+          "rankingValue": "{found} von {read}",
+          "ranking": "im Ranking",
+          "clicksImpressions": "{clicks} Klicks ({impressions} Impr.)",
+          "pages": "{count, plural, one {# Seite} other {# Seiten}}",
+          "checks": "{count, plural, one {# Prüfung} other {# Prüfungen}}",
+          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}",
+          "foundValue": "{count} gefunden",
+          "foundSplit": "{firstWave} erste Welle · {more} weitere",
+          "foundFirstWave": "{firstWave, plural, one {# Schritt der ersten Welle} other {# Schritte der ersten Welle}}"
+        },
+        "demand": {
+          "title": "Wo die Nachfrage liegt",
+          "sample": "Top-Suchanfragen",
+          "volumePerMonth": "{volume}/Monat"
+        },
+        "posture": {
+          "label": "Strategische Ausrichtung nach Hebel",
+          "pushNow": "Jetzt angehen",
+          "hold": "Zurückstellen",
+          "firstWaveCount": "{count, plural, one {# erste Welle} other {# erste Welle}}",
+          "ask": "Fragen",
+          "askLeverAria": "Fragen, warum {lever} zurückgestellt ist",
+          "askLeverDraft": "Warum stellen wir {lever} vorerst zurück?"
+        },
+        "handoff": {
+          "title": "{firstWave, plural, one {Bereit zum Handeln? # Schritt der ersten Welle} other {Bereit zum Handeln? # Schritte der ersten Welle}}",
+          "titleWithMore": "{firstWave, plural, one {Bereit zum Handeln? # Schritt der ersten Welle + {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}} other {Bereit zum Handeln? # Schritte der ersten Welle + {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}}}",
+          "progress": "{done} von {total} Schritten der ersten Welle erledigt",
+          "waitingOutside": "{breakdown} außerhalb der ersten Welle offen",
+          "openActions": "Aktionen öffnen ({count})"
+        }
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",

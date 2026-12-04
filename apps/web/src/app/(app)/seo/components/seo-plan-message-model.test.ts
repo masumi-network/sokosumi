@@ -575,3 +575,60 @@ it("promotes no fix whose only findings the owner dismissed, also when the write
     )?.steps[0].action,
   ).toBe("Add a favicon");
 });
+
+it("orders active levers before held levers, counts active steps per lever, and computes linked keys and remaining severities", () => {
+  const fix = action("fix-1", { status: "implemented" });
+  const guide = action("guide-1");
+  const extraCritical = action("extra-crit");
+  const extraMinor = action("extra-min");
+  const message = seoPlanMessage(
+    { actions: [fix, guide, extraCritical, extraMinor] },
+    report({
+      levers: [
+        { lever: "internal_links", status: "not_now", why: "Already clean." },
+        { lever: "foundations", status: "in_plan", why: "Fix offer first." },
+        { lever: "content", status: "in_plan", why: "Upgrade cycle guide." },
+      ],
+      steps: [
+        step({ kind: "fix", actionIds: ["fix-1"] }),
+        step({ kind: "access", actionIds: [] }),
+        step({ kind: "content", actionIds: ["guide-1"] }),
+      ],
+    }),
+    (row) =>
+      row.id === "extra-crit"
+        ? "critical"
+        : row.id === "extra-min"
+          ? "minor"
+          : null,
+  );
+  expect(message?.levers).toEqual([
+    {
+      lever: "foundations",
+      status: "in_plan",
+      why: "Fix offer first.",
+      stepCount: 2,
+    },
+    {
+      lever: "content",
+      status: "in_plan",
+      why: "Upgrade cycle guide.",
+      stepCount: 1,
+    },
+    {
+      lever: "internal_links",
+      status: "not_now",
+      why: "Already clean.",
+      stepCount: 0,
+    },
+  ]);
+  expect(message?.doneStepCount).toBe(1);
+  expect([...(message?.linkedActionKeys ?? [])]).toEqual([
+    `${seoTestObservation(data).id}:fix-1`,
+    `${seoTestObservation(data).id}:guide-1`,
+  ]);
+  expect(message?.remainingSeverity).toEqual([
+    { severity: "critical", count: 1 },
+    { severity: "minor", count: 1 },
+  ]);
+});

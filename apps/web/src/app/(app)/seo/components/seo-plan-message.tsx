@@ -5,30 +5,36 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
-import { cn } from "@/lib/utils";
-import { SeoActionsLinkRow } from "./seo-agent-steps";
-import { SeoField, SeoSelect } from "./seo-form-fields";
-import { SeoPlanInsights, SeoPlanLeftOut } from "./seo-plan-brief";
-import { SeoPlanDiscussButton } from "./seo-plan-discuss-button";
 import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
+import { SEO_INLINE_CHAT_INPUT_ID, SeoInlineChat } from "./seo-chat-panel";
+import { SeoAgentOrb } from "./seo-chat-turn";
+import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoPlanInsights } from "./seo-plan-brief";
+import {
+  type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
   seoPlanLead,
 } from "./seo-plan-message-model";
-import { SeoPlanReasoning } from "./seo-plan-reasoning";
-import { SeoPlanStep } from "./seo-plan-step";
-import { SeoFoldSummary } from "./seo-shared";
+import { SeoPlanDemandSample, SeoPlanPosture } from "./seo-plan-posture";
+import { SeoPlanScorecard } from "./seo-plan-scorecard";
+import { SeoDate } from "./seo-shared";
+import type { seoSearchTraffic } from "./seo-statistics-model";
+import { seoKeywordDemand } from "./seo-summary-model";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** A fold under the overview's introduction, in the weight of the body text. */
-const OVERVIEW_FOLD_CLASS =
-  "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
-/** A label in front of the worker's text, in the reader's language. */
-const LABEL_CLASS = "text-foreground font-medium";
+const TOP_DEMAND_ROWS = 5;
+
 /**
- * The SEO worker's plan as one text: a concise TLDR, numbered independent step disclosures that each hold their
- * own details and agent instructions, and supporting context tucked under quiet folds. Every text of the plan is
- * the worker's own English text and shows as plain text. The search figures sit above it, not in it.
+ * Unified 2B-3 + A1 Strategy & Conversation card on the Agent tab:
+ * 1. Top audit-at-a-glance scorecard strip.
+ * 2. Sokosumi SEO's Strategy brief as Message #1 (thesis, situation/direction prose, trade-offs, demand sample,
+ *    and 5-lever posture table) with a single handoff banner to Actions.
+ * 3. Seamless inline continuation of the shared SEO agent conversation inside the exact same white card.
  */
 export function SeoPlanMessage({
   model,
@@ -37,85 +43,136 @@ export function SeoPlanMessage({
   titleRef,
   pdf,
   status,
+  traffic = null,
+  propertyTotals = null,
 }: {
   model: SeoWorkspaceModel;
   selected: ReturnType<typeof useSelectedSeoPlan>;
   message: SeoPlanMessageModel;
-  /** Focus goes to the title when the control that had it leaves the page. */
+  /** Focus goes to the strategy headline when a prior control leaves the page. */
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** The link to the audit's PDF. */
   pdf?: ReactNode;
   /** A check that runs, or statistics that refresh. */
   status?: ReactNode;
+  traffic?: ReturnType<typeof seoSearchTraffic>;
+  propertyTotals?: {
+    clicks: number | null;
+    impressions: number | null;
+  } | null;
 }) {
   const ui = useTranslations("App.Seo");
-  const titleId = useId();
+  const reportText = useSeoResultTranslations("App.Seo");
+  const reportFormat = useSeoResultFormatter();
+  const regionTitleId = useId();
   const selector = useId();
   const { options, report, setPicked } = selected;
-  const reportLabel =
-    options.find((o) => o.value === selected.report?.id)?.label ?? "";
-  const first = message.steps[0];
-  // The plan leads with two sentences, the evidence and the direction; the rest of both texts sits under the fold.
-  // A thesis leads alone, and the fold keeps the summary and the strategy whole.
   const {
     lead: planLead,
     summaryRest,
     directionRest,
   } = seoPlanLead(message.summary, message.strategy, message.thesis);
-  const lead = planLead || first?.action;
-  const hasOverview = Boolean(
-    summaryRest || directionRest || message.alternative || message.revisit,
-  );
-  const { canEdit } = model.data.availableActions;
-  const open = (tab: "actions" | "traffic" | "rankings") => () =>
-    void model.setFilters({ tab });
+  const headline = planLead || message.steps[0]?.action || "";
+  const hasDemandSample =
+    seoKeywordDemand(model.data, TOP_DEMAND_ROWS).rows.length > 0;
+  const totalActionCount = message.steps.length + message.remaining.length;
+  const planChatContext =
+    report && report.auditPlanChatAvailable !== false
+      ? {
+          observationId: report.id,
+          audience: report.auditPlanAudience ?? ("public" as const),
+        }
+      : undefined;
+
+  const focusInlineChat = () => {
+    requestAnimationFrame(() => {
+      const field = document.getElementById(SEO_INLINE_CHAT_INPUT_ID);
+      if (field instanceof HTMLTextAreaElement) {
+        field.focus();
+        field.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  };
+
+  const askAboutLever =
+    model.data.auditId && planChatContext
+      ? (lever: SeoPlanLeverSummary) => {
+          const leverName = ui(`planMessage.levers.${lever.lever}`);
+          const draft =
+            report?.auditPlanAudience === "task"
+              ? ui("planMessage.discuss")
+              : ui("planMessage.posture.askLeverDraft", { lever: leverName });
+          model.openChat(draft, planChatContext, { openSheet: false });
+          focusInlineChat();
+        }
+      : undefined;
+
+  const remainingSeverityText = message.remainingSeverity.length
+    ? reportFormat.list(
+        message.remainingSeverity.map((part) =>
+          reportText("summary.severityCount", {
+            count: part.count,
+            severity: part.severity,
+          }),
+        ),
+      )
+    : null;
+
+  const handoffDetails: string[] = [];
+  if (message.steps.length > 0) {
+    handoffDetails.push(
+      ui("planMessage.handoff.progress", {
+        done: message.doneStepCount,
+        total: message.steps.length,
+      }),
+    );
+  }
+  if (remainingSeverityText) {
+    handoffDetails.push(
+      ui("planMessage.handoff.waitingOutside", {
+        breakdown: remainingSeverityText,
+      }),
+    );
+  }
 
   return (
     <section
-      aria-labelledby={titleId}
+      aria-labelledby={regionTitleId}
       data-testid="seo-plan-message"
-      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-5 sm:p-6")}
+      className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 overflow-hidden")}
     >
-      <header className="space-y-2 pb-4">
-        <h3
-          id={titleId}
-          ref={titleRef}
-          tabIndex={-1}
-          className="focus-visible:outline-ring rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2"
-        >
-          {ui("planMessage.title")}
-        </h3>
-        <p
-          lang="en"
-          className="text-foreground max-w-prose break-words text-sm leading-relaxed sm:text-base"
-        >
-          {lead}
-        </p>
-        <SeoPlanInsights insights={message.insights} />
-        {hasOverview ? (
-          <details key={selected.report?.id} className="min-w-0">
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("planMessage.reasoning")}
-            </SeoFoldSummary>
-            <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
-              {summaryRest ? <p lang="en">{summaryRest}</p> : null}
-              {directionRest ? (
-                <p className="border-control-border text-muted-foreground border-s-2 ps-3">
-                  <span className={LABEL_CLASS}>
-                    {ui("planMessage.direction")}
-                  </span>{" "}
-                  <span lang="en">{directionRest}</span>
-                </p>
-              ) : null}
-              <SeoPlanReasoning
-                alternative={message.alternative}
-                revisit={message.revisit}
-              />
-            </div>
-          </details>
-        ) : null}
+      <h2 id={regionTitleId} className="sr-only">
+        {ui("planMessage.title")}
+      </h2>
+
+      <SeoPlanScorecard
+        model={model}
+        report={report}
+        message={message}
+        traffic={traffic}
+        propertyTotals={propertyTotals}
+      />
+
+      {/* Message #1: Sokosumi SEO authors the Strategy brief */}
+      <div className="space-y-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <SeoAgentOrb className="size-7" />
+            <span className="text-foreground text-sm font-semibold">
+              {ui("planMessage.authorName")}
+            </span>
+            <span className="text-muted-foreground text-xs">
+              {"· "}
+              {ui("planMessage.briefLabel")}
+              {options.length <= 1 && report ? (
+                <>
+                  {" · "}
+                  <SeoDate report day value={report.observedAt} />
+                </>
+              ) : null}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             {options.length > 1 ? (
               <SeoField id={selector} label={ui("reportFiles.run")}>
                 <SeoSelect
@@ -126,138 +183,139 @@ export function SeoPlanMessage({
                   onValueChange={setPicked}
                 />
               </SeoField>
-            ) : reportLabel ? (
+            ) : null}
+            {pdf ? <div className="shrink-0">{pdf}</div> : null}
+          </div>
+        </div>
+
+        <div
+          className={cn(
+            "grid gap-5",
+            hasDemandSample &&
+              "md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-start",
+          )}
+        >
+          <div className="min-w-0 space-y-2.5">
+            <h3
+              lang="en"
+              ref={titleRef}
+              tabIndex={-1}
+              className="text-foreground focus-visible:outline-ring rounded-sm text-lg leading-snug font-semibold tracking-tight break-words focus-visible:outline-2 sm:text-xl"
+            >
+              {headline}
+            </h3>
+            {summaryRest ? (
               <p
                 lang="en"
-                className="text-muted-foreground text-xs tabular-nums"
+                className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
               >
-                {reportLabel}
+                {summaryRest}
               </p>
             ) : null}
+            {directionRest ? (
+              <p
+                lang="en"
+                className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
+              >
+                {directionRest}
+              </p>
+            ) : null}
+            {message.alternative || message.revisit ? (
+              <div className="border-border text-muted-foreground space-y-1 border-t pt-2.5 text-xs leading-relaxed">
+                {message.alternative ? (
+                  <p>
+                    <span className="text-foreground font-medium">
+                      {ui("planMessage.skippedForNow")}
+                    </span>{" "}
+                    <span lang="en">{message.alternative.option}</span>
+                    {message.alternative.whyNot ? (
+                      <>
+                        {" — "}
+                        <span lang="en">{message.alternative.whyNot}</span>
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
+                {message.revisit ? (
+                  <p>
+                    <span className="text-foreground font-medium">
+                      {ui("planMessage.revisitWhen")}
+                    </span>{" "}
+                    <span lang="en">{message.revisit}</span>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-          {pdf ? <div className="shrink-0">{pdf}</div> : null}
+          {hasDemandSample ? <SeoPlanDemandSample model={model} /> : null}
         </div>
-      </header>
-      {/* Keyed by selected report so step disclosures and the overview folds reset cleanly on report switch. */}
-      <div
-        key={selected.report?.id ?? "plan"}
-        className="min-w-0 text-sm leading-relaxed break-words"
-      >
-        <ol
-          role="list"
-          aria-label={ui("planMessage.steps")}
-          className="border-border border-t"
-        >
-          {message.steps.map((step, index) => (
-            <SeoPlanStep
-              key={step.index}
-              step={step}
-              index={index}
-              defaultOpen={index === 0}
-              lead={lead}
-              model={model}
-            />
-          ))}
-        </ol>
-        {canEdit && message.dismissedSteps.length > 0 && (
-          // A dismissed step leaves the plan and stays here for its Restore; the plan's own words name it.
-          <details
-            className="border-border border-b"
-            data-testid="seo-plan-dismissed"
+
+        <SeoPlanInsights insights={message.insights} />
+
+        <SeoPlanPosture
+          levers={message.levers}
+          onOpenActions={model.showActions}
+          onAskLever={askAboutLever}
+        />
+
+        {totalActionCount > 0 ? (
+          <div
+            data-testid={
+              message.remaining.length > 0
+                ? "seo-plan-remaining"
+                : "seo-plan-handoff"
+            }
+            className="bg-senary border-border flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3"
           >
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
-              })}
-            </SeoFoldSummary>
-            <ul
-              role="list"
-              aria-label={ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
-              })}
-              className="space-y-2 py-3"
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-foreground text-sm font-semibold">
+                {message.remaining.length > 0
+                  ? ui("planMessage.handoff.titleWithMore", {
+                      firstWave: message.steps.length,
+                      more: message.remaining.length,
+                    })
+                  : ui("planMessage.handoff.title", {
+                      firstWave: message.steps.length,
+                    })}
+              </p>
+              {handoffDetails.length > 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  {handoffDetails.join(" · ")}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={model.showActions}
+              className="shrink-0"
             >
-              {message.dismissedSteps.map((step) => (
-                <li key={step.index} className="flex items-start gap-3">
-                  <span lang="en" className="min-w-0 flex-1 break-words">
-                    {step.action}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="link"
-                    className="text-muted-foreground shrink-0"
-                    loading={model.pending}
-                    onClick={() =>
-                      step.review.kind === "action"
-                        ? void model.setActionDismissed(
-                            step.review.action,
-                            false,
-                          )
-                        : void model.setReviewDismissed(
-                            step.review.target,
-                            false,
-                          )
-                    }
-                  >
-                    {ui("actions.dismissed.restore")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <SeoPlanLeftOut leftOut={message.leftOut} />
-        {message.remaining.length > 0 && (
-          // The check's other fixes live on the Actions tab; one quiet row leads there, framed by the plan itself.
-          <div className="border-border border-b py-1">
-            <ul
-              role="list"
-              data-testid="seo-plan-remaining"
-              className="-mx-2 [&>li>button]:border-0 [&>li>button]:px-2"
-            >
-              <SeoActionsLinkRow model={model} toList>
-                {ui("planMessage.remaining", {
-                  count: message.remaining.length,
-                })}
-              </SeoActionsLinkRow>
-            </ul>
+              {ui("planMessage.handoff.openActions", {
+                count: totalActionCount,
+              })}
+              <ArrowRight aria-hidden className="size-4" />
+            </Button>
           </div>
-        )}
+        ) : null}
+
         {status ? (
-          <div className="border-border border-b py-3 empty:hidden">
+          <div className="border-border border-t pt-3 empty:hidden">
             {status}
           </div>
         ) : null}
-        <div className="space-y-4 pt-5">
-          {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
-          {model.data.auditId && report && first ? (
-            // One way in: the draft names the plan by its first visible step, and the reader edits it before sending.
-            <SeoPlanDiscussButton
-              model={model}
-              report={report}
-              firstStep={first.action}
-            />
-          ) : null}
-          <nav
-            aria-label={ui("planMessage.more")}
-            className="border-border flex flex-wrap gap-1 border-t pt-4"
-          >
-            {/* The count row above leads to Actions already; one way there is enough. */}
-            {message.remaining.length > 0 ? null : (
-              <Button size="sm" variant="ghost" onClick={open("actions")}>
-                {ui("tabs.actions")}
-                <ArrowRight aria-hidden />
-              </Button>
-            )}
-            {(["traffic", "rankings"] as const).map((tab) => (
-              <Button key={tab} size="sm" variant="ghost" onClick={open(tab)}>
-                {ui(`tabs.${tab}`)}
-                <ArrowRight aria-hidden />
-              </Button>
-            ))}
-          </nav>
-        </div>
       </div>
+
+      {/* Seamless A1 follow-up discussion inside the exact same white card */}
+      {model.data.auditId ? (
+        <div data-testid="seo-plan-inline-chat">
+          <div className="text-muted-foreground flex items-center gap-3 px-5 text-xs sm:px-6">
+            <span aria-hidden className="bg-border h-px flex-1" />
+            <span>{ui("planMessage.followUpDiscussion")}</span>
+            <span aria-hidden className="bg-border h-px flex-1" />
+          </div>
+          <SeoInlineChat model={model} plan={planChatContext} />
+        </div>
+      ) : null}
     </section>
   );
 }

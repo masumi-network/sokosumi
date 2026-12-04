@@ -15318,6 +15318,12 @@
           "notMeasuredNote": "Ninguna auditoría ha leído los datos diarios de Search Console de esta página para todo el periodo. Una auditoría nueva lee los 400 días anteriores.",
           "lowCounts": "Un periodo tiene menos de {min, number} impresiones o clics. Es muy poco para un porcentaje.",
           "caveat": "Son cifras de Search Console solo de esta página. No descartan la estacionalidad, otros cambios en la página ni una actualización de Google."
+        },
+        "otherTitle": "Todas las demás recomendaciones",
+        "firstWave": {
+          "title": "Primera ola",
+          "subtitle": "Pasos prioritarios del resumen de estrategia",
+          "progress": "{done} de {total} completados"
         }
       },
       "pages": {
@@ -16067,7 +16073,6 @@
         "title": "Estrategia",
         "pdf": "Abrir el PDF completo de la auditoría",
         "pdfMissing": "Esta comprobación no tiene PDF",
-        "reasoning": "Razonamiento",
         "direction": "Dirección:",
         "alternative": "Alternativa considerada:",
         "whyNot": "Por qué no:",
@@ -16078,7 +16083,6 @@
         "wording": "Texto sugerido",
         "check": "Cómo sabrás que funcionó",
         "window": "Mes objetivo: {month}",
-        "more": "Más detalles",
         "kinds": {
           "access": "Acceso",
           "fix": "Corrección de página",
@@ -16096,7 +16100,6 @@
           "competitors": "Competidores",
           "backlinks": "Enlaces entrantes"
         },
-        "notInPlan": "Fuera de este plan:",
         "levers": {
           "foundations": "Fundamentos",
           "content": "Contenido",
@@ -16123,9 +16126,47 @@
           "low": "Haz esto cuando terminen los pasos más importantes.",
           "uncertain": "La evidencia no dejó claro en qué lugar está este paso."
         },
-        "remaining": "{count, plural, one {# recomendación más de esta comprobación está en Acciones} other {# recomendaciones más de esta comprobación están en Acciones}}",
         "discuss": "Comentar este plan",
-        "discussDraft": "Hablemos del plan que empieza con «{step}»."
+        "discussDraft": "Hablemos del plan que empieza con «{step}».",
+        "authorName": "Sokosumi SEO",
+        "briefLabel": "Resumen de estrategia",
+        "skippedForNow": "Pospuesto por ahora:",
+        "revisitWhen": "Volver a revisar cuando:",
+        "followUpDiscussion": "Conversación de seguimiento",
+        "scorecard": {
+          "demandValue": "{total} / mes",
+          "demandDetail": "{count, plural, one {demanda en # palabra clave} other {demanda en # palabras clave}}",
+          "rankingValue": "{found} de {read}",
+          "ranking": "posicionadas",
+          "clicksImpressions": "{clicks} clics ({impressions} impr.)",
+          "pages": "{count, plural, one {# página} other {# páginas}}",
+          "checks": "{count, plural, one {# comprobación} other {# comprobaciones}}",
+          "competitors": "{count, plural, one {# competidor} other {# competidores}}",
+          "foundValue": "{count} hallazgos",
+          "foundSplit": "{firstWave} primera ola · {more} más",
+          "foundFirstWave": "{firstWave, plural, one {# paso de la primera ola} other {# pasos de la primera ola}}"
+        },
+        "demand": {
+          "title": "Dónde está la demanda",
+          "sample": "Principales búsquedas",
+          "volumePerMonth": "{volume}/mes"
+        },
+        "posture": {
+          "label": "Enfoque estratégico por palanca",
+          "pushNow": "Impulsar ahora",
+          "hold": "En espera",
+          "firstWaveCount": "{count, plural, one {# primera ola} other {# primera ola}}",
+          "ask": "Preguntar",
+          "askLeverAria": "Preguntar por qué {lever} está en espera",
+          "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?"
+        },
+        "handoff": {
+          "title": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola} other {¿Listo para actuar? # pasos de la primera ola}}",
+          "titleWithMore": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}} other {¿Listo para actuar? # pasos de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}}}",
+          "progress": "{done} de {total} pasos de la primera ola completados",
+          "waitingOutside": "{breakdown} pendientes fuera de la primera ola",
+          "openActions": "Abrir acciones ({count})"
+        }
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",

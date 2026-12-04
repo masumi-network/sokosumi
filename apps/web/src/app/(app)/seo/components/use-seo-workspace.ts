@@ -5,7 +5,6 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
-  SendSeoAuditChatRequest,
   SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
@@ -48,6 +47,7 @@ import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
 import { useSeoBrief, useSeoGoalSuggestion } from "./use-seo-brief";
+import { useSeoChatState } from "./use-seo-chat-state";
 import { useSeoConnectionStatus } from "./use-seo-connection";
 import { useSeoFilters } from "./use-seo-filters";
 
@@ -74,15 +74,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const t = useTranslations("App.Seo");
   const { data: session } = useSession();
   const owner = seoWorkspaceOwner(initialData);
-  const [chatOpen, setChatOpen] = useState(false);
-  // A question another tab prepared; the chat shows it for the user to review and send.
-  const [chatDraft, setChatDraft] = useState<{
-    id: number;
-    text: string;
-    plan?: SendSeoAuditChatRequest["plan"];
-    identity: string;
-  } | null>(null);
-  const nextChatDraftId = useRef(0);
+  const [pickedPlanId, setPickedPlanId] = useState<string | null>(null);
   const { filters, setFilters, query, invalidDates } = useSeoFilters(() =>
     setShownAction(null),
   );
@@ -461,21 +453,16 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     session?.user.id,
     data.auditId,
   ]);
-  if (chatDraft && chatDraft.identity !== chatIdentity) {
-    setChatDraft(null);
-  }
-  function openChat(draft?: string, plan?: SendSeoAuditChatRequest["plan"]) {
-    if (draft) {
-      nextChatDraftId.current += 1;
-      setChatDraft({
-        id: nextChatDraftId.current,
-        text: draft,
-        plan,
-        identity: chatIdentity,
-      });
-    }
-    setChatOpen(true);
-  }
+  const {
+    chatOpen,
+    setChatOpen,
+    chatDraft,
+    setChatDraft,
+    chatQuestion,
+    setChatQuestion,
+    setChatSending,
+    openChat,
+  } = useSeoChatState(chatIdentity);
   const filteredKeywords = data.keywords.filter((row) =>
     row.keyword.toLocaleLowerCase().includes(keywordSearch.toLocaleLowerCase()),
   );
@@ -681,8 +668,13 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     showAction,
     chatDraft,
     setChatDraft,
+    chatQuestion,
+    setChatQuestion,
+    setChatSending,
     chatOpen,
     setChatOpen,
+    pickedPlanId,
+    setPickedPlanId,
     owner,
     filteredKeywords,
     filteredQueries,
