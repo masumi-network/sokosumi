@@ -160,6 +160,15 @@ const isolatedFiles = [
   "src/types/job-network-contract.test.ts",
 ];
 
+// PostgreSQL retains predicate locks from these high-volume Serializable writes
+// while another Serializable transaction is open, even on a different worker's
+// database. Run these files alone so a lock-holding fixture cannot pin them.
+const serialPostgresFiles = [
+  "src/helpers/job-hire-network.postgres.test.ts",
+  "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
+  "src/services/soko-bot-usage-spend.postgres.test.ts",
+];
+
 /**
  * File order is shuffled across projects or not at all (Vitest has no
  * per-project file shuffle), so a run that selects an integration file
@@ -243,6 +252,7 @@ export default defineConfig({
             splitLayoutRun === "pending" ? pendingFiles : ["src/**/*.test.ts"],
           exclude: [
             ...isolatedFiles,
+            ...serialPostgresFiles,
             // The guard exercises the shared-worker setup installed below.
             ...(optInDbRun ? ["src/test/reset-per-file.test.ts"] : []),
           ],
@@ -266,6 +276,22 @@ export default defineConfig({
           name: "integration",
           include: isolatedFiles,
           setupFiles: ["src/test/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "postgres-serial",
+          include:
+            splitLayoutRun === "pending"
+              ? serialPostgresFiles.filter((file) =>
+                  pendingFiles.includes(file),
+                )
+              : serialPostgresFiles,
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
+          setupFiles: ["src/test/setup.ts"],
+          testTimeout: 50_000,
         },
       },
     ],
