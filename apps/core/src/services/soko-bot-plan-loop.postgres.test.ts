@@ -79,6 +79,7 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
   const workspaceId = randomUUID();
   const sokoBotId = randomUUID();
   let calls = 0;
+  let createdEventsCursor = false;
 
   beforeAll(async () => {
     await prisma.user.create({
@@ -112,6 +113,9 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       },
     });
     // The events sync reads only events after its first scan.
+    createdEventsCursor = !(await prisma.syncMetadata.findUnique({
+      where: { key: "soko-events-v2" },
+    }));
     await prisma.syncMetadata.upsert({
       where: { key: "soko-events-v2" },
       create: {
@@ -131,6 +135,8 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       // The wake opens the owner's chat with the bot.
       await tx.chatRoom.deleteMany({ where: { createdByUserId: ownerId } });
       await tx.user.deleteMany({ where: { id: ownerId } });
+      if (createdEventsCursor)
+        await tx.syncMetadata.deleteMany({ where: { key: "soko-events-v2" } });
     });
   });
 
@@ -816,11 +822,17 @@ describe.skipIf(!enabled)("planLoop against PostgreSQL", () => {
       chat: string,
       receipts: { capability: string; extra: object }[],
     ) {
+      // The plan's revision was written before this call, and a receipt counts
+      // only when its createdAt is strictly later than the revision's.
+      const afterRevision = Date.now();
       const run = await turn("CHAT", chat);
       // A later call counts as making an earlier one good only when its
       // createdAt is strictly greater. The column defaults to the database
       // clock in milliseconds, so receipts inserted back to back can share a
       // millisecond and neither is later. Seed one millisecond apart, in order.
+      // Backdated, so the first must still land after the revision.
+      while (Date.now() - receipts.length <= afterRevision)
+        await new Promise((resolve) => setTimeout(resolve, 1));
       const first = Date.now() - receipts.length;
       for (const [n, receipt] of receipts.entries())
         await prisma.sokoBotToolCall.create({
