@@ -141,6 +141,15 @@ export const fixtureActions: CmoAppActions = {
   subscribe: async () => ({ url: null, error: null }),
   changePlan: async () => ({ change: null, error: null }),
   openPortal: async () => ({ url: null, error: null }),
+  loadReferral: async () => ({
+    referral: {
+      referralCode: "cmo_demo1234",
+      shareUrl: "https://www.cmo.xyz/pricing?ref=cmo_demo1234",
+      referralsCount: 3,
+      rewardedCount: 1,
+    },
+    error: null,
+  }),
   signOut: async () => {},
   loadSeo: async () => seo,
   searchKeywords: async () => ({

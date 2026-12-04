@@ -74921,6 +74921,66 @@ export const CmoSubscriptionPlanSchema = {
     ]
 } as const;
 
+export const CmoReferralSummarySchema = {
+    type: 'object',
+    properties: {
+        referralCode: {
+            type: 'string'
+        },
+        shareUrl: {
+            type: 'string',
+            format: 'uri'
+        },
+        referralsCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        rewardedCount: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'referralCode',
+        'shareUrl',
+        'referralsCount',
+        'rewardedCount'
+    ]
+} as const;
+
+export const ClaimCmoReferralResponseSchema = {
+    type: 'object',
+    properties: {
+        claimed: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        alreadyClaimed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'claimed',
+        'alreadyClaimed'
+    ]
+} as const;
+
+export const ClaimCmoReferralRequestSchema = {
+    type: 'object',
+    properties: {
+        code: {
+            type: 'string',
+            minLength: 3,
+            maxLength: 80
+        }
+    },
+    required: [
+        'code'
+    ]
+} as const;
+
 export const RedeemCmoVipInviteResponseSchema = {
     type: 'object',
     properties: {
