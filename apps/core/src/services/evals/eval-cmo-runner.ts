@@ -194,7 +194,7 @@ function brand(name: string) {
   return found;
 }
 
-// Schedules are Mainnet's: CMO, rhythms and evals read Mainnet's schedule tables.
+// Schedules are Mainnet's: eval cleanup deletes from Mainnet's schedule tables.
 function mainnetSchedules(): NetworkDb {
   const scope = createNetworkScope("mainnet");
   return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;

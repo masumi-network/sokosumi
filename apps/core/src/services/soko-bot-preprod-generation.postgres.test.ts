@@ -119,6 +119,20 @@ async function customScheduleCount(sokoBotId: string) {
   return counts[0] + counts[1];
 }
 
+/** Every schedule row of a workspace in both Networks' tables, built-in rows included. */
+async function workspaceScheduleRows(workspaceId: string) {
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const rows = await Promise.all(
+    (["mainnet", "preprod"] as const).map((network) =>
+      createNetworkScope(network).networkDb.sokoBotSchedule.findMany({
+        where: { workspaceId },
+        orderBy: { id: "asc" },
+      }),
+    ),
+  );
+  return { mainnet: rows[0], preprod: rows[1] };
+}
+
 describe.skipIf(!enabled)(
   "Preprod generation and mention Network writers",
   () => {
@@ -1578,6 +1592,7 @@ describe.skipIf(!enabled)(
             "preprod",
             3,
           );
+          const before = await workspaceScheduleRows(fixture.workspaceId);
           await expect(
             runtime.executeTool({
               sessionId: `session-${turn.id}`,
@@ -1592,7 +1607,11 @@ describe.skipIf(!enabled)(
               },
             }),
           ).rejects.toThrow("Capability is not available on Preprod");
-          await expect(customScheduleCount(fixture.bot.id)).resolves.toBe(0);
+          // Any row created, changed or removed, built-in or custom, fails here.
+          await expect(
+            workspaceScheduleRows(fixture.workspaceId),
+          ).resolves.toEqual(before);
+          expect(before).toEqual({ mainnet: [], preprod: [] });
         },
       );
 
