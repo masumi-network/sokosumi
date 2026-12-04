@@ -123,12 +123,19 @@ it("reports Network SQL parity on every PR and merge group and runs the heavy ch
     workflow,
     /base: \$\{\{ github\.event\.merge_group\.base_sha \}\}\n          ref: \$\{\{ github\.event\.merge_group\.head_sha \}\}/,
   );
+  assert.match(workflow, /^ {10}predicate-quantifier: "every"$/m);
+  const relevantPatterns = workflow
+    .match(
+      /^ {12}relevant:\n {14}- '\{([^}]+)\}'\n {14}- '!\*\*\/\*\.md'$/m,
+    )?.[1]
+    ?.split(",");
+  assert.ok(relevantPatterns);
   for (const pattern of [
     "apps/core/**",
     "packages/database/**",
     "pnpm-lock.yaml",
   ]) {
-    assert.ok(workflow.includes(`              - '${pattern}'`));
+    assert.ok(relevantPatterns.includes(pattern));
   }
   for (const job of ["parity-today", "parity-split", "cache-inventory"]) {
     const body = workflow.split(`\n  ${job}:\n`)[1]?.split(/^ {2}[\w-]+:$/m)[0];
