@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   changeSeoAnalysisMarket,
   editSeoAnalysisKeywords,
   initialSeoAnalysisMarket,
+  readSeoAnalysisOptions,
+  saveSeoAnalysisOptions,
   seoAnalysisKeywordDraft,
+  seoAnalysisOptionsStorageKey,
   seoDefaultMarket,
 } from "./seo-analysis-market-model";
 
@@ -216,5 +219,95 @@ describe("SEO check default market", () => {
       countryCode: "US",
       languageCode: "en",
     });
+  });
+});
+
+describe("SEO analysis remembered options", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        clear: () => store.clear(),
+      },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("persists valid market and Google choices per project while ignoring partial or corrupt values", () => {
+    const key = seoAnalysisOptionsStorageKey("org:user", {
+      projectId: "proj-1",
+      auditId: "audit-1",
+    });
+    const otherKey = seoAnalysisOptionsStorageKey("org:user", {
+      projectId: "proj-2",
+      auditId: null,
+    });
+    // Rejecting a partial market (valid country + 1-char language) on an empty key must not write a half-pair to storage.
+    saveSeoAnalysisOptions(otherKey, { countryCode: "DE", languageCode: "f" });
+    expect(store.has(otherKey)).toBe(false);
+
+    saveSeoAnalysisOptions(key, {
+      countryCode: "GB",
+      languageCode: "en",
+      includeGoogle: false,
+    });
+    // Typing an intermediate 1-char language code must not overwrite the saved valid market pair.
+    saveSeoAnalysisOptions(key, { countryCode: "GB", languageCode: "f" });
+    expect(readSeoAnalysisOptions(key)).toEqual({
+      countryCode: "GB",
+      languageCode: "en",
+      includeGoogle: false,
+    });
+    expect(readSeoAnalysisOptions(otherKey)).toBeUndefined();
+
+    // Corrupt JSON is safely ignored, and one invalid field does not discard valid sibling fields.
+    store.set(otherKey, "{not-json");
+    expect(readSeoAnalysisOptions(otherKey)).toBeUndefined();
+    store.set(
+      otherKey,
+      JSON.stringify({
+        countryCode: "ZZ",
+        languageCode: "fr",
+        includeGoogle: false,
+      }),
+    );
+    expect(readSeoAnalysisOptions(otherKey)).toEqual({
+      languageCode: "fr",
+      includeGoogle: false,
+    });
+  });
+
+  it("handles SSR (no window) and throwing storage gracefully", () => {
+    const key = seoAnalysisOptionsStorageKey("org:user", {
+      projectId: "proj-ssr",
+      auditId: null,
+    });
+    vi.stubGlobal("window", undefined);
+    expect(() =>
+      saveSeoAnalysisOptions(key, { countryCode: "GB", languageCode: "en" }),
+    ).not.toThrow();
+    expect(readSeoAnalysisOptions(key)).toBeUndefined();
+
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: () => {
+          throw new Error("SecurityError");
+        },
+        setItem: () => {
+          throw new Error("QuotaExceededError");
+        },
+      },
+    });
+    expect(() =>
+      saveSeoAnalysisOptions(key, { countryCode: "GB", languageCode: "en" }),
+    ).not.toThrow();
+    expect(readSeoAnalysisOptions(key)).toBeUndefined();
   });
 });

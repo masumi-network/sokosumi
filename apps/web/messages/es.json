@@ -15690,6 +15690,9 @@
           "empty": "No se encontró ninguna página.",
           "fullAuditTag": "Auditoría completa",
           "addCreditsTag": "+{credits} créditos",
+          "removeCreditsTag": "−{credits} créditos",
+          "limitTag": "Máx. {max}",
+          "shortcutHint": "1–{max} o Enter para alternar",
           "uncheckedFree": "Los hosts sin marcar reciben comprobaciones adicionales gratis",
           "selectedCounter": "{count} / {max} seleccionadas",
           "remove": "Quitar {page}",
@@ -15703,7 +15706,15 @@
         "searchConsoleOff": "Search Console desactivado",
         "approxCredits": "~{credits, plural, =1 {# crédito} other {# créditos}}",
         "fullAuditsSummary": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}}",
-        "additionalChecksFree": "{count, plural, =1 {# comprobación adicional gratis} other {# comprobaciones adicionales gratis}}"
+        "additionalChecksFree": "{count, plural, =1 {# comprobación adicional gratis} other {# comprobaciones adicionales gratis}}",
+        "costBreakdown": {
+          "trigger": "Comparar coste",
+          "title": "Desglose de coste",
+          "auditRow": "{pages, plural, =1 {# página} other {# páginas}}",
+          "additionalRow": "{count, plural, =1 {Comprobación adicional (# página)} other {Comprobaciones adicionales (# páginas)}}",
+          "freeTag": "Gratis",
+          "footer": "Cada página de enfoque inicia una auditoría completa (~{credits} créditos, máx. {max}). Las demás páginas seleccionadas del mismo host están incluidas."
+        }
       },
       "statistics": {
         "title": "Conexiones de Google",
