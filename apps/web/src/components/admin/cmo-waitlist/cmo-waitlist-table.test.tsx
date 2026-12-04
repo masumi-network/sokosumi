@@ -62,7 +62,7 @@ const FIXTURE_ENTRIES: AdminCmoWaitlistEntry[] = [
     vipInviteUrl: "https://www.cmo.xyz/invite/?token=vip_alex99",
     referralUrl: "https://www.cmo.xyz/?ref=alex5678",
     invitedBy: "Patrick Tobler",
-    inviterRole: "Co-founder, CMO.XYZ",
+    inviterRole: "Founder, CMO.XYZ",
     inviterAvatar: "/assets/patrick-tobler.webp",
     vipNote: null,
     claimedUserId: null,
