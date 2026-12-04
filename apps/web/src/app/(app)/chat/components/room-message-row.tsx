@@ -2955,8 +2955,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               // Jev's tags land. A floor keeps some of the name beside a long
               // first tag. The name gives way first (shrink 1000), so a short
               // tag is never cut while the name has room to give; expanded
-              // tags may wrap.
-              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
+              // tags may wrap. The floor only applies beside tags: on a
+              // plain line it padded short names ("Juno") away from the time.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap has-[[data-chip]]:[&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
             )}
           >
             <ChatMessageSenderName
