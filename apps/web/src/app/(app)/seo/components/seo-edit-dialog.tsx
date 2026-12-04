@@ -77,7 +77,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
         if (!open && !model.pending) model.setDialog(null);
       }}
     >
-      <DialogContent className="max-h-dvh overflow-y-auto">
+      <DialogContent className="max-h-dvh grid-cols-1 overflow-y-auto [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -190,7 +190,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                   required
                 />
               </SeoField>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <SeoMarketField
                   id="seo-edit-country"
                   name="countryCode"
