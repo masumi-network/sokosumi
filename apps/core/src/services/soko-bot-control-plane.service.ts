@@ -3668,10 +3668,12 @@ export class SokoBotControlPlane {
         input.source === "SCHEDULE" ||
         input.source === "EVENT" ||
         input.source === "INGEST");
-    // A turn another assistant asked for is unprompted work, so the owner's
-    // brakes govern it — counting it without enforcing would leave a setting
-    // they can see doing nothing to the turn it is meant to stop.
-    if (input.chat?.askedByBot) {
+    // A turn another assistant asked for in a bot-to-bot hop is unprompted work,
+    // so the owner's brakes govern it — counting it without enforcing would
+    // leave a setting they can see doing nothing to the turn it is meant to stop.
+    // Direct user-initiated MCP chat (`chainDepth === 0`) is prompted work and
+    // still keeps delegated write boundaries via `askedByBot`.
+    if (input.chat?.askedByBot && (input.chat.chainDepth ?? 0) > 0) {
       const { proactiveGate } = await import(
         "@/services/soko-bot-proactive.service"
       );

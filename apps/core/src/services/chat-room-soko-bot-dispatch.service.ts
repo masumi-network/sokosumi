@@ -251,9 +251,16 @@ export async function runSokoBotMentionDispatch(params: {
   // included; the turn runs as the owner (their bot, their credits, their
   // tools), and the console shows who asked. Personal rooms stay owner-only.
   // A shared bot has no owner: its turn runs as the member who asked.
+  const delegatedByMcp =
+    typeof mention.message.metadata === "object" &&
+    mention.message.metadata !== null &&
+    !Array.isArray(mention.message.metadata) &&
+    (mention.message.metadata as Record<string, unknown>).source === "mcp";
   const isOwner =
     isPersonalSokoBot(bot) && bot.userId === userId && !askedByBot;
-  if (!isOwner && !mention.message.room.organizationId) {
+  const isOwnerViaMcp =
+    isPersonalSokoBot(bot) && bot.userId === userId && delegatedByMcp;
+  if (!isOwner && !isOwnerViaMcp && !mention.message.room.organizationId) {
     await failWithShell("Only the owner can message this assistant here");
     return;
   }
@@ -425,11 +432,6 @@ export async function runSokoBotMentionDispatch(params: {
             contextMessages,
           });
 
-    const delegatedByMcp =
-      typeof mention.message.metadata === "object" &&
-      mention.message.metadata !== null &&
-      !Array.isArray(mention.message.metadata) &&
-      (mention.message.metadata as Record<string, unknown>).source === "mcp";
     const senderQualifier = delegatedByMcp
       ? "via an external MCP agent, not directly from the owner"
       : isPersonalSokoBot(bot)

@@ -436,6 +436,7 @@ export class CmoHarness {
 
     // Wait for Cuso to finish replying, streaming MCP progress updates
     let timedOut = true;
+    let waitError: string | null = null;
     for (let round = 0; round < this.maxChatWaitRounds; round++) {
       callbacks.onStatus?.(
         round === 0 ? "Cuso is thinking..." : "Cuso is still working...",
@@ -448,18 +449,42 @@ export class CmoHarness {
         ...(messageId ? { messageId } : {}),
       };
       callbacks.onToolStart?.("cuso_wait", waitArgs);
-      const waited = await this.client.callTool<{
+      type WaitData = {
         done?: boolean;
+        reached?: boolean;
         timedOut?: boolean;
         reply?: string;
-      }>("cuso_wait", waitArgs, {
-        onProgress: (event) => {
-          callbacks.onProgress?.(event);
-          if (event.message) callbacks.onStatus?.(event.message);
-        },
-      });
+        detail?: {
+          mentionStatus?: string | null;
+          replyPreview?: string | null;
+          errorMessage?: string | null;
+        };
+      };
+      let waited: { data?: WaitData | null } | null = null;
+      try {
+        waited = await this.client.callTool<WaitData>("cuso_wait", waitArgs, {
+          onProgress: (event) => {
+            callbacks.onProgress?.(event);
+            if (event.message) callbacks.onStatus?.(event.message);
+          },
+        });
+      } catch {
+        // Fallback when chat_reply wait is unavailable: wait on turn completion
+        waited = await this.client
+          .callTool<WaitData>(
+            "cuso_wait",
+            { projectId, target: "turn", timeoutSeconds: 20 },
+            {
+              onProgress: (event) => {
+                callbacks.onProgress?.(event);
+                if (event.message) callbacks.onStatus?.(event.message);
+              },
+            },
+          )
+          .catch(() => null);
+      }
 
-      if (waited.data?.reply) {
+      if (waited?.data?.reply) {
         return {
           kind: "cuso",
           title: "Cuso",
@@ -469,10 +494,22 @@ export class CmoHarness {
         };
       }
 
-      if (!waited.data?.timedOut) {
+      const detail = waited?.data?.detail;
+      if (detail?.mentionStatus === "failed") {
+        waitError =
+          detail.errorMessage || "Cuso could not answer that chat message.";
         timedOut = false;
         break;
       }
+
+      if (waited && !waited.data?.timedOut) {
+        timedOut = false;
+        break;
+      }
+    }
+
+    if (waitError) {
+      throw new Error(waitError);
     }
 
     callbacks.onToolStart?.("cuso_chat_history", { projectId, limit: 10 });
@@ -486,6 +523,7 @@ export class CmoHarness {
       .find(
         (m) =>
           m.senderRole === "cuso" &&
+          m.content.trim().length > 0 &&
           (!sentAtMs || Date.parse(m.createdAt) >= sentAtMs - 2_000),
       );
 
@@ -504,7 +542,7 @@ export class CmoHarness {
       title: "Cuso",
       text: timedOut
         ? "Cuso is still working on your request. Run `/history` in a moment to read the reply."
-        : "Message delivered to Cuso. Run `/history` to view recent replies.",
+        : "Message delivered to Cuso, but no reply text was returned yet. Run `/history` in a moment.",
       attachments: expanded.attachments.map((a) => a.relativePath),
     };
   }
