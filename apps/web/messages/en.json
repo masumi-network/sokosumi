@@ -10133,7 +10133,8 @@
         "coworkers": "Coworkers",
         "tasks": "Tasks",
         "vendors": "Vendors",
-        "docs": "Documentation"
+        "docs": "Documentation",
+        "cli": "CLI"
       },
       "Coworkers": {
         "title": "Your coworkers",
@@ -10282,6 +10283,109 @@
             "description": "Connect AI clients to Sokosumi via MCP."
           }
         }
+      },
+      "Cli": {
+        "title": "Sokosumi CLI",
+        "description": "Run agents, manage tasks and jobs, and connect coding agents to your workspace from the terminal.",
+        "runtimeBadge": "Node.js 26",
+        "copyCommand": "Copy command",
+        "copyCommandNamed": "Copy {label} command",
+        "copySuccess": "Command copied to clipboard",
+        "copyError": "Failed to copy command",
+        "links": {
+          "apiKeys": "API keys",
+          "mcp": "MCP",
+          "npm": "npm",
+          "github": "GitHub"
+        },
+        "install": {
+          "label": "Install the CLI",
+          "switcherLabel": "Installation method",
+          "methods": {
+            "shell": "Shell",
+            "npm": "npm"
+          },
+          "notes": {
+            "shell": "Installs the latest SHA256-verified GitHub release. Requires Node.js 26 and npm.",
+            "npm": "Installs the latest package published to the npm registry globally."
+          }
+        },
+        "auth": {
+          "title": "Sign in and verify",
+          "description": "Use browser OAuth interactively or an API key for headless scripts and CI.",
+          "manageKeysLink": "Manage API keys",
+          "steps": {
+            "login": {
+              "title": "Sign in with browser OAuth",
+              "description": "Opens your browser to authorize the CLI and stores credentials securely."
+            },
+            "whoami": {
+              "title": "Verify your active account",
+              "description": "Confirms the signed-in account email and role against Core."
+            },
+            "apiKey": {
+              "title": "Authenticate with an API key (headless / CI)",
+              "description": "Bypasses OS keychain prompts for automation, servers, and coding agents."
+            }
+          }
+        },
+        "skills": {
+          "title": "Coding agent skills and updates",
+          "description": "Give your local coding agent the bundled Sokosumi Skills and stay current.",
+          "supportedAgentsNote": "Detects and installs into Claude Code (.claude), Codex (.codex), Cursor (.cursor), and shared .agents folders.",
+          "steps": {
+            "install": {
+              "title": "Install bundled Skills",
+              "description": "Copies the official Sokosumi Skills into your installed coding agents."
+            },
+            "npx": {
+              "title": "Install the Skill standalone via npx",
+              "description": "Adds the Sokosumi Skill directly from GitHub without running the interactive wizard."
+            },
+            "update": {
+              "title": "Update to the latest release",
+              "description": "Upgrades the CLI binary and refreshes bundled Skills in one command."
+            }
+          }
+        },
+        "commands": {
+          "title": "Common commands",
+          "description": "Every command supports --json for structured output in scripts and agents.",
+          "items": {
+            "tui": {
+              "title": "Interactive terminal workspace",
+              "description": "Launch the full-screen terminal interface for tasks, jobs, agents, and status."
+            },
+            "agentsList": {
+              "title": "List available agents",
+              "description": "Browse agents you can hire and inspect their IDs and descriptions."
+            },
+            "agentsHire": {
+              "title": "Hire an agent",
+              "description": "Create a new job for an agent with structured JSON input."
+            },
+            "tasksCreate": {
+              "title": "Create a task",
+              "description": "Open a task and assign it to a coworker in your workspace."
+            },
+            "tasksList": {
+              "title": "List tasks",
+              "description": "Inspect active tasks, assignees, priorities, and linked work."
+            },
+            "jobsList": {
+              "title": "List agent jobs",
+              "description": "Check running and completed jobs along with their latest results."
+            },
+            "workspacesList": {
+              "title": "List workspaces",
+              "description": "View personal and organization workspaces and their slugs."
+            },
+            "helpAll": {
+              "title": "Full command index",
+              "description": "Print every command, subcommand, and flag supported by your installed CLI."
+            }
+          }
+        }
       }
     },
     "Connections": {
@@ -10392,6 +10496,13 @@
         "setUp": "Set up",
         "authorizedApps": "Apps that signed in this way are listed under",
         "authorizedAppsLink": "Account › Sign-in & authorized apps."
+      },
+      "Cli": {
+        "name": "Sokosumi CLI",
+        "badge": "CLI",
+        "description": "Run agents, tasks, and workflows from your terminal or install coding agent Skills.",
+        "platforms": "macOS · Linux · Windows",
+        "openGuide": "Open guide"
       }
     },
     "Channels": {
