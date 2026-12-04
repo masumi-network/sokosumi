@@ -27,6 +27,7 @@ export const SCREENS = [
   "launch",
   "launch-connected",
   "subscribe",
+  "subscribe-vip",
   "subscribe-confirming",
 ] as const;
 
@@ -206,12 +207,16 @@ export function screenOverview(screen: Screen): CmoOverview {
       });
     // Approved, nobody paid yet: the CMO plan checkout (ADR 0068).
     case "subscribe":
+    case "subscribe-vip":
     case "subscribe-confirming":
       return draft({
         ...cmoStrategyVersion(new Date("2026-10-05T09:10:00Z")),
         onboardingStep: "checkout",
         brandBrain: richBrain,
         strategy: fullMonth,
+        ...(screen === "subscribe-vip"
+          ? { billing: cmoBilling({ vipFreeMonth: true }) }
+          : {}),
       });
     // A no on a check that the strategy does not show yet.
     case "plan-unfitted":
