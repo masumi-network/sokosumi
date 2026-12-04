@@ -1184,22 +1184,32 @@ export async function readCmoProduction(
   const runs = all.filter((run) => run.clientTurnId.startsWith(prefix));
   // A follow-up a run left behind (wait_for) works on the same pieces, and an
   // active foreground owner chat turn can still edit posts or report updates.
-  const following = await prisma.sokoBotTurn.count({
-    where: {
-      sokoBotId: cuso.sokoBotId,
-      status: { in: [...RUN_ACTIVE] },
-      OR: [
-        { clientTurnId: { startsWith: "watch:" } },
-        { source: "CHAT", parentTurnId: null },
-      ],
-    },
-  });
-  const working =
+  // Only the follow-up makes the month read as running; the chat turn only
+  // holds back a new run, so a stopped month stays stopped while the owner chats.
+  const [following, ownerChatting] = await Promise.all([
+    prisma.sokoBotTurn.count({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        status: { in: [...RUN_ACTIVE] },
+        clientTurnId: { startsWith: "watch:" },
+      },
+    }),
+    prisma.sokoBotTurn.count({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        status: { in: [...RUN_ACTIVE] },
+        source: "CHAT",
+        parentTurnId: null,
+      },
+    }),
+  ]);
+  const producing =
     Boolean(all[0] && RUN_ACTIVE.has(all[0].status)) || following > 0;
+  const working = producing || ownerChatting > 0;
   if (missing.length === 0) return read("ready", runs, working);
-  if (working) return read("running", runs, true);
+  if (producing) return read("running", runs, true);
   // Every piece has its words and visual: Core is making the pictures.
-  if (pending.length === 0) return read("running", runs);
+  if (pending.length === 0) return read("running", runs, working);
   // Only this approval's runs count: a version approved the same day as an
   // earlier one once found the cap used up and waited until morning.
   const idle = runs.filter(
@@ -1231,15 +1241,15 @@ export async function readCmoProduction(
   if (runsNow < due) {
     retryAt = due.toISOString();
     writerFailed = last ? await writerWroteNothing(last.id) : false;
-    return read("stuck", runs);
+    return read("stuck", runs, working);
   }
   restart = capped || stalled;
   // Every sync tries to start a run; one that has not started in half an
   // hour after it was due keeps failing, and the owner should not read
   // "about to start".
   if (runsNow.getTime() - due.getTime() > CMO_PRODUCTION_START_GRACE_MS)
-    return read("blocked", runs);
-  return read("starting", runs);
+    return read("blocked", runs, working);
+  return read("starting", runs, working);
 }
 
 /**

@@ -1610,7 +1610,7 @@ describe("advanceCmoProduction", () => {
           : 0,
     );
     const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW);
-    expect(pendingStatus.state).toBe("running");
+    expect(pendingStatus.state).not.toBe("running");
     expect(startTurn).not.toHaveBeenCalled();
 
     const readyStatus = await advanceCmoProduction(
@@ -1620,6 +1620,61 @@ describe("advanceCmoProduction", () => {
     expect(readyStatus.state).toBe("ready");
     expect(advanceCmoMonthReview).not.toHaveBeenCalled();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  describe("a stopped month while a turn is active", () => {
+    const stalledRuns = [
+      { clientTurnId: `${RUN}:1:1`, status: "COMPLETED", createdAt: NOW },
+    ];
+    const stalledPosts = () => [
+      post({ draft: "Done." }),
+      post({ id: "img", format: "image", draft: "Words" }),
+    ];
+    const activeTurns = (
+      isActive: (where: Record<string, unknown>) => boolean,
+    ) =>
+      turnCount.mockImplementation(
+        async (args: { where: Record<string, unknown> }) =>
+          isActive(args.where) ? 1 : 0,
+      );
+    const readStalled = () =>
+      readCmoProduction(cuso(stalledPosts(), stalledRuns), {
+        connected: new Set(),
+        subscribed: true,
+        now: NOW,
+      });
+
+    it("stays stuck with its retry time while the owner chats, and still holds back a run", async () => {
+      pgClock.now = NOW;
+      activeTurns((where) => where.source === "CHAT");
+      const read = await readStalled();
+      expect(read.status.state).toBe("stuck");
+      expect(read.status.retryAt).toBe(hoursAgo(-3).toISOString());
+      expect(read.working).toBe(true);
+      await advanceCmoProduction(cuso(stalledPosts(), stalledRuns), NOW);
+      expect(startTurn).not.toHaveBeenCalled();
+    });
+
+    it("holds back a due restart while the owner chats", async () => {
+      const due = hoursAgo(-3);
+      pgClock.now = due;
+      activeTurns((where) => where.source === "CHAT");
+      const read = await readStalled();
+      expect(read.status.state).toBe("starting");
+      expect(read.working).toBe(true);
+      await advanceCmoProduction(cuso(stalledPosts(), stalledRuns), due);
+      expect(startTurn).not.toHaveBeenCalled();
+    });
+
+    it("reads running while a watch follow-up works", async () => {
+      pgClock.now = NOW;
+      activeTurns((where) =>
+        JSON.stringify(where).includes(`"startsWith":"watch:"`),
+      );
+      const read = await readStalled();
+      expect(read.status.state).toBe("running");
+      expect(read.working).toBe(true);
+    });
   });
 
   it("re-checks active foreground CHAT turns under the advisory lock in onlyOnce", async () => {
