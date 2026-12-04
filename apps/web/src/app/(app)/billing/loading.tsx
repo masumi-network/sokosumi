@@ -20,7 +20,9 @@ export default async function BillingLoading() {
             </div>
             <Skeleton className="h-9 w-44" />
           </div>
-          <Skeleton className="h-9 w-64" />
+          {/* The tab strip sits on the panel, whose fill matches a bone's in
+              light mode; the active tab's own fill keeps it visible. */}
+          <Skeleton className="bg-background h-9 w-64" />
           <div className="grid gap-4 md:grid-cols-3">
             {Array.from({ length: 3 }, (_, index) => (
               <div
