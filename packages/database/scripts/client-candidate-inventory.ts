@@ -36,7 +36,7 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
   {
     from: "apps/core/vitest.config.ts",
     expression:
-      'import(\n          new URL("./src/test/split-layout-pending.ts", import.meta.url).href\n        )',
+      'import(\n  new URL("./src/test/split-layout-pending.ts", import.meta.url).href\n)',
     reason: "Test config: literal split-layout test helper",
   },
   {
