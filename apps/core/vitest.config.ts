@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
 
+import postgresScheduling from "./src/test/postgres-scheduling.json" with {
+  type: "json",
+};
+
 /**
  * Every Core test runs in UTC, as CI's runner does: set here, before Vitest
  * starts a worker, so no test file sees another zone. `pg` sends a JavaScript
@@ -160,15 +164,6 @@ const isolatedFiles = [
   "src/types/job-network-contract.test.ts",
 ];
 
-// PostgreSQL retains predicate locks from these high-volume Serializable writes
-// while another Serializable transaction is open, even on a different worker's
-// database. Run these files alone so a lock-holding fixture cannot pin them.
-const serialPostgresFiles = [
-  "src/helpers/job-hire-network.postgres.test.ts",
-  "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
-  "src/services/soko-bot-usage-spend.postgres.test.ts",
-];
-
 /**
  * File order is shuffled across projects or not at all (Vitest has no
  * per-project file shuffle), so a run that selects an integration file
@@ -191,16 +186,21 @@ const shuffleFiles =
  * off the split layout, so a Preprod test cannot skip there.
  */
 const splitLayoutRun = process.env.SPLIT_LAYOUT_RUN;
-// Loaded only in that job and by URL, so an ordinary run imports no local
-// module, as before (Vite's native config loader needs file extensions).
-const pendingFiles: string[] =
+// The pending globs are computed only in that job. Vite's native config
+// loader needs the file extension when importing the helper by URL.
+const { literalGlob, splitLayoutPendingGlobs } = (await import(
+  new URL("./src/test/split-layout-pending.ts", import.meta.url).href
+)) as typeof import("./src/test/split-layout-pending");
+const pendingFiles =
   splitLayoutRun === undefined
     ? []
-    : (
-        (await import(
-          new URL("./src/test/split-layout-pending.ts", import.meta.url).href
-        )) as typeof import("./src/test/split-layout-pending")
-      ).splitLayoutPendingGlobs(splitLayoutRun, process.env);
+    : splitLayoutPendingGlobs(splitLayoutRun, process.env);
+
+// PostgreSQL retains predicate locks from these high-volume Serializable writes
+// while another Serializable transaction is open, even on a different worker's
+// database. Run these files alone so a lock-holding fixture cannot pin them.
+// The parallel list records the other suites reviewed for this risk.
+const serialPostgresFiles = postgresScheduling.serial.map(literalGlob);
 
 export default defineConfig({
   resolve: {

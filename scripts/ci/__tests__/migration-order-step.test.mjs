@@ -80,7 +80,7 @@ describe("the Test Packages migration step", () => {
   });
 });
 
-it("runs Network switch SQL parity and the cache inventory only nightly and on manual dispatch", async () => {
+it("runs Network switch SQL parity and the cache inventory on relevant PRs, merge groups, and nightly", async () => {
   const workflow = await readFile(
     path.join(repoRoot, ".github/workflows/network-sql-parity.yml"),
     "utf8",
@@ -97,8 +97,18 @@ it("runs Network switch SQL parity and the cache inventory only nightly and on m
     workflow,
     /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}# .*\n {8}run: \|\n {10}test -f apps\/web\/src\/lib\/network\/network-cache-inventory\.test\.ts\n {10}pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts --passWithNoTests=false$/m,
   );
-  assert.equal(
-    workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
-    '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',
+  const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1];
+  assert.ok(triggers);
+  assert.match(
+    triggers,
+    /^  pull_request:\n    types: .*ready_for_review.*\n    paths:/m,
+  );
+  assert.match(triggers, /^  merge_group:$/m);
+  assert.match(triggers, /^  schedule:\n    - cron: "37 3 \* \* \*"$/m);
+  assert.match(triggers, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(
+    workflow,
+    /^\s+ref: main$/m,
+    "parity and inventory must check out the event's revision",
   );
 });

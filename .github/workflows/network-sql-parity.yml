@@ -1,6 +1,20 @@
 name: Network switch SQL parity
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/network-sql-parity.yml"
+      - "apps/core/scripts/*parity*"
+      - "apps/core/src/**/*.base.json"
+      - "apps/core/src/**/*.postgres.test.ts"
+      - "apps/core/src/lib/**"
+      - "apps/core/src/test/**"
+      - "apps/core/vitest.config.ts"
+      - "apps/web/src/**"
+      - "apps/web/tsconfig.json"
+      - "packages/database/src/repositories/**"
+  merge_group:
   schedule:
     - cron: "37 3 * * *"
   workflow_dispatch:
@@ -10,6 +24,7 @@ permissions:
 
 jobs:
   parity:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -25,8 +40,6 @@ jobs:
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
           --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 > /tmp/postgres.log 2>&1 &
       - uses: actions/checkout@v7
-        with:
-          ref: main
       - uses: ./.github/actions/setup
       - name: Build Core dependencies
         run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
@@ -54,14 +67,13 @@ jobs:
           POSTGRES_TEST_DATABASE_PER_WORKER: "true"
         run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
 
-  # Pull requests only print the Web cache sites missing from the Network
-  # switch's classification list; this job fails on them.
+  # Test Web prints missing sites from the Network switch's classification
+  # list by default; this job fails on them.
   cache-inventory:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: main
       - uses: ./.github/actions/setup
       # Test Web's turbo task builds these first; vitest runs directly so a
       # cached pass without the variable is never replayed.

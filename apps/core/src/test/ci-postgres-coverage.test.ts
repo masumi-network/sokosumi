@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { unprovisionedDbFiles } from "../../vitest.config";
+import postgresScheduling from "./postgres-scheduling.json" with {
+  type: "json",
+};
 
 /**
  * Does every `*.postgres.test.ts` in this package actually run in CI?
@@ -57,7 +60,7 @@ function postgresStepCommand(): string {
 
   // Up to the next step at the same indentation.
   const rest = yaml.slice(at + marker.length);
-  const end = rest.search(/\n {6}- name:/u);
+  const end = rest.search(/\n {6}- (?:name:|&)/u);
   return (end === -1 ? rest : rest.slice(0, end))
     .split("\n")
     .map((line) => line.trim())
@@ -76,6 +79,15 @@ describe("every PostgreSQL suite is reachable from CI", () => {
   it("finds some suites to reason about", () => {
     // Without this the whole file passes vacuously if the glob breaks.
     expect(suites.length).toBeGreaterThan(5);
+  });
+
+  it("classifies an existing suite at most once", () => {
+    const classified = [
+      ...postgresScheduling.serial,
+      ...postgresScheduling.parallel,
+    ];
+    expect(new Set(classified).size).toBe(classified.length);
+    expect(suites).toEqual(expect.arrayContaining(classified));
   });
 
   it.each(suites)("%s is selected, or excluded on purpose", (suite) => {

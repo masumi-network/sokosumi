@@ -1,9 +1,24 @@
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { installConsoleGuard } from "@sokosumi/utils/test-console";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { installCoreLogDrain } from "./core-log";
 import { envDefaults } from "./env-defaults";
 import { installWaitUntilDrain } from "./wait-until";
 import { workerDatabaseUrl } from "./worker-database-url";
+
+const testPath = expect.getState().testPath;
+if (
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  testPath?.endsWith(".postgres.test.ts")
+) {
+  const { checkPostgresScheduling } = await import(
+    "./check-postgres-scheduling"
+  );
+  checkPostgresScheduling(
+    relative(fileURLToPath(new URL("../..", import.meta.url)), testPath),
+  );
+}
 
 for (const [key, value] of Object.entries(envDefaults)) {
   // Opt-in DB integration suites supply a real Postgres URL. Do not clobber it
