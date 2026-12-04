@@ -75,6 +75,28 @@ describe("createTaskChipSource", () => {
     });
   });
 
+  it("reads a card again after its Task was opened from the chip", async () => {
+    stubCards({ "SOK-1": card("a") });
+    const open = vi.fn();
+    const chips = createTaskChipSource({
+      queryClient: client,
+      scope: { userId: "u1", workspaceId: "w1" },
+      statusLabel: String,
+      dueLabel: String,
+      open,
+    });
+    let last: ReadonlyMap<string, TaskChip> = new Map();
+    const stop = chips.watch(["SOK-1"], (m) => {
+      last = m;
+    });
+    await settle();
+    chips.open(last.get("SOK-1")!);
+    expect(open).toHaveBeenCalledWith("/tasks/SOK-1");
+    const [query] = client.getQueryCache().findAll();
+    expect(query?.state.isInvalidated).toBe(true);
+    stop();
+  });
+
   it("withdraws a chip once its access is no longer confirmed", async () => {
     stubCards({ "SOK-1": card("a") });
     const seen: ReadonlyMap<string, TaskChip>[] = [];

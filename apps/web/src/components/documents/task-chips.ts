@@ -46,7 +46,7 @@ export interface TaskChipSource {
     refs: string[],
     emit: (chips: ReadonlyMap<string, TaskChip>) => void,
   ): () => void;
-  open(href: string): void;
+  open(chip: TaskChip): void;
 }
 
 function pageHost(): string | undefined {
@@ -97,8 +97,8 @@ const taskChipField = StateField.define<ReadonlyMap<string, TaskChip>>({
 });
 
 const taskChipOpen = Facet.define<
-  (href: string) => void,
-  (href: string) => void
+  (chip: TaskChip) => void,
+  (chip: TaskChip) => void
 >({
   combine: (all) => all[0] ?? (() => {}),
 });
@@ -165,7 +165,7 @@ export class TaskChipWidget extends WidgetType {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
         return;
       e.preventDefault();
-      view.state.facet(taskChipOpen)(chip.href);
+      view.state.facet(taskChipOpen)(chip);
     };
     return a;
   }
@@ -212,5 +212,5 @@ export function taskChips(source: TaskChipSource): Extension {
       },
     };
   });
-  return [taskChipField, taskChipOpen.of((href) => source.open(href)), watcher];
+  return [taskChipField, taskChipOpen.of((chip) => source.open(chip)), watcher];
 }

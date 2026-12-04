@@ -124,7 +124,7 @@ describe("taskChips", () => {
     expect(newTab.defaultPrevented).toBe(false);
     expect(open).not.toHaveBeenCalled();
     el.click();
-    expect(open).toHaveBeenCalledWith("/tasks/SOK-1");
+    expect(open).toHaveBeenCalledWith(chip);
   });
 
   it("shows the Task's name in place of a bare link", async () => {

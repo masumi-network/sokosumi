@@ -26,7 +26,15 @@ interface Options {
 export function createTaskChipSource(options: Options): TaskChipSource {
   const { queryClient, scope } = options;
   return {
-    open: options.open,
+    open(chip) {
+      // Back from the Task, the Document reads the card again instead of
+      // showing the copy from before the visit for up to a minute.
+      void queryClient.invalidateQueries({
+        queryKey: taskLinkCardQuery(scope, chip.ref).queryKey,
+        refetchType: "none",
+      });
+      options.open(chip.href);
+    },
     watch(refs, emit) {
       if (!scope.userId || refs.length === 0) {
         emit(new Map());
