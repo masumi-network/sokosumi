@@ -85,11 +85,11 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         .locator('input[type="file"]:not([webkitdirectory])')
         .first()
         .setInputFiles({
-          name: "Standup-2026-11-27.md",
+          name: "Standup_2026-11-27.md",
           mimeType: "text/markdown",
           buffer: Buffer.from(STANDUP),
         });
-      await page.getByRole("link", { name: "Standup-2026-11-27.md" }).click();
+      await page.getByRole("link", { name: "Standup_2026-11-27.md" }).click();
       await page.waitForURL(/\/documents\//);
       const first = page.url();
       await page.getByText("Send the pitch deck").first().waitFor();
@@ -108,9 +108,9 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
               'input[aria-label="Document title"]',
             ) as HTMLInputElement | null
           )?.value === want,
-        `Standup-${today()}`,
+        `Standup_${today()}`,
       );
-      assert.equal(await title.inputValue(), `Standup-${today()}`);
+      assert.equal(await title.inputValue(), `Standup_${today()}`);
       await page.getByText("Book the venue").first().waitFor();
       await page.getByText("Notes stay with every edition.").first().waitFor();
       assert.equal(await page.getByText("Send the pitch deck").count(), 0);
