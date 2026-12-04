@@ -41,7 +41,7 @@ const MAX_CHECK_ERROR_TOTAL_LENGTH = 2_000;
 const OPERATION = "agent_x402_readiness";
 
 /**
- * Vercel's Preview Deployment Suffix for this team (`apps/core/AGENTS.md`,
+ * Vercel's Preview Deployment Suffix for this team (`docs/agents/core-environment.md`,
  * mirrored by the preview-only `https://*.preview.sokosumi.com`
  * trustedOrigins entry in `lib/auth.ts`). A Core host on this suffix is a preview deployment by
  * definition, so matching it can never silence a production alert.

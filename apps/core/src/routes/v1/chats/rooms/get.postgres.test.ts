@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("GET /v1/chats/rooms with a session", () => {
           auth: expect.objectContaining({ identified: true }),
         }),
       );
-      expect(statements).toHaveLength(14);
+      expect(statements).toHaveLength(5);
     } finally {
       await prisma.user.delete({ where: { id: user.id } });
       await prisma.organization.deleteMany({ where: { id: orgId } });

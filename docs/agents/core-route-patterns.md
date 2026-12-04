@@ -1,6 +1,6 @@
 # Core route patterns
 
-Required before adding, changing, or removing a Core `/v1` route; [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) points here.
+Required before adding, changing, or removing a Core `/v1` route or a `/sync` cron route; [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) points here.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## Creating a New Route
@@ -298,3 +298,107 @@ const links = await prisma.link.findMany({
 });
 const flattenedLinks = links.map(flattenLinkJobId);
 ```
+
+## Authentication Classes
+
+Use type-safe Hono class that automatically applies authentication:
+
+```typescript
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+
+const app = new OpenAPIHonoWithAuth();
+```
+
+This class applies `authMiddleware` (`src/middleware/auth.ts`) itself. Do not add it again.
+
+## Response Handling
+
+Never call `c.json()` directly. Use the standardized response helpers: they keep every response in the same envelope.
+
+### Success Responses
+
+```typescript
+import { ok, created, empty } from "@/helpers/response";
+
+// Return data
+return ok(c, { user });
+
+// Return newly created resource
+return created(c, { resource });
+
+// No content to return
+return empty(c);
+```
+
+### Error Responses
+
+Never build error bodies with `c.json({ error: "..." }, statusCode)`. The global error handler writes the envelope:
+
+```typescript
+import {
+  badRequest,
+  unauthorized,
+  forbidden,
+  notFound,
+  conflict,
+  unprocessableEntity,
+} from "@/helpers/error";
+
+// ❌ Wrong
+return c.json({ error: "Forbidden" }, 403);
+
+// ✅ Correct
+throw forbidden("You can only access your own user data");
+```
+
+Error helpers return an `HTTPException`. `throw` the result. A bare call does nothing.
+
+A request whose body, query, or params fail the route's Zod schema returns **422** via `unprocessableEntity` (`defaultValidationHook` in `src/lib/hono.ts`), not 400. Tests for invalid input expect 422.
+
+### Response format
+
+- All success responses use `data` + `meta` structure
+- All error responses use `error` + `message` + `meta` structure
+- Don't create custom response formats
+
+## Datetime Schemas
+
+Use the reusable datetime schema for consistent date handling:
+
+```typescript
+import { dateTimeSchema } from "@/helpers/datetime";
+
+const schema = z.object({
+  createdAt: dateTimeSchema,
+  updatedAt: dateTimeSchema,
+});
+```
+
+This schema automatically converts Date objects to ISO strings and validates ISO datetime format.
+
+## Sync Route Pattern (Vercel)
+
+For internal async-ack sync routes (immediate `200` response + background execution), use this pattern:
+
+- Always use `waitUntil(...)` from `@vercel/functions` for background work.
+- Do not use untracked fire-and-forget (`void` async) for long-running sync jobs.
+- Locking must be ownership-safe:
+  - `acquireLock` returns an owner token.
+  - heartbeat updates `lockedAt` while work is running.
+  - `releaseLock` uses compare-and-set (`key` + owner token).
+- Add route/service tests for:
+  - missing or invalid auth returns `401`
+  - active lock returns `409`
+  - async-ack returns `200` and starts background work once
+  - timeout path keeps lock safety guarantees
+  - stale ownership does not unlock a lock owned by another runner
+
+## Page reads
+
+**Page reads load ahead of the click.** Web loads a list or detail page's content before the user clicks: on a hover, on a predicted approach, and from back links. For that, web wraps the page's Core reads in `"use cache: private"`. So when you design a `GET` that a Web page renders, make it a pure read: no writes or side effects, and a result that depends only on the caller's session and the request. Keep the reads for the page's first view few, so one cached Web loader covers them (the tasks page's loader is `loadTasksPageData` in `apps/web/src/app/(app)/tasks/utils/tasks-page-data.ts`). The Web half of this rule is "Navigation opens a loaded page, not its skeleton" in [`apps/web/AGENTS.md`](../../apps/web/AGENTS.md).
+
+## Authentication gotchas
+
+- Session cookies must be forwarded with requests (`credentials: "include"`) and rely on Core's Better Auth configuration ([Core origins and IDs](./auth.md#core-origins-and-ids))
+- Coworker and Soko Bot tokens may only `GET` `/users/{id}`, its `/credits`, `/organizations`, `/organizations/{id}/credits`, `/workspaces`, and `/workspaces/preferred` (`src/routes/v1/users/user-coworker-route-allowlist.ts`); every other `/users` route answers them 403. Both workspace reads skip the context binding and narrow their result instead (`AGENT_SELF_FILTERING_USER_SUBPATH_PATTERNS`). Mounting a new user route for agents means extending that allowlist
+- API-key and OAuth requests set `organizationId: null` (`src/middleware/auth.ts`), so `workspaceMiddleware` resolves their personal workspace. To widen an owner-only write to organization members, filter `ownerId` OR `workspaceId`; a `workspaceId` filter alone locks those callers out of their organization's rows. Web can gate the same action separately (`readOnly` in `load-job-details.ts`), so check the loader too
