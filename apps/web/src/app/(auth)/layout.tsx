@@ -9,7 +9,7 @@ import { AUTH_SHELL_SAFE_AREA_PADDING_CLASS } from "@/app/components/app-shell-s
 import { LegalLinks } from "@/components/legal-links";
 import { SokosumiLogo, ThemedLogo } from "@/components/masumi-logos";
 import { ClientMessageBoundary } from "@/i18n/client-message-boundary";
-import { AUTH_MESSAGE_PATHS } from "@/i18n/message-namespaces";
+import { AUTH_PAGE_MESSAGE_PATHS } from "@/i18n/message-namespaces";
 import { getSession } from "@/lib/auth/auth.server";
 import {
   authProductName,
@@ -104,7 +104,7 @@ export default async function AuthLayout({
     );
 
   return (
-    <ClientMessageBoundary paths={AUTH_MESSAGE_PATHS}>
+    <ClientMessageBoundary paths={AUTH_PAGE_MESSAGE_PATHS}>
       <div
         data-brand={brand}
         className={cn("flex h-dvh gap-6", AUTH_SHELL_SAFE_AREA_PADDING_CLASS)}
