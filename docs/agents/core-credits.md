@@ -1,6 +1,6 @@
 # Core credits
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: converting, charging, refunding, writing off, or granting credits.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## Credit Conversion

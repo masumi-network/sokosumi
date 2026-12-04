@@ -1,6 +1,6 @@
 # Core environment and commands
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: adding or changing an environment variable, setting up a Core Vercel project, or running Core scripts.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## Environment Variables

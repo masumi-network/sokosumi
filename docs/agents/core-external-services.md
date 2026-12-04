@@ -1,6 +1,6 @@
 # Core external services
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: reading Blob files or calling Composio tools.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## File/Blob Resources

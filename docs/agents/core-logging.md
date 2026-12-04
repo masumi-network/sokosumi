@@ -1,6 +1,6 @@
 # Core logging (evlog)
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: adding or changing a log, a warning, an error event, or a cron's event.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 [Sokosumi evlog constraints](#sokosumi-evlog-constraints) below override this generated evlog block wherever they disagree (HTTP error responses use `@/helpers/error`, not `createError`; no `log.audit` without a ticket).

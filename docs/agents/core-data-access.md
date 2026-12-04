@@ -1,6 +1,6 @@
 # Core data access
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: a transaction, a Network model, or raw SQL.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## Concurrency Tradeoffs

@@ -1,6 +1,6 @@
 # Core tests (Vitest)
 
-Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies: writing, fixing, or debugging a Core test.
+Required when the matching pointer in [`apps/core/AGENTS.md`](../../apps/core/AGENTS.md) applies.
 Paths are relative to `apps/core/` unless stated otherwise.
 
 ## Placement and isolation
