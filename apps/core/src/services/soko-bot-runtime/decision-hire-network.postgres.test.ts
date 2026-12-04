@@ -376,38 +376,63 @@ describe.runIf(
     );
   }
   /**
-   * Makes the write that records a refusal fail in the database: every time,
-   * or only the first `failures` times. Returns the function that removes it.
+   * Makes a write that records a refusal fail in the database, and counts the
+   * tries: the receipt's or the reservation's write, every time or only the
+   * first `failures` times, as a constraint or as a serialization failure.
    */
-  async function refusalSettlementFault(failures = 2 ** 31 - 1) {
-    const receipts = shared("soko_bot_tool_call");
+  async function refusalSettlementFault({
+    failures = 2 ** 31 - 1,
+    on = "receipt" as "receipt" | "reservation",
+    serialization = false,
+  } = {}) {
     const counter = shared("refusal_settlement_fault_seq");
+    const passes = shared("refusal_settlement_fault");
+    const [table, untouched] =
+      on === "receipt"
+        ? [shared("soko_bot_tool_call"), `"disposition"::text <> 'REJECTED'`]
+        : [shared("soko_bot_delegation"), `"outcome"::text = 'processing'`];
     await db.query(`CREATE SEQUENCE ${counter}`);
     await db.query(
-      `ALTER TABLE ${receipts} ADD CONSTRAINT "refusal_settlement_fault" CHECK ("disposition" <> 'REJECTED' OR nextval('${counter}') > ${failures}) NOT VALID`,
+      `CREATE FUNCTION ${passes}() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+        IF nextval('${counter}') > ${failures} THEN RETURN true; END IF;
+        ${serialization ? "RAISE EXCEPTION 'injected' USING ERRCODE = '40001';" : "RETURN false;"}
+      END $$`,
     );
-    return async () => {
-      await db.query(
-        `ALTER TABLE ${receipts} DROP CONSTRAINT IF EXISTS "refusal_settlement_fault"`,
-      );
-      await db.query(`DROP SEQUENCE IF EXISTS ${counter}`);
+    await db.query(
+      `ALTER TABLE ${table} ADD CONSTRAINT "refusal_settlement_fault" CHECK (${untouched} OR ${passes}()) NOT VALID`,
+    );
+    return {
+      tries: async () => {
+        const { rows } = await db.query(
+          `SELECT last_value::int AS n, is_called FROM ${counter}`,
+        );
+        return rows[0].is_called ? rows[0].n : 0;
+      },
+      clear: async () => {
+        await db.query(
+          `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS "refusal_settlement_fault"`,
+        );
+        await db.query(`DROP FUNCTION IF EXISTS ${passes}()`);
+        await db.query(`DROP SEQUENCE IF EXISTS ${counter}`);
+      },
     };
   }
+  type Fault = Awaited<ReturnType<typeof refusalSettlementFault>>;
   it.each([1, 2])(
     "answers the refusal when recording it commits after %i failed attempts",
     async (failures) => {
       const hire = await world.decision("hire_agent");
-      let clear: (() => Promise<void>) | undefined;
+      let fault: Fault | undefined;
       atLastAccessDecision(hire, async () => {
         await pause();
-        clear = await refusalSettlementFault(failures);
+        fault = await refusalSettlementFault({ failures });
       });
       try {
         await expect(hire.resolve()).rejects.toMatchObject({
           kind: "preprod_paused",
         });
       } finally {
-        await clear?.();
+        await fault?.clear();
       }
       expect((await hire.read()).status).toBe("PENDING");
       expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
@@ -415,25 +440,40 @@ describe.runIf(
       await assertEffects(hire, false, "REJECTED");
     },
   );
-  it("keeps the outcome unresolved when a refusal cannot be recorded", async () => {
-    const hire = await world.decision("hire_agent");
-    let clear: (() => Promise<void>) | undefined;
-    atLastAccessDecision(hire, async () => {
-      await pause();
-      clear = await refusalSettlementFault();
-    });
-    try {
-      await expect(hire.resolve()).rejects.toThrow(
-        "Pending decision processing outcome is ambiguous",
+  it.each([
+    ["the receipt cannot be written", { on: "receipt" }, "ambiguous"],
+    ["the reservation cannot be written", { on: "reservation" }, "processing"],
+    ["every try fails to serialize", { serialization: true }, "ambiguous"],
+  ] as const)(
+    "keeps a refusal's outcome unresolved after three tries when %s",
+    async (_, options, outcome) => {
+      const hire = await world.decision("hire_agent");
+      let fault: Fault | undefined;
+      let tries = 0;
+      atLastAccessDecision(hire, async () => {
+        await pause();
+        fault = await refusalSettlementFault(options);
+      });
+      try {
+        await expect(hire.resolve()).rejects.toThrow(
+          "Pending decision processing outcome is ambiguous",
+        );
+        tries = (await fault?.tries()) ?? 0;
+      } finally {
+        await fault?.clear();
+      }
+      // The reservation fault also meets the last write that marks it.
+      expect(tries).toBeGreaterThan(0);
+      expect(tries).toBeLessThanOrEqual(
+        "on" in options && options.on === "reservation" ? 4 : 3,
       );
-    } finally {
-      await clear?.();
-    }
-    expect((await hire.read()).status).toBe("PROCESSING");
-    expect(await hire.reservation()).toMatchObject({ outcome: "ambiguous" });
-    expect(ssrfSafeFetch).not.toHaveBeenCalled();
-    await assertEffects(hire, false, "UNKNOWN");
-  });
+      expect((await hire.read()).status).toBe("PROCESSING");
+      expect(await hire.reservation()).toMatchObject({ outcome });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "UNKNOWN");
+    },
+    30_000,
+  );
   it("takes the last access decision from one moment", async () => {
     const hire = await world.decision("hire_agent");
     atLastAccessDecision(hire, revoke, "after its first read");

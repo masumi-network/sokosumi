@@ -76,12 +76,14 @@ export async function applyDecision(
     : undefined;
   let failureDisposition: "restore" | "retain" | "settled" = "restore";
   let sellerReservationMarker: SellerReservationMarker | null = null;
+  let refusalUnrecorded = false;
   async function settlePreprodReservation(
     marker: SellerReservationMarker,
     outcome: "PENDING" | "EXPIRED" | "ambiguous",
     error: unknown,
+    transaction: typeof serializableTransaction = serializableTransaction,
   ) {
-    await serializableTransaction(async (tx) => {
+    await transaction(async (tx) => {
       const result = await tx.sokoBotDelegation.updateMany({
         where: {
           ...receiptKey,
@@ -414,7 +416,7 @@ export async function applyDecision(
               );
             } catch (error) {
               // The seller was not called, so the refusal is recorded before
-              // it is answered: a fresh transaction for each attempt.
+              // it is answered: three transactions at most, whatever fails.
               for (let attempt = 1; ; attempt += 1) {
                 try {
                   await settlePreprodReservation(
@@ -423,15 +425,21 @@ export async function applyDecision(
                       ? "EXPIRED"
                       : "PENDING",
                     error,
+                    (settle) =>
+                      prisma.$transaction(settle, {
+                        isolationLevel: "Serializable",
+                      }),
                   );
                   break;
                 } catch (unsettled) {
                   if (unsettled instanceof SokoBotRuntimeConflictError)
                     throw unsettled;
-                  if (attempt === 3)
+                  if (attempt === 3) {
+                    refusalUnrecorded = true;
                     throw new SokoBotRuntimeConflictError(
                       "Pending decision processing outcome is ambiguous",
                     );
+                  }
                 }
               }
               throw error;
@@ -848,7 +856,7 @@ export async function applyDecision(
       failureDisposition === "retain" &&
       (!hireNetwork || sellerReservationMarker)
     ) {
-      await prisma.sokoBotDelegation.updateMany({
+      const marked = prisma.sokoBotDelegation.updateMany({
         where: {
           turnId: decision.turnId,
           toolCallId: decisionToolCallId,
@@ -872,6 +880,9 @@ export async function applyDecision(
             : persistedErrorDetail(error),
         },
       });
+      // An unrecorded refusal keeps its answer when this write fails too: the
+      // reservation still processing fences the replay.
+      await (refusalUnrecorded ? marked.catch(() => undefined) : marked);
     }
     throw error;
   }
