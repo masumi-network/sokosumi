@@ -1,0 +1,346 @@
+{
+  "today": {
+    "handedOn": {
+      "overdue": ["<id 1>", "<id 2>"],
+      "cancelled": ["<id 3>", "<id 4>"],
+      "starting": ["<id 5>", "<id 6>"],
+      "stale": ["<id 7>", "<id 8>"]
+    },
+    "claimed": ["<id 7>", "<id 8>"],
+    "result": {
+      "claimed": 2,
+      "reconciled": 2,
+      "expired": 4,
+      "interrupted": 0
+    },
+    "sql": [
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" WHERE (\"public\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"public\".\"soko_bot_turn\".\"network\" = $2 AND \"public\".\"soko_bot_turn\".\"status\" IN (CAST($3::text AS \"public\".\"SokoBotTurnStatus\"),CAST($4::text AS \"public\".\"SokoBotTurnStatus\"),CAST($5::text AS \"public\".\"SokoBotTurnStatus\"),CAST($6::text AS \"public\".\"SokoBotTurnStatus\")) AND \"public\".\"soko_bot_turn\".\"deadlineAt\" <= $7) ORDER BY \"public\".\"soko_bot_turn\".\"deadlineAt\" ASC, \"public\".\"soko_bot_turn\".\"id\" ASC LIMIT $8 OFFSET $9",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" WHERE (\"public\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"public\".\"soko_bot_turn\".\"network\" = $2 AND \"public\".\"soko_bot_turn\".\"status\" = CAST($3::text AS \"public\".\"SokoBotTurnStatus\") AND \"public\".\"soko_bot_turn\".\"eveSessionId\" IS NULL AND (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $4 OR (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"public\".\"soko_bot_turn\".\"status\" <> CAST($5::text AS \"public\".\"SokoBotTurnStatus\") OR \"public\".\"soko_bot_turn\".\"errorKind\" = $6 OR \"public\".\"soko_bot_turn\".\"createdAt\" <= $7)))) ORDER BY \"public\".\"soko_bot_turn\".\"createdAt\" ASC, \"public\".\"soko_bot_turn\".\"id\" ASC LIMIT $8 OFFSET $9",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"public\".\"soko_bot_turn\".\"id\" FROM \"public\".\"soko_bot_turn\" LEFT JOIN \"public\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"soko_bot_turn\".\"sokoBotId\") LEFT JOIN \"public\".\"soko_bot\" AS \"j1\" ON (\"j1\".\"id\") = (\"public\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"public\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"public\".\"soko_bot_turn\".\"status\" = CAST($2::text AS \"public\".\"SokoBotTurnStatus\") AND \"public\".\"soko_bot_turn\".\"eveSessionId\" IS NULL AND \"public\".\"soko_bot_turn\".\"deadlineAt\" > $3 AND \"public\".\"soko_bot_turn\".\"network\" = $4 AND (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $5 OR (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"public\".\"soko_bot_turn\".\"status\" <> CAST($6::text AS \"public\".\"SokoBotTurnStatus\") OR \"public\".\"soko_bot_turn\".\"errorKind\" = $7 OR \"public\".\"soko_bot_turn\".\"createdAt\" <= $8))) AND (\"j0\".\"archivedAt\" IS NULL AND \"j0\".\"adminPausedAt\" IS NULL AND \"j0\".\"status\" <> CAST($9::text AS \"public\".\"SokoBotStatus\") AND (\"j0\".\"id\" IS NOT NULL)) AND ((\"public\".\"soko_bot_turn\".\"source\" NOT IN (CAST($10::text AS \"public\".\"SokoBotTurnSource\"),CAST($11::text AS \"public\".\"SokoBotTurnSource\"),CAST($12::text AS \"public\".\"SokoBotTurnSource\")) AND \"public\".\"soko_bot_turn\".\"chainDepth\" <= $13) OR (\"j1\".\"proactivePaused\" = $14 AND (\"j1\".\"id\" IS NOT NULL)))) ORDER BY \"public\".\"soko_bot_turn\".\"createdAt\" ASC, \"public\".\"soko_bot_turn\".\"id\" ASC LIMIT $15 OFFSET $16",
+        "values": [
+          "<id 9>",
+          "STARTING",
+          "<time>",
+          "mainnet",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "PAUSED",
+          "SCHEDULE",
+          "EVENT",
+          "INGEST",
+          0,
+          false,
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"public\".\"soko_bot_turn\".\"id\", \"public\".\"soko_bot_turn\".\"eveSessionId\", \"public\".\"soko_bot_turn\".\"leaseToken\", \"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\", \"public\".\"soko_bot_turn\".\"network\", \"public\".\"soko_bot_turn\".\"preprodGeneration\" FROM \"public\".\"soko_bot_turn\" WHERE (\"public\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"public\".\"soko_bot_turn\".\"network\" = $2 AND \"public\".\"soko_bot_turn\".\"status\" IN (CAST($3::text AS \"public\".\"SokoBotTurnStatus\"),CAST($4::text AS \"public\".\"SokoBotTurnStatus\"),CAST($5::text AS \"public\".\"SokoBotTurnStatus\"),CAST($6::text AS \"public\".\"SokoBotTurnStatus\")) AND \"public\".\"soko_bot_turn\".\"deadlineAt\" > $7 AND \"public\".\"soko_bot_turn\".\"eveSessionId\" IS NOT NULL AND (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $8 OR (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"public\".\"soko_bot_turn\".\"status\" <> CAST($9::text AS \"public\".\"SokoBotTurnStatus\") OR \"public\".\"soko_bot_turn\".\"errorKind\" = $10 OR \"public\".\"soko_bot_turn\".\"createdAt\" <= $11)))) ORDER BY \"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" ASC, \"public\".\"soko_bot_turn\".\"id\" ASC LIMIT $12 OFFSET $13",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "BEGIN",
+        "values": []
+      },
+      {
+        "text": "\n          SELECT \"id\" FROM \"public\".\"soko_bot_turn\" WHERE \"id\" = $1::uuid\n          FOR NO KEY UPDATE\n        ",
+        "values": ["<id 7>"]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "UPDATE \"public\".\"soko_bot_turn\" SET \"leaseToken\" = $1, \"leaseExpiresAt\" = $2, \"reconcilerHeartbeatAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"soko_bot_turn\".\"id\" = $5 AND \"public\".\"soko_bot_turn\".\"eveSessionId\" = $6 AND \"public\".\"soko_bot_turn\".\"leaseToken\" = $7 AND \"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" = $8 AND \"public\".\"soko_bot_turn\".\"status\" IN (CAST($9::text AS \"public\".\"SokoBotTurnStatus\"),CAST($10::text AS \"public\".\"SokoBotTurnStatus\"),CAST($11::text AS \"public\".\"SokoBotTurnStatus\"),CAST($12::text AS \"public\".\"SokoBotTurnStatus\")) AND \"public\".\"soko_bot_turn\".\"deadlineAt\" > $13 AND (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $14 OR (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"public\".\"soko_bot_turn\".\"status\" <> CAST($15::text AS \"public\".\"SokoBotTurnStatus\") OR \"public\".\"soko_bot_turn\".\"errorKind\" = $16 OR \"public\".\"soko_bot_turn\".\"createdAt\" <= $17))))",
+        "values": [
+          "<id 10>",
+          "<time>",
+          "<time>",
+          "<time>",
+          "<id 7>",
+          "session:<id 7>",
+          "stale-initial",
+          "<time>",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>"
+        ]
+      },
+      {
+        "text": "COMMIT",
+        "values": []
+      },
+      {
+        "text": "BEGIN",
+        "values": []
+      },
+      {
+        "text": "\n          SELECT \"id\" FROM \"public\".\"soko_bot_turn\" WHERE \"id\" = $1::uuid\n          FOR NO KEY UPDATE\n        ",
+        "values": ["<id 8>"]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "UPDATE \"public\".\"soko_bot_turn\" SET \"leaseToken\" = $1, \"leaseExpiresAt\" = $2, \"reconcilerHeartbeatAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"soko_bot_turn\".\"id\" = $5 AND \"public\".\"soko_bot_turn\".\"eveSessionId\" = $6 AND \"public\".\"soko_bot_turn\".\"leaseToken\" = $7 AND \"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" = $8 AND \"public\".\"soko_bot_turn\".\"status\" IN (CAST($9::text AS \"public\".\"SokoBotTurnStatus\"),CAST($10::text AS \"public\".\"SokoBotTurnStatus\"),CAST($11::text AS \"public\".\"SokoBotTurnStatus\"),CAST($12::text AS \"public\".\"SokoBotTurnStatus\")) AND \"public\".\"soko_bot_turn\".\"deadlineAt\" > $13 AND (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $14 OR (\"public\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"public\".\"soko_bot_turn\".\"status\" <> CAST($15::text AS \"public\".\"SokoBotTurnStatus\") OR \"public\".\"soko_bot_turn\".\"errorKind\" = $16 OR \"public\".\"soko_bot_turn\".\"createdAt\" <= $17))))",
+        "values": [
+          "<id 11>",
+          "<time>",
+          "<time>",
+          "<time>",
+          "<id 8>",
+          "session:<id 8>",
+          "stale-initial",
+          "<time>",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>"
+        ]
+      },
+      {
+        "text": "COMMIT",
+        "values": []
+      }
+    ]
+  },
+  "split": {
+    "handedOn": {
+      "overdue": ["<id 1>", "<id 2>"],
+      "cancelled": ["<id 3>", "<id 4>"],
+      "starting": ["<id 5>", "<id 6>"],
+      "stale": ["<id 7>", "<id 8>"]
+    },
+    "claimed": ["<id 7>", "<id 8>"],
+    "result": {
+      "claimed": 2,
+      "reconciled": 2,
+      "expired": 4,
+      "interrupted": 0
+    },
+    "sql": [
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" WHERE (\"shared\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"shared\".\"soko_bot_turn\".\"network\" = $2 AND \"shared\".\"soko_bot_turn\".\"status\" IN (CAST($3::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($4::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($5::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($6::text AS \"shared\".\"SokoBotTurnStatus\")) AND \"shared\".\"soko_bot_turn\".\"deadlineAt\" <= $7) ORDER BY \"shared\".\"soko_bot_turn\".\"deadlineAt\" ASC, \"shared\".\"soko_bot_turn\".\"id\" ASC LIMIT $8 OFFSET $9",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" WHERE (\"shared\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"shared\".\"soko_bot_turn\".\"network\" = $2 AND \"shared\".\"soko_bot_turn\".\"status\" = CAST($3::text AS \"shared\".\"SokoBotTurnStatus\") AND \"shared\".\"soko_bot_turn\".\"eveSessionId\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $4 OR (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"status\" <> CAST($5::text AS \"shared\".\"SokoBotTurnStatus\") OR \"shared\".\"soko_bot_turn\".\"errorKind\" = $6 OR \"shared\".\"soko_bot_turn\".\"createdAt\" <= $7)))) ORDER BY \"shared\".\"soko_bot_turn\".\"createdAt\" ASC, \"shared\".\"soko_bot_turn\".\"id\" ASC LIMIT $8 OFFSET $9",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\" FROM \"shared\".\"soko_bot_turn\" LEFT JOIN \"shared\".\"soko_bot\" AS \"j0\" ON (\"j0\".\"id\") = (\"shared\".\"soko_bot_turn\".\"sokoBotId\") LEFT JOIN \"shared\".\"soko_bot\" AS \"j1\" ON (\"j1\".\"id\") = (\"shared\".\"soko_bot_turn\".\"sokoBotId\") WHERE (\"shared\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"shared\".\"soko_bot_turn\".\"status\" = CAST($2::text AS \"shared\".\"SokoBotTurnStatus\") AND \"shared\".\"soko_bot_turn\".\"eveSessionId\" IS NULL AND \"shared\".\"soko_bot_turn\".\"deadlineAt\" > $3 AND \"shared\".\"soko_bot_turn\".\"network\" = $4 AND (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $5 OR (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"status\" <> CAST($6::text AS \"shared\".\"SokoBotTurnStatus\") OR \"shared\".\"soko_bot_turn\".\"errorKind\" = $7 OR \"shared\".\"soko_bot_turn\".\"createdAt\" <= $8))) AND (\"j0\".\"archivedAt\" IS NULL AND \"j0\".\"adminPausedAt\" IS NULL AND \"j0\".\"status\" <> CAST($9::text AS \"shared\".\"SokoBotStatus\") AND (\"j0\".\"id\" IS NOT NULL)) AND ((\"shared\".\"soko_bot_turn\".\"source\" NOT IN (CAST($10::text AS \"shared\".\"SokoBotTurnSource\"),CAST($11::text AS \"shared\".\"SokoBotTurnSource\"),CAST($12::text AS \"shared\".\"SokoBotTurnSource\")) AND \"shared\".\"soko_bot_turn\".\"chainDepth\" <= $13) OR (\"j1\".\"proactivePaused\" = $14 AND (\"j1\".\"id\" IS NOT NULL)))) ORDER BY \"shared\".\"soko_bot_turn\".\"createdAt\" ASC, \"shared\".\"soko_bot_turn\".\"id\" ASC LIMIT $15 OFFSET $16",
+        "values": [
+          "<id 9>",
+          "STARTING",
+          "<time>",
+          "mainnet",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "PAUSED",
+          "SCHEDULE",
+          "EVENT",
+          "INGEST",
+          0,
+          false,
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "SELECT \"shared\".\"soko_bot_turn\".\"id\", \"shared\".\"soko_bot_turn\".\"eveSessionId\", \"shared\".\"soko_bot_turn\".\"leaseToken\", \"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\", \"shared\".\"soko_bot_turn\".\"network\", \"shared\".\"soko_bot_turn\".\"preprodGeneration\" FROM \"shared\".\"soko_bot_turn\" WHERE (\"shared\".\"soko_bot_turn\".\"sokoBotId\" IN ($1) AND \"shared\".\"soko_bot_turn\".\"network\" = $2 AND \"shared\".\"soko_bot_turn\".\"status\" IN (CAST($3::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($4::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($5::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($6::text AS \"shared\".\"SokoBotTurnStatus\")) AND \"shared\".\"soko_bot_turn\".\"deadlineAt\" > $7 AND \"shared\".\"soko_bot_turn\".\"eveSessionId\" IS NOT NULL AND (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $8 OR (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"status\" <> CAST($9::text AS \"shared\".\"SokoBotTurnStatus\") OR \"shared\".\"soko_bot_turn\".\"errorKind\" = $10 OR \"shared\".\"soko_bot_turn\".\"createdAt\" <= $11)))) ORDER BY \"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" ASC, \"shared\".\"soko_bot_turn\".\"id\" ASC LIMIT $12 OFFSET $13",
+        "values": [
+          "<id 9>",
+          "mainnet",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>",
+          "20",
+          "0"
+        ]
+      },
+      {
+        "text": "BEGIN",
+        "values": []
+      },
+      {
+        "text": "\n          SELECT \"id\" FROM \"shared\".\"soko_bot_turn\" WHERE \"id\" = $1::uuid\n          FOR NO KEY UPDATE\n        ",
+        "values": ["<id 7>"]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "UPDATE \"shared\".\"soko_bot_turn\" SET \"leaseToken\" = $1, \"leaseExpiresAt\" = $2, \"reconcilerHeartbeatAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"soko_bot_turn\".\"id\" = $5 AND \"shared\".\"soko_bot_turn\".\"eveSessionId\" = $6 AND \"shared\".\"soko_bot_turn\".\"leaseToken\" = $7 AND \"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" = $8 AND \"shared\".\"soko_bot_turn\".\"status\" IN (CAST($9::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($10::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($11::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($12::text AS \"shared\".\"SokoBotTurnStatus\")) AND \"shared\".\"soko_bot_turn\".\"deadlineAt\" > $13 AND (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $14 OR (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"status\" <> CAST($15::text AS \"shared\".\"SokoBotTurnStatus\") OR \"shared\".\"soko_bot_turn\".\"errorKind\" = $16 OR \"shared\".\"soko_bot_turn\".\"createdAt\" <= $17))))",
+        "values": [
+          "<id 10>",
+          "<time>",
+          "<time>",
+          "<time>",
+          "<id 7>",
+          "session:<id 7>",
+          "stale-initial",
+          "<time>",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>"
+        ]
+      },
+      {
+        "text": "COMMIT",
+        "values": []
+      },
+      {
+        "text": "BEGIN",
+        "values": []
+      },
+      {
+        "text": "\n          SELECT \"id\" FROM \"shared\".\"soko_bot_turn\" WHERE \"id\" = $1::uuid\n          FOR NO KEY UPDATE\n        ",
+        "values": ["<id 8>"]
+      },
+      {
+        "text": "SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now",
+        "values": []
+      },
+      {
+        "text": "UPDATE \"shared\".\"soko_bot_turn\" SET \"leaseToken\" = $1, \"leaseExpiresAt\" = $2, \"reconcilerHeartbeatAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"soko_bot_turn\".\"id\" = $5 AND \"shared\".\"soko_bot_turn\".\"eveSessionId\" = $6 AND \"shared\".\"soko_bot_turn\".\"leaseToken\" = $7 AND \"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" = $8 AND \"shared\".\"soko_bot_turn\".\"status\" IN (CAST($9::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($10::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($11::text AS \"shared\".\"SokoBotTurnStatus\"),CAST($12::text AS \"shared\".\"SokoBotTurnStatus\")) AND \"shared\".\"soko_bot_turn\".\"deadlineAt\" > $13 AND (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" <= $14 OR (\"shared\".\"soko_bot_turn\".\"reconcilerHeartbeatAt\" IS NULL AND (\"shared\".\"soko_bot_turn\".\"status\" <> CAST($15::text AS \"shared\".\"SokoBotTurnStatus\") OR \"shared\".\"soko_bot_turn\".\"errorKind\" = $16 OR \"shared\".\"soko_bot_turn\".\"createdAt\" <= $17))))",
+        "values": [
+          "<id 11>",
+          "<time>",
+          "<time>",
+          "<time>",
+          "<id 8>",
+          "session:<id 8>",
+          "stale-initial",
+          "<time>",
+          "QUEUED",
+          "STARTING",
+          "RUNNING",
+          "CANCEL_REQUESTED",
+          "<time>",
+          "<time>",
+          "STARTING",
+          "runtime_start_ambiguous",
+          "<time>"
+        ]
+      },
+      {
+        "text": "COMMIT",
+        "values": []
+      }
+    ]
+  }
+}

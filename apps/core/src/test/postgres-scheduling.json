@@ -37,6 +37,7 @@
     "src/lib/image-studio/ad-eval-budget.postgres.test.ts",
     "src/lib/soko-bot/owner-schedule-taint.postgres.test.ts",
     "src/lib/soko-bot/preference-capture.postgres.test.ts",
+    "src/routes/sync/soko-bot-turns/get.postgres.test.ts",
     "src/routes/v1/billing-mainnet-only.postgres.test.ts",
     "src/routes/v1/contacts/contacts.routes.postgres.test.ts",
     "src/routes/v1/coworker-payment-network.postgres.test.ts",

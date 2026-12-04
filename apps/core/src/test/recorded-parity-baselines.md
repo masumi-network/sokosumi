@@ -21,6 +21,7 @@ Each supported file has this exact command:
 | `src/lib/credits/refund.postgres.test.ts`                              | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/lib/credits/refund.postgres.test.ts`                              |
 | `src/lib/soko-bot/agent-catalog.postgres.test.ts`                      | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/lib/soko-bot/agent-catalog.postgres.test.ts`                      |
 | `src/routes/sync/jobs/get.postgres.test.ts`                            | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/routes/sync/jobs/get.postgres.test.ts`                            |
+| `src/routes/sync/soko-bot-turns/get.postgres.test.ts`                  | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/routes/sync/soko-bot-turns/get.postgres.test.ts`                  |
 | `src/routes/sync/source-import/get.postgres.test.ts`                   | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/routes/sync/source-import/get.postgres.test.ts`                   |
 | `src/routes/sync/task-payment-claims/get.postgres.test.ts`             | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/routes/sync/task-payment-claims/get.postgres.test.ts`             |
 | `src/routes/sync/task-x402-payment-headers-purge/get.postgres.test.ts` | `RECORD_BASE=1 pnpm --filter @sokosumi/core test:record-baseline src/routes/sync/task-x402-payment-headers-purge/get.postgres.test.ts` |

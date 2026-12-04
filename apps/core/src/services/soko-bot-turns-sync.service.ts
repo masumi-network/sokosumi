@@ -22,17 +22,36 @@ import {
 } from "@/services/soko-bot-control-plane.service";
 
 const BATCH_SIZE = 20;
+/** Preprod's share of each selection, taken after Mainnet's full batch. */
+const PREPROD_BATCH_SIZE = 5;
 
-/** Temporary refusals must never fill the bounded queues ahead of Mainnet. */
-async function eligibleTurnNetworks(): Promise<Prisma.SokoBotTurnWhereInput> {
-  if (!isPreprodOn()) return { network: "mainnet" };
+/** One Network's part of a tick: which turns, and how many per selection. */
+interface TurnsPass {
+  networks: Prisma.SokoBotTurnWhereInput;
+  batchSize: number;
+  /** Whether claims committed before a failed claim are still drained. */
+  drainsAfterClaimError: boolean;
+}
+
+const MAINNET_PASS: TurnsPass = {
+  networks: { network: "mainnet" },
+  batchSize: BATCH_SIZE,
+  drainsAfterClaimError: false,
+};
+
+/**
+ * The turns of Preprod's pass, or none while Preprod's control cannot be read.
+ * Temporary refusals must never fill the bounded queues ahead of Mainnet.
+ */
+async function eligiblePreprodTurnNetworks(): Promise<Prisma.SokoBotTurnWhereInput | null> {
   const control = await readPreprodControl();
-  if (control.state === "unavailable") return { network: "mainnet" };
-  if (control.state === "open") return {};
+  if (control.state === "unavailable") return null;
+  // A turn with no stored Network is retired by the claim's scope check.
+  if (control.state === "open")
+    return { OR: [{ network: "preprod" }, { network: null }] };
   // A known stale generation is final even while paused.
   return {
     OR: [
-      { network: "mainnet" },
       { network: "preprod", preprodGeneration: { not: control.generation } },
       { network: "preprod", preprodGeneration: null },
     ],
@@ -51,11 +70,16 @@ export interface SokoBotTurnsSyncInput {
   sokoBotIds?: readonly string[];
 }
 
-export interface SokoBotTurnsSyncResult {
+export interface SokoBotTurnsSyncCounts {
   claimed: number;
   reconciled: number;
   expired: number;
   interrupted: number;
+}
+
+/** Mainnet's counts; Preprod's pass, when it ran, keeps its own. */
+export interface SokoBotTurnsSyncResult extends SokoBotTurnsSyncCounts {
+  preprod?: SokoBotTurnsSyncCounts;
 }
 
 /**
@@ -100,7 +124,65 @@ export class SokoBotTurnsSyncService {
     const scope = input.sokoBotIds
       ? { sokoBotId: { in: [...input.sokoBotIds] } }
       : {};
-    const networks = await eligibleTurnNetworks();
+    // Mainnet's selections, claims and drains complete before Preprod's
+    // first selection.
+    await this.syncPass(scope, MAINNET_PASS, input, result);
+    if (!isPreprodOn() || !input.shouldContinue()) return result;
+    return { ...result, preprod: await this.syncPreprodTurns(scope, input) };
+  }
+
+  /**
+   * Preprod's pass of a tick, after Mainnet's. It has its own counts and its
+   * own error boundary: the tick's outcome and Mainnet's counts do not depend
+   * on it.
+   */
+  async syncPreprodTurns(
+    scope: Prisma.SokoBotTurnWhereInput,
+    input: SokoBotTurnsSyncInput,
+  ): Promise<SokoBotTurnsSyncCounts> {
+    const counts = { claimed: 0, reconciled: 0, expired: 0, interrupted: 0 };
+    try {
+      const networks = await eligiblePreprodTurnNetworks();
+      if (networks && input.shouldContinue()) {
+        await this.syncPass(
+          scope,
+          {
+            networks,
+            batchSize: PREPROD_BATCH_SIZE,
+            drainsAfterClaimError: true,
+          },
+          input,
+          counts,
+        );
+      }
+    } catch (error) {
+      const log = createCoreLogger({
+        operation: "soko_bot_turns_sync",
+        network: "preprod",
+      });
+      logCoreWarning(
+        log,
+        {
+          message:
+            "Could not finish the Preprod pass of the Soko Bot turns sync",
+          why: "Selecting or claiming Preprod turns threw",
+          fix: "Mainnet's pass of this tick was already complete. The next soko-bot-turns sync runs the Preprod pass again.",
+        },
+        // Only safe fields: turn work can echo its prompt.
+        { failure: messageSafeErrorFields(error) },
+      );
+      log.emit();
+    }
+    return counts;
+  }
+
+  private async syncPass(
+    scope: Prisma.SokoBotTurnWhereInput,
+    pass: TurnsPass,
+    input: SokoBotTurnsSyncInput,
+    result: SokoBotTurnsSyncCounts,
+  ): Promise<void> {
+    const { networks, batchSize } = pass;
     const now = await databaseNow();
     result.expired += await this.expireTurns(
       await prisma.sokoBotTurn.findMany({
@@ -112,11 +194,11 @@ export class SokoBotTurnsSyncService {
         },
         select: { id: true },
         orderBy: [{ deadlineAt: "asc" }, { id: "asc" }],
-        take: BATCH_SIZE,
+        take: batchSize,
       }),
     );
 
-    if (!input.shouldContinue()) return result;
+    if (!input.shouldContinue()) return;
 
     result.expired += await this.settleUndeliverableCancellations(
       await prisma.sokoBotTurn.findMany({
@@ -129,11 +211,11 @@ export class SokoBotTurnsSyncService {
         },
         select: { id: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take: BATCH_SIZE,
+        take: batchSize,
       }),
     );
 
-    if (!input.shouldContinue()) return result;
+    if (!input.shouldContinue()) return;
 
     // A process can disappear after committing STARTING but before Eve create.
     // Replay these turns with their immutable turn id instead of expiring the
@@ -153,7 +235,7 @@ export class SokoBotTurnsSyncService {
       },
       select: { id: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: BATCH_SIZE,
+      take: batchSize,
     });
     const startsToRecover: Array<{ id: string }> = [];
     for (const turn of abandonedStarts) {
@@ -194,22 +276,33 @@ export class SokoBotTurnsSyncService {
       input.abortSignal,
       result,
     );
+    const staleClaims: TurnLeaseClaim[] = [];
     try {
       if (input.shouldContinue()) {
-        const staleClaims = await this.claimStaleTurns(scope, networks, input);
+        await this.claimStaleTurns(scope, pass, input, staleClaims);
+        await this.drainClaims(
+          staleClaims.splice(0),
+          input.abortSignal,
+          result,
+        );
+      }
+    } catch (error) {
+      // A committed claim is drained as a completed pass drains it.
+      if (pass.drainsAfterClaimError) {
         await this.drainClaims(staleClaims, input.abortSignal, result);
       }
+      throw error;
     } finally {
       await recoveredDrain;
     }
-    return result;
   }
 
   private async claimStaleTurns(
     scope: Prisma.SokoBotTurnWhereInput,
-    networks: Prisma.SokoBotTurnWhereInput,
+    { networks, batchSize }: TurnsPass,
     input: SokoBotTurnsSyncInput,
-  ): Promise<TurnLeaseClaim[]> {
+    claimed: TurnLeaseClaim[],
+  ): Promise<void> {
     const drainScanAt = await databaseNow();
     const stale = await prisma.sokoBotTurn.findMany({
       where: {
@@ -229,10 +322,9 @@ export class SokoBotTurnsSyncService {
         preprodGeneration: true,
       },
       orderBy: [{ reconcilerHeartbeatAt: "asc" }, { id: "asc" }],
-      take: BATCH_SIZE,
+      take: batchSize,
     });
 
-    const claimed: TurnLeaseClaim[] = [];
     for (const turn of stale) {
       if (!input.shouldContinue()) break;
       // A turn with no stored Network cannot be resumed or charged.
@@ -269,13 +361,12 @@ export class SokoBotTurnsSyncService {
       if (updated.count === 0) continue;
       claimed.push({ id: turn.id, leaseToken });
     }
-    return claimed;
   }
 
   private async drainClaims(
     claimed: TurnLeaseClaim[],
     abortSignal: AbortSignal,
-    result: SokoBotTurnsSyncResult,
+    result: SokoBotTurnsSyncCounts,
   ): Promise<void> {
     result.claimed += claimed.length;
 

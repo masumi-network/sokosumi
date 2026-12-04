@@ -56,6 +56,7 @@ const fixtureFields: Record<string, readonly string[]> = {
     "concurrentReads",
   ],
   "purge-mainnet": sql,
+  "turns-mainnet": sql,
   "source-import": sql,
   "agent-sync-readiness": ["sequence"],
   "agent-sync-registry": ["transactions", "queries"],

@@ -494,8 +494,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
         .mockResolvedValue();
       onTestFinished(() => reconcile.mockRestore());
       await expect(tick(bot.id)).resolves.toMatchObject({
-        claimed: 1,
-        reconciled: 1,
+        preprod: { claimed: 1, reconciled: 1 },
       });
       expect(reconcile).toHaveBeenCalledWith(
         turn.id,

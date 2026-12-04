@@ -42,6 +42,9 @@
   "src/routes/sync/task-payment-claims/get.postgres.test.ts": [
     "src/routes/sync/task-payment-claims/claims-mainnet.base.json"
   ],
+  "src/routes/sync/soko-bot-turns/get.postgres.test.ts": [
+    "src/routes/sync/soko-bot-turns/turns-mainnet.base.json"
+  ],
   "src/routes/sync/task-x402-payment-headers-purge/get.postgres.test.ts": [
     "src/routes/sync/task-x402-payment-headers-purge/purge-mainnet.base.json"
   ],
