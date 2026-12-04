@@ -1,0 +1,29 @@
+language js
+
+pattern import_chain() {
+  or {
+    JsImportCallExpression(),
+    JsParenthesizedExpression(expression=import_chain()),
+    // A fulfillment-only then forwards the import rejection.
+    JsCallExpression(callee=JsStaticMemberExpression(object=import_chain(), member=`then`), arguments=JsCallArguments(args=[
+      $_
+    ]))
+  }
+}
+
+JsAwaitExpression(argument=import_chain()) as $load where {
+  $load <: within JsBlockStatement() as $body where {
+    // Grit compares the bound blocks by structure, so stop at a catch or finally with identical code.
+    $body <: within or {
+      JsTryStatement(body=$body),
+      JsTryFinallyStatement(body=$body, catch_clause=JsCatchClause())
+    } until or {
+      JsCatchClause(),
+      JsFinallyClause()
+    }
+  } until or {
+    JsFunctionBody(),
+    JsArrowFunctionExpression()
+  },
+  register_diagnostic(span=$load, message="A catch can hide a dynamic import failure. Move the import outside the try block or handle the import error explicitly.", severity="error")
+}

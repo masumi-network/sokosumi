@@ -1,6 +1,7 @@
 {
   "root": false,
   "extends": "//",
+  "plugins": ["../../biome-plugins/no-dynamic-import-in-try.grit"],
   "overrides": [
     {
       "includes": ["src/**"],

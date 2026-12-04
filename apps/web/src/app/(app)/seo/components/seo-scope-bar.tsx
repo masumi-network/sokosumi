@@ -12,6 +12,7 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -133,25 +134,32 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
           {t("allPagesCount", { count: data.pages.length })}
         </SelectItem>
         {/* Labelled groups: a saved selection and a single page read alike in one flat list. */}
+        {/* A rule over each group: "All" always leads, so a group never opens the list. */}
         {data.scopes.length > 0 && (
-          <SelectGroup>
-            <SelectLabel>{t("pages.groups")}</SelectLabel>
-            {data.scopes.map((scope) => (
-              <SelectItem key={scope.id} value={`scope:${scope.id}`}>
-                {scope.name}
-              </SelectItem>
-            ))}
-          </SelectGroup>
+          <>
+            <SelectSeparator className="forced-colors:border-t" />
+            <SelectGroup>
+              <SelectLabel>{t("pages.groups")}</SelectLabel>
+              {data.scopes.map((scope) => (
+                <SelectItem key={scope.id} value={`scope:${scope.id}`}>
+                  {scope.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </>
         )}
         {data.pages.length > 0 && (
-          <SelectGroup>
-            <SelectLabel>{t("pages.title")}</SelectLabel>
-            {data.pages.map((page) => (
-              <SelectItem key={page.id} value={`page:${page.id}`}>
-                <bdi>{page.label || page.url}</bdi>
-              </SelectItem>
-            ))}
-          </SelectGroup>
+          <>
+            <SelectSeparator className="forced-colors:border-t" />
+            <SelectGroup>
+              <SelectLabel>{t("pages.title")}</SelectLabel>
+              {data.pages.map((page) => (
+                <SelectItem key={page.id} value={`page:${page.id}`}>
+                  <bdi>{page.label || page.url}</bdi>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </>
         )}
       </SelectContent>
     </Select>

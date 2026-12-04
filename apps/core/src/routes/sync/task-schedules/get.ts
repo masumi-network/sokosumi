@@ -19,21 +19,26 @@ export default function mount(app: Hono) {
           deadlineMs: context.deadlineMs,
           shouldContinue: context.shouldContinue,
         };
-        const scheduleRelease =
+        const { invalidationIds, ...scheduleRelease } =
           await taskScheduleReleaseService.releaseDueSchedules(
             executionOptions,
           );
 
-        const runAtRelease = context.shouldContinue()
+        const runAtOutcome = context.shouldContinue()
           ? await taskScheduleReleaseService.releaseDueRunAts(executionOptions)
           : null;
+        const { invalidationIds: runAtIds = [], ...runAtRelease } =
+          runAtOutcome ?? {};
+        invalidationIds.push(...runAtIds);
 
-        const invalidations = context.shouldContinue()
-          ? await calendarInvalidationOutboxService.syncInvalidations({
-              newestFirst: true,
-              shouldContinue: context.shouldContinue,
-            })
-          : null;
+        const invalidations =
+          invalidationIds.length > 0 && context.shouldContinue()
+            ? await calendarInvalidationOutboxService.syncInvalidations({
+                invalidationIds,
+                newestFirst: true,
+                shouldContinue: context.shouldContinue,
+              })
+            : null;
 
         // SEO monitor Runs are Tasks: an analysis whose Task ended without a result is failed.
         const failedSeoAnalyses = context.shouldContinue()
@@ -43,7 +48,7 @@ export default function mount(app: Hono) {
         context.log.set({
           result: {
             scheduleRelease,
-            runAtRelease,
+            runAtRelease: runAtOutcome ? runAtRelease : null,
             invalidations,
             failedSeoAnalyses,
           },

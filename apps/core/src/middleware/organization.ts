@@ -89,6 +89,7 @@ async function switchSessionToPersonalWorkspace(
   staleOrganizationId: string,
 ): Promise<void> {
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The session repair reports errors and the request can continue in the personal workspace.
     const { auth } = await import("@/lib/auth");
 
     const stored = await auth.api.getSession({
