@@ -89,9 +89,9 @@ apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | soko
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
-apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
 apps/core/src/services/soko-bot-runtime/decision-apply.ts | applyDecision | write delegationJobLink
+apps/core/src/services/soko-bot-runtime/decision-apply.ts | settlePreprodReservation | sokoBotDelegation.updateMany
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")
 apps/core/src/services/soko-bot-runtime/decision-claim.ts | prepareDecision | scope.networkTable("soko_bot_delegation_job")

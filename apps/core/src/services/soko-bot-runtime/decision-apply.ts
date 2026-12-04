@@ -76,6 +76,53 @@ export async function applyDecision(
     : undefined;
   let failureDisposition: "restore" | "retain" | "settled" = "restore";
   let sellerReservationMarker: SellerReservationMarker | null = null;
+  let refusalUnrecorded = false;
+  async function settlePreprodReservation(
+    marker: SellerReservationMarker,
+    outcome: "PENDING" | "EXPIRED" | "ambiguous",
+    error: unknown,
+    transaction: typeof serializableTransaction = serializableTransaction,
+  ) {
+    await transaction(async (tx) => {
+      const result = await tx.sokoBotDelegation.updateMany({
+        where: {
+          ...receiptKey,
+          ...hireNetwork,
+          outcome: "processing",
+          error: serializeSellerReservationMarker(marker),
+        },
+        data: {
+          outcome: outcome === "ambiguous" ? "ambiguous" : "failed",
+          error: serializeSellerReservationMarker(marker, error),
+        },
+      });
+      if (result.count !== 1)
+        throw new SokoBotRuntimeConflictError(
+          "Agent hire reservation changed during seller response",
+        );
+      if (outcome !== "ambiguous") {
+        await tx.sokoBotToolCall.updateMany({
+          where: {
+            ...receiptKey,
+            disposition: "UNKNOWN",
+          },
+          data: {
+            status: "FAILED",
+            disposition: "REJECTED",
+            verification: "NONE",
+          },
+        });
+        await tx.sokoBotPendingDecision.updateMany({
+          where: { id: decision.id, status: "PROCESSING" },
+          data:
+            outcome === "EXPIRED"
+              ? { status: "EXPIRED", resolvedAt: new Date() }
+              : { status: "PENDING", resolvedByUserId: null },
+        });
+      }
+    }, "Agent hire reservation changed during seller response");
+    failureDisposition = "settled";
+  }
   const reserveExternalReceipt = async (tx: Prisma.TransactionClient) => {
     await runtime.requireMutationAuthority(
       tx,
@@ -359,50 +406,54 @@ export async function applyDecision(
           // after crossing into seller-side execution: a retry could create
           // and charge a second Job if the first response was lost.
           failureDisposition = "retain";
+          if (requireHireAccess) {
+            try {
+              // The last access decision takes its own snapshot, after the
+              // reservation commits. A change committed later is not seen.
+              await serializableTransaction(
+                requireHireAccess,
+                "Agent hire reservation changed during approval",
+              );
+            } catch (error) {
+              // The seller was not called, so the refusal is recorded before
+              // it is answered: three transactions at most, whatever fails.
+              for (let attempt = 1; ; attempt += 1) {
+                try {
+                  await settlePreprodReservation(
+                    sellerReservationMarker,
+                    error instanceof DetachedNetworkRefusal && error.final
+                      ? "EXPIRED"
+                      : "PENDING",
+                    error,
+                    (settle) =>
+                      prisma.$transaction(settle, {
+                        isolationLevel: "Serializable",
+                      }),
+                  );
+                  break;
+                } catch (unsettled) {
+                  if (unsettled instanceof SokoBotRuntimeConflictError)
+                    throw unsettled;
+                  if (attempt === 3) {
+                    refusalUnrecorded = true;
+                    throw new SokoBotRuntimeConflictError(
+                      "Pending decision processing outcome is ambiguous",
+                    );
+                  }
+                }
+              }
+              throw error;
+            }
+          }
         },
         afterSellerStartFailure: async (failure) => {
           const marker = sellerReservationMarker;
           if (hireNetwork && marker) {
-            await serializableTransaction(async (tx) => {
-              const rejected = failure.kind === "unreachable";
-              const result = await tx.sokoBotDelegation.updateMany({
-                where: {
-                  ...receiptKey,
-                  ...hireNetwork,
-                  outcome: "processing",
-                  error: serializeSellerReservationMarker(marker),
-                },
-                data: {
-                  outcome: rejected ? "failed" : "ambiguous",
-                  error: serializeSellerReservationMarker(
-                    marker,
-                    new Error(failure.message),
-                  ),
-                },
-              });
-              if (result.count !== 1)
-                throw new SokoBotRuntimeConflictError(
-                  "Agent hire reservation changed during seller response",
-                );
-              if (rejected) {
-                await tx.sokoBotToolCall.updateMany({
-                  where: {
-                    ...receiptKey,
-                    disposition: "UNKNOWN",
-                  },
-                  data: {
-                    status: "FAILED",
-                    disposition: "REJECTED",
-                    verification: "NONE",
-                  },
-                });
-                await tx.sokoBotPendingDecision.updateMany({
-                  where: { id: decision.id, status: "PROCESSING" },
-                  data: { status: "PENDING", resolvedByUserId: null },
-                });
-              }
-            }, "Agent hire reservation changed during seller response");
-            failureDisposition = "settled";
+            await settlePreprodReservation(
+              marker,
+              failure.kind === "unreachable" ? "PENDING" : "ambiguous",
+              new Error(failure.message),
+            );
             return;
           }
           await prisma.sokoBotDelegation.update({
@@ -805,7 +856,7 @@ export async function applyDecision(
       failureDisposition === "retain" &&
       (!hireNetwork || sellerReservationMarker)
     ) {
-      await prisma.sokoBotDelegation.updateMany({
+      const marked = prisma.sokoBotDelegation.updateMany({
         where: {
           turnId: decision.turnId,
           toolCallId: decisionToolCallId,
@@ -829,6 +880,9 @@ export async function applyDecision(
             : persistedErrorDetail(error),
         },
       });
+      // An unrecorded refusal keeps its answer when this write fails too: the
+      // reservation still processing fences the replay.
+      await (refusalUnrecorded ? marked.catch(() => undefined) : marked);
     }
     throw error;
   }

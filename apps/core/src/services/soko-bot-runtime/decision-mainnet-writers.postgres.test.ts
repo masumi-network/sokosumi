@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as config from "@/config/env";
 import * as notifications from "@/helpers/billing-notifications";
+import * as control from "@/helpers/preprod-control";
 import prisma from "@/lib/db/prisma";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 import { networkStatementInspector } from "@/test/network-statement-invariants";
@@ -50,6 +51,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
         const notice = vi
           .spyOn(notifications, "notifyLowBalanceAfterCharge")
           .mockResolvedValue(undefined);
+        const access = vi.spyOn(control, "requirePreprodTurnMayProceed");
         const node = stubMasumiSyncHttp();
         node.purchaseId = (input) =>
           `purchase-${input.identifierFromPurchaser}`;
@@ -129,7 +131,9 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
           expect(node.requests.map(({ url }) => url)).toEqual([
             "https://example.com/payment/purchase",
           ]);
+          expect(access).not.toHaveBeenCalled();
         } finally {
+          access.mockRestore();
           notice.mockRestore();
           settings.mockRestore();
           vi.unstubAllGlobals();
