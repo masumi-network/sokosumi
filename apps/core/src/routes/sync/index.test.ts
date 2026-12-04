@@ -419,8 +419,17 @@ describe("sync routes", () => {
       sent: 0,
       reachedEnd: true,
     });
-    releaseDueTaskSchedulesMock.mockResolvedValue({ released: 0, ended: 0 });
-    releaseDueRunAtsMock.mockResolvedValue({ released: 0, failed: 0 });
+    releaseDueTaskSchedulesMock.mockResolvedValue({
+      released: 0,
+      ended: 0,
+      failed: 0,
+      invalidationIds: [],
+    });
+    releaseDueRunAtsMock.mockResolvedValue({
+      released: 0,
+      failed: 0,
+      invalidationIds: [],
+    });
     syncProjectClosesMock.mockResolvedValue({
       claimed: 0,
       processedSchedules: 0,
@@ -511,6 +520,17 @@ describe("sync routes", () => {
   });
 
   it("releases due Task Schedules, then Run ats, then Calendar invalidations, then fails SEO analyses of ended Tasks", async () => {
+    releaseDueTaskSchedulesMock.mockResolvedValueOnce({
+      released: 1,
+      ended: 0,
+      failed: 0,
+      invalidationIds: ["schedule-invalidation"],
+    });
+    releaseDueRunAtsMock.mockResolvedValueOnce({
+      released: 1,
+      failed: 0,
+      invalidationIds: ["run-at-invalidation"],
+    });
     const app = createApp();
 
     const response = await app.request("http://localhost/sync/task-schedules", {
@@ -529,6 +549,7 @@ describe("sync routes", () => {
     expect(releaseDueTaskSchedulesMock).toHaveBeenCalledWith(executionOptions);
     expect(releaseDueRunAtsMock).toHaveBeenCalledWith(executionOptions);
     expect(syncCalendarInvalidationsMock).toHaveBeenCalledWith({
+      invalidationIds: ["schedule-invalidation", "run-at-invalidation"],
       newestFirst: true,
       shouldContinue: expect.any(Function),
     });
