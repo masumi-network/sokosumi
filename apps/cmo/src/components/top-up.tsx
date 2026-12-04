@@ -17,7 +17,10 @@ export function topUpOffer(
   overview: Pick<CmoOverview, "billing">,
   startTopUp: StartTopUp,
 ): StartTopUp | null {
-  return overview.billing.status === "active" ? startTopUp : null;
+  return overview.billing.status === "active" ||
+    overview.billing.status === "trialing"
+    ? startTopUp
+    : null;
 }
 
 /** Opens the top-up checkout for this Cuso (or, labelled, the plan checkout). */

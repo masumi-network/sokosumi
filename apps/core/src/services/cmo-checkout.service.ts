@@ -41,6 +41,8 @@ export async function startCmoCheckout(
     backUrl: string;
     analytics?: CheckoutAnalytics | undefined;
     discountId?: string | undefined;
+    trialInterval?: "day" | "week" | "month" | "year" | undefined;
+    trialIntervalCount?: number | undefined;
   },
   kind: "plan" | "top-up",
   productsFor: (cuso: Cuso) => Promise<string[]>,
@@ -88,6 +90,12 @@ export async function startCmoCheckout(
     // (FREEMONTH: first month free on the monthly plans).
     allowDiscountCodes: kind === "plan",
     ...(input.discountId ? { discountId: input.discountId } : {}),
+    ...(input.trialInterval && input.trialIntervalCount
+      ? {
+          trialInterval: input.trialInterval,
+          trialIntervalCount: input.trialIntervalCount,
+        }
+      : {}),
   });
   return { url };
 }
@@ -183,14 +191,20 @@ export async function startCmoPlanCheckout(
     analytics?: CheckoutAnalytics | undefined;
   },
 ): Promise<{ url: string }> {
+  const vipEligible = await hasCmoVipFreeMonthEligibility(input.userId);
   const vipDiscountId =
-    input.interval === "month" &&
-    (await hasCmoVipFreeMonthEligibility(input.userId))
+    vipEligible && input.interval === "month"
       ? getEnv().CMO_VIP_FREE_MONTH_DISCOUNT_ID
       : undefined;
+  // Yearly plans already include 2 months free; VIP/referral adds +1 free trial
+  // month upfront ($0 today, then yearly billing) = 2 months + 1 free.
+  const vipYearlyTrial =
+    vipEligible && input.interval === "year"
+      ? { trialInterval: "month" as const, trialIntervalCount: 1 }
+      : {};
 
   return await startCmoCheckout(
-    { ...input, discountId: vipDiscountId },
+    { ...input, discountId: vipDiscountId, ...vipYearlyTrial },
     "plan",
     async (cuso) => {
       const subscription = await prisma.polarSubscription.findFirst({

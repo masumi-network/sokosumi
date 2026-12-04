@@ -7,6 +7,7 @@ import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
 import { AGENT_NAME } from "../lib/agent";
 import { CusoVideo } from "./cuso";
 import { FormAlert, FormField } from "./form-field";
+import { Logo } from "./logo";
 import { SubmitButton } from "./submit-button";
 
 interface NameSetupProps {
@@ -35,6 +36,9 @@ export function NameSetup({ saveName, signOut }: NameSetupProps) {
 
   return (
     <main className="name-setup">
+      <div className="name-setup-brand">
+        <Logo lockup="stacked" className="ob-logo" />
+      </div>
       <div className="name-setup-inner">
         <div className="name-setup-lead">
           <CusoVideo
