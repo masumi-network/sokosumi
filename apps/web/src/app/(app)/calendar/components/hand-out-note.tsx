@@ -1,10 +1,17 @@
 "use client";
 
-import { getTasks } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
-import { TaskAssigneeAway } from "@/app/tasks/components/task-assignee-away";
-import { FINISHED_STATUSES, shiftDay } from "@/app/tasks/utils/task-due";
-import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
+import { CalendarOff } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+import {
+  DUE_DAY_FORMAT,
+  dueDayDate,
+  FINISHED_STATUSES,
+  shiftDay,
+} from "@/app/tasks/utils/task-due";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { useSession } from "@/lib/auth/auth.client";
+import { getNetworkCoreClient } from "@/lib/clients/core.browser.client";
+import { networkQueryKey } from "@/lib/network/network-query-key";
 import type { AwayStretch } from "@/lib/types/coworker";
 import { TASK_STATUS_DISPLAY_ORDER } from "@/lib/utils/task-status-order";
 import { useScopedQuery } from "@/queries/scoped-queries";
@@ -14,20 +21,21 @@ const OPEN_STATUSES = TASK_STATUS_DISPLAY_ORDER.filter(
 );
 
 /** Open Tasks the viewer can see, assigned to `userId` and due on `day`. */
-export async function countDueOn(userId: string, day: string) {
+async function countDueOn(
+  client: ReturnType<typeof getNetworkCoreClient>,
+  userId: string,
+  day: string,
+) {
   const total = async (dueOnTo: string) => {
-    const { data } = await getTasks({
-      client: getBrowserCoreClient(),
-      throwOnError: true,
-      query: {
-        scope: "workspace",
-        assigneeUserId: userId,
-        dueOnTo,
-        status: OPEN_STATUSES,
-        limit: 1,
-      },
+    const { meta } = await client.getTasks({
+      scope: "workspace",
+      assigneeUserId: userId,
+      dueOnTo,
+      status: OPEN_STATUSES,
+      limit: 1,
+      includeSubtasks: "true",
     });
-    return data.meta.pagination.total;
+    return meta.pagination.total;
   };
   // Core filters "due on or before"; the day itself is the difference.
   const [upTo, before] = await Promise.all([
@@ -57,19 +65,36 @@ export function HandOutNote({
   away?: AwayStretch;
 }) {
   const t = useTranslations("App.Calendar.team");
+  const format = useFormatter();
+  const network = useCoreNetwork();
+  const { data: session } = useSession();
+  const viewerId = session?.user.id;
   const due = useScopedQuery({
     scope: workspaceId,
-    queryKey: ["calendar-hand-out-due", userId, day],
-    queryFn: () => countDueOn(userId, day),
+    queryKey: networkQueryKey(network, [
+      "calendar-hand-out-due",
+      viewerId,
+      userId,
+      day,
+    ]),
+    enabled: Boolean(viewerId),
+    queryFn: (context) =>
+      countDueOn(getNetworkCoreClient(network, context), userId, day),
   });
   const count = due.data ?? 0;
   if (!away && count === 0) return null;
+  const date = format.dateTime(dueDayDate(day), DUE_DAY_FORMAT);
   return (
     <div className="space-y-1 px-5 pb-1 md:px-6" data-testid="hand-out-note">
-      {away ? <TaskAssigneeAway away={away} overDue variant="row" /> : null}
+      {away ? (
+        <p className="flex min-h-8 items-center gap-2 text-sm font-medium">
+          <CalendarOff className="ml-0.5 size-4 shrink-0" aria-hidden />
+          {t("awayOnCellDay", { name, date })}
+        </p>
+      ) : null}
       {count > 0 ? (
         <p className="text-muted-foreground text-sm">
-          {t("dueThatDay", { name, count })}
+          {t("dueThatDay", { name, count, date })}
         </p>
       ) : null}
     </div>
