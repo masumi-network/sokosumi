@@ -386,6 +386,7 @@ For internal async-ack sync routes (immediate `200` response + background execut
   - `acquireLock` returns an owner token.
   - heartbeat updates `lockedAt` while work is running.
   - `releaseLock` uses compare-and-set (`key` + owner token).
+- Work that must not hold the cron's lock is a second step: pass it to `handleSyncRequest` as `next` with its own lock key. It starts after the first step has released its lock and sent its run event, in the time the invocation has left, with its own run event and monitor (`/sync/soko-bot-turns` runs Preprod's turns this way).
 - Add route/service tests for:
   - missing or invalid auth returns `401`
   - active lock returns `409`

@@ -973,12 +973,13 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       await setPreprodControl("open");
       const named = await createOwner("preprod");
       const [namedTurn] = await seedTurns(named, "stale", 1);
+      const overdue = await seedTurns(named, "overdue", 1);
       const [otherTurn] = await seedTurns(
         await createOwner("preprod"),
         "stale",
         1,
       );
-      recordControlPlane();
+      const seen = recordControlPlane();
       const input = {
         abortSignal: new AbortController().signal,
         sokoBotIds: [named.botId],
@@ -989,13 +990,20 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
         shouldContinue: () => false,
       });
       expect(stopped).toEqual(NO_COUNTS);
+      expect(seen.overdue).toEqual([]);
       expect(await claimedOf([namedTurn!, otherTurn!])).toEqual([]);
 
       const counts = await sokoBotTurnsSyncService.syncPreprodTurns({
         ...input,
         shouldContinue: () => true,
       });
-      expect(counts).toEqual({ ...NO_COUNTS, claimed: 1, reconciled: 1 });
+      expect(counts).toEqual({
+        claimed: 1,
+        reconciled: 1,
+        expired: 1,
+        interrupted: 0,
+      });
+      expect(seen.overdue).toEqual(overdue);
       expect(await claimedOf([namedTurn!, otherTurn!])).toEqual([namedTurn]);
     }, 30_000);
   });
