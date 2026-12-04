@@ -54,14 +54,21 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const showSidebar = page.getByRole("button", { name: "Show sidebar" });
       if (await showSidebar.isVisible()) await showSidebar.click();
       await page.getByRole("link", { name: "All Soko Bots" }).click();
-      await page.waitForURL(`${BASE_URL}/agents`);
+      await page.waitForURL(/\/agents(\?|$)/);
       await page.getByRole("heading", { level: 1, name: "Agents" }).waitFor();
 
       // The first Tab stop skips the workspace, rail, sidebar and header.
-      await page.locator("body").focus();
+      // Start from the top of the page, as after a fresh load.
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement)
+          document.activeElement.blur();
+      });
       await page.keyboard.press("Tab");
-      const skip = page.getByRole("link", { name: "Skip to main content" });
-      assert.ok(await skip.isVisible(), "the skip link shows when focused");
+      assert.equal(await focusedName(page), "A:Skip to main content");
+      const box = await page
+        .getByRole("link", { name: "Skip to main content" })
+        .boundingBox();
+      assert.ok(box && box.width > 24, "the skip link shows when focused");
       await shot("0-skip-link");
       await page.keyboard.press("Enter");
       assert.equal(
