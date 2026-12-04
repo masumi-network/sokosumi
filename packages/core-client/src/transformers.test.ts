@@ -12,6 +12,7 @@ import {
   getWorkspacesCalendarResponseTransformer,
   postProjectsByIdAdsConnectionsFinalizeResponseTransformer,
   postSeoImpactClaimsResponseTransformer,
+  postTasksByIdSeoPlanHistoryContextV1ResponseTransformer,
 } from "./generated/transformers.gen.js";
 
 const meta = { timestamp: "2026-10-01T00:00:00.000Z" };
@@ -335,5 +336,21 @@ it("SEO impact claim: an empty queue keeps its claim null", async () => {
   });
 
   expect(result.data).toBeNull();
+  expect(result.meta.timestamp).toBeInstanceOf(Date);
+});
+
+it("SEO plan history keeps an absent previous plan null", async () => {
+  const result = await postTasksByIdSeoPlanHistoryContextV1ResponseTransformer({
+    data: {
+      version: 1,
+      taskId: "task-id",
+      siteKey: "example.test",
+      previousPlan: null,
+      impactVerdicts: [],
+    },
+    meta: { ...meta },
+  });
+
+  expect(result.data.previousPlan).toBeNull();
   expect(result.meta.timestamp).toBeInstanceOf(Date);
 });

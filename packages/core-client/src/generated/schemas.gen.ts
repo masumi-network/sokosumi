@@ -81944,6 +81944,232 @@ export const TaskWorkerContextSchema = {
     additionalProperties: false
 } as const;
 
+export const SeoTaskPlanHistorySchema = {
+    type: 'object',
+    properties: {
+        version: {
+            type: 'number',
+            enum: [
+                1
+            ]
+        },
+        taskId: {
+            type: 'string'
+        },
+        siteKey: {
+            type: 'string'
+        },
+        previousPlan: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        deliveredOn: {
+                            type: 'string',
+                            format: 'date'
+                        },
+                        source: {
+                            type: 'string',
+                            enum: [
+                                'search_console',
+                                'public'
+                            ]
+                        },
+                        thesis: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 240
+                        },
+                        levers: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    lever: {
+                                        type: 'string',
+                                        enum: [
+                                            'foundations',
+                                            'content',
+                                            'internal_links',
+                                            'authority',
+                                            'measurement'
+                                        ]
+                                    },
+                                    status: {
+                                        type: 'string',
+                                        enum: [
+                                            'in_plan',
+                                            'not_now'
+                                        ]
+                                    },
+                                    why: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 160
+                                    }
+                                },
+                                required: [
+                                    'lever',
+                                    'status',
+                                    'why'
+                                ]
+                            },
+                            maxItems: 5
+                        },
+                        steps: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    kind: {
+                                        type: 'string',
+                                        enum: [
+                                            'access',
+                                            'fix',
+                                            'content',
+                                            'links',
+                                            'offsite',
+                                            'measure'
+                                        ]
+                                    },
+                                    pageUrl: {
+                                        type: 'string',
+                                        maxLength: 4096,
+                                        format: 'uri'
+                                    },
+                                    action: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 200
+                                    }
+                                },
+                                required: [
+                                    'action'
+                                ]
+                            },
+                            minItems: 1,
+                            maxItems: 7
+                        }
+                    },
+                    required: [
+                        'deliveredOn',
+                        'source',
+                        'steps'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        impactVerdicts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    changeSource: {
+                        type: 'string',
+                        enum: [
+                            'cuso_done',
+                            'audit_recheck'
+                        ]
+                    },
+                    changedOn: {
+                        type: 'string',
+                        format: 'date'
+                    },
+                    verdictOn: {
+                        type: 'string',
+                        format: 'date'
+                    },
+                    windowStart: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date'
+                    },
+                    windowEnd: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date'
+                    },
+                    outcome: {
+                        type: 'string',
+                        enum: [
+                            'effect detected',
+                            'no effect detected',
+                            'not measurable',
+                            'change not confirmed',
+                            'not crawled after change'
+                        ]
+                    },
+                    direction: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        enum: [
+                            'up',
+                            'down',
+                            null
+                        ]
+                    },
+                    controlled: {
+                        type: 'boolean'
+                    },
+                    reason: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 160
+                    },
+                    title: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 160
+                    },
+                    kind: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 64
+                    }
+                },
+                required: [
+                    'id',
+                    'pageUrl',
+                    'changeSource',
+                    'changedOn',
+                    'verdictOn',
+                    'windowStart',
+                    'windowEnd',
+                    'outcome',
+                    'direction',
+                    'controlled'
+                ]
+            },
+            maxItems: 10
+        }
+    },
+    required: [
+        'version',
+        'taskId',
+        'siteKey',
+        'previousPlan',
+        'impactVerdicts'
+    ]
+} as const;
+
 export const SeoTaskIndexingReceiptSchema = {
     type: 'object',
     properties: {

@@ -64,6 +64,7 @@
     "src/routes/v1/tasks/[id]/integrations/search-console/reads/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-corrections/post.postgres.test.ts",
     "src/routes/v1/tasks/[id]/seo-indexing/post.postgres.test.ts",
+    "src/routes/v1/tasks/[id]/seo-plan-history/post.postgres.test.ts",
     "src/routes/v1/tasks/task-readers-network.postgres.test.ts",
     "src/routes/v1/tasks/task-worker-context.postgres.test.ts",
     "src/routes/v1/webhooks/polar-refund.postgres.test.ts",
