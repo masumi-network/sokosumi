@@ -42,10 +42,12 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   const installCopyLabel = makeEl("span", { textContent: "Copy" });
   const installCopyBtn = makeEl("button", { copyLabel: installCopyLabel });
 
-  const termTabs = ["chat", "seo", "json", "council"].map((k) =>
+  const termTabs = ["release", "register", "seo", "json"].map((k) =>
     makeEl("button", { dataset: { termTab: k } }),
   );
   const termTitle = makeEl("span");
+  const termBrand = makeEl("span");
+  const termConn = makeEl("span");
   const termLines = makeEl("pre");
   const termPrompt = makeEl("span");
   const termCopyLabel = makeEl("span", { textContent: "Copy" });
@@ -58,12 +60,6 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   const mcpCopyLabel = makeEl("span", { textContent: "Copy" });
   const mcpCopyBtn = makeEl("button", { copyLabel: mcpCopyLabel });
 
-  const cmdCopyLabel = makeEl("span", { textContent: "Copy" });
-  const cmdRow = makeEl("button", {
-    dataset: { copyCmd: "cmo seo" },
-    copyLabel: cmdCopyLabel,
-  });
-
   const copied = [];
   const document = {
     createElement: (tag) => makeEl(tag),
@@ -71,7 +67,6 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
       if (sel === "[data-install-tab]") return installTabs;
       if (sel === "[data-term-tab]") return termTabs;
       if (sel === "[data-mcp-tab]") return mcpTabs;
-      if (sel === "[data-copy-cmd]") return [cmdRow];
       return [];
     },
     querySelector: (sel) => {
@@ -84,6 +79,10 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
           return installCopyBtn;
         case "[data-term-title]":
           return termTitle;
+        case "[data-term-brand]":
+          return termBrand;
+        case "[data-term-conn]":
+          return termConn;
         case "[data-term-lines]":
           return termLines;
         case "[data-term-prompt]":
@@ -114,7 +113,7 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
 
   // Initial state
   assert.equal(installCode.textContent, "npx @cmo-xyz/cli");
-  assert.match(termLines.textContent, /CHANGELOG\.md/);
+  assert.match(termLines.textContent, /release-v2\.4\.md/);
   assert.match(mcpPre.textContent, /https:\/\/mcp\.cmo\.xyz/);
 
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -126,8 +125,13 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   await flush();
   assert.equal(installCopyLabel.textContent, "Copied");
 
-  // Switch terminal scene to json
-  termTabs[2].click();
+  // Switch terminal scene to /register and verify brand updates
+  termTabs[1].click();
+  assert.match(termLines.textContent, /\/register https:\/\/linear-shop\.com/);
+  assert.equal(termBrand.textContent, "linear-shop.com");
+
+  // Switch terminal scene to json and copy
+  termTabs[3].click();
   assert.match(termLines.textContent, /"awaitingApproval": 2/);
   termCopyBtn.click();
   await flush();
@@ -138,24 +142,24 @@ test("cli.js switches install methods, terminal scenes, MCP snippets, and copies
   mcpCopyBtn.click();
   await flush();
 
-  // Click-to-copy command row
-  cmdRow.click();
-  await flush();
-  assert.equal(cmdCopyLabel.textContent, "Copied");
   assert.deepEqual(copied, [
     "pnpm add -g @cmo-xyz/cli && cmo",
-    "cmo status calendar --json",
+    "cmo drafts --json",
     mcpPre.textContent,
-    "cmo seo",
   ]);
 });
 
-test("/cli page stays free of Sokosumi branding and wires GTM + canonical URL", () => {
+test("/cli page renders hero ASCII terminal, keeps only llms.txt sublink, and stays free of Sokosumi branding", () => {
   const html = fs.readFileSync(
     path.resolve(process.cwd(), "public/cli/index.html"),
     "utf8",
   );
   assert.equal(/sokosumi/i.test(html), false, "CLI page must never mention Sokosumi");
+  assert.equal(/Every command, click to copy/i.test(html), false);
+  assert.equal(/See plans/i.test(html), false);
+  assert.equal(/CMO_TOKEN/i.test(html), false);
+  assert.match(html, /Read llms\.txt/);
+  assert.match(html, /cli-ascii-cmo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.cmo\.xyz\/cli"/);
   assert.match(html, /data-gtm="GTM-PH85H6XS"/);
   assert.match(html, /https:\/\/mcp\.cmo\.xyz/);
