@@ -71,9 +71,12 @@ export function SeoSiteSpeed({
   const fold = seoFoldCount(rows.length);
   const site = seoSiteUrl(workspace);
   // A column of "No trend yet" on every row says nothing: it shows once Core sent earlier weeks for a row.
-  const columns = rows.some(({ history }) => history)
-    ? ([...COLUMNS, "trend"] as const)
-    : COLUMNS;
+  // A Check column no row fills is an empty column under its head: it shows once a row has a tier.
+  const tiered = rows.some(({ row }) => row.tier);
+  const columns = [
+    ...COLUMNS.filter((key) => tiered || key !== "tier"),
+    ...(rows.some(({ history }) => history) ? (["trend"] as const) : []),
+  ];
   const percent = (share: number) =>
     format.number(share, { style: "percent", maximumFractionDigits: 0 });
   return (
@@ -109,7 +112,7 @@ export function SeoSiteSpeed({
                         // The detail row exists only while open.
                         aria-controls={isOpen ? detailId : undefined}
                         onClick={() => setOpen(isOpen ? null : row.url)}
-                        className="focus-visible:ring-ring inline-flex min-h-10 items-center gap-1.5 rounded-sm text-left font-medium break-all focus-visible:ring-2 focus-visible:outline-none sm:min-h-8"
+                        className="focus-visible:ring-ring inline-flex min-h-10 items-center gap-1.5 rounded-sm text-left font-medium focus-visible:ring-2 focus-visible:outline-none sm:min-h-8 [overflow-wrap:anywhere]"
                       >
                         {seoPageName(row.url, site, t("pages.home"))}
                         <ChevronDown
@@ -121,9 +124,11 @@ export function SeoSiteSpeed({
                         />
                       </button>
                     </TableCell>
-                    <TableCell data-label={t("siteSpeed.column.tier")}>
-                      {row.tier && t(`siteSpeed.tier.${row.tier}`)}
-                    </TableCell>
+                    {tiered ? (
+                      <TableCell data-label={t("siteSpeed.column.tier")}>
+                        {row.tier && t(`siteSpeed.tier.${row.tier}`)}
+                      </TableCell>
+                    ) : null}
                     <TableCell data-label={t("siteSpeed.column.devices")}>
                       {row.devices
                         .map(({ device }) => t(`breakdown.devices.${device}`))
@@ -144,7 +149,7 @@ export function SeoSiteSpeed({
                       {verdict.source &&
                         t(`pageSpeed.source.${verdict.source}`)}
                     </TableCell>
-                    {columns.length > COLUMNS.length && (
+                    {columns.includes("trend") && (
                       <TableCell data-label={t("siteSpeed.column.trend")}>
                         {t(`siteSpeed.trend.${trend ?? "none"}`)}
                       </TableCell>

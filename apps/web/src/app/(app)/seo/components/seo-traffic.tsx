@@ -136,9 +136,10 @@ function SeoTrafficContent({
   );
   return (
     <div className="space-y-6">
-      <SeoSearchTypeFilter model={model} />
-      {canChooseScope && (
-        <>
+      {/* The two filters share one row: stacked, they took about 140 px over the chart. */}
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 empty:hidden">
+        <SeoSearchTypeFilter model={model} />
+        {canChooseScope && (
           <SeoTrafficPageFilter
             scope={scope}
             onScope={(v) => void setChoice(v)}
@@ -147,6 +148,10 @@ function SeoTrafficContent({
             propertyId={whole.propertyId}
             onApply={applyPages}
           />
+        )}
+      </div>
+      {canChooseScope && (
+        <>
           {hasReport ? (
             <SeoSiteTrafficReportView
               key={scope + live.site}
@@ -161,7 +166,8 @@ function SeoTrafficContent({
               {t("siteTraffic.noRows")}
             </p>
           ) : retry ? (
-            <div role="status">
+            // A failed read is an error, not progress: a screen reader announces it at once.
+            <div role="alert">
               {t("siteTraffic.failed")}{" "}
               <Button variant="outline" onClick={() => void retry()}>
                 {t("retry")}

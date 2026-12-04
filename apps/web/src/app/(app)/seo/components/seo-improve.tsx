@@ -90,7 +90,8 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
           {/* Setup actions stay with their missing data source. With no gap the disclosure takes no room. */}
           {gaps.length ? (
             <details className="border-t">
-              <SeoFoldSummary className="min-h-11 justify-between text-sm font-medium">
+              {/* The inset gives the focus ring room; the negative margin keeps the text on the column. */}
+              <SeoFoldSummary className="-mx-2 min-h-11 justify-between px-2 text-sm font-medium">
                 {t("gaps.title")}
               </SeoFoldSummary>
               <ul className={SEO_ROW_LIST_CLASS}>
