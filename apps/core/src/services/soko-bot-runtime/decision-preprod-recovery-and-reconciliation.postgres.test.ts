@@ -1448,7 +1448,7 @@ describe.runIf(
             status: "RUNNING",
             network: "preprod",
             preprodGeneration: 1,
-            clientTurnId: "preprod-503-guard",
+            clientTurnId: "preprod-seller-confirmation",
             userMessage: "Fresh preprod guard",
             capabilityNames: ["hire_agent", "provide_job_input"],
             deadlineAt: new Date(Date.now() + 86_400_000),
@@ -1463,7 +1463,7 @@ describe.runIf(
               requestedByUserId: world.ids.user,
               toolName,
               status: "PENDING",
-              reason: "Must stay 503",
+              reason: "Confirm the selected Network",
               expiresAt: new Date(Date.now() + 86_400_000),
               proposal:
                 toolName === "hire_agent"
@@ -1482,13 +1482,12 @@ describe.runIf(
             },
           });
           const response = await postDecision(freshPreprod.id, {
-            networkHeader: toolName === "hire_agent" ? "mainnet" : "preprod",
+            networkHeader: "mainnet",
           });
-          expect(response.status).toBe(toolName === "hire_agent" ? 403 : 503);
-          if (toolName === "hire_agent")
-            expect(await response.json()).toMatchObject({
-              kind: "network_mismatch",
-            });
+          expect(response.status).toBe(403);
+          expect(await response.json()).toMatchObject({
+            kind: "network_mismatch",
+          });
           expect(
             (
               await prisma.sokoBotPendingDecision.findUniqueOrThrow({

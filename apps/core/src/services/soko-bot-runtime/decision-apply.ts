@@ -5,6 +5,7 @@ import { createAgentClient } from "@sokosumi/masumi";
 import { sokoBotProvideJobInputSchema as provideJobInputSchema } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
+import { v7 as uuidv7 } from "uuid";
 import { createAgentJobForUser } from "@/helpers/job";
 import { networkStamp, readPreprodControl } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -15,10 +16,7 @@ import {
 } from "@/helpers/soko-bot-delegation-job";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
-import {
-  createNetworkScope,
-  networkUsesSharedSchema,
-} from "@/lib/db/network-scope";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
@@ -38,7 +36,11 @@ import {
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { actingMemberOf } from "./acting-scope";
-import { expireStaleDecision, prepareDecision } from "./decision-claim";
+import {
+  decisionInputEvent,
+  expireStaleDecision,
+  prepareDecision,
+} from "./decision-claim";
 import { type RuntimeOperations } from "./operations";
 import {
   createSellerReservationMarker,
@@ -67,8 +69,8 @@ export async function applyDecision(
     acknowledgeExternalReceipt,
   } = context;
 
-  const requireHireAccess = context.requireHireAccess;
-  const hireNetwork = requireHireAccess
+  const requireSellerAccess = context.requireSellerAccess;
+  const sellerNetwork = requireSellerAccess
     ? {
         network: actionContext.scope.network,
         preprodGeneration: decision.turn.preprodGeneration,
@@ -87,7 +89,7 @@ export async function applyDecision(
       const result = await tx.sokoBotDelegation.updateMany({
         where: {
           ...receiptKey,
-          ...hireNetwork,
+          ...sellerNetwork,
           outcome: "processing",
           error: serializeSellerReservationMarker(marker),
         },
@@ -98,7 +100,7 @@ export async function applyDecision(
       });
       if (result.count !== 1)
         throw new SokoBotRuntimeConflictError(
-          "Agent hire reservation changed during seller response",
+          "Seller reservation changed during response",
         );
       if (outcome !== "ambiguous") {
         await tx.sokoBotToolCall.updateMany({
@@ -120,8 +122,47 @@ export async function applyDecision(
               : { status: "PENDING", resolvedByUserId: null },
         });
       }
-    }, "Agent hire reservation changed during seller response");
+    }, "Seller reservation changed during response");
     failureDisposition = "settled";
+  }
+  async function requireAccessAtDispatch(marker: SellerReservationMarker) {
+    if (!requireSellerAccess) return;
+    try {
+      // The last access decision takes its own snapshot, after the
+      // reservation commits. A change committed later is not seen.
+      await serializableTransaction(
+        requireSellerAccess,
+        "Seller reservation changed during approval",
+      );
+    } catch (error) {
+      // The seller was not called, so the refusal is recorded before
+      // it is answered: three transactions at most, whatever fails.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await settlePreprodReservation(
+            marker,
+            error instanceof DetachedNetworkRefusal && error.final
+              ? "EXPIRED"
+              : "PENDING",
+            error,
+            (settle) =>
+              prisma.$transaction(settle, {
+                isolationLevel: "Serializable",
+              }),
+          );
+          break;
+        } catch (unsettled) {
+          if (unsettled instanceof SokoBotRuntimeConflictError) throw unsettled;
+          if (attempt === 3) {
+            refusalUnrecorded = true;
+            throw new SokoBotRuntimeConflictError(
+              "Pending decision processing outcome is ambiguous",
+            );
+          }
+        }
+      }
+      throw error;
+    }
   }
   const reserveExternalReceipt = async (tx: Prisma.TransactionClient) => {
     await runtime.requireMutationAuthority(
@@ -210,7 +251,7 @@ export async function applyDecision(
           CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
         );
       }
-      if (hireNetwork) {
+      if (sellerNetwork) {
         if (existingDelegation)
           requireDetachedTurnProvenance(
             actionContext.provenance,
@@ -234,7 +275,7 @@ export async function applyDecision(
         }
       }
       if (existingDelegation?.jobId) {
-        if (hireNetwork) {
+        if (sellerNetwork) {
           failureDisposition = "retain";
           const recovered = await prepareDecision(
             runtime,
@@ -297,11 +338,11 @@ export async function applyDecision(
                 WHERE "id" = ${decision.sokoBotId}::uuid
                 FOR UPDATE
               `;
-            const stamp = requireHireAccess
+            const stamp = requireSellerAccess
               ? await networkStamp(turnProvenance(decision.turn), tx)
               : undefined;
-            if (requireHireAccess) {
-              await requireHireAccess(tx);
+            if (requireSellerAccess) {
+              await requireSellerAccess(tx);
               const claimed = await tx.sokoBotPendingDecision.findUnique({
                 where: { id: decision.id, status: "PROCESSING" },
                 select: { id: true },
@@ -352,7 +393,7 @@ export async function applyDecision(
                   toolCallId: decisionToolCallId,
                   outcome: "failed",
                   error: existingDelegation.error ?? null,
-                  ...(hireNetwork ?? {
+                  ...(sellerNetwork ?? {
                     OR: [{ network: scope.network }, { network: null }],
                   }),
                 },
@@ -406,49 +447,11 @@ export async function applyDecision(
           // after crossing into seller-side execution: a retry could create
           // and charge a second Job if the first response was lost.
           failureDisposition = "retain";
-          if (requireHireAccess) {
-            try {
-              // The last access decision takes its own snapshot, after the
-              // reservation commits. A change committed later is not seen.
-              await serializableTransaction(
-                requireHireAccess,
-                "Agent hire reservation changed during approval",
-              );
-            } catch (error) {
-              // The seller was not called, so the refusal is recorded before
-              // it is answered: three transactions at most, whatever fails.
-              for (let attempt = 1; ; attempt += 1) {
-                try {
-                  await settlePreprodReservation(
-                    sellerReservationMarker,
-                    error instanceof DetachedNetworkRefusal && error.final
-                      ? "EXPIRED"
-                      : "PENDING",
-                    error,
-                    (settle) =>
-                      prisma.$transaction(settle, {
-                        isolationLevel: "Serializable",
-                      }),
-                  );
-                  break;
-                } catch (unsettled) {
-                  if (unsettled instanceof SokoBotRuntimeConflictError)
-                    throw unsettled;
-                  if (attempt === 3) {
-                    refusalUnrecorded = true;
-                    throw new SokoBotRuntimeConflictError(
-                      "Pending decision processing outcome is ambiguous",
-                    );
-                  }
-                }
-              }
-              throw error;
-            }
-          }
+          await requireAccessAtDispatch(sellerReservationMarker);
         },
         afterSellerStartFailure: async (failure) => {
           const marker = sellerReservationMarker;
-          if (hireNetwork && marker) {
+          if (sellerNetwork && marker) {
             await settlePreprodReservation(
               marker,
               failure.kind === "unreachable" ? "PENDING" : "ambiguous",
@@ -494,13 +497,13 @@ export async function applyDecision(
               "Agent hire reservation is missing",
             );
           }
-          if (requireHireAccess) await requireHireAccess(tx);
-          const attached = hireNetwork
+          if (requireSellerAccess) await requireSellerAccess(tx);
+          const attached = sellerNetwork
             ? (
                 await tx.sokoBotDelegation.updateMany({
                   where: {
                     ...receiptKey,
-                    ...hireNetwork,
+                    ...sellerNetwork,
                     outcome: "processing",
                     error: serializeSellerReservationMarker(marker),
                   },
@@ -551,6 +554,21 @@ export async function applyDecision(
         select: { id: true },
       });
       if (durableInput) {
+        if (sellerNetwork) {
+          // The claim reads it again for this member, Workspace and Job.
+          const recovered = await prepareDecision(
+            runtime,
+            context.resolverUserId,
+            decision.id,
+            true,
+            ownerConfirmed,
+          );
+          if (!recovered.done)
+            throw new SokoBotRuntimeConflictError(
+              "Job no longer awaits this input",
+            );
+          return recovered.result;
+        }
         resultingEntityId = durableInput.id;
       } else {
         const event = await inputDb.jobEvent.findFirst({
@@ -576,15 +594,42 @@ export async function applyDecision(
             "Job no longer awaits this input",
           );
         }
-        const existingDelegation = await prisma.sokoBotDelegation.findUnique({
-          where: {
-            turnId_toolCallId: {
-              turnId: decision.turnId,
-              toolCallId: decisionToolCallId,
-            },
-          },
-          select: { outcome: true, error: true },
-        });
+        const attempt = sellerNetwork
+          ? await readDelegationReservation(
+              actionContext.scope,
+              receiptKey,
+              "replay",
+            )
+          : null;
+        if (attempt)
+          requireDetachedTurnProvenance(actionContext.provenance, attempt);
+        if (
+          sellerNetwork &&
+          ((context.resumeProcessing &&
+            context.retryMarker !== (attempt?.error ?? null)) ||
+            (attempt?.outcome === "failed" &&
+              !matchesSellerReservation(
+                attempt.error,
+                "provide_job_input",
+                decision.proposal,
+              )))
+        ) {
+          failureDisposition = "retain";
+          throw new SokoBotRuntimeConflictError(
+            "Agent Job input retry was already reserved",
+          );
+        }
+        const existingDelegation = sellerNetwork
+          ? attempt
+          : await prisma.sokoBotDelegation.findUnique({
+              where: {
+                turnId_toolCallId: {
+                  turnId: decision.turnId,
+                  toolCallId: decisionToolCallId,
+                },
+              },
+              select: { outcome: true, error: true },
+            });
         if (existingDelegation && existingDelegation.outcome !== "failed") {
           failureDisposition = "retain";
           throw new SokoBotRuntimeConflictError(
@@ -616,13 +661,46 @@ export async function applyDecision(
             );
           }
           await reserveExternalReceipt(tx);
+          const scope = actionContext.scope;
+          const stamp = requireSellerAccess
+            ? await networkStamp(turnProvenance(decision.turn), tx)
+            : undefined;
+          if (requireSellerAccess) {
+            await requireSellerAccess(tx);
+            const claimed = await tx.sokoBotPendingDecision.findUnique({
+              where: { id: decision.id, status: "PROCESSING" },
+              select: { id: true },
+            });
+            if (!claimed)
+              throw new SokoBotRuntimeConflictError(
+                "Agent Job input is no longer processing",
+              );
+          }
           if (existingDelegation?.outcome === "failed") {
+            if (sellerNetwork) {
+              // A retry holds its Job and finds its link, as the first reservation does.
+              const [linked] = await tx.$queryRaw<{ id: string }[]>`
+                SELECT j."id"
+                FROM ${scope.networkTable("Job")} j
+                JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."jobId" = j."id"
+                JOIN ${sharedTable("soko_bot_delegation")} d ON d."id" = l."delegationId"
+                WHERE j."id" = ${event.job.id}
+                  AND d."turnId" = ${decision.turnId}::uuid
+                  AND d."toolCallId" = ${decisionToolCallId}
+                FOR KEY SHARE OF j
+              `;
+              if (!linked)
+                throw new SokoBotRuntimeConflictError(
+                  "Job no longer awaits this input",
+                );
+            }
             const reserved = await tx.sokoBotDelegation.updateMany({
               where: {
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 outcome: "failed",
                 error: existingDelegation.error ?? null,
+                ...sellerNetwork,
               },
               data: { outcome: "processing", error: marker },
             });
@@ -633,14 +711,13 @@ export async function applyDecision(
               );
             }
           } else {
-            // shortcut: the input goes to a Mainnet Job; slice 30-4 passes the turn's Network
-            const scope = createNetworkScope("mainnet");
-            const stamp = await networkStamp(actionContext.provenance, tx);
+            const reservationStamp =
+              stamp ?? (await networkStamp(actionContext.provenance, tx));
             // Preserve the key-share lock previously acquired by the reservation's Job FK.
             await tx.$queryRaw(lockDelegationJob(scope, event.job.id));
             await tx.sokoBotDelegation.create({
               data: {
-                ...stamp,
+                ...reservationStamp,
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 kind: "JOB",
@@ -651,7 +728,7 @@ export async function applyDecision(
             });
             const linked = await tx.$executeRaw(
               delegationJobLink({
-                scope,
+                scope: actionContext.scope,
                 turnId: decision.turnId,
                 toolCallId: decisionToolCallId,
                 jobId: event.job.id,
@@ -668,6 +745,7 @@ export async function applyDecision(
         // provide_input has no idempotency key. Only explicit rejection may
         // reopen the decision; every other failure remains durably fenced.
         failureDisposition = "retain";
+        await requireAccessAtDispatch(sellerReservationMarker);
         const result = await createAgentClient().provideJobInput(
           {
             id: event.job.agent.id,
@@ -683,6 +761,14 @@ export async function applyDecision(
           input.inputData,
         );
         if (result.isErr()) {
+          if (sellerNetwork) {
+            await settlePreprodReservation(
+              sellerReservationMarker,
+              result.error.kind === "unreachable" ? "PENDING" : "ambiguous",
+              new Error(result.error.message),
+            );
+            throw new SokoBotRuntimeValidationError(result.error.message);
+          }
           await prisma.sokoBotDelegation.update({
             where: {
               turnId_toolCallId: {
@@ -711,6 +797,74 @@ export async function applyDecision(
               },
             });
           throw new SokoBotRuntimeValidationError(result.error.message);
+        }
+        if (sellerNetwork && requireSellerAccess) {
+          const scope = actionContext.scope;
+          const owned = decisionInputEvent(
+            input.jobId,
+            decision.workspaceId,
+            actingMemberOf(actionContext),
+          );
+          // The input, its reservation, receipt and decision commit together
+          // in the generation the request was sent in.
+          return await serializableTransaction(async (tx) => {
+            await networkStamp(turnProvenance(decision.turn), tx);
+            await requireSellerAccess(tx);
+            const accepted = await tx.sokoBotDelegation.updateMany({
+              where: {
+                ...receiptKey,
+                ...sellerNetwork,
+                outcome: "processing",
+                error: marker,
+              },
+              data: { outcome: "accepted", error: null },
+            });
+            if (accepted.count !== 1)
+              throw new SokoBotRuntimeConflictError(
+                "Agent Job input reservation changed before local commit",
+              );
+            const [row] = await tx.$queryRaw<{ id: string }[]>`
+              WITH event AS (
+                SELECT e.id FROM ${scope.networkTable("jobEvent")} e
+                JOIN ${scope.networkTable("Job")} j ON j.id = e."jobId"
+                WHERE e.id = ${input.eventId} AND j.id = ${owned.jobId}
+                  AND j."ownerId" = ${owned.job.ownerId} AND j."workspaceId" = ${owned.job.workspaceId}::uuid
+              ), written AS (
+                INSERT INTO ${scope.networkTable("jobInput")}
+                  ("id", "updatedAt", "eventId", "input", "inputHash", "signature")
+                SELECT ${uuidv7()}, now(), event.id, ${JSON.stringify(input.inputData)}, ${result.value.input_hash}, ${result.value.signature}
+                FROM event ON CONFLICT ("eventId") DO NOTHING RETURNING id
+              )
+              SELECT id FROM written UNION ALL
+              SELECT i.id FROM ${scope.networkTable("jobInput")} i JOIN event ON event.id = i."eventId"
+            `;
+            if (!row)
+              throw new SokoBotRuntimeConflictError(
+                "Job no longer awaits this input",
+              );
+            await acknowledgeExternalReceipt(row.id, tx);
+            if (decision.intentId)
+              await tx.sokoBotIntent.update({
+                where: { id: decision.intentId },
+                data: { state: "IN_PROGRESS", evidenceIds: [row.id] },
+              });
+            const settled = await tx.sokoBotPendingDecision.updateMany({
+              where: { id: decision.id, status: "PROCESSING" },
+              data: {
+                status: "ACCEPTED",
+                resolvedAt: new Date(),
+                resolvedByUserId: decision.firstResolverUserId,
+                resultingEntityId: row.id,
+              },
+            });
+            if (settled.count !== 1)
+              throw new SokoBotRuntimeConflictError(
+                "Pending decision was already resolved",
+              );
+            return tx.sokoBotPendingDecision.findUniqueOrThrow({
+              where: { id: decision.id },
+            });
+          }, "Agent Job input reservation changed before local commit");
         }
         try {
           const jobInput = await inputDb.jobInput.create({
@@ -792,7 +946,7 @@ export async function applyDecision(
       resultingEntityId = updated.id;
     }
 
-    if (externalDecision && resultingEntityId && !hireNetwork)
+    if (externalDecision && resultingEntityId && !sellerNetwork)
       await acknowledgeExternalReceipt(resultingEntityId);
     if (decision.intentId)
       await prisma.sokoBotIntent.update({
@@ -813,7 +967,7 @@ export async function applyDecision(
     });
   } catch (error) {
     const final = error instanceof DetachedNetworkRefusal && error.final;
-    if (hireNetwork && failureDisposition === "restore") {
+    if (sellerNetwork && failureDisposition === "restore") {
       const conflict = error instanceof HTTPException && error.status === 409;
       if (final || conflict || !context.resumeProcessing) {
         // A concurrent approval may have reserved this hire since the preflight.
@@ -824,7 +978,7 @@ export async function applyDecision(
             final ||
             (control &&
               control.state !== "unavailable" &&
-              control.generation !== hireNetwork.preprodGeneration);
+              control.generation !== sellerNetwork.preprodGeneration);
           if (!expired && context.resumeProcessing) return;
           await tx.sokoBotPendingDecision.updateMany({
             where: {
@@ -842,7 +996,7 @@ export async function applyDecision(
           });
         }, "Agent hire reservation changed during approval");
       }
-    } else if (final && !hireNetwork) {
+    } else if (final && !sellerNetwork) {
       await expireStaleDecision(decision.id);
     } else if (
       failureDisposition === "restore" &&
@@ -854,16 +1008,16 @@ export async function applyDecision(
       });
     } else if (
       failureDisposition === "retain" &&
-      (!hireNetwork || sellerReservationMarker)
+      (!sellerNetwork || sellerReservationMarker)
     ) {
       const marked = prisma.sokoBotDelegation.updateMany({
         where: {
           turnId: decision.turnId,
           toolCallId: decisionToolCallId,
           outcome: "processing",
-          ...(hireNetwork && sellerReservationMarker
+          ...(sellerNetwork && sellerReservationMarker
             ? {
-                ...hireNetwork,
+                ...sellerNetwork,
                 error: serializeSellerReservationMarker(
                   sellerReservationMarker,
                 ),
