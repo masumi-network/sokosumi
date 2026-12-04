@@ -108,6 +108,15 @@ const chatRoomMessageFullEventMessageSchema = z
     // Group names must still parse.
     groupNameChange: z.unknown().nullable().optional(),
     unfurls: z.array(chatRoomMessageUnfurlEventSchema).max(3).nullable(),
+    // Jev's tags. Core sends an update once a message is tagged; optional for
+    // a Core that predates them.
+    signal: z
+      .looseObject({
+        commitmentDueAt: z.string().nullable(),
+        loopClosedAt: z.string().nullable(),
+      })
+      .nullable()
+      .optional(),
   })
   .passthrough();
 

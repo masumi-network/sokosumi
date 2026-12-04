@@ -306,4 +306,50 @@ describe("hydrateChatRoomMessageFromRealtime", () => {
 
     expect(hydrated.skills).toEqual(skills);
   });
+
+  it("keeps the tags Core sends once it has tagged the message", () => {
+    const base = {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      roomId: "660e8400-e29b-41d4-a716-446655440000",
+      parentMessageId: null,
+      content: "I will send the proofs by Friday.",
+      createdAt: "2026-08-03T12:00:00.000Z",
+      deletedAt: null,
+      editedAt: null,
+      pinnedAt: null,
+      sender: { type: "user", user: null },
+      mentions: [],
+      reactions: [],
+      threadReplyCount: 0,
+      threadLastReplyAt: null,
+      metadata: null,
+      quote: null,
+      membership: null,
+      unfurls: null,
+    };
+    const hydrated = hydrateChatRoomMessageFromRealtime({
+      ...base,
+      signal: {
+        tags: ["commitment"],
+        probabilities: { commitment: 0.91 },
+        addressedUserIds: [],
+        commitmentDueAt: "2026-08-07T23:59:59.999Z",
+        loopClosedAt: null,
+        loopTaskId: null,
+        correctedTags: [],
+      },
+    });
+
+    expect(hydrated.signal).toEqual({
+      tags: ["commitment"],
+      probabilities: { commitment: 0.91 },
+      addressedUserIds: [],
+      commitmentDueAt: new Date("2026-08-07T23:59:59.999Z"),
+      loopClosedAt: null,
+      loopTaskId: null,
+      correctedTags: [],
+    });
+    // An event without the field leaves the row's current tags alone.
+    expect("signal" in hydrateChatRoomMessageFromRealtime(base)).toBe(false);
+  });
 });
