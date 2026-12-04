@@ -115,11 +115,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       );
     const jobScope = requestJobScope(c.var.networkScope);
     const legacyJobs = usesSharedMainnetJobs(jobScope);
-    const projectListCountsInclude = createProjectListCountsInclude(
-      workspaceContext.workspaceId,
-      visibility,
-      legacyJobs,
-    );
     // A Pin or Hide belongs to a person (ADR 0036), so only a user context
     // resolves one. A coworker or vendor reading the same list sees every row
     // unpinned and nothing Hidden, rather than the bound user's as its own.
@@ -159,6 +154,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         mapPage: async (page) => {
           if (!page.length) return [];
           const projectIds = page.map(({ id }) => id);
+          // Prisma groups relation counts in subqueries before joining the filtered Projects.
+          const projectId = { in: projectIds };
+          const projectListCountsInclude = createProjectListCountsInclude(
+            workspaceId,
+            {
+              taskWhere: { AND: [visibility.taskWhere, { projectId }] },
+              jobWhere: { AND: [visibility.jobWhere, { projectId }] },
+            },
+            legacyJobs,
+          );
           const [rows, stars, cmoIds, jobsByProjectId] = await Promise.all([
             prisma.project.findMany({
               where: { workspaceId, id: { in: projectIds } },

@@ -74,6 +74,16 @@ describe.skipIf(!enabled)(
           },
         ],
       });
+      await prisma.task.create({
+        data: {
+          workspaceId,
+          projectId: olderId,
+          ownerId: userId,
+          name: "Visible project Task",
+          status: "READY",
+          createdAt: new Date("2026-01-02"),
+        },
+      });
       await networkDb.agent.create({
         data: {
           id: agentId,
@@ -102,6 +112,7 @@ describe.skipIf(!enabled)(
 
     afterAll(async () => {
       await networkDb.job.deleteMany({ where: { workspaceId } });
+      await prisma.task.deleteMany({ where: { workspaceId } });
       await prisma.workspace.deleteMany({
         where: { id: { in: [workspaceId, otherWorkspaceId] } },
       });
@@ -140,6 +151,7 @@ describe.skipIf(!enabled)(
       expect(first.status, JSON.stringify(firstBody)).toBe(200);
       expect(projectListItemSchema.parse(firstBody.data[0])).toMatchObject({
         id: olderId,
+        taskCount: 1,
         jobCount: 1,
         logo: "https://example.test/logo.png",
       });
@@ -166,6 +178,16 @@ describe.skipIf(!enabled)(
         "project",
         onSplitLayout ? 6 : 5,
         newerId,
+      );
+      const aggregateProjectIds = statements.flatMap(({ text, values }) =>
+        [
+          ...text.matchAll(
+            /"[^"]+"\."(?:task|Job)"\."projectId" IN \(\$(\d+)\)/g,
+          ),
+        ].map(([, binding]) => values[Number(binding) - 1]),
+      );
+      expect(aggregateProjectIds).toEqual(
+        onSplitLayout ? [olderId] : [olderId, olderId],
       );
     });
   },

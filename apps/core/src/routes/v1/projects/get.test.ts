@@ -257,6 +257,8 @@ describe("GET /projects", () => {
     expect(body.meta.pagination.nextCursor).toBeNull();
     expect(body.meta.pagination.cursor).toBeNull();
 
+    const visibility = humanProjectReaderVisibility(USER_AUTH_CONTEXT.userId);
+    const projectId = { in: [sample.id] };
     expect(projectFindManyMock).toHaveBeenCalledWith({
       where: {
         workspaceId: WORKSPACE_CONTEXT.workspaceId,
@@ -264,7 +266,10 @@ describe("GET /projects", () => {
       },
       include: createProjectListCountsInclude(
         WORKSPACE_CONTEXT.workspaceId,
-        humanProjectReaderVisibility(USER_AUTH_CONTEXT.userId),
+        {
+          taskWhere: { AND: [visibility.taskWhere, { projectId }] },
+          jobWhere: { AND: [visibility.jobWhere, { projectId }] },
+        },
         true,
       ),
     });
