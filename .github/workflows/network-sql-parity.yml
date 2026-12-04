@@ -9,6 +9,7 @@ on:
       - "apps/core/src/**/*.base.json"
       - "apps/core/src/**/*.postgres.test.ts"
       - "apps/core/src/lib/**"
+      - "apps/core/src/routes/sync/source-import/base-*.json"
       - "apps/core/src/test/**"
       - "apps/core/vitest.config.ts"
       - "apps/web/src/**"
