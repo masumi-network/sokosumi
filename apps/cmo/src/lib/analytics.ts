@@ -5,6 +5,9 @@ import { calendarIsExamples, strategyApproved } from "./strategy";
 /** CMO.xyz's GA4 web stream, the same one www.cmo.xyz sends to. */
 export const GA_MEASUREMENT_ID = "G-82QM6MPVWK";
 
+/** CMO.xyz's Google Tag Manager container, shared across www.cmo.xyz and app.cmo.xyz. */
+export const GTM_CONTAINER_ID = "GTM-PH85H6XS";
+
 /** Shared with www.cmo.xyz (cookie-consent.js): one choice for both hosts. */
 export const CONSENT_COOKIE = "cmo_consent";
 
@@ -92,7 +95,21 @@ type Params = Record<string, unknown>;
 export type AnalyticsEvent = [name: string, params: Params];
 
 type Gtag = (...args: unknown[]) => void;
-type AnalyticsGlobal = { gtag?: Gtag; cmoAnalyticsQueue?: unknown[][] };
+type AnalyticsGlobal = {
+  gtag?: Gtag;
+  dataLayer?: unknown[];
+  cmoAnalyticsQueue?: unknown[][];
+};
+
+function pushGtmEvent(global: AnalyticsGlobal, args: unknown[]): void {
+  if (args[0] !== "event" || typeof args[1] !== "string") return;
+  if (!Array.isArray(global.dataLayer)) return;
+  const params =
+    args[2] && typeof args[2] === "object"
+      ? (args[2] as Record<string, unknown>)
+      : {};
+  global.dataLayer.push({ event: args[1], ...params });
+}
 
 /**
  * Calls gtag, or holds the call until the tag loads (`flushAnalytics`): a
@@ -103,6 +120,7 @@ function gtagCall(...args: unknown[]): void {
   const global = globalThis as AnalyticsGlobal;
   if (typeof global.gtag === "function") {
     global.gtag(...args);
+    pushGtmEvent(global, args);
     return;
   }
   global.cmoAnalyticsQueue ??= [];
@@ -115,7 +133,10 @@ export function flushAnalytics(): void {
   const global = globalThis as AnalyticsGlobal;
   const held = global.cmoAnalyticsQueue ?? [];
   global.cmoAnalyticsQueue = [];
-  for (const args of held) global.gtag?.(...args);
+  for (const args of held) {
+    global.gtag?.(...args);
+    pushGtmEvent(global, args);
+  }
 }
 
 export function track(name: string, params: Params = {}): void {

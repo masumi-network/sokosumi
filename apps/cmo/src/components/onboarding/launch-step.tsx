@@ -25,7 +25,7 @@ import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { type CusoArt, cusoArt } from "../cuso";
+import { type CusoArt, CusoVideo } from "../cuso";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
@@ -446,12 +446,13 @@ export function LaunchStep({
     return (
       <section className="ob-launch ob-launch-done">
         <div className="ob-celebration-panel">
-          <div className="card ob-celebration">
-            <img
-              src={cusoArt(celebration.art)}
+          <div className="ob-celebration">
+            <CusoVideo
+              clip={celebration.art === "correct" ? "correct" : "backflip"}
+              fallback={celebration.art}
               alt={celebration.alt}
-              width={320}
-              height={320}
+              size={260}
+              className="ob-celebration-cuso"
             />
           </div>
         </div>

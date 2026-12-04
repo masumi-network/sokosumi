@@ -1,5 +1,5 @@
 import { AGENT_NAME } from "../../lib/agent";
-import { type CusoArt, cusoArt } from "../cuso";
+import { type CusoArt, type CusoClip, CusoVideo } from "../cuso";
 
 export type Scene =
   | "research"
@@ -16,6 +16,15 @@ const ART: Record<Scene, CusoArt> = {
   subscribe: "correct",
   launch: "walking",
   hero: "pointing",
+};
+
+const CLIP: Record<Scene, CusoClip> = {
+  research: "research",
+  brand: "point",
+  planning: "idea",
+  subscribe: "correct",
+  launch: "idle",
+  hero: "point",
 };
 
 const ALT: Record<Scene, string> = {
@@ -36,8 +45,8 @@ interface CusoSceneProps {
 }
 
 /**
- * A step's lead, framed like the hire hero: Cuso's pose on the Iris stage. While he works, what he is doing pops out as a label and a bar runs
- * along the bottom.
+ * A step's lead: Cuso animated on an open stage. While he works, what he is
+ * doing sits quietly underneath with a thin progress track.
  */
 export function CusoScene({
   scene,
@@ -50,22 +59,18 @@ export function CusoScene({
         .filter(Boolean)
         .join(" ")}
     >
-      <img
-        className="ob-stage-art"
-        src={cusoArt(ART[scene])}
+      <CusoVideo
+        clip={CLIP[scene]}
+        fallback={ART[scene]}
         alt={ALT[scene]}
-        width={640}
-        height={640}
+        size={180}
+        className="ob-scene-art"
       />
       {now ? (
-        // A new label pops in again.
+        // A new label settles in when the activity updates.
         <span
           key={now}
-          className={
-            calling
-              ? "ob-tilt ob-scene-now ob-scene-call"
-              : "ob-tilt ob-scene-now"
-          }
+          className={calling ? "ob-scene-now ob-scene-call" : "ob-scene-now"}
           aria-hidden="true"
         >
           {calling ? null : <span className="ob-box-dot" />}

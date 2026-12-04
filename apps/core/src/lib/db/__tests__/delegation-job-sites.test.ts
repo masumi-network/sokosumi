@@ -349,7 +349,21 @@ it("checks generated inputs and returns and every delegation argument, including
               ts.isIdentifier(ancestor.name) &&
               ancestor.name.text === "afterLocalJobCreate",
           );
-          if (hireCallback && file.endsWith("/decision-apply.ts")) {
+          const inputWriter = ts.findAncestor(
+            node,
+            (ancestor) =>
+              ts.isIfStatement(ancestor) &&
+              ts.isBinaryExpression(ancestor.expression) &&
+              ancestor.expression.operatorToken.kind ===
+                ts.SyntaxKind.EqualsEqualsEqualsToken &&
+              ancestor.expression.left.getText() === "decision.toolName" &&
+              ts.isStringLiteral(ancestor.expression.right) &&
+              ancestor.expression.right.text === "provide_job_input",
+          );
+          if (
+            (hireCallback || inputWriter) &&
+            file.endsWith("/decision-apply.ts")
+          ) {
             const field = scope?.valueDeclaration;
             const source =
               field && ts.isPropertyAssignment(field) && field.initializer;
