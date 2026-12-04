@@ -13,24 +13,23 @@
   --card: light-dark(#ffffff, #0c0c0c);
   --foreground: light-dark(#171717, #fafafa);
   --muted: light-dark(#525252, #a3a3a3);
-  /* The ink line: black on a light page, white on a dark one. */
-  --line: light-dark(#0c0c0c, #fafafa);
+  /*
+   * The outline on every box (the brand guide's thin line system): ink on a
+   * light page, a quiet white on a dark one that turns strong on hover and on
+   * the picked one.
+   */
+  --line: light-dark(#0c0c0c, rgb(255 255 255 / 0.45));
   --border: light-dark(#e5e5e5, #262626);
-  /*
-   * A button's and a picker's edge (the brand guide's buttons and states):
-   * ink on a light page; on a dark one a softer white that turns strong on
-   * hover and on the picked one.
-   */
-  --control-line: light-dark(#0c0c0c, rgb(255 255 255 / 0.45));
   --control-line-strong: light-dark(#0c0c0c, rgb(255 255 255 / 0.7));
+  /* Anything you type in or tick: grey until you use it. */
+  --field-line: light-dark(rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.5));
+  /* Where you are (the open card, the current page): its shadow's colour. */
+  --here: light-dark(#0c0c0c, #fafafa);
   /*
-   * One scale, shared with the landing page. Every outlined thing (cards,
-   * frames, Cuso's picture, inputs, buttons) takes the line; chips, tags,
-   * small buttons and avatar circles the small one. A 1px hairline is only
-   * for structure inside a card.
+   * 1px on every box: cards, frames, inputs, buttons, chips and tags. 2px
+   * only while typing, on the current tab and on keyboard focus.
    */
-  --line-width: 3px;
-  --line-width-small: 2px;
+  --line-width: 1px;
   /* Iris is a fill, never text or a thin mark. */
   --iris: #ff51ff;
   --primary: light-dark(var(--iris), #d141d1);
@@ -55,18 +54,14 @@
   --net-seo: #d4f5dc;
   --net-ads: #ffe2c4;
   /*
-   * Hard shadows: an offset, no blur, nothing above 6px. A button that does
-   * something stands on the Iris shadow, the same in both themes, and sinks
-   * into it when pressed. Inputs and the cards that open something take the
-   * ink one; the big one only the post that is open on the Calendar. A picker
-   * and what you cannot click have no shadow.
+   * One hard shadow, 3px down and right, no blur. Iris on a button that does
+   * something, the same in both themes, and it sinks into it when pressed.
+   * Ink (white in dark) on where you are: the post open on the Calendar.
+   * Everything else, pickers and fields included, has none.
    */
-  --offset: 4px;
-  --offset-big: 6px;
-  --offset-button: 3px;
-  --shadow: var(--offset) var(--offset) 0 var(--line);
-  --shadow-big: var(--offset-big) var(--offset-big) 0 var(--line);
-  --shadow-button: var(--offset-button) var(--offset-button) 0 var(--iris);
+  --offset: 3px;
+  --shadow: var(--offset) var(--offset) 0 var(--here);
+  --shadow-button: var(--offset) var(--offset) 0 var(--iris);
   /* A strip: the black band that crosses a page. It inverts in dark. */
   --strip: light-dark(#0c0c0c, #fafafa);
   --strip-foreground: light-dark(#ffffff, #0c0c0c);
@@ -76,13 +71,9 @@
   --cuso-stage: light-dark(transparent, #f5f5f5);
   /* Headings: PP Mori SemiBold, pulled tight. */
   --tracking-heading: -0.03em;
-  /* Buttons and pickers. */
-  --radius-button: 6px;
-  --radius-mark: 8px;
-  --radius-control: 12px;
-  --radius-card: 20px;
-  /* Tags, badges, step markers, tabs and filters. */
-  --radius-pill: 999px;
+  /* 6px on buttons, fields and cards; 4px on a checkbox. No pill shapes. */
+  --radius: 6px;
+  --radius-mark: 4px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -270,8 +261,8 @@ p {
   justify-content: center;
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   background-clip: padding-box;
   box-shadow: var(--shadow-button);
@@ -301,7 +292,7 @@ p {
 .button:active:not(:disabled),
 .button[aria-pressed="true"]:not(.button-ghost),
 .button-down {
-  transform: translate(var(--offset-button), var(--offset-button));
+  transform: translate(var(--offset), var(--offset));
   box-shadow: none;
   background: var(--border);
 }
@@ -399,7 +390,7 @@ body:has(.name-setup) > .site-header {
 .name-setup-card {
   padding: 28px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -415,8 +406,8 @@ body:has(.name-setup) > .site-header {
 .name-setup-card .field input {
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: none;
   font-size: 1rem;
@@ -429,7 +420,7 @@ body:has(.name-setup) > .site-header {
 
 .name-setup-card [role="alert"] {
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .name-setup-actions {
@@ -466,7 +457,7 @@ body:has(.name-setup) > .site-header {
   padding: 0 16px;
   /* The ink line keeps a control's edge above 3:1 (WCAG 1.4.11). */
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -492,7 +483,7 @@ body:has(.name-setup) > .site-header {
   width: 100%;
   padding: 12px 16px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   font-weight: 500;
 }
@@ -523,7 +514,7 @@ body:has(.name-setup) > .site-header {
   width: 100%;
   padding: 20px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -648,7 +639,7 @@ body:has(.app) .site-header {
 
 /* Disabled: faded, no shadow, no press, no hover. */
 .button:disabled:not(.button-ghost) {
-  border-color: var(--control-line);
+  border-color: var(--line);
   background: var(--card);
   box-shadow: none;
   opacity: 0.35;
@@ -673,7 +664,7 @@ a.button {
   gap: 4px;
   padding: 2px 10px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -702,7 +693,7 @@ a.button {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--foreground);
   color: var(--background);
   font-size: 0.6875rem;
@@ -725,7 +716,7 @@ a.button {
 .alert {
   padding: 10px 14px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   font-size: 0.875rem;
   font-weight: 400;
@@ -746,7 +737,7 @@ a.button {
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -801,7 +792,7 @@ a.button {
 /* The business's own mark, shared by onboarding and the app. */
 .business-mark {
   flex: none;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   object-fit: contain;
   background: var(--background);
   border: 1px solid var(--border);
@@ -823,7 +814,7 @@ a.button {
   flex: none;
   place-items: center;
   padding: 4px;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   background: var(--stage);
 }
@@ -832,7 +823,7 @@ a.button {
 .cuso-face {
   display: block;
   flex: none;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   object-fit: cover;
 }
@@ -852,14 +843,14 @@ a.button {
   place-items: center;
   overflow: hidden;
   padding: 10px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--cuso-stage);
 }
 
 .cuso-avatar.cuso-avatar-animated {
   padding: 4px;
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--cuso-stage);
 }
 
@@ -896,7 +887,7 @@ a.button {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   color: var(--primary-foreground);
   font-size: 0.75rem;
@@ -981,16 +972,18 @@ input,
 textarea {
   font: inherit;
   padding: 10px 12px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
 }
 
-/* A field you type in casts the shadow; a radio, checkbox or slider does not. */
-input:not([type="radio"], [type="checkbox"], [type="range"]),
-textarea {
-  box-shadow: var(--shadow);
+/* A field goes black (white in dark) once you use it. */
+input:hover,
+textarea:hover,
+input:focus,
+textarea:focus {
+  border-color: var(--control-line-strong);
 }
 
 /* ── Shell ── */
@@ -1084,7 +1077,7 @@ textarea {
   width: 100%;
   padding: 4px 8px 4px 4px;
   border: 1px solid var(--clear);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -1156,7 +1149,7 @@ textarea {
   width: max(100%, 220px);
   padding: 6px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -1166,7 +1159,7 @@ textarea {
   gap: 10px;
   min-height: 40px;
   padding: 0 10px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   color: var(--foreground);
   font-size: 0.875rem;
   text-decoration: none;
@@ -1198,7 +1191,7 @@ textarea {
 .brand-menu .brand-menu-site {
   margin-top: 4px;
   border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-control) var(--radius-control);
+  border-radius: 0 0 var(--radius) var(--radius);
   color: var(--muted);
 }
 
@@ -1256,7 +1249,7 @@ textarea {
   width: 36px;
   height: 36px;
   box-sizing: border-box;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
 }
 
 .who-button .avatar-initial {
@@ -1329,7 +1322,7 @@ textarea {
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--clear);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   color: var(--foreground);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1398,7 +1391,7 @@ textarea {
   margin: 0;
   padding: 8px 14px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--strip);
   color: var(--strip-foreground);
   font: inherit;
@@ -1885,13 +1878,13 @@ a.cuso-says:focus-visible {
 .card {
   overflow: hidden;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
-/* The post that is open on the Calendar: a button, so it may cast the big shadow. */
+/* The post that is open on the Calendar: where you are, so it casts the ink shadow. */
 button.card-focus {
-  box-shadow: var(--shadow-big);
+  box-shadow: var(--shadow);
 }
 
 .card .ch,
@@ -2050,7 +2043,7 @@ button.card-focus {
   width: min(100%, 360px);
   height: auto;
   aspect-ratio: 1;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   object-fit: contain;
 }
@@ -2107,11 +2100,11 @@ video.draft-media {
 }
 
 .kind-article {
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
 }
 
 .kind-news {
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
 }
 
@@ -2141,7 +2134,7 @@ video.draft-media {
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   font-size: 0.875rem;
 }
@@ -2198,7 +2191,7 @@ video.draft-media {
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -2235,8 +2228,8 @@ video.draft-media {
   max-width: 100%;
   font: inherit;
   padding: 6px 10px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
 }
@@ -2283,11 +2276,10 @@ video.draft-media {
   display: flex;
   flex-direction: column;
   max-width: 880px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
   background: var(--card);
   transition: border-color 150ms;
-  box-shadow: var(--shadow);
 }
 
 /* Focus thickens the one line: a ring set apart would read as a second box. */
@@ -2456,7 +2448,7 @@ video.draft-media {
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -2473,7 +2465,7 @@ video.draft-media {
   gap: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .seo-side p {
@@ -2485,7 +2477,7 @@ video.draft-media {
 }
 
 .seo-side-after {
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
 }
 
 .seo-result {
@@ -2557,7 +2549,7 @@ video.draft-media {
   gap: 12px;
   padding: 12px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -2690,7 +2682,7 @@ video.draft-media {
 
 .page .page-body > .card,
 .page .cal-head {
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .page .page-body > .card {
@@ -2843,7 +2835,7 @@ video.draft-media {
   padding: 20px;
   overflow-y: auto;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -2861,7 +2853,7 @@ video.draft-media {
   height: 28px;
   margin-left: auto;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -2891,7 +2883,7 @@ video.draft-media {
   width: 100%;
   max-height: 60vh;
   margin-bottom: 16px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   object-fit: contain;
 }
@@ -2915,14 +2907,14 @@ video.draft-media {
 .sheet-slides img {
   display: block;
   width: 100%;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
 .sheet-draft {
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   line-height: 1.6;
 }
@@ -2944,7 +2936,7 @@ video.draft-media {
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -3090,7 +3082,7 @@ video.draft-media {
   width: 100%;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--background);
   color: var(--foreground);
   font: inherit;
@@ -3472,7 +3464,7 @@ video.draft-media {
   object-fit: cover;
   object-position: top;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   transition: border-color 150ms;
 }
@@ -3487,7 +3479,7 @@ video.draft-media {
 .bm-rivals a:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 4px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .bm-caption,
@@ -3524,7 +3516,7 @@ video.draft-media {
   height: 200px;
   object-fit: cover;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -3575,7 +3567,7 @@ video.draft-media {
   height: 88px;
   padding: 16px 24px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -3671,7 +3663,7 @@ video.draft-media {
   object-fit: cover;
   object-position: top;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -3833,7 +3825,7 @@ video.draft-media {
 .bb-bar {
   position: relative;
   height: 6px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -3842,7 +3834,7 @@ video.draft-media {
   top: 0;
   bottom: 0;
   left: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--brand);
   transform-origin: left;
 }
@@ -3867,7 +3859,7 @@ video.draft-media {
   align-content: start;
   gap: 10px;
   padding: 20px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -3886,7 +3878,7 @@ video.draft-media {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--background);
 }
 
@@ -4030,7 +4022,7 @@ video.draft-media {
   gap: 4px;
   padding: 12px 40px 12px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -4055,7 +4047,7 @@ video.draft-media {
   height: 4px;
   margin-top: 8px;
   overflow: hidden;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--border);
 }
 
@@ -4087,7 +4079,7 @@ video.draft-media {
   height: 36px;
   padding: 0 12px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--background);
   color: var(--foreground);
   font: inherit;
@@ -4167,7 +4159,7 @@ video.draft-media {
   overflow: hidden;
   padding: 8px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   color: inherit;
   font: inherit;
@@ -4176,9 +4168,9 @@ video.draft-media {
   transition: box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
-/* A piece you can open takes the hard shadow. */
+/* A piece you can open takes the light tint under the pointer. */
 button.cal-card:hover {
-  box-shadow: var(--shadow);
+  background: var(--surface);
 }
 
 .cal-thumb {
@@ -4187,7 +4179,7 @@ button.cal-card:hover {
   place-items: center;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -4349,7 +4341,7 @@ button.cal-card:hover {
   max-width: 520px;
   padding: 16px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--background);
 }
 
@@ -4394,7 +4386,7 @@ button.cal-card:hover {
   min-height: 200px;
   padding: 16px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   text-align: center;
 }
@@ -4408,7 +4400,7 @@ button.cal-card:hover {
   width: 100%;
   max-height: 60vh;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   object-fit: contain;
 }
@@ -4423,7 +4415,7 @@ button.cal-card:hover {
   max-width: 520px;
   padding: 16px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--background);
 }
 
@@ -4634,8 +4626,8 @@ button.cal-card:hover {
   max-width: min(320px, calc(100vw - 32px));
   margin: 0;
   padding: 12px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -4743,7 +4735,7 @@ button.cal-card:hover {
   gap: 12px;
   padding: 20px 24px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .comp-skeleton span {
@@ -4937,7 +4929,7 @@ button.cal-card:hover {
   padding: 0;
   overflow: hidden;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--warn);
   color: var(--primary-foreground);
   list-style: none;
@@ -4962,7 +4954,7 @@ button.cal-card:hover {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   background: var(--card);
   color: var(--foreground);
@@ -4990,7 +4982,7 @@ button.cal-card:hover {
   margin: 0;
   padding: 0;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   list-style: none;
 }
@@ -5062,7 +5054,7 @@ button.cal-card:hover {
   padding: 0;
   overflow: hidden;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   list-style: none;
 }
 
@@ -5150,7 +5142,7 @@ button.week-date {
   max-width: none;
   padding: 1px 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   font-size: 0.6875rem;
   font-weight: 600;
 }
@@ -5168,8 +5160,8 @@ button.week-post {
   width: 100%;
   min-width: 0;
   padding: 4px 6px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   box-shadow: var(--shadow-button);
   font: inherit;
   font-size: 0.75rem;
@@ -5185,7 +5177,7 @@ button.week-post:hover {
 }
 
 button.week-post:active {
-  transform: translate(var(--offset-button), var(--offset-button));
+  transform: translate(var(--offset), var(--offset));
   box-shadow: none;
 }
 
@@ -5240,7 +5232,7 @@ button.week-more {
   gap: 12px;
   padding: 20px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .month-lead {
@@ -5264,8 +5256,8 @@ button.week-more {
 
 .month-part {
   min-width: 8px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
   transform-origin: left center;
 }
 
@@ -5380,7 +5372,7 @@ button.week-more {
     min-height: 64px;
     padding: 4px 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-button);
+    border-radius: var(--radius);
     background: var(--card);
     font-size: 0.6875rem;
   }
@@ -5491,7 +5483,7 @@ button.week-more {
   width: 52px;
   height: 30px;
   border: 1px solid var(--clear);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   transition:
     background-color 150ms,
     transform 150ms;
@@ -5527,7 +5519,7 @@ button.week-more {
   display: grid;
   padding: 6px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   transform-origin: bottom right;
 }
@@ -5541,7 +5533,7 @@ button.week-more {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--clear);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -5601,7 +5593,7 @@ button.week-more {
   width: 48px;
   height: 48px;
   padding: 4px 3px 0;
-  border: var(--line-width-small) solid var(--line);
+  border: var(--line-width) solid var(--line);
   border-radius: 50%;
   background: var(--stage);
   object-fit: contain;
@@ -5635,8 +5627,8 @@ button.week-more {
 /* ── Calendar: this week and today ── */
 .cal-now {
   padding: 2px 10px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
@@ -5648,7 +5640,7 @@ button.week-more {
 
 .cal-when-today {
   padding: 0 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 600;
@@ -5693,12 +5685,12 @@ button.week-more {
   display: flex;
   height: 20px;
   overflow: hidden;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
 }
 
 .netbars-out {
-  border-right: var(--line-width-small) solid var(--line);
+  border-right: var(--line-width) solid var(--line);
   transform-origin: left center;
 }
 
@@ -5778,10 +5770,9 @@ button.week-more {
   min-height: 33px;
   max-width: 100%;
   padding: 4px 28px 4px 14px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
   background: var(--card);
-  box-shadow: var(--shadow);
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
@@ -5828,7 +5819,7 @@ button.week-more {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -5894,7 +5885,7 @@ button.week-more {
   width: min(420px, calc(100vw - 32px));
   padding: var(--space-6);
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   transform: translate(-50%, -50%);
 }
@@ -5935,7 +5926,7 @@ button.week-more {
   width: min(460px, calc(100vw - 32px));
   padding: 24px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   transform: translate(-50%, -50%);
 }
@@ -5952,7 +5943,7 @@ button.week-more {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
@@ -6002,8 +5993,8 @@ button.week-more {
   min-width: 0;
   min-height: 40px;
   padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: none;
   color: var(--foreground);
@@ -6165,7 +6156,7 @@ body:has(.app) > .cookie-panel {
   width: 100%;
   padding: 16px;
   border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   text-align: left;
@@ -6215,7 +6206,7 @@ body:has(.app) > .cookie-panel {
 .live-gen-body .live-gen-count {
   padding: 2px 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -6254,7 +6245,7 @@ body:has(.app) > .cookie-panel {
   place-items: center;
   width: 16px;
   height: 16px;
-  border: var(--line-width-small) solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius-mark);
   color: var(--primary-foreground);
 }
@@ -6265,7 +6256,7 @@ body:has(.app) > .cookie-panel {
 }
 
 .live-gen-stage-working .live-gen-step-box {
-  border: var(--line-width-small) dashed var(--line);
+  border: var(--line-width) dashed var(--line);
 }
 
 .live-gen-step-dot {
@@ -6452,7 +6443,7 @@ button.trend-rising-item {
   min-height: 44px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -6635,10 +6626,9 @@ button.trend-rising-item[aria-pressed="true"] {
   min-height: 44px;
   width: 100%;
   padding: 0 12px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
   background: var(--card);
-  box-shadow: var(--shadow);
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
@@ -6681,7 +6671,7 @@ button.trend-rising-item[aria-pressed="true"] {
   gap: 8px 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -6724,7 +6714,7 @@ button.trend-rising-item[aria-pressed="true"] {
   margin: 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
   font-size: 0.875rem;
@@ -6736,7 +6726,7 @@ button.trend-rising-item[aria-pressed="true"] {
 .mcp-prompt {
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 

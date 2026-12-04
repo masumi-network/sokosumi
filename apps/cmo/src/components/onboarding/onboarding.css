@@ -31,14 +31,14 @@ body:has(.ob) .site-header {
 /* Thin-line clean surfaces across every onboarding page until the dashboard. */
 .ob .card {
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
 .ob input:not([type="radio"], [type="checkbox"], [type="range"]),
 .ob textarea {
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: none;
   transition: border-color 120ms;
@@ -51,7 +51,7 @@ body:has(.ob) .site-header {
 
 .ob [role="alert"] {
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 body:has(.cookie-panel) .ob {
@@ -87,7 +87,7 @@ body:has(.cookie-panel) .ob-hire {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--clear);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: none;
   color: var(--muted);
   font: inherit;
@@ -146,7 +146,7 @@ body:has(.cookie-panel) .ob-hire {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: none;
   color: var(--muted);
@@ -162,7 +162,7 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-who-button:hover,
 .ob-who-button[aria-expanded="true"] {
-  border-color: var(--control-line);
+  border-color: var(--line);
   background: var(--surface);
   color: var(--foreground);
 }
@@ -185,7 +185,7 @@ body:has(.cookie-panel) .ob-hire {
   min-width: 180px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -205,7 +205,7 @@ body:has(.cookie-panel) .ob-hire {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -339,7 +339,7 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 300px;
   padding: 4px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -360,7 +360,7 @@ body:has(.cookie-panel) .ob-hire {
 
 /* He needs the owner: the label calls out on Iris. */
 .ob-scene-call {
-  border-color: var(--control-line);
+  border-color: var(--line);
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 600;
@@ -372,7 +372,7 @@ body:has(.cookie-panel) .ob-hire {
   width: 160px;
   height: 3px;
   overflow: hidden;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--border);
 }
 
@@ -417,7 +417,7 @@ body:has(.cookie-panel) .ob-hire {
 /* A fold: one row that opens to its details. */
 .ob-fold {
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -427,7 +427,7 @@ body:has(.cookie-panel) .ob-hire {
   gap: 12px;
   min-height: 56px;
   padding: 0 20px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   color: var(--muted);
   cursor: pointer;
   list-style: none;
@@ -623,8 +623,8 @@ body:has(.cookie-panel) .ob-hire {
   width: 100%;
   min-height: 44px;
   padding: 10px 14px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font: inherit;
@@ -676,7 +676,7 @@ body:has(.cookie-panel) .ob-hire {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: var(--line-width-small) solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius-mark);
   color: var(--primary-foreground);
 }
@@ -687,7 +687,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .working > .ob-box {
-  border: var(--line-width-small) dashed var(--line);
+  border: var(--line-width) dashed var(--line);
 }
 
 .ob-box-dot {
@@ -723,7 +723,7 @@ body:has(.cookie-panel) .ob-hire {
   gap: 8px;
   padding: 12px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .ob-skeleton span {
@@ -741,7 +741,7 @@ body:has(.cookie-panel) .ob-hire {
   display: grid;
   gap: 16px;
   padding: 24px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--foreground);
   color: var(--background);
 }
@@ -826,7 +826,7 @@ body:has(.cookie-panel) .ob-hire {
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--border);
 }
 
@@ -939,7 +939,7 @@ body:has(.cookie-panel) .ob-hire {
   margin: 0 auto;
   padding: 20px;
   overflow-y: auto;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -975,8 +975,8 @@ body:has(.cookie-panel) .ob-hire {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: var(--shadow-button);
   color: var(--foreground);
@@ -989,7 +989,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-side-close:active {
-  transform: translate(var(--offset-button), var(--offset-button));
+  transform: translate(var(--offset), var(--offset));
   box-shadow: none;
   background: var(--border);
 }
@@ -1056,8 +1056,8 @@ body:has(.cookie-panel) .ob-hire {
   min-width: 0;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: none;
   color: var(--foreground);
@@ -1101,7 +1101,7 @@ body:has(.cookie-panel) .ob-hire {
   flex: 1;
   height: 6px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
 }
 
 .ob-progress li.done {
@@ -1110,7 +1110,7 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-progress li.now {
-  border-color: var(--control-line);
+  border-color: var(--line);
   background: var(--primary);
 }
 
@@ -1146,8 +1146,8 @@ body:has(.cookie-panel) .ob-hire {
 .ob-question-details {
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-button);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--card);
   box-shadow: none;
   color: var(--foreground);
@@ -1212,7 +1212,7 @@ body:has(.cookie-panel) .ob-hire {
 .ob-hire-pills li {
   padding: 5px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--muted);
   font-size: 0.75rem;
@@ -1252,7 +1252,7 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-brand .ob-hero-row .card,
 .ob-plan .ob-checks {
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: none;
 }
@@ -1322,7 +1322,7 @@ body:has(.cookie-panel) .ob-hire {
   min-height: 56px;
   padding: 0 20px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--muted);
   font: inherit;
@@ -1428,7 +1428,7 @@ body:has(.cookie-panel) .ob-hire {
   gap: 8px;
   padding: 32px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
   text-align: center;
 }
@@ -1499,7 +1499,7 @@ body:has(.cookie-panel) .ob-hire {
 .ob-tabpanel {
   padding: 24px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -1541,7 +1541,7 @@ body:has(.cookie-panel) .ob-hire {
 /* The calendar */
 .ob-weeks {
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
@@ -1683,7 +1683,7 @@ body:has(.cookie-panel) .ob-hire {
   margin-bottom: 16px;
   padding: 16px;
   border: 1px dashed var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--card);
 }
 
@@ -1718,7 +1718,7 @@ body:has(.cookie-panel) .ob-hire {
   display: grid;
   gap: 4px;
   padding: 16px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -1892,7 +1892,7 @@ body:has(.cookie-panel) .ob-hire {
 /* The yearly saving as a count pill: ink with inverted text. */
 .ob-save {
   padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--strip);
   color: var(--strip-foreground);
   font-size: 0.75rem;
@@ -1921,7 +1921,7 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-vip-badge {
   padding: 2px 9px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
@@ -1957,7 +1957,7 @@ body:has(.cookie-panel) .ob-hire {
 
 .ob-price-period {
   padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 700;
@@ -1974,8 +1974,8 @@ body:has(.cookie-panel) .ob-hire {
   top: -12px;
   left: 20px;
   padding: 2px 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
@@ -2012,7 +2012,7 @@ body:has(.cookie-panel) .ob-hire {
   width: 100%;
   margin: 0;
   padding: 0 0 0 16px;
-  border-left: 1px solid var(--control-line);
+  border-left: 1px solid var(--line);
 }
 
 .ob-quote blockquote {
@@ -2242,7 +2242,7 @@ body:has(.cookie-panel) .ob-hire {
 .ob-plan-frame {
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -2353,7 +2353,7 @@ body:has(.cookie-panel) .ob-hire {
   width: 100%;
   padding: 28px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -2593,7 +2593,7 @@ body:has(.cookie-panel) .ob-hire {
   width: 40px;
   height: 40px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius);
 }
 
 .ob-look-fonts {
@@ -2627,7 +2627,7 @@ body:has(.cookie-panel) .ob-hire {
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 

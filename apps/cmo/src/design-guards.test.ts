@@ -222,8 +222,7 @@ const SHADOW_OK =
 const BLUR = /\bblur\(|backdrop-filter|\bbackdropFilter/;
 const RADIUS_DECLARATION =
   /\b(?:border(?:-[a-z]+)*-radius|border(?:[A-Z][a-z]+)*Radius)\s*:\s*["'`]?([^;"'`}]*)/;
-const RADIUS_OK =
-  /^(?:var\(--radius-(?:button|mark|control|card|pill)\)|50%|0|inherit)$/;
+const RADIUS_OK = /^(?:var\(--radius(?:-mark)?\)|50%|0|inherit)$/;
 const IRIS_TEXT =
   /(?<![\w-])(?:color|stroke|text-decoration-color|border[\w-]*|outline[\w-]*|borderColor|outlineColor)\s*:[^;]*var\(--(?:primary(?:-hover)?|iris)\)/;
 const SIGNAL_TEXT = /(?<![\w-])(?:color|stroke)\s*:[^;]*var\(--(?:ok|warn)\)/;
@@ -269,8 +268,8 @@ function badRadius(line: string): boolean {
 }
 
 /**
- * A stroke is the 1px hairline or one of the line-width tokens
- * (design-system.md, rule 1): pill 2px, thick 3px, hero 4px. A literal border
+ * A stroke is the 1px hairline or the line-width token (design-system.md,
+ * rule 1), 1px since the brand guide's thin line system. A literal border
  * wider than the hairline, anywhere, including the drawings of networks' UIs,
  * breaks the system; focus rings are outlines, not borders, and stay 2px for
  * keyboard users.
@@ -286,20 +285,13 @@ function thickBorder(line: string): boolean {
 
 /** The values design-system.md names, read from the `:root` block. */
 const TOKENS: Record<string, string> = {
-  "--line-width": "3px",
-  "--line-width-small": "2px",
-  "--offset": "4px",
-  "--offset-big": "6px",
-  "--shadow": "var(--offset) var(--offset) 0 var(--line)",
-  "--shadow-big": "var(--offset-big) var(--offset-big) 0 var(--line)",
+  "--line-width": "1px",
+  "--offset": "3px",
+  "--shadow": "var(--offset) var(--offset) 0 var(--here)",
   "--iris": "#ff51ff",
-  "--offset-button": "3px",
-  "--shadow-button": "var(--offset-button) var(--offset-button) 0 var(--iris)",
-  "--radius-button": "6px",
-  "--radius-mark": "8px",
-  "--radius-control": "12px",
-  "--radius-card": "20px",
-  "--radius-pill": "999px",
+  "--shadow-button": "var(--offset) var(--offset) 0 var(--iris)",
+  "--radius": "6px",
+  "--radius-mark": "4px",
   "--tracking-heading": "-0.03em",
 };
 
@@ -472,9 +464,7 @@ function shadowedPickers(css: string): string[] {
 /** An action button sunk into its shadow on the press tint. */
 function pressedIn(body: string): boolean {
   return (
-    /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/.test(
-      body,
-    ) &&
+    /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/.test(body) &&
     /box-shadow:\s*none/.test(body) &&
     /background:\s*var\(--border\)/.test(body)
   );
@@ -517,16 +507,14 @@ describe("buttons act, pickers pick", () => {
         /box-shadow:\s*var\(--shadow-button\)/,
       );
     }
-    expect(rule(".button")).toMatch(
-      /border:\s*1px solid var\(--control-line\)/,
-    );
-    expect(rule(".button")).toMatch(/border-radius:\s*var\(--radius-button\)/);
+    expect(rule(".button")).toMatch(/border:\s*1px solid var\(--line\)/);
+    expect(rule(".button")).toMatch(/border-radius:\s*var\(--radius\)/);
     expect(rule(".button")).toMatch(/background:\s*var\(--card\)/);
   });
 
   it("sinks a pressed button into its shadow and drops it when disabled", () => {
     expect(rule(".button:active:not(:disabled)")).toMatch(
-      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
+      /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(rule(".button:active:not(:disabled)")).toMatch(/box-shadow:\s*none/);
     expect(rule(".button:disabled:not(.button-ghost)")).toMatch(
@@ -553,7 +541,7 @@ describe("buttons act, pickers pick", () => {
     // An answer already given stays pressed in, on a white or a grey row.
     const answered = rule('.button[aria-pressed="true"]:not(.button-ghost)');
     expect(answered).toMatch(
-      /transform:\s*translate\(var\(--offset-button\), var\(--offset-button\)\)/,
+      /transform:\s*translate\(var\(--offset\), var\(--offset\)\)/,
     );
     expect(answered).toMatch(/box-shadow:\s*none/);
     expect(answered).toMatch(/background:\s*var\(--border\)/);
@@ -616,7 +604,7 @@ describe("buttons act, pickers pick", () => {
     ).toEqual([]);
     expect(
       offLookPicks(
-        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset-button), var(--offset-button)); box-shadow: none; background: var(--border); }',
+        '.button[aria-pressed="true"]:not(.button-ghost) { transform: translate(var(--offset), var(--offset)); box-shadow: none; background: var(--border); }',
       ),
     ).toEqual([]);
     expect(
@@ -678,7 +666,7 @@ describe("visual system", () => {
       expect(badShadow("  box-shadow: var(--shadow);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-hero);")).toBe(true);
       expect(badShadow("  box-shadow: 10px 10px 0 var(--line);")).toBe(true);
-      expect(badShadow("  box-shadow: var(--shadow-big);")).toBe(false);
+      expect(badShadow("  box-shadow: var(--shadow);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-button);")).toBe(false);
       expect(badShadow("  box-shadow: var(--shadow-iris);")).toBe(true);
       expect(badShadow("  box-shadow: inset 0 0 0 1px var(--line);")).toBe(
@@ -708,14 +696,12 @@ describe("visual system", () => {
       expect(badRadius("  border-radius: 8px;")).toBe(true);
       expect(badRadius("  border-top-left-radius: 4px;")).toBe(true);
       expect(badRadius('borderRadius: "12px"')).toBe(true);
-      expect(badRadius("  border-radius: var(--radius-card);")).toBe(false);
-      expect(badRadius("  border-radius: var(--radius-pill);")).toBe(false);
+      expect(badRadius("  border-radius: var(--radius);")).toBe(false);
+      expect(badRadius("  border-radius: var(--radius);")).toBe(false);
       expect(badRadius("  border-radius: 999px;")).toBe(true);
       expect(badRadius("  border-radius: 50%;")).toBe(false);
       expect(
-        badRadius(
-          "  border-radius: 0 0 var(--radius-card) var(--radius-card);",
-        ),
+        badRadius("  border-radius: 0 0 var(--radius) var(--radius);"),
       ).toBe(false);
     });
 
