@@ -53,9 +53,10 @@ export function TodayPage({
   const entries = monthEntries(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
+  const livePlanning = month?.stage === "planning";
   // Planning live, the status line says it; otherwise the plain line does.
-  const planning =
-    month?.stage === "planning" ? null : planningLine(overview.production);
+  const planning = livePlanning ? null : planningLine(overview.production);
+  const showBar = !planning && !livePlanning && entries.length > 0;
   const today = dayIn(overview.timeZone, now);
   return (
     <div className="today">
@@ -80,9 +81,8 @@ export function TodayPage({
               Results
             </button>
           </div>
-          {planning ? (
-            <p className="month-lead muted">{planning}</p>
-          ) : month?.stage !== "planning" && entries.length > 0 ? (
+          {planning ? <p className="month-lead muted">{planning}</p> : null}
+          {showBar ? (
             <MonthBar entries={entries} media={media} month={month} />
           ) : null}
           {month ? <MonthStatusLine status={month} /> : null}
@@ -393,6 +393,7 @@ export function MonthBar({
 }) {
   const progress = monthProgress(entries, media);
   const ready = progress.total - progress.planned;
+  const making = month !== null && month.stage !== "paused";
   const parts = [
     ["out", "Out", progress.out],
     ["scheduled", "Scheduled", progress.scheduled],
@@ -421,7 +422,7 @@ export function MonthBar({
           count > 0 ? (
             <span
               key={key}
-              className={`month-part month-${key}${key === "planned" && month && month.stage !== "paused" ? " month-planned-live" : ""}`}
+              className={`month-part month-${key}${making && key === "planned" ? " month-planned-live" : ""}`}
               style={{ flexGrow: count }}
             />
           ) : null,

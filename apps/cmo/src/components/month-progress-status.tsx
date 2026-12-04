@@ -96,14 +96,10 @@ function ProgressTrack({
 }
 
 /**
- * Shared live progress body (header, stage stepper, progress bar, and detail)
- * rendered inside Launch, Today, and Calendar.
+ * Live progress body (header, stage stepper, progress bar, and detail)
+ * rendered inside the Launch success card.
  */
-export function MonthProgressContent({
-  progress,
-}: {
-  progress: LiveMonthGeneration;
-}) {
+function MonthProgressContent({ progress }: { progress: LiveMonthGeneration }) {
   return (
     <div className="live-gen-body">
       <div className="live-gen-head">
@@ -123,8 +119,8 @@ export function MonthProgressContent({
 }
 
 /**
- * Inline live generation status card shown on Launch success and Calendar while
- * Cuso plans or makes the month.
+ * Inline live generation status card shown on Launch success while Cuso plans
+ * or makes the month.
  */
 export function MonthProgressBox({
   progress,

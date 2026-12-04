@@ -6,7 +6,7 @@ import {
   pieceMade,
   waitsForNetwork,
 } from "./calendar";
-import { monthGivenUp, retryWhen } from "./production";
+import { monthGivenUp, monthStatus, retryWhen } from "./production";
 import { isAd, strategyApproved } from "./strategy";
 import type { View } from "./views";
 
@@ -298,6 +298,8 @@ export function todayLine(overview: CmoOverview, needs: number): string {
 
 /** The month while it is not made, said beside what needs the owner. */
 function monthNote(overview: CmoOverview): string | null {
+  // Only a month the card and the strip show: never past the paused banners.
+  if (!monthStatus(overview)) return null;
   const { state } = overview.production;
   const { ready, total } = monthMade(overview);
   if (state === "planning") return "I'm still planning your month.";

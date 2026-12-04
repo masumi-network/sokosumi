@@ -426,8 +426,14 @@ describe("todayLine", () => {
     );
   });
 
+  // A running month counts its posts; one with none shows nowhere.
+  const running = {
+    ...at("running"),
+    production: { ...hired.production, state: "running" as const, total: 1 },
+  };
+
   it("names the month beside what needs the owner, never hiding it", () => {
-    expect(todayLine(at("running"), 1)).toBe(
+    expect(todayLine(running, 1)).toBe(
       `One thing needs you. I'm still making your month: ${made.ready} of ${made.total} ready.`,
     );
     expect(todayLine(at("planning"), 1)).toBe(
@@ -456,6 +462,18 @@ describe("todayLine", () => {
     expect(todayLine(at("ready"), 1)).toBe(
       "One thing needs you. The rest is on me.",
     );
+  });
+
+  it("leaves the month out while Cuso is paused or out of credits: their banners speak", () => {
+    expect(todayLine({ ...running, subscriptionActive: false }, 1)).toBe(
+      "One thing needs you. The rest is on me.",
+    );
+    expect(
+      todayLine(
+        { ...running, billing: { ...running.billing, availableCredits: 0 } },
+        1,
+      ),
+    ).toBe("One thing needs you. The rest is on me.");
   });
 
   it("says nothing needs the owner only once the month is made", () => {

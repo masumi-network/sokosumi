@@ -185,8 +185,9 @@ export interface LiveMonthGeneration {
 }
 
 /**
- * Live ongoing month-generation status shared by the Launch success page and
- * the in-app progress widget. Null once the month is ready, paused, or stopped.
+ * Live ongoing month-generation status shared by the Launch success page,
+ * Today's month card and the strip on every other page. Null once the month
+ * is ready, paused, or stopped (`monthStatus` then says why it stopped).
  * Uses the active approved strategy even when a newer unapproved draft exists,
  * and derives counts from Core's active production cohort so unscheduled drafts
  * on connected accounts never read as ready.
