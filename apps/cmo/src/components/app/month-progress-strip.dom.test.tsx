@@ -147,7 +147,7 @@ it("keeps a stopped month on screen with when it runs again, and leaves once the
   const strip = host.querySelector(".month-strip");
   expect(strip?.hasAttribute("data-paused")).toBe(true);
   expect(strip?.textContent).toMatch(
-    /Month paused at 4 of 10 · tries again (tomorrow )?at \d\d:\d\d/,
+    /Month paused · tries again (tomorrow )?at \d\d:\d\d/,
   );
 
   polled = month({ state: "ready", ready: 10 });

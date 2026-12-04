@@ -160,11 +160,11 @@ function pausedMonth(overview: CmoOverview): PausedMonth | null {
       percent,
     };
   }
-  const counts = `${production.ready} of ${production.total}`;
+  // No count of its own: Cuso's pill and Today's bar say how far it got.
   const givenUp = monthGivenUp(production);
   return {
     stage: "paused",
-    title: givenUp ? `Month stopped at ${counts}` : `Month paused at ${counts}`,
+    title: givenUp ? "Month stopped" : "Month paused",
     countLabel: givenUp
       ? "our team has been told"
       : `tries again ${retryWhen(production.retryAt, overview.timeZone)}`,

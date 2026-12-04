@@ -14,6 +14,7 @@ import {
 import {
   dayIn,
   greeting,
+  mediaEntryIds,
   monthEntries,
   monthProgress,
   type NeedsYou,
@@ -370,11 +371,6 @@ function NetworkCounts({ posts }: { posts: Entry[] }) {
       ))}
     </ul>
   );
-}
-
-/** The ids of the posts whose picture or video is made. */
-export function mediaEntryIds(overview: CmoOverview): ReadonlySet<string> {
-  return new Set(overview.media.map((item) => item.entryId));
 }
 
 /**

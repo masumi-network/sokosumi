@@ -49,6 +49,11 @@ export function monthEntries(
     );
 }
 
+/** The ids of the posts whose picture or video is made. */
+export function mediaEntryIds(overview: CmoOverview): ReadonlySet<string> {
+  return new Set(overview.media.map((item) => item.entryId));
+}
+
 /**
  * The month's posts as they go out, and how many of them are made: the one
  * count Today, the Calendar, the chat and Cuso's pill all say.
@@ -61,7 +66,7 @@ export function monthMade(
   total: number;
 } {
   const posts = monthEntries(overview, now).filter((entry) => !isAd(entry));
-  const media = new Set(overview.media.map((item) => item.entryId));
+  const media = mediaEntryIds(overview);
   return {
     ready: posts.filter((entry) => pieceMade(entry, media.has(entry.id)))
       .length,

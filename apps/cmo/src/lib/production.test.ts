@@ -369,7 +369,7 @@ describe("monthStatus", () => {
       monthStatus(at({ state: "stuck", writerFailed: true, retryAt: soon })),
     ).toEqual({
       stage: "paused",
-      title: "Month paused at 4 of 10",
+      title: "Month paused",
       countLabel: expect.stringMatching(
         /^tries again (tomorrow )?at \d\d:\d\d$/,
       ),
@@ -394,7 +394,7 @@ describe("monthStatus", () => {
       monthStatus(at({ state: "stuck", writerFailed: true, retryAt: null })),
     ).toMatchObject({
       stage: "paused",
-      title: "Month stopped at 4 of 10",
+      title: "Month stopped",
       countLabel: "our team has been told",
       detail:
         "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.",

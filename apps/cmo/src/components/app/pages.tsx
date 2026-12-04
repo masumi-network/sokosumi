@@ -17,7 +17,7 @@ import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
-import { monthEntries, waitingLine } from "../../lib/today";
+import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
@@ -38,7 +38,7 @@ import {
   SubscriptionCard,
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
-import { MonthBar, mediaEntryIds, NetworkBars } from "./today-page";
+import { MonthBar, NetworkBars } from "./today-page";
 import { ViewLink } from "./view-link";
 
 interface PageProps {
