@@ -7,16 +7,38 @@
  * preprod, and moves its cursors only with an admitted start (slice 30-3);
  * the failed-turn lookup of a follow-up retry is scoped by Network.
  */
+
+vi.mock("@sokosumi/net", async (load) => {
+  const net = await load<typeof import("@sokosumi/net")>();
+  return { ...net, ssrfSafeFetch: vi.fn(net.ssrfSafeFetch) };
+});
+vi.mock("@vercel/functions", async (load) => ({
+  ...(await load<typeof import("@vercel/functions")>()),
+  waitUntil: vi.fn(),
+}));
+
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import { ssrfSafeFetch } from "@sokosumi/net";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { Hono } from "hono";
 import { Client, Pool, type PoolClient } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
+import mountJobs from "@/routes/sync/jobs/get";
+import mountEvents from "@/routes/sync/soko-bot-events/get";
+import mountTurns from "@/routes/sync/soko-bot-turns/get";
+import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
+import { drainWaitUntil } from "@/test/wait-until";
+import { decisionSellerResponse } from "@/test-fixtures/decision-job";
 import {
   createFixtureDelegation,
   createLinkedFixtureDelegations,
   setHistoricalDelegationJob,
 } from "@/test-fixtures/delegation-job-writes";
+import { sokoBotRuntimeService as runtimeTools } from "./soko-bot-runtime.service";
 
 const useHistoricalColumn = await vi.hoisted(async () =>
   (
@@ -50,7 +72,8 @@ import {
 } from "@/helpers/preprod-control";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import type { Network } from "@/lib/network";
+import { type Network, networkKey } from "@/lib/network";
+import { presetClassificationResult } from "@/lib/soko-bot/classifier";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { FOLLOW_UP_RETRY_SUFFIX } from "@/lib/soko-bot/follow-up-retry";
@@ -58,7 +81,10 @@ import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
 import { expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
-import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
+import {
+  SokoBotControlPlane,
+  sokoBotControlPlane,
+} from "./soko-bot-control-plane.service";
 import {
   readSplitDelegationPage,
   SOKO_EVENTS_SYNC_KEY,
@@ -98,14 +124,21 @@ async function createUser(workspace?: string) {
 }
 
 /** A bot and the turn its delegations came from. */
-async function createBot(botUserId: string | null, requestedBy = owner) {
+async function createBot(
+  botUserId: string | null,
+  requestedBy = owner,
+  botWorkspace = workspaceId,
+) {
   const bot = await prisma.sokoBot.create({
-    data: { userId: botUserId, workspaceId },
+    data: { userId: botUserId, workspaceId: botWorkspace },
   });
   // Runs before the users' clean-up: clean-ups run last first.
   cleanUps.push(() => prisma.sokoBot.deleteMany({ where: { id: bot.id } }));
   const turn = await prisma.sokoBotTurn.create({
-    data: turnData(bot.id, requestedBy, `source-${randomUUID()}`, "mainnet"),
+    data: {
+      ...turnData(bot.id, requestedBy, `source-${randomUUID()}`, "mainnet"),
+      workspaceId: botWorkspace,
+    },
   });
   return { botId: bot.id, turnId: turn.id };
 }
@@ -166,6 +199,8 @@ async function createJob(
     name?: string;
     status?: "COMPLETED" | "FAILED" | "AWAITING_INPUT" | "RUNNING";
     eventId?: string;
+    workspaceId?: string;
+    agentApiBaseUrl?: string;
     eventAt?: Date;
     ownerId?: string;
     taskId?: string | null;
@@ -192,7 +227,8 @@ async function createJob(
     data: {
       id,
       name: options.name ?? `Job ${id}`,
-      workspaceId,
+      workspaceId: options.workspaceId ?? workspaceId,
+      agentApiBaseUrl: options.agentApiBaseUrl ?? null,
       ownerId: options.ownerId ?? owner,
       agentId: await agentOn(network),
       agentJobId: randomUUID(),
@@ -1990,6 +2026,449 @@ describe.runIf(onSplitLayout)(
     });
   },
 );
+
+async function followPreprodJob(switchOff: boolean) {
+  flag.on = true;
+  await setControl("open", String(GENERATION));
+  const preprodRows = () => prisma.$queryRaw`
+      SELECT tablename, query_to_xml(format('SELECT * FROM %I.%I r ORDER BY r::text',
+        schemaname, tablename), true, false, '')::text AS rows
+      FROM pg_tables WHERE schemaname='preprod' ORDER BY tablename`;
+  const empty = await preprodRows();
+  const preScope = createNetworkScope("preprod");
+  const pre = preScope.networkDb;
+  const main = createNetworkScope("mainnet").networkDb;
+  const { botId: sokoBotId, turnId: origin } = await createBot(owner);
+  const byId = (id: string) => ({ where: { id } });
+  await prisma.user.update({ ...byId(owner), data: { preprodEnabled: true } });
+  const agentId = await agentOn("preprod");
+  const endpoint = "https://seller.example.invalid/preprod/";
+  const paymentType = "WEB3_CARDANO_V1" as const;
+  const data = { apiBaseUrl: endpoint, paymentType };
+  const agent = await pre.agent.update({ ...byId(agentId), data });
+  const price = { unit: "lovelace", amount: 1_000_000n };
+  const fixedPricing = { create: { amounts: { create: price } } };
+  const pricing = await pre.agentPricing.update({
+    ...byId(agent.pricingId),
+    data: { pricingType: "FIXED", fixedPricing },
+  });
+  const agentFixedPricingId = pricing.agentFixedPricingId!;
+  jobCleanUps.push(
+    () => pre.unitValue.deleteMany({ where: { agentFixedPricingId } }),
+    () => pre.agentFixedPricing.delete(byId(agentFixedPricingId)),
+  );
+  for (const db of [pre, main]) {
+    const data = { unit: price.unit, centsPerUnit: 10000n };
+    const cost = await db.creditCost.create({ data });
+    cleanUps.push(() => db.creditCost.delete(byId(cost.id)));
+  }
+  const fixture = [...jobCleanUps.splice(0), ...cleanUps.splice(0).reverse()];
+  const removeP = async () => {
+    for (const remove of fixture.splice(0)) await remove();
+  };
+  cleanUps.push(removeP);
+  const mainWorkspace = uuidv7();
+  const mainOwner = await createUser(mainWorkspace);
+  const mainBot = await createBot(mainOwner, mainOwner, mainWorkspace);
+  const amount = 100_000n * 10_000_000_000n;
+  for (const userId of [owner, mainOwner]) {
+    const sourceCreditBucket = { create: { userId, amount } };
+    await main.transaction.create({
+      data: { userId, amount, sourceCreditBucket },
+    });
+  }
+  const funding = (userId: string, db = main) =>
+    db.transaction.findMany({
+      where: { userId },
+      include: { sourceCreditBucket: true, creditConsumptions: true },
+    });
+  const mainEndpoint = "https://seller.example.invalid/mainnet/";
+  const name = "Preprod report";
+  const schema = { input_data: [] };
+  const answers = [
+    { input_schema: schema, status: "awaiting_input" },
+    { result: "Report delivered", status: "completed" },
+  ];
+  let stage = 0;
+  cleanUps.push(async () => {
+    vi.mocked(ssrfSafeFetch).mockReset();
+    vi.unstubAllGlobals();
+  });
+  stubMasumiSyncHttp().emptyPurchaseDiff = true;
+  const seller = vi.mocked(ssrfSafeFetch);
+  const reply = decisionSellerResponse.bind(null, agent.blockchainIdentifier);
+  seller.mockImplementation(async (url, { body }) => {
+    const { origin, pathname } = new URL(url);
+    const target = origin + pathname;
+    if (target === mainEndpoint + "status")
+      return Response.json(answers[stage]);
+    if (target === endpoint + "status")
+      return Response.json({ ...answers[stage], result: name });
+    return reply(url, body);
+  });
+  const calls = (base: string, from = 0) =>
+    seller.mock.calls
+      .slice(from)
+      .filter(([url]) => String(url).startsWith(base))
+      .map(([url, init]) => [String(url), init.body]);
+  const writes = () =>
+    seller.mock.calls
+      .filter(([, init]) => init.method === "POST")
+      .map(([url]) => new URL(url).pathname);
+  const expectedWrites = ["/preprod/start_job", "/preprod/provide_input"];
+  const app = new Hono().basePath("/sync");
+  for (const mount of [mountJobs, mountEvents, mountTurns]) mount(app);
+  const run = async (path: string) => {
+    const headers = { authorization: "Bearer test-cron-secret" };
+    const response = await app.request("/sync/" + path, { headers });
+    expect(response.status).toBe(200);
+    expect(await drainWaitUntil()).toEqual([]);
+    return response.json();
+  };
+  const followUp = "Send the owner the completed report.";
+  const include = {
+    events: { orderBy: { id: "asc" }, include: { input: true } },
+    delegationJobs: true,
+    purchase: true,
+  } as const;
+  const hired = async () => {
+    const jobs = await pre.job.findMany({ where: { agentId }, include });
+    expect(jobs).toHaveLength(1);
+    return jobs[0];
+  };
+  const cursor = (key: string) =>
+    prisma.syncMetadata.findUniqueOrThrow({ where: { key } });
+  const jobCursor = networkKey("preprod", SOKO_EVENTS_SYNC_KEY);
+  const controlKeys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
+  const where = {
+    OR: [{ key: { startsWith: "preprod:" } }, { key: { in: controlKeys } }],
+  };
+  const cursorRows = () =>
+    prisma.syncMetadata.findMany({ where, orderBy: { key: "asc" } });
+  const oldKeys = (await cursorRows()).map((row) => row.key);
+  const asc = { orderBy: { id: "asc" } } as const;
+  const children = { delegations: asc, pendingDecisions: asc, toolCalls: asc };
+  const orderBy = { createdAt: "asc" } as const;
+  const byBot = { where: { sokoBotId }, orderBy };
+  const turns = () =>
+    prisma.sokoBotTurn.findMany({ ...byBot, include: children });
+  const preprodState = async () => {
+    const cursors = await cursorRows();
+    const rows = await preprodRows();
+    return { rows, cursors, turns: await turns(), calls: calls(endpoint) };
+  };
+  const turnTable = sharedTable("soko_bot_turn");
+  const delegationTable = sharedTable("soko_bot_delegation");
+  let firstCall = 0;
+  const mainState = async () => ({
+    jobs: await main.job.findMany({ where: { ownerId: mainOwner }, include }),
+    turns: await prisma.$queryRaw`
+        SELECT source, network, status, "clientTurnId", "userMessage" FROM ${turnTable}
+        WHERE "sokoBotId"=${mainBot.botId}::uuid ORDER BY "clientTurnId"`,
+    delegations: await prisma.$queryRaw`
+        SELECT "lastSeenStatus", "lastSeenEventId", "followUpTurnId", outcome FROM ${delegationTable} d JOIN ${turnTable} t ON t.id=d."turnId"
+        WHERE t."sokoBotId"=${mainBot.botId}::uuid ORDER BY d.id`,
+    funds: await funding(mainOwner),
+    cursor: (await cursor(SOKO_EVENTS_SYNC_KEY)).cursorId,
+    seller: calls(mainEndpoint, firstCall),
+  });
+  type Projection = Awaited<ReturnType<typeof mainState>>;
+  let lastMain!: Projection;
+  const runtime = getSokoBotRuntime();
+  const createSession = runtime.createSession.bind(runtime);
+  const denied: string[] = [];
+  let failure: unknown;
+  const specification = { agentId, name, followUp, maxCredits: 10 };
+  let input: Record<string, unknown> = {
+    ...specification,
+    inputSchema: schema,
+    inputData: {},
+  };
+  let writer: "hire_agent" | "provide_job_input" = "hire_agent";
+  vi.spyOn(runtime, "createSession").mockImplementation(async (start) => {
+    const session = await createSession(start);
+    const turnId = start.turnId;
+    const turn = await prisma.sokoBotTurn.findUniqueOrThrow(byId(turnId));
+    if (turn.sokoBotId !== sokoBotId) return session;
+    const call = { turnId, sessionId: session.sessionId };
+    type Tool = typeof writer | "get_job_status";
+    const tool = (capability: Tool, args = input) => {
+      const command = { capability, input: args, toolCallId: uuidv7() };
+      return runtimeTools.executeTool({ ...call, ...command });
+    };
+    try {
+      if (turn.source === "EVENT") {
+        for (const cap of ["hire_agent", "provide_job_input"])
+          expect(turn.capabilityNames).not.toContain(cap);
+        await expect(tool("provide_job_input")).rejects.toThrow(
+          "Capability is not granted for this turn",
+        );
+        denied.push(turnId);
+      } else {
+        const accepted = { executed: true, status: "ACCEPTED" };
+        expect(await tool(writer)).toMatchObject(accepted);
+        if (writer !== "hire_agent") return session;
+        const job = await hired();
+        const jobId = job.id;
+        const [event] = job.events;
+        expect(job.agentApiBaseUrl).toBe(endpoint);
+        expect(await main.job.findUnique(byId(jobId))).toBeNull();
+        await createJob("mainnet", {
+          id: jobId,
+          eventId: event.id,
+          eventAt: event.createdAt,
+          workspaceId: mainWorkspace,
+          ownerId: mainOwner,
+          agentApiBaseUrl: mainEndpoint,
+          name: "Mainnet report",
+          status: "RUNNING",
+        });
+        await delegate(mainBot.turnId, "mainnet", { jobId });
+        lastMain = await mainState();
+        const [twin] = lastMain.jobs;
+        expect(twin.purchase).toBeNull();
+        expect(twin.events).toMatchObject([
+          { id: event.id, status: "RUNNING", input: null },
+        ]);
+        expect(twin.delegationJobs).toMatchObject([{ network: "mainnet" }]);
+        const count = seller.mock.calls.length;
+        const read = await tool("get_job_status", { jobId });
+        expect(read).toMatchObject({
+          id: jobId,
+          name,
+          status: "payment_pending",
+        });
+        expect(seller.mock.calls).toHaveLength(count);
+      }
+    } catch (error) {
+      failure = error;
+    }
+    return session;
+  });
+  const hireRoute = { route: "HIRE_AGENT", reason: "Run the Job." } as const;
+  const plane = new SokoBotControlPlane(runtime, undefined, {
+    classify: async (message) => presetClassificationResult(message, hireRoute),
+  });
+  const check = async () => {
+    if (failure) throw failure;
+    expect(await mainState()).toEqual(lastMain);
+    expect(await pre.sokoBotSchedule.count({ where: { workspaceId } })).toBe(0);
+  };
+  const chat = async (message: string) => {
+    const member = {
+      workspaceId,
+      userId: owner,
+      sokoBotId,
+      clientTurnId: uuidv7(),
+    };
+    const start = await plane.startTurn({
+      ...member,
+      message,
+      network: "preprod",
+      source: "CHAT",
+    });
+    if (failure) throw failure;
+    const { turnId, reconciliationLeaseToken } = start;
+    await plane.reconcileTurn(turnId, undefined, reconciliationLeaseToken!);
+    await check();
+  };
+  const decision = async (toolName: string, targetId: string) => {
+    const where = { sokoBotId, toolName };
+    const cards = await prisma.sokoBotPendingDecision.findMany({ where });
+    const accepted = { status: "ACCEPTED", resultingEntityId: targetId };
+    expect(cards).toMatchObject([accepted]);
+    const [card] = cards;
+    const { turnId, id } = card;
+    const turnId_toolCallId = { turnId, toolCallId: `decision:${id}` };
+    const receiptKey = { where: { turnId_toolCallId } };
+    const receipt = await prisma.sokoBotToolCall.findUniqueOrThrow(receiptKey);
+    const result = { resultingEntityId: targetId };
+    expect(receipt).toMatchObject({
+      status: "COMPLETED",
+      disposition: "APPLIED",
+      targetId,
+      result,
+    });
+    const args = [owner, id, true, true, undefined, preScope] as const;
+    return () => runtimeTools.resolveDecision(...args);
+  };
+  await chat("Hire the Agent and send me its report.");
+  const initial = await hired();
+  const jobId = initial.id;
+  expect(initial.delegationJobs).toMatchObject([{ jobId, network: "preprod" }]);
+  const delegation = () => row(initial.delegationJobs[0].delegationId);
+  expect(await delegation()).toMatchObject({
+    network: "preprod",
+    preprodGeneration: GENERATION,
+    followUp,
+    followUpTurnId: null,
+    outcome: "accepted",
+    lastSeenStatus: null,
+  });
+  const funds = await funding(owner);
+  expect(funds).toMatchObject([
+    { amount, sourceCreditBucket: { amount }, creditConsumptions: [] },
+  ]);
+  const cards = [await decision("hire_agent", jobId)];
+  expect(writes()).toEqual(expectedWrites.slice(0, 1));
+  const seed = await mainState();
+  const [twin] = seed.jobs;
+  const mainDelegation = twin.delegationJobs[0].delegationId;
+  const baseline = {
+    lastSeenStatus: "RUNNING",
+    lastSeenEventId: null,
+    lastSeenEventAt: null,
+  };
+  // Each run sees the same arriving Mainnet events, including the ids hashed into its turns.
+  const stages = [];
+  for (const i of answers.keys()) {
+    stage = i;
+    await run("jobs");
+    const events = await main.jobEvent.findMany({ where: { jobId }, orderBy });
+    expect(events).toHaveLength(i + 2);
+    stages.push(events[i + 1]);
+  }
+  const arrivals = { where: { id: { in: stages.map((event) => event.id) } } };
+  await main.jobEvent.deleteMany(arrivals);
+  const histories: Projection[][] = [];
+  for (const mode of ["off", "open", "absent"]) {
+    if (mode === "absent") {
+      flag.on = true;
+      await removeP();
+      await prisma.syncMetadata.deleteMany({
+        where: { ...where, key: { notIn: oldKeys } },
+      });
+      expect(await preprodRows()).toEqual(empty);
+    }
+    const open = mode === "open";
+    flag.on = open;
+    firstCall = seller.mock.calls.length;
+    expect(await mainState()).toEqual(seed);
+    const frozen = mode === "off" ? await preprodState() : undefined;
+    const history: Projection[] = [];
+    const tick = async (path: string) => {
+      await run(path);
+      lastMain = await mainState();
+      history.push(lastMain);
+      if (open) await check();
+    };
+    await tick("soko-bot-events");
+    if (open) {
+      expect(await delegation()).toMatchObject({
+        lastSeenStatus: "INITIATED",
+        lastSeenEventId: initial.events[0].id,
+      });
+      expect(await turns()).toHaveLength(2);
+    }
+    for (const [i, data] of stages.entries()) {
+      stage = i;
+      await main.jobEvent.create({ data });
+      await tick("jobs");
+      if (open) await run("preprod/jobs");
+      const before = open ? await hired() : undefined;
+      if (open) await check();
+      const count = seller.mock.calls.length;
+      await tick("soko-bot-events");
+      expect(seller.mock.calls).toHaveLength(count);
+      if (!before) continue;
+      const statuses = ["INITIATED", "AWAITING_INPUT", "COMPLETED"];
+      expect(before.events.map((event) => event.status)).toEqual(
+        statuses.slice(0, i + 2),
+      );
+      const event = before.events[i + 1];
+      expect(await hired()).toEqual(before);
+      const wakes = (await turns()).filter(
+        (turn) => turn.source === "EVENT" && turn.id !== origin,
+      );
+      expect(wakes).toHaveLength(i + 1);
+      const wake = wakes[i];
+      expect(wake).toMatchObject({
+        network: "preprod",
+        preprodGeneration: GENERATION,
+        status: "COMPLETED",
+        pendingDecisions: [],
+        toolCalls: [],
+      });
+      expect(denied).toEqual(wakes.map((turn) => turn.id));
+      expect((await cursor(jobCursor)).cursorId).toBeNull();
+      expect(await delegation()).toMatchObject({
+        lastSeenStatus: event.status,
+        lastSeenEventId: event.id,
+        followUpTurnId: i === 0 ? null : wake.id,
+      });
+      if (i === 1) {
+        expect(event.result).toBe(name);
+        expect(wake.userMessage).toContain(`Your plan: "${followUp}"`);
+      } else {
+        expect(before.events.map((row) => row.input)).toEqual([
+          expect.objectContaining({ eventId: initial.events[0].id }),
+          null,
+        ]);
+        writer = "provide_job_input";
+        input = { eventId: event.id, jobId, inputData: {} };
+        await chat("Provide the requested input for this report.");
+        const supplied = (await hired()).events;
+        expect(supplied.map((row) => row.input)).toEqual([
+          initial.events[0].input,
+          expect.objectContaining({ eventId: event.id }),
+        ]);
+        cards.push(await decision(writer, supplied[1].input!.id));
+        expect(writes()).toEqual(expectedWrites);
+      }
+    }
+    if (switchOff) flag.on = false;
+    const beforeOff = open && switchOff ? await preprodState() : undefined;
+    const beforeReplay = open ? await turns() : [];
+    await tick("jobs");
+    if (open) {
+      const response = await run("preprod/jobs");
+      if (switchOff)
+        expect(response).toEqual({ message: "Sync skipped", reason: "off" });
+      await check();
+    }
+    await tick("soko-bot-events");
+    if (beforeOff) expect(await preprodState()).toEqual(beforeOff);
+    flag.on = open;
+    await tick("soko-bot-turns");
+    if (open) {
+      expect(await turns()).toEqual(beforeReplay);
+      const preFunds = await funding(owner, pre);
+      const count = seller.mock.calls.length;
+      for (const repost of cards)
+        await expect(repost()).rejects.toThrow("Pending decision not found");
+      expect(await turns()).toEqual(beforeReplay);
+      expect(await funding(owner)).toEqual(funds);
+      expect(await funding(owner, pre)).toEqual(preFunds);
+      expect(seller.mock.calls).toHaveLength(count);
+      expect(writes()).toEqual(expectedWrites);
+    }
+    if (frozen) expect(await preprodState()).toEqual(frozen);
+    histories.push(history);
+    expect(history[4].turns).toHaveLength(3);
+    expect(history[1].seller).toHaveLength(1);
+    if (mode === "absent") break;
+    // Restore only the Mainnet fixture between independent runs.
+    await prisma.sokoBotTurn.deleteMany({
+      where: { sokoBotId: mainBot.botId, id: { not: mainBot.turnId } },
+    });
+    await main.jobEvent.deleteMany(arrivals);
+    const restore = { ...byId(mainDelegation), data: baseline };
+    await prisma.sokoBotDelegation.update(restore);
+  }
+  const [off, open, absent] = histories;
+  expect(open).toEqual(absent);
+  expect(off).toEqual(absent);
+}
+
+describe.runIf(onSplitLayout)("Preprod Job follow-up", () => {
+  it.each([
+    ["replays the completion wake and refuses both accepted decisions", false],
+    [
+      "skips Preprod Jobs after completion while Mainnet matches the reference",
+      true,
+    ],
+  ] as const)("%s", (_rule, switchOff) => followPreprodJob(switchOff), 60_000);
+});
 
 describe.runIf(onSplitLayout)(
   "Preprod admission and split loader on split layout",
