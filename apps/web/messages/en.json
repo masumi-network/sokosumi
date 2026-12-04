@@ -10790,7 +10790,8 @@
         "documentOpenThread": "Open the thread in chat",
         "documentFallbackTitle": "Chat thread",
         "saveDocumentNotOpened": "Saved to Files, but the document didn’t open.",
-        "openFiles": "Open Files"
+        "openFiles": "Open Files",
+        "saveDocumentNotAllowed": "Save as document isn’t available for this chat here anymore."
       },
       "loadOlder": "Load older messages",
       "jumpToLatest": "Jump to latest",

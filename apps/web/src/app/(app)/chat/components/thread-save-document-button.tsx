@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  ChatRoom,
   ChatRoomCoworkerParticipant,
   ChatRoomMessage,
   ChatRoomSokoBotParticipant,
@@ -18,8 +19,10 @@ import {
   loadAllThreadReplies,
   threadDocumentFileName,
   threadDocumentMarkdown,
+  threadDocumentStore,
 } from "@/app/chat/utils/thread-document";
 import { Button } from "@/components/ui/button";
+import { authClient } from "@/lib/auth/auth.client";
 import type { DriveWorkspaceStore } from "@/lib/utils/drive-file-list.client";
 import {
   isDriveFileUploadDuplicate,
@@ -37,20 +40,44 @@ function localDay(date: Date): string {
 }
 
 /**
+ * Where the thread may be saved now, from the room as Core states it and the
+ * active workspace, rather than from what the open tab last loaded: a channel
+ * made private since then saves nothing.
+ */
+async function currentThreadDocumentStore(
+  roomId: string,
+): Promise<DriveWorkspaceStore | null> {
+  const [roomResponse, session] = await Promise.all([
+    fetch(`/api/chat/rooms?roomId=${encodeURIComponent(roomId)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    }),
+    authClient.getSession({ query: { disableCookieCache: true } }),
+  ]);
+  if (!roomResponse.ok) throw new Error("Could not read the room");
+  const { data: room } = (await roomResponse.json()) as {
+    data: ChatRoom | null;
+  };
+  if (!room || !session.data) return null;
+  return threadDocumentStore(
+    room,
+    session.data.session.activeOrganizationId ?? null,
+  );
+}
+
+/**
  * Saves the open thread, parent and every reply, as a Markdown Document in
- * `store`, then opens it. The caller picks a store whose readers can all read
- * the thread (`threadDocumentStore`).
+ * Files, then opens it. The caller shows it only where `threadDocumentStore`
+ * allows a save; the click checks again against the room as it is now.
  */
 export function ThreadSaveDocumentButton({
   roomId,
-  store,
   parentMessage,
   usersById,
   coworkersById,
   sokoBotsById,
 }: {
   roomId: string;
-  store: DriveWorkspaceStore;
   parentMessage: ChatRoomMessage;
   usersById?: Map<string, Pick<ChatRoomUserParticipant, "id" | "name">>;
   coworkersById: Map<string, ChatRoomCoworkerParticipant>;
@@ -88,6 +115,11 @@ export function ThreadSaveDocumentButton({
       formatTime: (date) => format.dateTime(date, "dateTimeMedium"),
     });
 
+    const store = await currentThreadDocumentStore(roomId);
+    if (!store) {
+      toast.error(t("saveDocumentNotAllowed"));
+      return;
+    }
     const day = localDay(new Date());
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt++) {
       const name = threadDocumentFileName(title, day, attempt);

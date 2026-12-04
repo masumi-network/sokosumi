@@ -1,7 +1,7 @@
 import type { ChatRoomMessage } from "@sokosumi/core-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DriveFileUploadError } from "@/lib/utils/drive-file-upload.client";
 
@@ -22,6 +22,11 @@ vi.mock("@/lib/utils/drive-file-upload.client", async (importOriginal) => ({
     typeof import("@/lib/utils/drive-file-upload.client")
   >()),
   uploadDriveFile: (...args: unknown[]) => uploadDriveFileMock(...args),
+}));
+
+const getSessionMock = vi.fn();
+vi.mock("@/lib/auth/auth.client", () => ({
+  authClient: { getSession: (...args: unknown[]) => getSessionMock(...args) },
 }));
 
 vi.mock("@/queries/drive", () => ({ invalidateDrive: async () => {} }));
@@ -64,7 +69,6 @@ function renderButton() {
     <QueryClientProvider client={new QueryClient()}>
       <ThreadSaveDocumentButton
         roomId="room-1"
-        store={{ scope: "org", organizationId: "org-1" }}
         parentMessage={parent}
         coworkersById={new Map()}
       />
@@ -77,7 +81,35 @@ async function uploadedText(call: number): Promise<string> {
   return (uploadDriveFileMock.mock.calls[call]?.[0] as File).text();
 }
 
+const fetchMock = vi.fn();
+
+function currentRoom(discoverability: string, organizationId = "org-1") {
+  fetchMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        data: {
+          id: "room-1",
+          kind: "channel",
+          discoverability,
+          organizationId,
+        },
+      }),
+    ),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockReset();
+  currentRoom("public");
+  getSessionMock.mockReset();
+  getSessionMock.mockResolvedValue({
+    data: { session: { activeOrganizationId: "org-1" } },
+  });
   listThreadMessagesActionMock.mockReset();
   uploadDriveFileMock.mockReset();
   pushMock.mockReset();
@@ -158,6 +190,35 @@ describe("ThreadSaveDocumentButton", () => {
     expect(pushMock).not.toHaveBeenCalled();
     toastErrorMock.mock.calls[0]?.[1].action.onClick();
     expect(pushMock).toHaveBeenCalledWith("/drive?view=workspace");
+  });
+
+  it("saves nothing when the channel turned private after the thread opened", async () => {
+    currentRoom("private");
+
+    renderButton();
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("saveDocumentNotAllowed"),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chat/rooms?roomId=room-1",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(uploadDriveFileMock).not.toHaveBeenCalled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing after a switch to another workspace", async () => {
+    getSessionMock.mockResolvedValue({
+      data: { session: { activeOrganizationId: "org-2" } },
+    });
+
+    renderButton();
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("saveDocumentNotAllowed"),
+    );
+    expect(uploadDriveFileMock).not.toHaveBeenCalled();
   });
 
   it("says so and stays in chat when the thread cannot be loaded", async () => {

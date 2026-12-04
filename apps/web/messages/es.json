@@ -10790,7 +10790,8 @@
         "documentOpenThread": "Abrir el hilo en el chat",
         "documentFallbackTitle": "Hilo del chat",
         "saveDocumentNotOpened": "Guardado en Archivos, pero el documento no se abrió.",
-        "openFiles": "Abrir Archivos"
+        "openFiles": "Abrir Archivos",
+        "saveDocumentNotAllowed": "«Guardar como documento» ya no está disponible para este chat aquí."
       },
       "loadOlder": "Cargar mensajes anteriores",
       "jumpToLatest": "Ir a los mensajes más recientes",

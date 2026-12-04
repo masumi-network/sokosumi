@@ -159,11 +159,10 @@ describe("threadDocumentStore", () => {
   it("saves to organization Files only from channels every member can join", () => {
     for (const discoverability of ["public", "external"] as const) {
       expect(
-        threadDocumentStore({
-          kind: "channel",
-          discoverability,
-          organizationId: "org-1",
-        }),
+        threadDocumentStore(
+          { kind: "channel", discoverability, organizationId: "org-1" },
+          "org-1",
+        ),
       ).toEqual({ scope: "org", organizationId: "org-1" });
     }
   });
@@ -174,17 +173,36 @@ describe("threadDocumentStore", () => {
       { kind: "channel", discoverability: "matched", organizationId: "org-1" },
       { kind: "direct", discoverability: null, organizationId: "org-1" },
     ] as const) {
-      expect(threadDocumentStore(room)).toBeNull();
+      expect(threadDocumentStore(room, "org-1")).toBeNull();
     }
   });
 
   it("saves a chat outside any organization to the reader's own Files", () => {
     expect(
-      threadDocumentStore({
-        kind: "direct",
-        discoverability: null,
-        organizationId: null,
-      }),
+      threadDocumentStore(
+        { kind: "direct", discoverability: null, organizationId: null },
+        null,
+      ),
     ).toEqual({ scope: "me" });
+  });
+
+  it("offers no save on a visit from another workspace, whose Files would refuse it", () => {
+    const publicChannel = {
+      kind: "channel",
+      discoverability: "public",
+      organizationId: "org-b",
+    } as const;
+    expect(threadDocumentStore(publicChannel, "org-a")).toBeNull();
+    expect(threadDocumentStore(publicChannel, null)).toBeNull();
+    expect(
+      threadDocumentStore(
+        { kind: "direct", discoverability: null, organizationId: null },
+        "org-a",
+      ),
+    ).toBeNull();
+    expect(threadDocumentStore(publicChannel, "org-b")).toEqual({
+      scope: "org",
+      organizationId: "org-b",
+    });
   });
 });

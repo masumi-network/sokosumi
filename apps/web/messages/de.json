@@ -10790,7 +10790,8 @@
         "documentOpenThread": "Thread im Chat öffnen",
         "documentFallbackTitle": "Chat-Thread",
         "saveDocumentNotOpened": "In Dateien gespeichert, aber das Dokument hat sich nicht geöffnet.",
-        "openFiles": "Dateien öffnen"
+        "openFiles": "Dateien öffnen",
+        "saveDocumentNotAllowed": "„Als Dokument speichern“ ist für diesen Chat hier nicht mehr verfügbar."
       },
       "loadOlder": "Ältere Nachrichten laden",
       "jumpToLatest": "Zu den neuesten Nachrichten",

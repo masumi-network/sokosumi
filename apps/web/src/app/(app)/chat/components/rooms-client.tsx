@@ -3517,7 +3517,10 @@ function RoomView({
             threadParentMessage ? (
               <ThreadPanel
                 composerDisabledMessage={readOnlyNotice ?? undefined}
-                saveDocumentStore={threadDocumentStore(selectedRoom)}
+                saveDocumentStore={threadDocumentStore(
+                  selectedRoom,
+                  activeOrganization?.id ?? null,
+                )}
                 parentMessage={
                   displayThreadParentMessage ?? threadParentMessage
                 }

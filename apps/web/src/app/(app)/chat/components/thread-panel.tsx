@@ -208,7 +208,7 @@ export function ThreadPanel({
   showMentionShortcut?: boolean;
   allowAttachments?: boolean;
   roomId: string;
-  /** Where Save as document writes; null hides it (`threadDocumentStore`). */
+  /** Where Save as document may write; null hides it (`threadDocumentStore`). */
   saveDocumentStore?: DriveWorkspaceStore | null;
   /** Runs after the reader mutes or unmutes this thread. */
   onMuteChanged?: () => void;
@@ -370,7 +370,6 @@ export function ThreadPanel({
             {saveDocumentStore && replies.length > 0 ? (
               <ThreadSaveDocumentButton
                 roomId={roomId}
-                store={saveDocumentStore}
                 parentMessage={parentMessage}
                 usersById={usersById}
                 coworkersById={coworkersById}
