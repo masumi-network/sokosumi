@@ -3,7 +3,7 @@
 import type { ProjectSeoPage, SeoAuditBrief } from "@sokosumi/core-client";
 import { allowsSeoCompletionEvent } from "@sokosumi/utils";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import {
   briefDraft,
   briefPage,
@@ -31,6 +32,12 @@ import {
 } from "./seo-brief-model";
 import { SeoBriefFollowUp } from "./seo-brief-summary";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import {
+  revealFocused,
+  SEO_SCROLL_DIALOG_BODY_CLASS,
+  SEO_SCROLL_DIALOG_CLASS,
+  SEO_SCROLL_DIALOG_FOOTER_CLASS,
+} from "./seo-scroll-dialog";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 type BriefModel = SeoWorkspaceModel["brief"];
@@ -53,7 +60,10 @@ export function SeoBriefDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className={SEO_SCROLL_DIALOG_CLASS}
+        onFocus={revealFocused}
+      >
         <DialogHeader>
           <DialogTitle>{t("brief.title")}</DialogTitle>
           <DialogDescription>{t("brief.private")}</DialogDescription>
@@ -69,7 +79,7 @@ export function SeoBriefDialog({
             close={onClose}
           />
         ) : model.brief.error ? (
-          <div role="alert">
+          <div role="alert" className="mt-3">
             <p>{t("brief.readFailed")}</p>
             <Button
               type="button"
@@ -80,7 +90,9 @@ export function SeoBriefDialog({
             </Button>
           </div>
         ) : (
-          <p role="status">{t("brief.loading")}</p>
+          <p role="status" className="mt-3">
+            {t("brief.loading")}
+          </p>
         )}
       </DialogContent>
     </Dialog>
@@ -110,6 +122,7 @@ function BriefEditor({
   const [pageId, setPageId] = useState(selectedPage ?? pages[0]?.id ?? "");
   const [error, setError] = useState<"conflict" | "error" | null>(null);
   const saving = useRef(false);
+  const formId = useId();
   const page = briefPage(draft.pages, pageId);
   const followUp = initial.followUps.find((item) => item.pageId === pageId);
   const full = !canSetBriefPage(draft.pages, pageId);
@@ -151,180 +164,191 @@ function BriefEditor({
     }
   }
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <fieldset disabled={busy} className="space-y-4">
-        {initial.updatedAt && (
-          <p className="text-muted-foreground text-sm">
-            {t("brief.confirmed", {
-              date: format.dateTime(new Date(initial.updatedAt), {
-                dateStyle: "medium",
-              }),
-            })}
-          </p>
-        )}
-        <SeoField id="seo-brief-objective" label={t("brief.objective")}>
-          <SeoSelect
-            id="seo-brief-objective"
-            value={draft.objective ?? UNSET}
-            options={optional(SEO_BRIEF_OBJECTIVES, "objectives")}
-            onValueChange={(v) =>
-              setDraft((p) => ({
-                ...p,
-                objective: SEO_BRIEF_OBJECTIVES.find((x) => x === v) ?? null,
-              }))
-            }
-          />
-        </SeoField>
-        <SeoField id="seo-brief-audience" label={t("brief.audience")}>
-          <Input
-            id="seo-brief-audience"
-            value={draft.audience ?? ""}
-            maxLength={SEO_BRIEF_TEXT_LIMIT}
-            onChange={(e) => setDraft({ ...draft, audience: e.target.value })}
-          />
-        </SeoField>
-        <SeoField id="seo-brief-outcome" label={t("brief.outcome")}>
-          <Input
-            id="seo-brief-outcome"
-            value={draft.outcome ?? ""}
-            maxLength={SEO_BRIEF_TEXT_LIMIT}
-            onChange={(e) => setDraft({ ...draft, outcome: e.target.value })}
-          />
-        </SeoField>
-        <SeoField id="seo-brief-constraints" label={t("brief.constraints")}>
-          <Textarea
-            id="seo-brief-constraints"
-            rows={2}
-            value={draft.constraints ?? ""}
-            maxLength={SEO_BRIEF_CONSTRAINTS_LIMIT}
-            onChange={(e) =>
-              setDraft({ ...draft, constraints: e.target.value })
-            }
-          />
-        </SeoField>
-      </fieldset>
-      {!!pages.length && (
-        <fieldset className="space-y-4 border-t pt-4" disabled={busy}>
-          <legend className="pe-2 text-sm font-semibold">
-            {t("brief.pageSettings")}
-          </legend>
-          <SeoField id="seo-brief-page" label={t("brief.page")}>
+    <>
+      <form
+        id={formId}
+        className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-5")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          {initial.updatedAt && (
+            <p className="text-muted-foreground text-sm">
+              {t("brief.confirmed", {
+                date: format.dateTime(new Date(initial.updatedAt), {
+                  dateStyle: "medium",
+                }),
+              })}
+            </p>
+          )}
+          <SeoField id="seo-brief-objective" label={t("brief.objective")}>
             <SeoSelect
-              id="seo-brief-page"
-              value={pageId}
-              onValueChange={setPageId}
-              options={pages.map((p) => ({
-                value: p.id,
-                label: p.label || p.url,
-              }))}
+              id="seo-brief-objective"
+              value={draft.objective ?? UNSET}
+              options={optional(SEO_BRIEF_OBJECTIVES, "objectives")}
+              onValueChange={(v) =>
+                setDraft((p) => ({
+                  ...p,
+                  objective: SEO_BRIEF_OBJECTIVES.find((x) => x === v) ?? null,
+                }))
+              }
             />
           </SeoField>
-          {full ? (
-            <p role="status" className="text-muted-foreground text-sm">
-              {t("brief.pageLimit", { count: SEO_BRIEF_PAGE_LIMIT })}
-            </p>
-          ) : (
-            <>
-              <SeoField id="seo-brief-role" label={t("brief.role")}>
-                <SeoSelect
-                  id="seo-brief-role"
-                  value={page.role ?? UNSET}
-                  options={optional(SEO_BRIEF_ROLES, "roles")}
-                  onValueChange={(v) =>
-                    editPage({
-                      role: SEO_BRIEF_ROLES.find((x) => x === v) ?? null,
-                    })
-                  }
-                />
-              </SeoField>
-              <SeoField id="seo-brief-job" label={t("brief.job")}>
-                <Input
-                  id="seo-brief-job"
-                  maxLength={SEO_BRIEF_TEXT_LIMIT}
-                  value={page.job ?? ""}
-                  onChange={(e) => editPage({ job: e.target.value })}
-                />
-              </SeoField>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <SeoField id="seo-brief-action" label={t("brief.action")}>
+          <SeoField id="seo-brief-audience" label={t("brief.audience")}>
+            <Input
+              id="seo-brief-audience"
+              value={draft.audience ?? ""}
+              maxLength={SEO_BRIEF_TEXT_LIMIT}
+              onChange={(e) => setDraft({ ...draft, audience: e.target.value })}
+            />
+          </SeoField>
+          <SeoField id="seo-brief-outcome" label={t("brief.outcome")}>
+            <Input
+              id="seo-brief-outcome"
+              value={draft.outcome ?? ""}
+              maxLength={SEO_BRIEF_TEXT_LIMIT}
+              onChange={(e) => setDraft({ ...draft, outcome: e.target.value })}
+            />
+          </SeoField>
+          <SeoField id="seo-brief-constraints" label={t("brief.constraints")}>
+            <Textarea
+              id="seo-brief-constraints"
+              rows={2}
+              value={draft.constraints ?? ""}
+              maxLength={SEO_BRIEF_CONSTRAINTS_LIMIT}
+              onChange={(e) =>
+                setDraft({ ...draft, constraints: e.target.value })
+              }
+            />
+          </SeoField>
+        </fieldset>
+        {!!pages.length && (
+          <fieldset className="min-w-0 space-y-4 border-t pt-4" disabled={busy}>
+            <legend className="pe-2 text-sm font-semibold">
+              {t("brief.pageSettings")}
+            </legend>
+            <SeoField id="seo-brief-page" label={t("brief.page")}>
+              <SeoSelect
+                id="seo-brief-page"
+                value={pageId}
+                onValueChange={setPageId}
+                options={pages.map((p) => ({
+                  value: p.id,
+                  label: p.label || p.url,
+                }))}
+              />
+            </SeoField>
+            {full ? (
+              <p role="status" className="text-muted-foreground text-sm">
+                {t("brief.pageLimit", { count: SEO_BRIEF_PAGE_LIMIT })}
+              </p>
+            ) : (
+              <>
+                <SeoField id="seo-brief-role" label={t("brief.role")}>
                   <SeoSelect
-                    id="seo-brief-action"
-                    value={page.action ?? UNSET}
-                    options={optional(SEO_BRIEF_ACTIONS, "actions")}
+                    id="seo-brief-role"
+                    value={page.role ?? UNSET}
+                    options={optional(SEO_BRIEF_ROLES, "roles")}
                     onValueChange={(v) =>
                       editPage({
-                        action: SEO_BRIEF_ACTIONS.find((x) => x === v) ?? null,
-                        completionEvent: undefined,
+                        role: SEO_BRIEF_ROLES.find((x) => x === v) ?? null,
                       })
                     }
                   />
                 </SeoField>
-                {allowsSeoCompletionEvent(page.action) && (
-                  <SeoField
-                    id="seo-brief-completion"
-                    label={t("brief.completionEvent")}
-                  >
-                    <Input
-                      id="seo-brief-completion"
-                      maxLength={40}
-                      pattern="[A-Za-z][A-Za-z0-9_]{0,39}"
-                      value={page.completionEvent ?? ""}
-                      onChange={(e) =>
+                <SeoField id="seo-brief-job" label={t("brief.job")}>
+                  <Input
+                    id="seo-brief-job"
+                    maxLength={SEO_BRIEF_TEXT_LIMIT}
+                    value={page.job ?? ""}
+                    onChange={(e) => editPage({ job: e.target.value })}
+                  />
+                </SeoField>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <SeoField id="seo-brief-action" label={t("brief.action")}>
+                    <SeoSelect
+                      id="seo-brief-action"
+                      value={page.action ?? UNSET}
+                      options={optional(SEO_BRIEF_ACTIONS, "actions")}
+                      onValueChange={(v) =>
                         editPage({
-                          completionEvent: e.target.value || undefined,
+                          action:
+                            SEO_BRIEF_ACTIONS.find((x) => x === v) ?? null,
+                          completionEvent: undefined,
                         })
                       }
                     />
                   </SeoField>
-                )}
-                <SeoField id="seo-brief-index" label={t("brief.index")}>
-                  <SeoSelect
-                    id="seo-brief-index"
-                    value={page.indexIntent}
-                    options={options(SEO_BRIEF_INDEX_INTENTS, "visibility")}
-                    onValueChange={(v) =>
-                      editPage({
-                        indexIntent:
-                          SEO_BRIEF_INDEX_INTENTS.find((x) => x === v) ??
-                          "unknown",
-                      })
-                    }
-                  />
-                </SeoField>
-              </div>
-            </>
-          )}
-        </fieldset>
-      )}
-      {followUp ? <SeoBriefFollowUp followUp={followUp} /> : null}
-      {error && (
-        <div role="alert" className="space-y-2 text-sm">
-          <p>{t(error === "conflict" ? "brief.conflict" : "saveFailed")}</p>
-          {error === "conflict" && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void reload()}
-            >
-              {t("brief.reload")}
-            </Button>
-          )}
-        </div>
-      )}
-      <DialogFooter>
+                  {allowsSeoCompletionEvent(page.action) && (
+                    <SeoField
+                      id="seo-brief-completion"
+                      label={t("brief.completionEvent")}
+                    >
+                      <Input
+                        id="seo-brief-completion"
+                        maxLength={40}
+                        pattern="[A-Za-z][A-Za-z0-9_]{0,39}"
+                        value={page.completionEvent ?? ""}
+                        onChange={(e) =>
+                          editPage({
+                            completionEvent: e.target.value || undefined,
+                          })
+                        }
+                      />
+                    </SeoField>
+                  )}
+                  <SeoField id="seo-brief-index" label={t("brief.index")}>
+                    <SeoSelect
+                      id="seo-brief-index"
+                      value={page.indexIntent}
+                      options={options(SEO_BRIEF_INDEX_INTENTS, "visibility")}
+                      onValueChange={(v) =>
+                        editPage({
+                          indexIntent:
+                            SEO_BRIEF_INDEX_INTENTS.find((x) => x === v) ??
+                            "unknown",
+                        })
+                      }
+                    />
+                  </SeoField>
+                </div>
+              </>
+            )}
+          </fieldset>
+        )}
+        {followUp ? <SeoBriefFollowUp followUp={followUp} /> : null}
+        {error && (
+          <div role="alert" className="space-y-2 text-sm">
+            <p>{t(error === "conflict" ? "brief.conflict" : "saveFailed")}</p>
+            {error === "conflict" && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void reload()}
+              >
+                {t("brief.reload")}
+              </Button>
+            )}
+          </div>
+        )}
+      </form>
+      {/* Below the scrolling form, as in the run dialog, so it never covers a focused field. */}
+      <DialogFooter className={SEO_SCROLL_DIALOG_FOOTER_CLASS}>
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
           {t("cancel")}
         </Button>
-        <Button type="submit" loading={busy} disabled={error === "conflict"}>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          loading={busy}
+          disabled={error === "conflict"}
+        >
           {t("brief.save")}
         </Button>
       </DialogFooter>
-    </form>
+    </>
   );
 }

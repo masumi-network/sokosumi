@@ -208,6 +208,9 @@ function SeoAgentPanel({
       );
   // The lead step opens the list of steps in the verdict card. With a written plan there is no verdict card.
   const lead = message || primary === -1 ? undefined : steps[primary];
+  // A viewer who cannot edit has no lead step, yet the rows still belong under the headline that counts them.
+  const stepsInCard =
+    lead !== undefined || (!canEdit && !setup && !message && steps.length > 0);
   // A Task for the lead action takes it out of the card, and its button with it. Focus that fell to the
   // page moves to the verdict, where the next first step now stands.
   const leadKey = lead
@@ -582,7 +585,7 @@ function SeoAgentPanel({
             ) : null}
             <SeoCheckRunning workspace={model.data} />
             {upkeep}
-            {lead ? (
+            {stepsInCard ? (
               // The verdict and its steps are one card: the headline says what is wrong, and every step follows
               // it in one list. The first step leads, with its button.
               <ul
@@ -605,7 +608,7 @@ function SeoAgentPanel({
                     leadFocused.current = false;
                 }}
               >
-                {stepItem(lead, primary)}
+                {lead ? stepItem(lead, primary) : null}
                 {steps.map((step, index) =>
                   index === primary ? null : stepItem(step, index),
                 )}
@@ -621,8 +624,9 @@ function SeoAgentPanel({
           <SeoGettingStarted model={model} />
         ) : null}
         {/* With a first step, every step is in the verdict card. Without one, the list shows open under the
-          verdict card. */}
-        {lead || ((setup || banner) && !steps.length) ? null : steps.length ? (
+          verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
+        {stepsInCard ||
+        ((setup || banner) && !steps.length) ? null : steps.length ? (
           <div className="space-y-2">
             {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
             {headlineText && !message ? null : (

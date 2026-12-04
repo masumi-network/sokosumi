@@ -9,6 +9,13 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 export const SEO_ASK_BUTTON_ID = "seo-ask-agent";
 
 /**
+ * Space under the last row of the page, so the page end clears the button: its bottom offset, its height and a
+ * 0.75rem gap. On a phone the offset grows with the home indicator; from sm up the button is 2.75rem at 1.5rem.
+ */
+export const SEO_ASK_BUTTON_CLEARANCE_CLASS =
+  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.25rem)] sm:pb-20" as const;
+
+/**
  * The one way to the SEO agent, in one place on every tab: a button that
  * floats over the page and opens the chat sheet. The sheet and every dialog
  * cover it, so it is never a second control next to an open one.

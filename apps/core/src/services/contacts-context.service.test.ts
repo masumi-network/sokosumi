@@ -18,6 +18,7 @@ import {
   confirmedMeetingContacts,
   contactLinesByEmail,
   emailsIn,
+  meetingParticipantContacts,
 } from "./contacts-context.service";
 
 const nina = {
@@ -121,6 +122,45 @@ describe("confirmedMeetingContacts", () => {
       ["nina@acme.com", { id: "c-1", role: "CEO @ Acme" }],
       ["alex@other.example", { id: "c-2", role: null }],
     ]);
+  });
+});
+
+describe("meetingParticipantContacts", () => {
+  it("resolves bare email invites to Contacts name, role, and full dossier while skipping conflicting PERSON names", async () => {
+    channelFindMany.mockResolvedValue([
+      {
+        value: "andreas@sumico.io",
+        contact: {
+          ...nina,
+          id: "c-andreas",
+          kind: "PERSON",
+          name: "Andreas Osberghaus",
+          role: "CTO",
+          organization: "Sumico",
+        },
+      },
+      {
+        value: "team@studio.example",
+        contact: { ...nina, id: "c-conflict", kind: "PERSON", name: "Morgan" },
+      },
+    ]);
+    const matches = await meetingParticipantContacts({
+      workspaceId: "ws-1",
+      guests: [
+        { email: "andreas@sumico.io", name: null },
+        { email: "team@studio.example", name: "Avery" },
+      ],
+      timeZone: "Europe/Zurich",
+    });
+    expect(matches.has("team@studio.example")).toBe(false);
+    const andreas = matches.get("andreas@sumico.io");
+    expect(andreas).toMatchObject({
+      id: "c-andreas",
+      name: "Andreas Osberghaus",
+      role: "CTO @ Sumico",
+    });
+    expect(andreas?.line).toContain("Andreas Osberghaus — CTO @ Sumico");
+    expect(andreas?.line).toContain("Pilot kickoff");
   });
 });
 

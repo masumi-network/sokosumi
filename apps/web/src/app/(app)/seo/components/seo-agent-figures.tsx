@@ -29,7 +29,8 @@ export const SEO_FIGURE_ICON = {
   clicks: MousePointerClick,
 } satisfies Record<string, LucideIcon>;
 
-/** One figure: a small tinted chip that opens the tab behind its number. The icon has the colour of its chart. */
+/** One figure: a small tinted chip that opens the tab behind its number. The icon has the colour of its chart, or a
+ * neutral colour where that colour does not reach 3:1 on the chip. */
 function Figure({
   tint,
   icon: Icon,
@@ -105,7 +106,8 @@ export function SeoAgentFigures({
           // A keyword found is good news; none is no alarm, so it stays neutral.
           tint={keywords.found ? "bg-chart-2-quinary" : "bg-quinary"}
           icon={SEO_FIGURE_ICON.rankings}
-          iconClass={keywords.found ? "text-chart-2" : "text-muted-foreground"}
+          // Persimmon (--chart-2) is 2.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
+          iconClass="text-muted-foreground"
           onOpen={open("rankings")}
         >
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
@@ -128,7 +130,8 @@ export function SeoAgentFigures({
         <Figure
           tint="bg-chart-4-quinary"
           icon={SEO_FIGURE_ICON.searches}
-          iconClass="text-chart-4"
+          // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
+          iconClass="text-muted-foreground"
           onOpen={open("rankings")}
         >
           {report("agent.figures.searches", {

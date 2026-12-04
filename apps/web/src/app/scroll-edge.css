@@ -1,0 +1,100 @@
+/* Scroll-edge fades: a scroll region softens the edge that has content beyond it. */
+
+@property --edge-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --edge-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes edge-top {
+  to {
+    --edge-top: 20px;
+  }
+}
+
+@keyframes edge-bottom {
+  from {
+    --edge-bottom: 20px;
+  }
+  to {
+    --edge-bottom: 0px;
+  }
+}
+
+/* Scroll-edge fade: content softens where it slides under the edge instead
+   of meeting a hard line. Only the edges that have content beyond them fade;
+   browsers without scroll-driven animations keep the plain edge. */
+@utility scroll-edge-y {
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 var(--edge-top),
+      #000 calc(100% - var(--edge-bottom)),
+      transparent
+    );
+    animation:
+      edge-top linear both,
+      edge-bottom linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range:
+      0 20px,
+      calc(100% - 20px) 100%;
+  }
+}
+
+@property --edge-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --edge-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes edge-start {
+  to {
+    --edge-start: 32px;
+  }
+}
+
+@keyframes edge-end {
+  from {
+    --edge-end: 32px;
+  }
+  to {
+    --edge-end: 0px;
+  }
+}
+
+/* The sideways scroll-edge fade: a row cut at the edge reads as "more this
+   way", where a word cut mid-letter read as broken. Wider than the vertical
+   fade, so a cut word fades before its edge. Browsers without scroll-driven
+   animations keep the plain edge. */
+@utility scroll-edge-x {
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge-start),
+      #000 calc(100% - var(--edge-end)),
+      transparent
+    );
+    animation:
+      edge-start linear both,
+      edge-end linear both;
+    animation-timeline: scroll(self inline), scroll(self inline);
+    animation-range:
+      0 32px,
+      calc(100% - 32px) 100%;
+  }
+}

@@ -680,8 +680,10 @@ export async function buildSystemBeatMessage(input: {
               hour: "2-digit",
               minute: "2-digit",
             }).format(new Date(event.startsAt));
+        const listed = event.attendees.slice(0, 12);
+        const extra = event.attendees.length - listed.length;
         lines.push(
-          `- ${when}: ${event.title}${event.attendees.length ? ` · with ${event.attendees.slice(0, 4).join(", ")}` : ""} [${event.provider}:${event.id}]`,
+          `- ${when}: ${event.title}${listed.length ? ` · with ${listed.join(", ")}${extra > 0 ? ` (+${extra} more)` : ""}` : ""} [${event.provider}:${event.id}]`,
         );
       }
       lines.push("");
