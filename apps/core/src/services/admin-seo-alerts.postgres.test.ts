@@ -5,6 +5,7 @@ import {
   sharedTable,
 } from "@sokosumi/database/sql-tables";
 import { expect, it, onTestFinished } from "vitest";
+import { SEO_PRICE_PENDING_COMMENTS } from "@/helpers/admin-seo-billing";
 import prisma from "@/lib/db/prisma";
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { linkFixtureEvents } from "@/test/charge-link";
@@ -380,6 +381,14 @@ it.skipIf(!enabled)(
         (r) => r.reasons.some((reason) => reason === "priceReceiptPending"),
       );
       expect(pricing.map((r) => r.taskId)).toEqual(["metered31"]);
+      for (const variant of SEO_PRICE_PENDING_COMMENTS) {
+        await tx.$executeRaw`UPDATE "taskEvent" SET comment=${variant} WHERE "taskId"='metered31' AND id='comment'`;
+        const matched = (await alerts({ period: "30", page: 1 })).items.filter(
+          (r) => r.reasons.some((reason) => reason === "priceReceiptPending"),
+        );
+        expect(matched.map((r) => r.taskId)).toEqual(["metered31"]);
+      }
+      await tx.$executeRaw`UPDATE "taskEvent" SET comment=${pending} WHERE "taskId"='metered31' AND id='comment'`;
       const billing = async () =>
         alerts({ period: "30", page: 1, view: "billing" });
       const first = await billing();

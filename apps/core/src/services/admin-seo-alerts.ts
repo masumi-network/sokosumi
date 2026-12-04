@@ -8,7 +8,7 @@ import {
   seoFullAuditPrice,
 } from "@sokosumi/utils";
 import {
-  SEO_PRICE_PENDING_COMMENT,
+  SEO_PRICE_PENDING_COMMENTS,
   seoBillingCtes,
 } from "@/helpers/admin-seo-billing";
 import {
@@ -161,7 +161,7 @@ export async function listAdminSeoAlerts(
       LEFT JOIN LATERAL (SELECT e."createdAt", e.status FROM ${sharedTable("taskEvent")} e
         WHERE e."taskId" = t.id AND e."coworkerId" = a.request #>> '{fullAuditBillingContext,coworkerId}'
           AND e."userId" IS NULL AND e."sokoBotId" IS NULL
-          AND ((e.status IS NULL AND e.comment = ${SEO_PRICE_PENDING_COMMENT})
+          AND ((e.status IS NULL AND e.comment = ANY(${[...SEO_PRICE_PENDING_COMMENTS]}::text[]))
             OR (e.status = 'OUT_OF_CREDITS' AND e.cents > 0 AND NOT EXISTS (SELECT 1 FROM ${netTable("mainnet", "task_event_charge")} l WHERE l."taskEventId"=e.id)))
           AND a.request #>> '{price,kind}' = 'cost_plus'
           AND NOT EXISTS(SELECT 1 FROM ${sharedTable("taskEvent")} closed WHERE closed."taskId"=t.id

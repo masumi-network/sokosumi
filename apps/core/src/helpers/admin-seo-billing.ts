@@ -5,7 +5,13 @@ import { taskEventCountsOnSql } from "@/lib/credits/policy";
 import type { Network } from "@/lib/network";
 
 export const SEO_PRICE_PENDING_COMMENT =
-  "The audit finished. Its final price is pending while we verify the cost receipts. No credits have been charged.";
+  "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.";
+/** Current and historical worker pending-cost comments so admin billing alerts match every revision. */
+export const SEO_PRICE_PENDING_COMMENTS = [
+  SEO_PRICE_PENDING_COMMENT,
+  "The analysis ran. We are verifying its cost receipts before we attach the Report. No credits have been charged. If we cannot verify the cost within 2 hours, this Task fails at no charge.",
+  "The audit finished. Its final price is pending while we verify the cost receipts. No credits have been charged.",
+] as const;
 
 const CREDITS_PER_USD = 100;
 const MICRO_USD_PER_USD = 1_000_000;

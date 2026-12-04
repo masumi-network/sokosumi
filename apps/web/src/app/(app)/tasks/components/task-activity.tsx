@@ -24,7 +24,10 @@ import {
   TASK_ACTIVITY_MESSAGE_LIST,
 } from "@/app/tasks/utils/task-activity-feed";
 import { commentFiles } from "@/app/tasks/utils/task-comment-files";
-import { getTaskEventChargePresentation } from "@/app/tasks/utils/task-event-charge-presentation";
+import {
+  formatTaskEventComment,
+  getTaskEventChargePresentation,
+} from "@/app/tasks/utils/task-event-charge-presentation";
 import { AssistantOrb } from "@/components/aurora-orb";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
 import { SourcesGrid } from "@/components/sources/sources-grid";
@@ -487,9 +490,13 @@ function TaskActivityContent({
               );
             const isNewOptimisticEvent = isNewOptimisticEventId(event.id);
             const chargePresentation = getTaskEventChargePresentation(event);
-            const formattedComment = chargePresentation.hasComment
+            const displayComment = formatTaskEventComment(
+              event.comment,
+              event.status,
+            );
+            const formattedComment = displayComment
               ? formatMentionsAsMarkdownLinks(
-                  event.comment ?? "",
+                  displayComment,
                   resolvedAgentNameById,
                   mentionUserNameById,
                 )
