@@ -260,6 +260,32 @@ beforeEach(() => {
 describe("settling a streamed raster", () => {
   const url = "https://v3b.fal.media/files/a.png";
 
+  function expectFailedStage(source: "result" | "storage", reason: string) {
+    expect(stageDeleteMock).toHaveBeenCalledWith(
+      stagePutMock.mock.calls[0]?.[0],
+      expect.objectContaining({ token: "studio-private-store-token" }),
+    );
+    expect(jobUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        id: "job-1",
+        settleLeaseOwner:
+          jobUpdateManyMock.mock.calls[0]?.[0].data.settleLeaseOwner,
+      },
+      data: { settleLeaseAt: null, settleLeaseOwner: null },
+    });
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          unreachableSource: source,
+          lastPollError: expect.stringContaining(reason),
+        }),
+      }),
+    );
+    expect(assetCreateMock).not.toHaveBeenCalled();
+    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    expect(publishStudioAssetToFilesMock).not.toHaveBeenCalled();
+  }
+
   afterEach(() => vi.unstubAllGlobals());
 
   beforeEach(async () => {
@@ -369,31 +395,62 @@ describe("settling a streamed raster", () => {
 
     expect(written).toBe(LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(stageDeleteMock).toHaveBeenCalledWith(
-      stagePutMock.mock.calls[0]?.[0],
-      expect.objectContaining({ token: "studio-private-store-token" }),
-    );
-    expect(jobUpdateManyMock).toHaveBeenCalledWith({
-      where: {
-        id: "job-1",
-        settleLeaseOwner:
-          jobUpdateManyMock.mock.calls[0]?.[0].data.settleLeaseOwner,
-      },
-      data: { settleLeaseAt: null, settleLeaseOwner: null },
-    });
-    expect(jobUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          unreachableSource: "result",
-          lastPollError: expect.stringContaining("25165824"),
-        }),
-      }),
-    );
+    expectFailedStage("result", "25165824");
     expect(stageRenameMock).not.toHaveBeenCalled();
-    expect(assetCreateMock).not.toHaveBeenCalled();
-    expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
-    expect(publishStudioAssetToFilesMock).not.toHaveBeenCalled();
   });
+
+  it.each(["stage put", "stage rename", "CDN read"] as const)(
+    "deletes the stage and releases its lease after a failed %s",
+    async (failure) => {
+      const bytes = pngBytes(320, 240);
+      let firstChunk = true;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (firstChunk) {
+              firstChunk = false;
+              controller.enqueue(bytes);
+            } else if (failure === "CDN read") {
+              controller.error(new Error("CDN disconnected"));
+            } else {
+              controller.close();
+            }
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream)));
+      stagePutMock.mockImplementationOnce(
+        async (_path, body: ReadableStream<Uint8Array>) => {
+          try {
+            await new Response(body).arrayBuffer();
+          } catch {
+            throw new Error("upload request failed");
+          }
+          if (failure === "stage put")
+            throw new Error("Studio put unavailable");
+        },
+      );
+      stageRenameMock.mockRejectedValueOnce(
+        new Error("Studio rename unavailable"),
+      );
+
+      await settleWithMedia(scope, "job-1", url);
+
+      const reasons = {
+        "stage put": "Studio put unavailable",
+        "stage rename": "Studio rename unavailable",
+        "CDN read": "CDN disconnected",
+      };
+      expectFailedStage(
+        failure === "CDN read" ? "result" : "storage",
+        reasons[failure],
+      );
+      expect(stageRenameMock).toHaveBeenCalledTimes(
+        failure === "stage rename" ? 1 : 0,
+      );
+    },
+  );
 });
 
 describe("submitting quotes, and takes nothing", () => {

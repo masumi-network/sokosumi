@@ -1,12 +1,18 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   buildOrganizationDriveFilePathnameWithFolder,
   buildUserDriveFilePathnameWithFolder,
 } from "@sokosumi/utils";
+import {
+  BlobError,
+  BlobServiceNotAvailable,
+  BlobUnknownError,
+} from "@vercel/blob";
 
 import prisma from "@/lib/db/prisma";
-import { drivePut } from "@/lib/drive-blob";
+import { type DrivePutOptions, drivePut } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
 import {
@@ -66,6 +72,49 @@ export interface StudioAssetDriveFile {
 type StudioDriveFileSource =
   | { bytes: Uint8Array }
   | { studioBlobPathname: string; sizeBytes: number };
+
+function isRetryableStudioCopyError(error: unknown): boolean {
+  return (
+    error instanceof BlobServiceNotAvailable ||
+    error instanceof BlobUnknownError ||
+    (error instanceof BlobError &&
+      /^Vercel Blob: Failed to fetch blob: 5\d{2}\b/.test(error.message)) ||
+    (error instanceof TypeError &&
+      [
+        "fetch failed",
+        "terminated",
+        // The SDK's own retry cannot resend a consumed request body.
+        "Response body object should not be disturbed or locked",
+      ].includes(error.message))
+  );
+}
+
+async function copyStudioBlobToDrive(
+  studioBlobPathname: string,
+  pathname: string,
+  options: DrivePutOptions,
+) {
+  const token = requireStudioBlobToken();
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const source = await studioGet(studioBlobPathname, {
+        access: "private",
+        token,
+        headers: { "accept-encoding": "identity" },
+      });
+      if (!source || source.statusCode !== 200)
+        throw new Error("Studio image bytes are unavailable");
+      try {
+        return await drivePut(pathname, source.stream, options);
+      } finally {
+        await source.stream.cancel().catch(() => {});
+      }
+    } catch (error) {
+      if (attempt === 3 || !isRetryableStudioCopyError(error)) throw error;
+      await sleep(250 * attempt);
+    }
+  }
+}
 
 /** The pathname a file named `name` has in a folder of the owner's Drive. */
 export function ownerDrivePathname(input: {
@@ -139,30 +188,23 @@ export async function writeOwnerDriveFile(
     mimeType: contentType,
     sizeBytes,
   });
-  let body: Buffer | ReadableStream<Uint8Array>;
-  if ("bytes" in input) {
-    const { bytes } = input;
-    body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  } else {
-    const source = await studioGet(input.studioBlobPathname, {
-      access: "private",
-      token: requireStudioBlobToken(),
-      headers: { "accept-encoding": "identity" },
-    });
-    if (!source || source.statusCode !== 200)
-      throw new Error("Studio image bytes are unavailable");
-    body = source.stream;
-  }
-  let blob: Awaited<ReturnType<typeof drivePut>>;
-  try {
-    blob = await drivePut(pathname, body, {
-      contentType,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
-  } finally {
-    if (body instanceof ReadableStream) await body.cancel().catch(() => {});
-  }
+  const options = { contentType, addRandomSuffix: false, allowOverwrite: true };
+  const blob =
+    "bytes" in input
+      ? await drivePut(
+          pathname,
+          Buffer.from(
+            input.bytes.buffer,
+            input.bytes.byteOffset,
+            input.bytes.byteLength,
+          ),
+          options,
+        )
+      : await copyStudioBlobToDrive(
+          input.studioBlobPathname,
+          pathname,
+          options,
+        );
   const activated = await activateDriveUploadResource({
     key,
     sizeBytes,
