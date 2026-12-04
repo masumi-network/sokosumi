@@ -546,7 +546,7 @@ header {
   font-weight: 700;
 }
 
-.waitlist-wrap { max-width: 650px; margin: 0 auto; }
+.waitlist-wrap { width: 100%; max-width: 650px; margin: 0 auto; }
 .hero-form {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
@@ -1090,23 +1090,28 @@ header {
   .cuso-fan.is-open .cuso-fan__orb--2 { transform: translate3d(-22px, -28px, 0) scale(1) rotate(-2.5deg); }
   .cuso-fan.is-open .cuso-fan__orb--3 { transform: translate3d(22px, -28px, 0) scale(1) rotate(2.5deg); }
   .cuso-fan.is-open .cuso-fan__orb--4 { transform: translate3d(62px, -6px, 0) scale(1) rotate(7deg); }
-  .hero-form { grid-template-columns: 1fr; }
+  .hero-form { grid-template-columns: 1fr; width: 100%; }
+  .u-tray { padding: 10px; border-radius: 10px; }
   .matrix-grid { grid-template-columns: 1fr; }
   .matrix-card--row { flex-direction: column; align-items: flex-start; }
-  .agent-col { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .agent-tile { padding: 10px 10px; gap: 7px; font-size: 12.5px; }
+  .agent-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .agent-col { display: contents; }
+  .agent-tile { padding: 11px 10px; gap: 7px; font-size: 12.5px; }
   .agent-icon { width: 26px; height: 26px; }
   .agent-icon img, .agent-icon svg { width: 16px; height: 16px; }
-  .agent-hub { height: 382px; padding: 18px 16px; }
-  .agent-msg { height: 96px; }
+  .agent-hub { grid-column: 1 / -1; order: -1; height: auto; padding: 18px 14px; }
+  .agent-msg { height: auto; min-height: 76px; }
   .agent-msg__text { -webkit-line-clamp: 3; }
   .ref-invite { grid-template-columns: 1fr; padding: 14px; }
   .ref-invite__art { width: 72px; height: 92px; }
   .platform-detail { min-height: 54px; flex-wrap: wrap; text-align: center; padding: 10px 12px; }
   .wl-sep { display: none; }
-  .closing-band { grid-template-columns: 1fr; padding: 24px 20px; gap: 18px; justify-items: start; }
+  .closing-band { grid-template-columns: 1fr; padding: 24px 18px; gap: 16px; justify-items: center; text-align: center; }
+  .closing-band > div { width: 100%; }
+  .closing-band .waitlist-wrap { max-width: 100%; }
   .closing-band .cuso-stage--lg { width: 112px; height: 112px; }
-  .closing-form { flex-direction: column; }
+  .closing-form { flex-direction: column; max-width: 100%; }
+  .closing-form .cmo-btn { width: 100%; justify-content: center; }
   .cal-mini { grid-template-columns: 1fr; }
   .cal-day { border-right: 0; border-bottom: 1px solid var(--line-color); min-height: auto; }
   .cal-day:last-child { border-bottom: 0; }
