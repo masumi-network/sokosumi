@@ -109,14 +109,17 @@ export function DriveFileRow({
    * still buys ranking weight and the staleness marker; it just stopped
    * deciding how a tag looks.
    */
-  function labelChip(label: FileLabel, variant: "muted" | "outline") {
+  function labelChip(label: FileLabel) {
     const dismissable = onDismissLabel && label.state !== "CONFIRMED";
     return (
       <Badge
         key={label.id}
-        variant={variant}
+        variant="muted"
         title={label.evidenceSnippet ?? undefined}
-        className={cn(dismissable && "gap-1 overflow-visible py-0 pe-0")}
+        className={cn(
+          "font-normal",
+          dismissable && "gap-1 overflow-visible py-0 pe-0",
+        )}
       >
         {label.displayName}
         {dismissable ? (
@@ -171,9 +174,9 @@ export function DriveFileRow({
        * where the file came from.
        */}
       {item.sourceKind === "DRIVE_UPLOAD" ? null : (
-        <Badge variant="outline" data-testid="drive-file-origin">
+        <span data-testid="drive-file-origin">
           {t(`source.${item.sourceKind}`)}
-        </Badge>
+        </span>
       )}
       {suggestedProjects.map((link) => (
         /**
@@ -195,12 +198,12 @@ export function DriveFileRow({
     return (
       <li
         className={cn(
-          "group bg-background border-border hover:bg-card-background-hover relative flex min-h-52 flex-col gap-3 rounded-xl border p-5 transition-colors",
+          "group bg-background border-border hover:bg-card-background-hover relative flex min-h-44 flex-col gap-2.5 rounded-lg border p-4 transition-colors",
           selected && "ring-ring ring-2",
         )}
       >
         <div className="flex items-start justify-between gap-2">
-          <span className="size-5 shrink-0">
+          <span className="size-4 shrink-0">
             <FileTypeIcon extension={fileExtension(item.displayName)} />
           </span>
           <Checkbox
@@ -209,7 +212,7 @@ export function DriveFileRow({
             onClick={(event) => onToggle(event.shiftKey)}
             onCheckedChange={() => undefined}
             className={cn(
-              "mt-0.5 transition-opacity",
+              "transition-opacity",
               showCheckbox
                 ? "opacity-100"
                 : "sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
@@ -230,13 +233,13 @@ export function DriveFileRow({
               onFocus={
                 isDocumentFile(item) ? prefetchDocumentEditor : undefined
               }
-              className="focus-visible:ring-ring min-w-0 flex-1 line-clamp-2 text-sm leading-5 font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2"
+              className="focus-visible:ring-ring min-w-0 flex-1 line-clamp-2 text-sm leading-5 font-medium tracking-tight focus-visible:outline-none focus-visible:ring-2"
               onClick={handleLinkClick}
             >
               {item.displayName}
             </Link>
-            {item.category ? labelChip(item.category, "muted") : null}
-            {tags.map((tag) => labelChip(tag, "outline"))}
+            {item.category ? labelChip(item.category) : null}
+            {tags.map((tag) => labelChip(tag))}
             {hiddenTagCount > 0 ? (
               <span className="text-muted-foreground text-xs">
                 +{hiddenTagCount}
@@ -324,8 +327,8 @@ export function DriveFileRow({
           >
             {item.displayName}
           </Link>
-          {item.category ? labelChip(item.category, "muted") : null}
-          {tags.map((tag) => labelChip(tag, "outline"))}
+          {item.category ? labelChip(item.category) : null}
+          {tags.map((tag) => labelChip(tag))}
           {hiddenTagCount > 0 ? (
             <span className="text-muted-foreground text-xs">
               +{hiddenTagCount}

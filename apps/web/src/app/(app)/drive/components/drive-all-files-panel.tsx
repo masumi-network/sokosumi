@@ -13,7 +13,6 @@ import {
   FileStack,
   FolderInput,
   Link2,
-  Search,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
@@ -680,7 +679,7 @@ export function DriveAllFilesPanel({
 
       <form
         role="search"
-        className="flex flex-wrap items-center gap-2 @2xl:gap-3"
+        className="flex flex-wrap items-center justify-between gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           debouncedSearch.cancel();
@@ -688,7 +687,8 @@ export function DriveAllFilesPanel({
         }}
       >
         <PageSearchField
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 @3xl:max-w-xs"
+          inputClassName="h-8"
           enterKeyHint="search"
           value={query}
           placeholder={t("searchPlaceholder")}
@@ -709,18 +709,65 @@ export function DriveAllFilesPanel({
           }}
         />
 
-        <div className="flex items-center gap-2">
-          {/* Enter submits on a phone; the button stays where there is room. */}
+        {/**
+         * The types, one tap each — sitting inline with search and Filter so
+         * the workspace toolbar stays one calm row instead of stacking strips.
+         */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-0.5",
+            isMobile && "hidden",
+          )}
+          role="group"
+          aria-label={t("filterType")}
+          data-testid="drive-all-files-types"
+        >
           <Button
-            type="submit"
-            variant="ghost"
+            type="button"
             size="sm"
-            className="text-muted-foreground hover:text-foreground hidden gap-1.5 @2xl:inline-flex"
+            variant="ghost"
+            className={cn(
+              "h-8 rounded-md px-2.5 text-xs",
+              filters.typeFamilies.length === 0
+                ? "bg-quinary text-foreground font-medium"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={filters.typeFamilies.length === 0}
+            onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
           >
-            <Search className="size-4" aria-hidden />
-            {t("searchButton")}
+            {t("typeAll")}
           </Button>
+          {TYPE_CHIPS.map((family) => {
+            const pressed = filters.typeFamilies.includes(family);
+            return (
+              <Button
+                key={family}
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={cn(
+                  "h-8 rounded-md px-2.5 text-xs",
+                  pressed
+                    ? "bg-quinary text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                aria-pressed={pressed}
+                onClick={() =>
+                  applyFilters({
+                    ...filters,
+                    typeFamilies: pressed
+                      ? filters.typeFamilies.filter((entry) => entry !== family)
+                      : [...filters.typeFamilies, family],
+                  })
+                }
+              >
+                {t(`type.${family}`)}
+              </Button>
+            );
+          })}
+        </div>
 
+        <div className="flex items-center gap-2">
           {isMobile ? (
             <Button
               type="button"
@@ -762,67 +809,6 @@ export function DriveAllFilesPanel({
           </span>
         ) : null}
       </form>
-
-      {/**
-       * The types, one tap each.
-       *
-       * The same `typeFamilies` the filter popover sets, promoted because
-       * "just the images" or "just the spreadsheets" is the commonest thing to
-       * ask of a file list and it was three clicks deep.
-       */}
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-1",
-          isMobile && "hidden",
-        )}
-        role="group"
-        aria-label={t("filterType")}
-        data-testid="drive-all-files-types"
-      >
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={cn(
-            "h-7 rounded-full px-3 text-xs",
-            filters.typeFamilies.length === 0
-              ? "bg-quinary text-foreground font-medium"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-          aria-pressed={filters.typeFamilies.length === 0}
-          onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
-        >
-          {t("typeAll")}
-        </Button>
-        {TYPE_CHIPS.map((family) => {
-          const pressed = filters.typeFamilies.includes(family);
-          return (
-            <Button
-              key={family}
-              type="button"
-              size="sm"
-              variant="ghost"
-              className={cn(
-                "h-7 rounded-full px-3 text-xs",
-                pressed
-                  ? "bg-quinary text-foreground font-medium"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={pressed}
-              onClick={() =>
-                applyFilters({
-                  ...filters,
-                  typeFamilies: pressed
-                    ? filters.typeFamilies.filter((entry) => entry !== family)
-                    : [...filters.typeFamilies, family],
-                })
-              }
-            >
-              {t(`type.${family}`)}
-            </Button>
-          );
-        })}
-      </div>
 
       {browsing ? (
         <DriveFolderNav
@@ -1189,15 +1175,15 @@ export function DriveAllFilesPanel({
            */}
           <div
             className={cn(
-              "bg-card-background rounded-2xl",
-              viewMode === "grid" ? "p-4 sm:p-5" : "p-2",
+              "bg-card-background rounded-xl",
+              viewMode === "grid" ? "p-3" : "p-1.5",
             )}
           >
             <ul
               className={cn(
                 viewMode === "grid"
-                  ? "grid grid-cols-1 gap-4 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
-                  : "divide-border bg-background divide-y overflow-hidden rounded-xl border border-border",
+                  ? "grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
+                  : "divide-border bg-background divide-y overflow-hidden rounded-lg border border-border",
               )}
             >
               {items.map((item, index) => (
