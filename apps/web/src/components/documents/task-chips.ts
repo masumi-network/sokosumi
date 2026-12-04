@@ -124,9 +124,16 @@ export class TaskChipWidget extends WidgetType {
     dot.setAttribute("aria-hidden", "true");
     dot.className = `size-2 shrink-0 rounded-full ${getTaskStatusDotColorClass(chip.status)}`;
     a.append(dot);
+    if (this.named) {
+      // A long name gives way; the status, the point of the chip, never does.
+      const name = document.createElement("span");
+      name.className = "min-w-0 truncate";
+      name.textContent = `${chip.name} ·`;
+      a.append(name);
+    }
     const label = document.createElement("span");
-    label.className = "truncate";
-    label.textContent = this.named ? `${chip.name} · ${state}` : state;
+    label.className = "shrink-0 whitespace-nowrap";
+    label.textContent = state;
     a.append(label);
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {

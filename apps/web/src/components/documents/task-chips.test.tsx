@@ -102,10 +102,16 @@ describe("taskChips", () => {
       open: () => {},
     });
     await vi.waitFor(() =>
-      expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
-        "Write the launch page · Running · Due 12 Dec",
-      ),
+      expect(v.dom.querySelector(".cm-task-chip")).not.toBeNull(),
     );
+    // The name may truncate; the status sits in its own span that never does.
+    const parts = [
+      ...v.dom.querySelectorAll(".cm-task-chip > span:not([aria-hidden])"),
+    ].map((s) => [s.textContent, s.className]);
+    expect(parts).toEqual([
+      ["Write the launch page ·", "min-w-0 truncate"],
+      ["Running · Due 12 Dec", "shrink-0 whitespace-nowrap"],
+    ]);
     expect(v.dom.textContent).not.toContain("/tasks/SOK-1");
   });
 
