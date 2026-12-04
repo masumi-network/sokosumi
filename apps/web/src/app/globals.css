@@ -1407,3 +1407,16 @@ time {
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--k);
 }
+/* Linear-style soft bottom text dissolve on Drive document preview cards. */
+.drive-doc-card-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--foreground) 58%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    var(--foreground) 58%,
+    transparent 100%
+  );
+}

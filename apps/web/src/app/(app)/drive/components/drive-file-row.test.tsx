@@ -427,4 +427,36 @@ describe("what a row says", () => {
 
     expect(screen.getByText("revenue")).toBeVisible();
   });
+
+  it("renders a document preview card with relative timestamp and opening snippet in grid view", () => {
+    render(
+      <ul>
+        <DriveFileRow
+          item={resource({
+            displayName: "Onboarding guide.md",
+            mimeType: "text/markdown",
+            snippet: {
+              text: "Start by setting up your accounts and reviewing the weekly cadence.",
+              highlights: [],
+              truncatedStart: false,
+              truncatedEnd: true,
+            },
+          })}
+          viewMode="grid"
+          selected={false}
+          onToggle={() => undefined}
+        />
+      </ul>,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Onboarding guide.md" }),
+    ).toHaveAttribute("href", "/documents/res-1");
+    expect(screen.getByText("2 weeks ago")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Start by setting up your accounts and reviewing the weekly cadence.",
+      ),
+    ).toBeVisible();
+  });
 });

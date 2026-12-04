@@ -150,7 +150,7 @@ export function DriveFolderNav({
 
       {rows.length > 0 ? (
         <ul
-          className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
+          className="grid grid-cols-1 gap-x-6 gap-y-1 @lg:grid-cols-2 @3xl:grid-cols-3"
           data-testid="drive-folder-children"
         >
           {rows.map((row) => {
@@ -159,21 +159,25 @@ export function DriveFolderNav({
             const button = (
               <button
                 type="button"
-                className="bg-card-background hover:bg-accent focus-visible:ring-ring flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+                className="group hover:bg-quinary focus-visible:ring-ring flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
                 title={isRoom ? undefined : row.label}
                 onClick={row.onOpen}
               >
                 <Icon
-                  className="text-muted-foreground size-5 shrink-0"
+                  className="text-muted-foreground size-4 shrink-0"
                   aria-hidden
                 />
                 <span className="truncate">{row.label}</span>
                 {isRoom ? (
-                  <span className="text-muted-foreground shrink-0 font-normal">
+                  <span className="text-muted-foreground shrink-0 text-xs font-normal">
                     <span aria-hidden>· </span>
                     {t("dataRoom")}
                   </span>
                 ) : null}
+                <ChevronRight
+                  aria-hidden
+                  className="text-muted-foreground ms-auto size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                />
               </button>
             );
             return (
