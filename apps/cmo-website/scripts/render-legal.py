@@ -114,7 +114,17 @@ def page(name: str) -> str:
     </div>
   </header>
   <main id="main" class="legal-document">
-    <h1>{html.escape(title)}</h1>
+    <div class="legal-title-row">
+      <h1>{html.escape(title)}</h1>
+      <span class="cuso-stage legal-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso reading" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso reading" />
+      </span>
+    </div>
     <nav class="legal-contents" aria-label="On this page"><h2>On this page</h2>{contents}</nav>
     <article aria-label="{html.escape(title)}">{content}</article>
   </main>

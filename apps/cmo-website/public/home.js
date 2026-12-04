@@ -241,7 +241,8 @@
       if (stage.classList.contains("is-static")) return;
       const vid = stage.querySelector("video");
       if (!vid) return;
-      vid.play().catch(() => {
+      vid.play().catch((err) => {
+        if (err && err.name === "AbortError") return;
         stage.classList.add("is-static");
       });
     };

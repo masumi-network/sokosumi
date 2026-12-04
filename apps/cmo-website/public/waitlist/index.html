@@ -35,6 +35,14 @@
   <main class="s3-main">
     <!-- Loading / Empty fallback -->
     <section class="stage-panel is-active" id="stageLoading">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso checking your spot" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso checking your spot" />
+      </span>
       <div class="step-counter">CMO.XYZ Waitlist</div>
       <h1 class="s3-h1" id="loadingTitle">Loading your spot...</h1>
       <p class="s3-lead" id="loadingText">Checking your waitlist position with Cuso.</p>
@@ -45,6 +53,14 @@
 
     <!-- STEP 1: Sealed Cuso Card Pack -->
     <section class="stage-panel" id="stage1">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/friendly-gs-dark.svg" alt="Cuso waving" />
+      </span>
       <div class="step-counter">Step 1 of 3</div>
       <h1 class="s3-h1">You're <span class="s3-hl" id="s1Pos">#1</span> in line.</h1>
       <p class="s3-lead" id="s1Lead">You're on the list. You don't need to do anything else, and we'll reach out by email when your spot opens. Want to move up a few spots? Open your Cuso card pack.</p>
@@ -182,6 +198,14 @@
 
     <!-- STEP 3: Copy Personal Invite Link -->
     <section class="stage-panel" id="stage3">
+      <span class="cuso-stage flow-cuso" data-cuso-video>
+        <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+          <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+          <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+        </video>
+        <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso celebrating" />
+        <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso celebrating" />
+      </span>
       <div class="step-counter" id="s3Meta">Step 3 of 3</div>
       <h1 class="s3-h1">Now <span class="s3-hl" id="s3Pos">#1</span>. You're all set.</h1>
       <p class="s3-lead">You don't need to do anything else. We'll reach out by email as soon as your spot opens. Want to move up faster? Share your invite link and both you and your friend jump <strong>+25 spots</strong>.</p>
