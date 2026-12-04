@@ -128,10 +128,11 @@ jobs:
       # while this boots during checkout and Setup.
       - &start-postgres
         name: Start PostgreSQL
+        # Production has no JIT provider.
         run: >-
           nohup docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off > /tmp/postgres.log 2>&1 &
 
       - *checkout
       - *setup
