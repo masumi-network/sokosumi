@@ -1,6 +1,8 @@
 import {
   FileExtractionState,
   FileIndexJobPipeline,
+  FileMetadataProvenance,
+  FileMetadataState,
   FileResourceLifecycle,
   FileSourceKind,
   FileSourceScope,
@@ -137,6 +139,8 @@ export async function activateDriveUploadResource(input: {
   key: DriveResourceKey;
   sizeBytes: number;
   mimeType: string;
+  projectId?: string;
+  actorUserId?: string;
 }): Promise<{ resourceId: string } | null> {
   const sourceScope = toSourceScope(input.key.scope);
 
@@ -166,6 +170,41 @@ export async function activateDriveUploadResource(input: {
       where: { resourceId: resource.id, revision: resource.contentRevision },
       data: { sizeBytes: input.sizeBytes, mimeType: input.mimeType },
     });
+    if (input.projectId) {
+      const evidenceScope = await ensureEvidenceScope(
+        {
+          workspaceId: input.key.workspaceId,
+          sourceKind: FileSourceKind.DRIVE_UPLOAD,
+          sourceScope,
+          sourceId: input.key.ownerId,
+        },
+        tx,
+      );
+      await tx.fileProjectLink.upsert({
+        where: {
+          resourceId_projectId_evidenceScopeId: {
+            resourceId: resource.id,
+            projectId: input.projectId,
+            evidenceScopeId: evidenceScope.id,
+          },
+        },
+        create: {
+          resourceId: resource.id,
+          projectId: input.projectId,
+          state: FileMetadataState.CONFIRMED,
+          provenance: FileMetadataProvenance.MANUAL,
+          evidenceScopeId: evidenceScope.id,
+          contentRevision: resource.contentRevision,
+          decidedByUserId: input.actorUserId ?? null,
+          decidedAt: new Date(),
+        },
+        update: {
+          state: FileMetadataState.CONFIRMED,
+          decidedByUserId: input.actorUserId ?? null,
+          decidedAt: new Date(),
+        },
+      });
+    }
     await enqueueFileIndexJob(
       {
         resourceId: resource.id,

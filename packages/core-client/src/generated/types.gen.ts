@@ -5815,6 +5815,10 @@ export type CreateDriveFileUploadSessionRequest = {
      * Target folder path relative to scope root (empty/omit for root)
      */
     folder?: string;
+    /**
+     * Optional project ID in the active workspace to link this file to on finalize
+     */
+    projectId?: string;
 };
 
 export type DriveGoogleSheet = {
@@ -50155,6 +50159,7 @@ export type PostDriveFilesFinalizeData = {
         scope: 'me' | 'org';
         organizationId?: string;
         pathname: string;
+        projectId?: string;
     };
     headers?: {
         /**

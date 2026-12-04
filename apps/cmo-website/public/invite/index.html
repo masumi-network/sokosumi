@@ -65,7 +65,13 @@
             <p class="vip-cancel-note">$0 for your first month. Cancel anytime before renewal.</p>
             <p class="flow-err" id="vipErr" hidden></p>
           </div>
-          <img class="vip-cuso" data-cuso-pose="friendly" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+          <span class="cuso-stage vip-cuso" data-cuso-video>
+            <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+              <source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' />
+              <source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" />
+            </video>
+            <img class="cuso-stage__fallback" data-cuso-pose="friendly" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+          </span>
         </div>
       </div>
     </section>
@@ -78,7 +84,8 @@
           <img class="brand__light" src="/assets/logo/cmo-xyz-dela-black.svg" alt="CMO.XYZ" width="820" height="106" />
           <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
         </a>
-        <nav class="footer__links" aria-label="Legal">
+        <nav class="footer__links" aria-label="Footer">
+          <a href="/pricing">Pricing</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/imprint">Imprint</a>

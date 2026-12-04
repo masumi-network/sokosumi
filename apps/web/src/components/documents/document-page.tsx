@@ -7,6 +7,7 @@ import {
 import {
   Bold,
   ChevronLeft,
+  ChevronRight,
   Code,
   FileCode,
   Heading2,
@@ -301,6 +302,13 @@ export function DocumentPage(props: Props) {
     }
   }
 
+  const folderTrail = useMemo(() => {
+    if (!pathname) return [];
+    const parts = pathname.split("/").filter(Boolean);
+    // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
+    return parts.slice(2, -1);
+  }, [pathname]);
+
   const headings = useMemo(() => documentOutline(text), [text]);
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
   const label = {
@@ -329,22 +337,43 @@ export function DocumentPage(props: Props) {
           <Button
             variant="ghost"
             size="icon"
-            className="-ml-2"
+            className="-ml-2 size-10 md:size-8"
             aria-label={t("back")}
             onClick={() => router.back()}
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <span className="truncate text-muted-foreground text-sm">
-            {t("breadcrumb")}
-          </span>
+          <div className="flex min-w-0 items-center gap-1 text-sm">
+            <span className="truncate text-muted-foreground">
+              {t("breadcrumb")}
+            </span>
+            {folderTrail.map((segment) => (
+              <span
+                key={segment}
+                className="hidden min-w-0 items-center gap-1 sm:inline-flex"
+              >
+                <ChevronRight
+                  className="text-muted-foreground size-3.5 shrink-0"
+                  aria-hidden
+                />
+                <span className="max-w-36 truncate text-muted-foreground">
+                  {segment}
+                </span>
+              </span>
+            ))}
+          </div>
           <span className="text-muted-foreground text-xs" role="status">
             {label}
           </span>
           <span className="flex-1" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label={t("more")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10 md:size-8"
+                aria-label={t("more")}
+              >
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -431,7 +460,7 @@ export function DocumentPage(props: Props) {
           <div
             role="toolbar"
             aria-label={t("formatting")}
-            className="-mx-2 flex items-center gap-0.5 overflow-x-auto px-0 py-1 transition-opacity sm:mx-auto sm:max-w-[736px] duration-150 data-[quiet=true]:opacity-60"
+            className="-mx-2 flex items-center gap-0.5 overflow-x-auto px-0 py-1 transition-opacity sm:mx-auto sm:max-w-[736px] duration-150 data-[quiet=true]:opacity-40"
             data-quiet={typing}
           >
             {(
@@ -452,7 +481,7 @@ export function DocumentPage(props: Props) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="hidden size-10 text-muted-foreground sm:inline-flex md:size-8"
+                className="hidden size-10 text-muted-foreground hover:text-foreground sm:inline-flex md:size-8"
                 disabled={!editorReady || source}
                 aria-label={labels[`tool_${kind}`] ?? kind}
                 title={labels[`tool_${kind}`] ?? kind}
@@ -507,7 +536,7 @@ export function DocumentPage(props: Props) {
                 editor.current?.focus();
               }
             }}
-            className="mb-4 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
+            className="mb-5 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
@@ -538,14 +567,14 @@ export function DocumentPage(props: Props) {
         {outline && headings.length > 0 && (
           <nav
             aria-label={t("outline")}
-            className="sticky top-24 hidden w-44 shrink-0 self-start text-muted-foreground text-xs xl:block print:hidden"
+            className="border-border sticky top-24 hidden w-44 shrink-0 self-start space-y-0.5 border-l pl-3 text-muted-foreground text-xs xl:block print:hidden"
           >
             {headings.map((h) => (
               <button
                 key={h.line}
                 type="button"
-                className="block w-full truncate py-1 text-left hover:text-foreground"
-                style={{ paddingLeft: (h.level - 1) * 8 }}
+                className="hover:bg-quinary hover:text-foreground block w-full truncate rounded-md px-2 py-1 text-left transition-colors"
+                style={{ paddingLeft: 8 + (h.level - 1) * 10 }}
                 onClick={() => {
                   const v = editor.current?.view;
                   if (!v) return;

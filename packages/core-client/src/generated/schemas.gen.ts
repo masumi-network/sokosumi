@@ -21583,6 +21583,12 @@ export const CreateDriveFileUploadSessionRequestSchema = {
             maxLength: 1000,
             example: 'Projects/2026',
             description: 'Target folder path relative to scope root (empty/omit for root)'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid',
+            example: '019a0000-0000-7000-8000-000000000000',
+            description: 'Optional project ID in the active workspace to link this file to on finalize'
         }
     },
     required: [

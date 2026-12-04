@@ -109,8 +109,8 @@ class TableWidget extends WidgetType {
     Object.assign(table.style, {
       width: "100%",
       borderCollapse: "collapse",
-      margin: "8px 0",
-      fontSize: "15px",
+      margin: "12px 0",
+      fontSize: "14px",
       lineHeight: "22px",
       cursor: "text",
     });
@@ -120,9 +120,12 @@ class TableWidget extends WidgetType {
         const cell = document.createElement(tag);
         cell.textContent = text;
         cell.style.textAlign = align[i] ?? "left";
-        cell.style.padding = "6px 16px 6px 0";
+        cell.style.padding = "8px 16px 8px 0";
         cell.style.borderBottom = "1px solid var(--border)";
-        if (tag === "th") cell.style.fontWeight = "600";
+        if (tag === "th") {
+          cell.style.fontWeight = "600";
+          cell.style.color = "var(--muted-foreground)";
+        }
         tr.appendChild(cell);
       });
       return tr;
@@ -447,6 +450,7 @@ export const documentTheme = EditorView.theme({
     lineHeight: "22px",
     background: "var(--card-background)",
     padding: "0 16px",
+    borderRadius: "var(--radius-sm)",
   },
   ".cm-fence": { lineHeight: "6px", height: "6px", overflow: "hidden" },
   ".cm-hr": { borderBottom: "1px solid var(--border)" },

@@ -150,7 +150,7 @@
   display: none;
 }
 
-/* Interactive face-down Mystery Collectible Cuso Card (Step 1) */
+/* Interactive Sealed Foil Cuso Card Pack (Step 1) */
 .mystery-stage {
   display: flex;
   justify-content: center;
@@ -160,18 +160,78 @@
 
 .mystery-card {
   position: relative;
-  width: 232px;
-  height: 326px;
-  padding: 10px;
-  border-radius: 18px;
+  width: 244px;
+  height: 356px;
+  padding: 0;
+  border-radius: 6px;
   border: 2.5px solid #000000;
-  background: linear-gradient(135deg, #ff51ff 0%, #ffd300 50%, #ff51ff 100%);
-  box-shadow: 7px 7px 0 var(--ink), 0 20px 42px rgba(0, 0, 0, 0.16);
+  background: #110f17;
+  box-shadow: 7px 7px 0 var(--ink), 0 20px 42px rgba(0, 0, 0, 0.18);
   cursor: pointer;
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   justify-content: stretch;
+  overflow: hidden;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+
+.card-pack__crimp {
+  position: relative;
+  z-index: 2;
+  height: 24px;
+  flex: none;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.34) 0 4px,
+      rgba(255, 255, 255, 0.22) 4px 8px
+    ),
+    linear-gradient(90deg, #ff51ff 0%, #ffd300 50%, #ff51ff 100%);
+}
+
+.card-pack__crimp--top {
+  border-bottom: 2px solid #000000;
+}
+
+.card-pack__crimp--bottom {
+  border-top: 2px solid #000000;
+}
+
+.card-pack__tear {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  background: #1a1624;
+  border-bottom: 1.5px dashed rgba(255, 255, 255, 0.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.card-pack__tear::before,
+.card-pack__tear::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  background: var(--bg);
+  border: 2px solid #000000;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.card-pack__tear::before {
+  left: -6px;
+}
+
+.card-pack__tear::after {
+  right: -6px;
 }
 
 .mystery-card:hover:not(:disabled) {
@@ -196,10 +256,10 @@
 .mystery-card__inner {
   position: relative;
   flex: 1;
-  border-radius: 11px;
-  border: 2px solid #000000;
+  border-radius: 0;
+  border: 0;
   background:
-    radial-gradient(circle at 50% 42%, rgba(255, 81, 255, 0.22) 0%, rgba(16, 14, 22, 0) 64%),
+    radial-gradient(circle at 50% 44%, rgba(255, 81, 255, 0.28) 0%, rgba(16, 14, 22, 0) 64%),
     repeating-linear-gradient(
       45deg,
       rgba(255, 255, 255, 0.035) 0 10px,
@@ -207,12 +267,31 @@
     ),
     #110f17;
   color: #ffffff;
-  padding: 14px 14px 15px;
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   overflow: hidden;
+}
+
+.card-pack__mascot {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  display: block;
+}
+
+.waitlist-reassure {
+  margin: 18px auto 0;
+  max-width: 500px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line-color);
+  background: var(--tray);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
 }
 
 .mystery-card__sheen {

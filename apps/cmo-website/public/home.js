@@ -9,72 +9,170 @@
     return `/assets/cuso/${pose}-gs${isDark() ? "-dark" : ""}.svg`;
   }
 
-  // ---- Hero Cuso Iris Highlight Sweep ----
+  // ---- Stationary Hero Cuso (Calm Idle + Social Fan-Arc + Backflip) ----
   function initHeroCuso() {
-    const hl = document.getElementById("hl");
     const bg = document.getElementById("hlBg");
     const painter = document.getElementById("painter");
-    const img = document.getElementById("painterImg");
-    if (!hl || !bg || !painter || !img) return;
+    const vidIdle = document.getElementById("heroCusoIdle");
+    const vidFlip = document.getElementById("heroCusoFlip");
+    const fan = document.getElementById("heroCusoFan");
+    if (!bg || !painter) return;
 
-    let currentPose = "friendly";
-
-    function setPose(pose) {
-      currentPose = pose;
-      img.src = poseSrc(pose);
-    }
-
-    function placeAtEnd() {
-      const finalX = hl.offsetWidth + 14;
-      painter.style.transition = "none";
-      painter.style.transform = `translateX(${finalX}px)`;
-    }
-
-    if (reducedMotion) {
-      bg.classList.add("painted");
-      setPose("friendly");
-      placeAtEnd();
-    } else {
-      setTimeout(() => {
-        const finalX = hl.offsetWidth + 14;
-        bg.style.transition = "none";
-        bg.classList.remove("painted");
-        painter.classList.remove("waving");
-        setPose("walking");
-        painter.style.transition = "none";
-        painter.style.transform = "translateX(-18px)";
-        void bg.offsetWidth;
-        bg.style.transition = "transform 1.05s cubic-bezier(.22,1,.36,1)";
-        painter.style.transition = "transform 1.05s cubic-bezier(.22,1,.36,1)";
-        painter.classList.add("walking");
-        bg.classList.add("painted");
-        painter.style.transform = `translateX(${finalX}px)`;
-        setTimeout(() => {
-          painter.classList.remove("walking");
-          setPose("friendly");
-          painter.classList.add("waving");
-        }, 1070);
-      }, 140);
-    }
-
-    window.addEventListener("resize", placeAtEnd);
-    document.fonts?.ready?.then(placeAtEnd);
-
-    const heroEmail = document.getElementById("hero-email");
-    const heroUrl = document.getElementById("hero-url");
-    heroEmail?.addEventListener("focus", () => setPose("idea"));
-    heroUrl?.addEventListener("focus", () => setPose("researching"));
-    document.addEventListener("waitlist:joined", () => {
-      setPose("correct");
+    const bumpWaitlistCount = () => {
       const countEl = document.getElementById("wlCount");
       if (countEl) {
         const n = Number.parseInt(countEl.textContent || "", 10);
         if (Number.isFinite(n)) countEl.textContent = String(n + 1);
       }
+    };
+
+    if (reducedMotion) {
+      bg.classList.add("painted");
+      painter.classList.add("is-static");
+      document.addEventListener("waitlist:joined", bumpWaitlistCount);
+      return;
+    }
+
+    // Smooth Electric Iris sweep behind "AI CMO." while Cuso stays cleanly parked
+    setTimeout(() => {
+      bg.style.transition = "transform .85s cubic-bezier(.22,1,.36,1)";
+      bg.classList.add("painted");
+    }, 120);
+
+    let trickTimer = null;
+    let fanTimer = null;
+    let flipSafety = null;
+    let busy = false;
+    let nextTrick = 0; // 0 = fan-arc, 1 = backflip
+
+    function clearTimers() {
+      if (trickTimer) {
+        clearTimeout(trickTimer);
+        trickTimer = null;
+      }
+      if (fanTimer) {
+        clearTimeout(fanTimer);
+        fanTimer = null;
+      }
+      if (flipSafety) {
+        clearTimeout(flipSafety);
+        flipSafety = null;
+      }
+    }
+
+    function showIdle() {
+      fan?.classList.remove("is-open");
+      if (vidFlip) {
+        vidFlip.classList.remove("is-active");
+        vidFlip.pause();
+      }
+      if (vidIdle && !painter.classList.contains("is-static")) {
+        vidIdle.classList.add("is-active");
+        vidIdle.play().catch(() => {
+          painter.classList.add("is-static");
+        });
+      }
+    }
+
+    function scheduleNext(delayMs) {
+      clearTimeout(trickTimer);
+      if (document.hidden) return;
+      trickTimer = setTimeout(() => {
+        if (document.hidden || busy) return;
+        runNextTrick();
+      }, delayMs);
+    }
+
+    function triggerHop() {
+      painter.classList.remove("is-hop");
+      void painter.offsetWidth;
+      painter.classList.add("is-hop");
+    }
+
+    function playFanArc() {
+      if (!fan) return;
+      clearTimers();
+      busy = true;
+      showIdle();
+      triggerHop();
+      fan.classList.add("is-open");
+      fanTimer = setTimeout(() => {
+        fan.classList.remove("is-open");
+        busy = false;
+        scheduleNext(9500);
+      }, 3000);
+    }
+
+    function playBackflip() {
+      if (!vidFlip || painter.classList.contains("is-static")) {
+        playFanArc();
+        return;
+      }
+      clearTimers();
+      busy = true;
+      fan?.classList.remove("is-open");
+      vidFlip.currentTime = 0;
+
+      const finish = () => {
+        clearTimeout(flipSafety);
+        flipSafety = null;
+        vidFlip.onended = null;
+        showIdle();
+        busy = false;
+        scheduleNext(9500);
+      };
+
+      vidFlip.onended = finish;
+      vidFlip.play().then(() => {
+        vidIdle?.classList.remove("is-active");
+        vidFlip.classList.add("is-active");
+        flipSafety = setTimeout(finish, 6500);
+      }).catch(() => {
+        busy = false;
+        playFanArc();
+      });
+    }
+
+    function runNextTrick() {
+      const idx = nextTrick;
+      nextTrick = (nextTrick + 1) % 2;
+      if (idx === 0) playFanArc();
+      else playBackflip();
+    }
+
+    if (vidIdle) {
+      vidIdle.addEventListener("error", () => painter.classList.add("is-static"));
+      vidIdle.play().catch(() => painter.classList.add("is-static"));
+    } else {
+      painter.classList.add("is-static");
+    }
+
+    painter.addEventListener("click", () => {
+      if (busy) return;
+      runNextTrick();
+    });
+    painter.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (!busy) runNextTrick();
     });
 
-    // Keep pose asset synced when theme toggles
-    document.addEventListener("cmo:theme-change", () => setPose(currentPose));
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearTimers();
+        busy = false;
+        showIdle();
+      } else {
+        scheduleNext(6500);
+      }
+    });
+
+    document.addEventListener("waitlist:joined", () => {
+      bumpWaitlistCount();
+      playBackflip();
+    });
+
+    scheduleNext(6500);
   }
 
   // ---- Copy MCP Endpoint ----
@@ -129,16 +227,90 @@
     apply();
   }
 
+  // ---- Page-wide Transparent Cuso Videos (play when visible, pause off-screen) ----
+  function initPageCusoVideos() {
+    const stages = Array.from(document.querySelectorAll("[data-cuso-video]"));
+    if (!stages.length) return;
+
+    if (reducedMotion) {
+      for (const stage of stages) stage.classList.add("is-static");
+      return;
+    }
+
+    const playStage = (stage) => {
+      if (stage.classList.contains("is-static")) return;
+      const vid = stage.querySelector("video");
+      if (!vid) return;
+      vid.play().catch(() => {
+        stage.classList.add("is-static");
+      });
+    };
+
+    const pauseStage = (stage) => {
+      const vid = stage.querySelector("video");
+      if (vid && !vid.paused) vid.pause();
+    };
+
+    for (const stage of stages) {
+      const vid = stage.querySelector("video");
+      if (!vid) {
+        stage.classList.add("is-static");
+        continue;
+      }
+      vid.addEventListener("error", () => stage.classList.add("is-static"));
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting && !document.hidden) playStage(entry.target);
+            else pauseStage(entry.target);
+          }
+        },
+        { rootMargin: "120px 0px", threshold: 0.05 },
+      );
+      for (const stage of stages) io.observe(stage);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          for (const stage of stages) pauseStage(stage);
+        } else {
+          for (const stage of stages) {
+            const rect = stage.getBoundingClientRect();
+            if (rect.bottom > -120 && rect.top < window.innerHeight + 120) {
+              playStage(stage);
+            }
+          }
+        }
+      });
+    } else {
+      for (const stage of stages) playStage(stage);
+    }
+  }
+
   // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Meta Muse, Codex) ----
   function initAgentStage() {
     const stage = document.querySelector("[data-agent-stage]");
     if (!stage) return;
     const tiles = Array.from(stage.querySelectorAll("[data-agent]"));
+    const cusoStage = document.getElementById("agentCusoStage");
     const img = document.getElementById("agentCusoImg");
     const who = document.getElementById("agentFromWho");
     const ask = document.getElementById("agentFromText");
     const reply = document.getElementById("agentCusoReply");
     if (!img || !who || !ask || !reply || !tiles.length) return;
+
+    const videosByPose = new Map();
+    if (cusoStage) {
+      for (const vid of cusoStage.querySelectorAll("video[data-pose]")) {
+        const pose = vid.dataset.pose;
+        if (pose) videosByPose.set(pose, vid);
+        vid.addEventListener("error", () => cusoStage.classList.add("is-static"));
+      }
+      if (reducedMotion || videosByPose.size === 0) {
+        cusoStage.classList.add("is-static");
+      }
+    }
 
     const SCENES = {
       claude: {
@@ -182,7 +354,23 @@
     const order = tiles.map((t) => t.dataset.agent);
     let idx = 0;
     let currentKey = order[0];
+    let stageVisible = true;
     let timer = null;
+
+    function syncVideoPose(pose) {
+      if (!cusoStage || cusoStage.classList.contains("is-static")) return;
+      for (const [p, vid] of videosByPose.entries()) {
+        if (p === pose) {
+          vid.classList.add("is-active");
+          if (stageVisible && !document.hidden) {
+            vid.play().catch(() => cusoStage.classList.add("is-static"));
+          }
+        } else {
+          vid.classList.remove("is-active");
+          if (!vid.paused) vid.pause();
+        }
+      }
+    }
 
     function select(key) {
       const s = SCENES[key];
@@ -191,9 +379,30 @@
       idx = order.indexOf(key);
       tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
       img.src = poseSrc(s.pose);
+      syncVideoPose(s.pose);
       who.textContent = s.name;
       ask.textContent = s.ask;
       reply.textContent = s.reply;
+    }
+
+    if (cusoStage && !reducedMotion && typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            stageVisible = entry.isIntersecting;
+            const activePose = SCENES[currentKey]?.pose || "idea";
+            if (stageVisible && !document.hidden) {
+              syncVideoPose(activePose);
+            } else {
+              for (const vid of videosByPose.values()) {
+                if (!vid.paused) vid.pause();
+              }
+            }
+          }
+        },
+        { rootMargin: "120px 0px", threshold: 0.05 },
+      );
+      io.observe(cusoStage);
     }
 
     tiles.forEach((tile) => {
@@ -213,7 +422,7 @@
       timer = setInterval(() => {
         idx = (idx + 1) % order.length;
         select(order[idx]);
-      }, 3400);
+      }, 4200);
     }
   }
 
@@ -260,7 +469,7 @@
         rarityEl.hidden = false;
       }
       if (titleEl) {
-        titleEl.textContent = `Your friend pulled ${cusoCard.name} and invited you.`;
+        titleEl.textContent = `Your friend got ${cusoCard.name} and invited you.`;
       }
     }
 
@@ -291,14 +500,13 @@
     const pills = Array.from(grid.querySelectorAll(".logo-pill[data-platform]"));
     if (!pills.length) return;
 
-    const defaultHtml = detail.innerHTML;
     let pinned = null;
 
     function show(pill) {
       pills.forEach((p) => p.classList.toggle("is-active", p === pill));
       if (!pill) {
         detail.classList.remove("is-active");
-        detail.innerHTML = defaultHtml;
+        detail.textContent = "";
         return;
       }
       const name = pill.dataset.platform || "";
@@ -346,6 +554,7 @@
 
   initThemeToggle();
   initHeroCuso();
+  initPageCusoVideos();
   initRefInvite();
   initPlatformPills();
   initAgentStage();

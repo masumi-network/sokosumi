@@ -1,6 +1,10 @@
 "use client";
 
-import type { DriveItem, DriveTasksListItem } from "@sokosumi/core-client";
+import type {
+  DriveItem,
+  DriveTasksListItem,
+  FileResource,
+} from "@sokosumi/core-client";
 import {
   deleteDriveFilesDelete,
   deleteDriveFoldersDelete,
@@ -48,12 +52,18 @@ import { useDebouncedCallback } from "use-debounce";
 import { RoomFileDropZone } from "@/app/chat/components/room-file-drop-zone";
 import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
+import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { DriveAllFilesPanel } from "@/app/drive/components/drive-all-files-panel";
 import { DriveCmoProjectBanner } from "@/app/drive/components/drive-cmo-project-banner";
 import {
   DriveDataRoomDialog,
   type DriveDataRoomFolder,
 } from "@/app/drive/components/drive-data-room-dialog";
+import { contentUrl } from "@/app/drive/components/drive-file-preview";
+import {
+  DriveFileViewer,
+  type DriveFileViewerFile,
+} from "@/app/drive/components/drive-file-viewer";
 import { DriveFolderDownloadButton } from "@/app/drive/components/drive-folder-download-button";
 import {
   DriveFilePreview,
@@ -125,6 +135,7 @@ import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useIsMobile } from "@/hooks/effects/use-mobile";
 import { useSession } from "@/lib/auth/auth.client";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
+import { isDocumentFile } from "@/lib/documents/is-document";
 import {
   effectiveFilesViewMode,
   type FilesViewMode,
@@ -151,7 +162,10 @@ import {
 } from "@/lib/utils/drive-folder-upload";
 import { fetchDriveTasksPage } from "@/lib/utils/drive-tasks-list.client";
 import {
+  EMPTY_FILE_FILTERS,
+  type FileSearchFilterState,
   type FileStore,
+  fetchFileSearchPage,
   fetchWorkspaceFolders,
 } from "@/lib/utils/file-search.client";
 import {
@@ -311,6 +325,8 @@ function DrivePageWorkspace({
   const [taskFileToCopy, setTaskFileToCopy] =
     useState<DriveTasksListItem | null>(null);
   const [copying, setCopying] = useState(false);
+  const [openProjectFile, setOpenProjectFile] =
+    useState<DriveFileViewerFile | null>(null);
 
   const debouncedSetSearchQuery = useDebouncedCallback((value: string) => {
     setDebouncedSearchQuery(value);
@@ -333,6 +349,7 @@ function DrivePageWorkspace({
     setDebouncedSearchQuery("");
     setCopyDialogOpen(false);
     setTaskFileToCopy(null);
+    setOpenProjectFile(null);
   }
 
   const driveStore = driveStoreForActiveWorkspace(activeOrganizationId);
@@ -384,21 +401,29 @@ function DrivePageWorkspace({
       viewParam === "all" ||
       viewParam === "browse" ||
       folderParam.length > 0);
+  const projectIdParam = searchParams.get("projectId");
+  const taskIdParam = searchParams.get("taskId");
+  const assigneeIdParam = searchParams.get("assigneeId");
+  const activeProjectId =
+    isTasksView && !taskIdParam && projectIdParam && projectIdParam !== "null"
+      ? projectIdParam
+      : null;
+  const selectedScopeProject = useSelectedScopeProject(activeProjectId);
+  const canWriteProjectFolder =
+    Boolean(activeProjectId) && !selectedScopeProject?.cmo;
+  const canDropFiles = isWorkspaceView || canWriteProjectFolder;
 
-  // The Workspace page takes file drops. One that lands beside it (sidebar,
-  // app header) must not make the browser open the file and leave Files.
+  // The Workspace and Project folder pages take file drops. One that lands
+  // beside them (sidebar, app header) must not make the browser open the file
+  // and leave Files.
   const ignoreFileDrop = (event: DragEvent) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     // The no-drop cursor: nothing happens here.
     event.dataTransfer.dropEffect = "none";
   };
-  useEventListener(
-    isWorkspaceView ? "window" : null,
-    "dragover",
-    ignoreFileDrop,
-  );
-  useEventListener(isWorkspaceView ? "window" : null, "drop", ignoreFileDrop);
+  useEventListener(canDropFiles ? "window" : null, "dragover", ignoreFileDrop);
+  useEventListener(canDropFiles ? "window" : null, "drop", ignoreFileDrop);
   /**
    * The Workspace tab is the catalog, and nothing else.
    *
@@ -456,9 +481,6 @@ function DrivePageWorkspace({
     filesViewMode,
     isMobile,
   );
-  const projectIdParam = searchParams.get("projectId");
-  const taskIdParam = searchParams.get("taskId");
-  const assigneeIdParam = searchParams.get("assigneeId");
   const previousIsTasksViewRef = useRef(isTasksView);
   if (previousIsTasksViewRef.current !== isTasksView) {
     previousIsTasksViewRef.current = isTasksView;
@@ -584,16 +606,87 @@ function DrivePageWorkspace({
     return flattened;
   }, [tasksQuery.data?.pages]);
 
+  const projectFilesFilters = useMemo<FileSearchFilterState>(
+    () => ({
+      ...EMPTY_FILE_FILTERS,
+      projectIds: activeProjectId ? [activeProjectId] : [],
+      sourceKinds: ["DRIVE_UPLOAD"],
+    }),
+    [activeProjectId],
+  );
+  const projectFilesSortBy = trimmedTasksSearchQuery
+    ? ("relevance" as const)
+    : filesSortQuery.sortBy === "name" || filesSortQuery.sortBy === "type"
+      ? ("name" as const)
+      : ("modified" as const);
+  const projectFilesSortOrder =
+    filesSortQuery.sortOrder ??
+    (projectFilesSortBy === "name" ? ("asc" as const) : ("desc" as const));
+
+  const projectFilesQuery = useScopedInfiniteQuery({
+    ...splitDriveQueryKey(
+      driveQueryKeys.catalog(allFilesStore, {
+        query: trimmedTasksSearchQuery,
+        filters: projectFilesFilters,
+        directOnly: false,
+        sortBy: projectFilesSortBy,
+        sortOrder: projectFilesSortOrder,
+      }),
+    ),
+    queryFn: ({ pageParam, signal }) =>
+      fetchFileSearchPage({
+        store: allFilesStore,
+        query: trimmedTasksSearchQuery,
+        filters: projectFilesFilters,
+        sortBy: projectFilesSortBy,
+        sortOrder: projectFilesSortOrder,
+        cursor: pageParam,
+        signal,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.search.hasMore
+        ? (lastPage.search.nextCursor ?? undefined)
+        : undefined,
+    enabled:
+      Boolean(activeProjectId) && !assigneeIdParam && isDriveStoreEnabled,
+    staleTime: 0,
+  });
+
+  const projectFiles = useMemo(() => {
+    if (!activeProjectId || assigneeIdParam) return [];
+    const pages = projectFilesQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const flattened: FileResource[] = [];
+    for (const page of pages) {
+      for (const file of page.items) {
+        if (seen.has(file.id)) continue;
+        seen.add(file.id);
+        flattened.push(file);
+      }
+    }
+    return flattened;
+  }, [activeProjectId, assigneeIdParam, projectFilesQuery.data?.pages]);
+
   const isRefreshingTasksPageOne =
     tasksQuery.isFetching && !tasksQuery.isFetchingNextPage;
+  const hasProjectFiles = projectFiles.length > 0;
   const isTasksEmptyError =
-    isTasksView && tasksQuery.isError && tasksItems.length === 0;
+    isTasksView &&
+    tasksQuery.isError &&
+    tasksItems.length === 0 &&
+    !hasProjectFiles;
   // The catalog renders its own skeleton, so the Workspace tab never uses this.
   const loading =
     isTasksView &&
     isDriveStoreEnabled &&
     (tasksQuery.isPending ||
-      (tasksItems.length === 0 && tasksQuery.isFetching));
+      (tasksItems.length === 0 && tasksQuery.isFetching) ||
+      (Boolean(activeProjectId) &&
+        !assigneeIdParam &&
+        tasksItems.length === 0 &&
+        projectFiles.length === 0 &&
+        projectFilesQuery.isPending));
 
   function refreshDriveItems(options?: InvalidateDriveOptions) {
     void invalidateDrive(queryClient, driveStore, options);
@@ -638,7 +731,10 @@ function DrivePageWorkspace({
    * never read; they count as not uploaded.
    */
   async function uploadEntries(entries: DriveUploadEntry[], overflow: number) {
-    const plan = planDriveFolderUpload(entries, currentFolder);
+    const targetFolder = canWriteProjectFolder ? "" : currentFolder;
+    const targetProjectId =
+      canWriteProjectFolder && activeProjectId ? activeProjectId : undefined;
+    const plan = planDriveFolderUpload(entries, targetFolder);
     // Skipped on purpose (type, size, cap, name taken): the note explains these.
     let notUploaded = plan.skipped.length + overflow;
     const skippedNote = () =>
@@ -660,6 +756,7 @@ function DrivePageWorkspace({
         await uploadDriveFile(file, {
           ...driveStore,
           ...(folder ? { folder } : {}),
+          ...(targetProjectId ? { projectId: targetProjectId } : {}),
           onUploadProgress: (progress) => {
             setUploadProgress(
               Math.round((index * 100 + progress.percentage) / total),
@@ -681,7 +778,9 @@ function DrivePageWorkspace({
     }
     if (uploaded > 0) {
       refreshDriveItems();
-      if (plan.rootFolder) applyFolderFacet(plan.rootFolder);
+      if (plan.rootFolder && !canWriteProjectFolder) {
+        applyFolderFacet(plan.rootFolder);
+      }
     }
 
     if (uploaded === 0 && entries.length === 1 && duplicate) {
@@ -916,11 +1015,14 @@ function DrivePageWorkspace({
    * found in one listing rather than by trying names until one is free.
    */
   async function createDocument() {
+    const targetFolder = canWriteProjectFolder ? "" : currentFolder;
+    const targetProjectId =
+      canWriteProjectFolder && activeProjectId ? activeProjectId : undefined;
     try {
       const existing = await listDriveItems({
         ...driveStore,
         q: "Untitled",
-        ...(currentFolder ? { folder: currentFolder } : {}),
+        ...(targetFolder ? { folder: targetFolder } : {}),
       });
       let highest = 0;
       for (const item of existing) {
@@ -932,10 +1034,14 @@ function DrivePageWorkspace({
       const name = highest === 0 ? "Untitled.md" : `Untitled ${highest + 1}.md`;
       const result = await uploadDriveFile(
         new File(["\n"], name, { type: "text/markdown" }),
-        { ...driveStore, ...(currentFolder ? { folder: currentFolder } : {}) },
+        {
+          ...driveStore,
+          ...(targetFolder ? { folder: targetFolder } : {}),
+          ...(targetProjectId ? { projectId: targetProjectId } : {}),
+        },
       );
+      refreshDriveItems();
       if (result.resourceId) router.push(`/documents/${result.resourceId}`);
-      else refreshDriveItems();
     } catch {
       toast.error(t("uploadError"));
     }
@@ -1250,8 +1356,12 @@ function DrivePageWorkspace({
   })();
 
   const emptyState =
-    !loading && !isTasksEmptyError && isTasksView && exploreItems.length === 0;
-  const hasItems = exploreItems.length > 0;
+    !loading &&
+    !isTasksEmptyError &&
+    isTasksView &&
+    exploreItems.length === 0 &&
+    !hasProjectFiles;
+  const hasItems = exploreItems.length > 0 || hasProjectFiles;
 
   const tasksBreadcrumbs = (() => {
     if (!isTasksView) {
@@ -1469,7 +1579,7 @@ function DrivePageWorkspace({
     // short list included; `flex-1` stretches it to the bottom of the view
     // (the app shell's main column is a flex column).
     <RoomFileDropZone
-      enabled={isWorkspaceView}
+      enabled={canDropFiles}
       className={cn(
         "@container w-full flex-1",
         LIST_MOBILE_CREATE_FAB_CLEARANCE,
@@ -1565,10 +1675,54 @@ function DrivePageWorkspace({
                     onSheetOpenChange={setTasksFilterSheetOpen}
                   />
                 </div>
+                {canWriteProjectFolder && (
+                  <div className="hidden items-center gap-2 @2xl:flex">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5"
+                      onClick={createDocument}
+                    >
+                      <FileText className="size-4" aria-hidden />
+                      {tDocuments("newDocument")}
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild disabled={uploading}>
+                        <Button
+                          type="button"
+                          disabled={uploading}
+                          size="sm"
+                          className="gap-1.5"
+                        >
+                          <Upload className="size-4" aria-hidden />
+                          {uploading
+                            ? t("uploadingProgress", {
+                                progress: uploadProgress,
+                              })
+                            : t("uploadButton")}
+                          <ChevronDown className="size-4" aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={openFilePicker}>
+                          <FileUp className="size-4" aria-hidden />
+                          {t("uploadFilesOption")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => folderInputRef.current?.click()}
+                        >
+                          <FolderUp className="size-4" aria-hidden />
+                          {t("uploadFolderOption")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                )}
               </>
             )}
             {!isTasksView && isWorkspaceView && (
-              <div className="hidden items-center gap-2 @2xl:flex">
+              <div className="hidden items-center gap-1.5 @2xl:flex">
                 {/* No search field here. The catalog's own is the first thing
                     on the page, directly under the tabs, and two search boxes
                     over one list is the duplication this tab was merged to
@@ -1576,8 +1730,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={openCreateFolderDialog}
                 >
                   <FolderPlus className="size-4" aria-hidden />
@@ -1586,8 +1740,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={createDocument}
                 >
                   <FileText className="size-4" aria-hidden />
@@ -1596,8 +1750,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={() => setLinkSheetDialogOpen(true)}
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />
@@ -1731,6 +1885,18 @@ function DrivePageWorkspace({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {canWriteProjectFolder ? (
+                <>
+                  <DropdownMenuItem
+                    onSelect={createDocument}
+                    data-testid="tasks-mobile-new-document"
+                  >
+                    <FileText className="size-4" aria-hidden />
+                    {tDocuments("newDocument")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              ) : null}
               <DriveSortMenuItems
                 value={filesSortSelection}
                 onChange={handleFilesSortChange}
@@ -1837,6 +2003,30 @@ function DrivePageWorkspace({
                   ? t("noMatchDescription")
                   : t("emptyDescription")}
             </p>
+            {canWriteProjectFolder && !searchQuery ? (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={uploading}
+                  onClick={openFilePicker}
+                >
+                  <Upload className="size-4" aria-hidden />
+                  {t("uploadButton")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={createDocument}
+                >
+                  <FileText className="size-4" aria-hidden />
+                  {tDocuments("newDocument")}
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : hasItems ? (
@@ -2087,6 +2277,168 @@ function DrivePageWorkspace({
                */
               return null;
             })}
+            {projectFiles.map((file) => {
+              const extension = getExtensionFromUrl(file.displayName);
+              const isDoc = isDocumentFile(file);
+              const driveFileItem: DriveItem | null = file.pathname
+                ? {
+                    type: "file",
+                    name: file.displayName,
+                    pathname: file.pathname,
+                    fileUrl: contentUrl({
+                      resourceId: file.id,
+                      store: allFilesStore,
+                    }),
+                    size: file.sizeBytes ?? 0,
+                    uploadedAt: file.updatedAt,
+                    dataRoom: false,
+                  }
+                : null;
+              const openFile = () => {
+                if (isDoc) {
+                  router.push(`/documents/${file.id}`);
+                  return;
+                }
+                setOpenProjectFile({
+                  id: file.id,
+                  displayName: file.displayName,
+                  mimeType: file.mimeType,
+                  sizeBytes: file.sizeBytes,
+                  pathname: file.pathname,
+                });
+              };
+
+              return (
+                <DriveItemCard
+                  key={`project-file-${file.id}`}
+                  viewMode={layoutMode}
+                  {...driveItemActivation(openFile, file.displayName)}
+                  actions={
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-10 md:size-8"
+                          aria-label={t("moreActions")}
+                          data-testid="drive-item-more-actions"
+                        >
+                          <MoreHorizontal className="size-4" aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            handleDownload(
+                              contentUrl({
+                                resourceId: file.id,
+                                store: allFilesStore,
+                                download: true,
+                              }),
+                              file.displayName,
+                            );
+                          }}
+                        >
+                          <Download className="size-4" aria-hidden />
+                          {t("downloadAction")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setShareItem({
+                              target: { kind: "file", resourceId: file.id },
+                              name: file.displayName,
+                            });
+                          }}
+                        >
+                          <Link2 className="size-4" aria-hidden />
+                          {t("shareAction")}
+                        </DropdownMenuItem>
+                        {canWriteProjectFolder && driveFileItem ? (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                const next = window
+                                  .prompt(t("renameAction"), file.displayName)
+                                  ?.trim();
+                                if (next && next !== file.displayName) {
+                                  void handleRename(driveFileItem, next);
+                                }
+                              }}
+                            >
+                              <Pencil className="size-4" aria-hidden />
+                              {t("renameAction")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => openMoveDialog(driveFileItem)}
+                            >
+                              <FolderInput className="size-4" aria-hidden />
+                              {t("moveAction")}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-semantic-destructive-solid"
+                              onSelect={() => openDeleteDialog(driveFileItem)}
+                            >
+                              <Trash2 className="size-4" aria-hidden />
+                              {t("deleteAction")}
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  }
+                >
+                  <div className={driveItemIconWellClass(layoutMode)}>
+                    <div className={DRIVE_FILE_TYPE_ICON_CLASS}>
+                      <FileTypeIcon extension={extension || "file"} />
+                    </div>
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <DriveItemName name={file.displayName} />
+                    <div className={driveItemMetaMobileClass(layoutMode)}>
+                      <span>
+                        {file.sizeBytes ? formatBytes(file.sizeBytes) : "—"}
+                      </span>
+                      <span>
+                        {formatter.dateTime(
+                          new Date(file.updatedAt),
+                          "dateTimeWithYear",
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={driveItemMetaDesktopClass(layoutMode)}>
+                    <span>
+                      {file.sizeBytes ? formatBytes(file.sizeBytes) : "—"}
+                    </span>
+                    <span>
+                      {formatter.dateTime(
+                        new Date(file.updatedAt),
+                        "dateTimeWithYear",
+                      )}
+                    </span>
+                  </div>
+                </DriveItemCard>
+              );
+            })}
+            {activeProjectId && projectFilesQuery.hasNextPage ? (
+              <div className="flex justify-center py-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={projectFilesQuery.isFetchingNextPage}
+                  onClick={() =>
+                    void projectFilesQuery.fetchNextPage({
+                      cancelRefetch: false,
+                    })
+                  }
+                >
+                  {t("loadMore")}
+                </Button>
+              </div>
+            ) : null}
             {isTasksView && tasksQuery.isError ? (
               <div
                 className="flex items-center justify-center gap-2 py-4 text-sm"
@@ -2201,6 +2553,12 @@ function DrivePageWorkspace({
         />
       ) : null}
 
+      <DriveFileViewer
+        file={openProjectFile}
+        store={allFilesStore}
+        onClose={() => setOpenProjectFile(null)}
+      />
+
       <DriveShareDialog
         store={allFilesStore}
         item={shareItem}
@@ -2248,7 +2606,7 @@ function DrivePageWorkspace({
         {...{ webkitdirectory: "" }}
       />
 
-      {!isTasksView && isWorkspaceView && (
+      {((!isTasksView && isWorkspaceView) || canWriteProjectFolder) && (
         <ListMobileCreateFab
           ariaLabel={t("uploadFab")}
           onOpen={openFilePicker}

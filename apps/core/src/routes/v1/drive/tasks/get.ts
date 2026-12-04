@@ -1,5 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { Prisma } from "@sokosumi/database";
+import {
+  FileMetadataState,
+  FileResourceLifecycle,
+  FileSourceKind,
+  FileSourceScope,
+  Prisma,
+} from "@sokosumi/database";
 
 import {
   requireCoworkerCapability,
@@ -687,17 +693,58 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Key project rows by tasks in the Drive workspace, not by Project.workspaceId
     // (transferred tasks may have Task.workspaceId !== Project.workspaceId)
 
-    const projectIdGroups = await prisma.task.groupBy({
-      by: ["projectId"],
-      where: {
-        ...baseTaskWhere,
-        projectId: { not: null },
-      },
-    });
+    const [projectIdGroups, linkedProjectFiles] = await Promise.all([
+      prisma.task.groupBy({
+        by: ["projectId"],
+        where: {
+          ...baseTaskWhere,
+          projectId: { not: null },
+        },
+      }),
+      !assigneeId && !isCoworkerAuthContext(authContext)
+        ? prisma.fileProjectLink.findMany({
+            where: {
+              state: FileMetadataState.CONFIRMED,
+              resource: {
+                workspaceId,
+                sourceKind: FileSourceKind.DRIVE_UPLOAD,
+                sourceScope:
+                  scope === "me"
+                    ? FileSourceScope.USER
+                    : FileSourceScope.ORGANIZATION,
+                ...(scope === "me"
+                  ? { ownerUserId: userContext.userId }
+                  : { ownerOrganizationId: organizationId }),
+                lifecycle: FileResourceLifecycle.ACTIVE,
+                tombstonedAt: null,
+              },
+            },
+            select: {
+              projectId: true,
+              resource: { select: { updatedAt: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
 
-    const projectIds = projectIdGroups
-      .map((group) => group.projectId)
-      .filter((id): id is string => id !== null);
+    const linkedLatestByProject = new Map<string, number>();
+    for (const link of linkedProjectFiles) {
+      const updatedMs = link.resource.updatedAt.getTime();
+      const prev = linkedLatestByProject.get(link.projectId) ?? 0;
+      if (updatedMs > prev) {
+        linkedLatestByProject.set(link.projectId, updatedMs);
+      }
+    }
+
+    const projectIdSet = new Set<string>(
+      projectIdGroups
+        .map((group) => group.projectId)
+        .filter((id): id is string => id !== null),
+    );
+    for (const linkedProjectId of linkedLatestByProject.keys()) {
+      projectIdSet.add(linkedProjectId);
+    }
+    const projectIds = [...projectIdSet];
 
     const MAX_PROJECTS_FOR_SORT = 10000;
     const [allProjects, noProjectTasksCount] = await Promise.all([
@@ -750,7 +797,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     }
 
     const sortableItems: SortableItem[] = projectsToEmit.map((project) => {
-      let latestTime = 0;
+      let latestTime = linkedLatestByProject.get(project.id) ?? 0;
       for (const task of project.tasks) {
         const fileTime = task.files[0]?.updatedAt.getTime() ?? 0;
         latestTime = Math.max(latestTime, fileTime);

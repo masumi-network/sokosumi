@@ -266,4 +266,57 @@ describe("uploadDriveFile", () => {
       name: "DriveFileUploadError",
     });
   });
+
+  it("forwards optional projectId to both mint and finalize requests", async () => {
+    const file = new File(["# Notes\n"], "Untitled.md", {
+      type: "text/markdown",
+    });
+    const { constructor } = mockXHR(
+      200,
+      JSON.stringify({
+        url: "https://store.public.blob.vercel-storage.com/drive/orgs/org_1/Untitled.md",
+        pathname: "drive/orgs/org_1/Untitled.md",
+      }),
+    );
+    vi.stubGlobal("XMLHttpRequest", constructor);
+    postDriveFilesMock.mockResolvedValue(
+      grantSession({
+        pathname: "drive/orgs/org_1/Untitled.md",
+        headers: { "Content-Type": "text/markdown" },
+      }),
+    );
+    finalizeDriveFileMock.mockResolvedValue({
+      data: { data: { resourceId: "doc-1" } },
+    });
+
+    const uploaded = await uploadDriveFile(file, {
+      scope: "org",
+      organizationId: "org_1",
+      projectId: "019a0000-0000-7000-8000-000000000001",
+    });
+
+    expect(uploaded.resourceId).toBe("doc-1");
+    expect(postDriveFilesMock).toHaveBeenCalledWith({
+      client: { id: "browser-core-client" },
+      body: {
+        filename: "Untitled.md",
+        contentType: "text/markdown",
+        size: 8,
+        scope: "org",
+        organizationId: "org_1",
+        projectId: "019a0000-0000-7000-8000-000000000001",
+      },
+      throwOnError: true,
+    });
+    expect(finalizeDriveFileMock).toHaveBeenCalledWith({
+      client: { id: "browser-core-client" },
+      body: {
+        scope: "org",
+        organizationId: "org_1",
+        pathname: "drive/orgs/org_1/Untitled.md",
+        projectId: "019a0000-0000-7000-8000-000000000001",
+      },
+      throwOnError: true,
+    });
+  });
 });

@@ -87,6 +87,7 @@ export interface DriveFileUploadResult {
 
 type DriveFileUploadOptions = DriveWorkspaceStore & {
   folder?: string;
+  projectId?: string;
   onUploadProgress?: (progress: DriveFileUploadProgress) => void;
 };
 
@@ -107,7 +108,7 @@ export async function uploadDriveFile(
   file: File,
   options: DriveFileUploadOptions,
 ): Promise<DriveFileUploadResult> {
-  const { scope, folder, onUploadProgress } = options;
+  const { scope, folder, projectId, onUploadProgress } = options;
 
   // Resolve contentType (fallback when File.type is empty)
   const contentType = resolveUserUploadContentType(file.name, file.type);
@@ -127,6 +128,7 @@ export async function uploadDriveFile(
         scope,
         ...(scope === "org" ? { organizationId: options.organizationId } : {}),
         ...(folder ? { folder } : {}),
+        ...(projectId ? { projectId } : {}),
       },
       throwOnError: true,
     });
@@ -209,6 +211,7 @@ export async function uploadDriveFile(
                 ? { organizationId: options.organizationId }
                 : {}),
               pathname: session.pathname,
+              ...(projectId ? { projectId } : {}),
             },
             throwOnError: true,
           });

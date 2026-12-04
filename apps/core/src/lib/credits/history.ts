@@ -449,6 +449,288 @@ export async function countTransactionHistory(
   return Number(rows[0]?.count ?? 0n);
 }
 
+function buildSplitRefundCandidatesSql(
+  scope: NetworkScope,
+  directRefundCteName: string,
+): PrismaRaw.Sql {
+  // OFFSET 0 keeps the lateral driven by direct_refund_txs so tasks/projects
+  // with no refunds skip scanning credit_bucket entirely.
+  return PrismaRaw.sql`
+    SELECT split."sourceTransactionId" AS "id"
+    FROM ${PrismaRaw.raw(directRefundCteName)} AS dr
+    JOIN ${scope.networkTable("credit_bucket")} AS linked
+      ON linked."sourceTransactionId" = dr."id"
+      AND linked."referenceType" = 'REFUND'
+    CROSS JOIN LATERAL (
+      SELECT s."sourceTransactionId"
+      FROM ${scope.networkTable("credit_bucket")} AS s
+      WHERE s."referenceType" = 'REFUND'
+        AND POSITION('#' IN s."referenceId") > 0
+        AND SPLIT_PART(s."referenceId", '#', 1) = linked."referenceId"
+      OFFSET 0
+    ) AS split
+  `;
+}
+
+function buildTaskCandidateCtesSql(
+  taskId: string,
+  scope: NetworkScope,
+): PrismaRaw.Sql {
+  const { network } = scope;
+  return PrismaRaw.sql`
+    WITH direct_refund_txs AS MATERIALIZED (
+      SELECT rj."refundedTransactionId" AS "id"
+      FROM ${scope.networkTable("Job")} AS rj
+      WHERE rj."taskId" = ${taskId} AND rj."refundedTransactionId" IS NOT NULL
+      UNION
+      SELECT rpc."refundTransactionId" AS "id"
+      FROM ${sharedTable("taskEvent")} AS e
+      JOIN ${scope.networkTable("task_payment_claim")} AS rpc ON rpc."taskEventId" = e."id"
+      WHERE e."taskId" = ${taskId} AND rpc."refundTransactionId" IS NOT NULL
+      UNION
+      SELECT rx."refundTransactionId" AS "id"
+      FROM ${scope.networkTable("task_x402_payment")} AS rx
+      WHERE rx."taskId" = ${taskId} AND rx."refundTransactionId" IS NOT NULL
+    ),
+    candidate_txs AS MATERIALIZED (
+      SELECT l."transactionId" AS "id"
+      FROM ${sharedTable("taskEvent")} AS e
+      JOIN ${scope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
+      WHERE e."taskId" = ${taskId} AND ${taskEventCountsOnSql("e", network)}
+      UNION
+      SELECT j."transactionId" AS "id"
+      FROM ${scope.networkTable("Job")} AS j
+      WHERE j."taskId" = ${taskId} AND j."transactionId" IS NOT NULL
+      UNION
+      SELECT "id" FROM direct_refund_txs
+      UNION
+      ${buildSplitRefundCandidatesSql(scope, "direct_refund_txs")}
+    )
+  `;
+}
+
+function buildProjectCandidateCtesSql(
+  projectId: string,
+  params: BuildTransactionHistoryParams,
+): PrismaRaw.Sql {
+  const scope = params.billingScope;
+  const { network } = scope;
+  const untagged = ownsUntaggedSharedRows(network);
+  return PrismaRaw.sql`
+    WITH direct_refund_txs AS MATERIALIZED (
+      SELECT rj."refundedTransactionId" AS "id"
+      FROM ${scope.networkTable("Job")} AS rj
+      WHERE rj."projectId" = ${projectId}::uuid AND rj."refundedTransactionId" IS NOT NULL
+      UNION
+      SELECT rpc."refundTransactionId" AS "id"
+      FROM ${sharedTable("task")} AS tk
+      JOIN ${sharedTable("taskEvent")} AS e ON e."taskId" = tk."id"
+      JOIN ${scope.networkTable("task_payment_claim")} AS rpc ON rpc."taskEventId" = e."id"
+      WHERE tk."projectId" = ${projectId}::uuid AND rpc."refundTransactionId" IS NOT NULL
+      UNION
+      SELECT rx."refundTransactionId" AS "id"
+      FROM ${sharedTable("task")} AS tk
+      JOIN ${scope.networkTable("task_x402_payment")} AS rx ON rx."taskId" = tk."id"
+      WHERE tk."projectId" = ${projectId}::uuid AND rx."refundTransactionId" IS NOT NULL
+    ),
+    candidate_txs AS MATERIALIZED (
+      SELECT j."transactionId" AS "id"
+      FROM ${scope.networkTable("Job")} AS j
+      WHERE j."projectId" = ${projectId}::uuid AND j."transactionId" IS NOT NULL
+      UNION
+      SELECT l."transactionId" AS "id"
+      FROM ${sharedTable("task")} AS tk
+      JOIN ${sharedTable("taskEvent")} AS e ON e."taskId" = tk."id"
+      JOIN ${scope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
+      WHERE tk."projectId" = ${projectId}::uuid AND ${taskEventCountsOnSql("e", network)}
+      UNION
+      SELECT b."sourceTransactionId" AS "id"
+      FROM ${scope.networkTable("credit_bucket")} AS b
+      WHERE b."projectId" = ${projectId}::uuid AND b."sourceTransactionId" IS NOT NULL
+      UNION
+      SELECT cc."transactionId" AS "id"
+      FROM ${scope.networkTable("credit_bucket")} AS b
+      JOIN ${scope.networkTable("credit_consumption")} AS cc ON cc."bucketId" = b."id"
+      WHERE b."projectId" = ${projectId}::uuid
+      UNION
+      SELECT "id" FROM direct_refund_txs
+      UNION
+      ${buildSplitRefundCandidatesSql(scope, "direct_refund_txs")}
+      ${
+        untagged
+          ? PrismaRaw.sql`
+              UNION
+              SELECT pij."transactionId" AS "id"
+              FROM ${sharedTable("project_image_job")} AS pij
+              WHERE pij."projectId" = ${projectId}::uuid AND pij."transactionId" IS NOT NULL
+              UNION
+              SELECT rpij."refundTransactionId" AS "id"
+              FROM ${sharedTable("project_image_job")} AS rpij
+              WHERE rpij."projectId" = ${projectId}::uuid AND rpij."refundTransactionId" IS NOT NULL
+              UNION
+              -- Scope to the caller's wallet before the ::uuid cast (OFFSET 0
+              -- prevents predicate pushdown so malformed JSON in another wallet
+              -- cannot fail this query with 22P02).
+              SELECT scoped."transactionId" AS "id"
+              FROM (
+                SELECT
+                  sch."transactionId",
+                  sch."usage" #>> '{billing,projectId}' AS "rawProjectId"
+                FROM ${sharedTable("seo_audit_chat_turn")} AS sch
+                JOIN ${scope.networkTable("Transaction")} AS t ON t."id" = sch."transactionId"
+                WHERE ${buildScopeSql(params)}
+                  AND sch."transactionId" IS NOT NULL
+                OFFSET 0
+              ) AS scoped
+              WHERE scoped."rawProjectId"::uuid = ${projectId}::uuid
+            `
+          : PrismaRaw.empty
+      }
+    )
+  `;
+}
+
+function buildDateRangeOnTransactionSql(
+  params: Pick<BuildTransactionHistoryParams, "from" | "to">,
+): PrismaRaw.Sql {
+  const clauses: PrismaRaw.Sql[] = [];
+  if (params.from) {
+    clauses.push(PrismaRaw.sql`t."createdAt" >= ${params.from}`);
+  }
+  if (params.to) {
+    clauses.push(PrismaRaw.sql`t."createdAt" < ${params.to}`);
+  }
+  return clauses.length > 0
+    ? PrismaRaw.sql`AND ${PrismaRaw.join(clauses, " AND ")}`
+    : PrismaRaw.empty;
+}
+
+/**
+ * Minimal ledger projection for aggregate totals (`COUNT`, `SUM`) without
+ * `q` search: joins only the relations needed by active filters (`kinds`,
+ * `projectId`, `taskId`) instead of all 24 display-label tables.
+ */
+function buildTotalLedgerSql(
+  params: BuildTransactionHistoryParams,
+  options: {
+    hasKinds: boolean;
+    hasProject: boolean;
+    hasTask: boolean;
+    hasCandidates: boolean;
+  },
+): PrismaRaw.Sql {
+  const { hasKinds, hasProject, hasTask, hasCandidates } = options;
+  const scope = params.billingScope;
+  const shared = sharedReceiptJoins(scope);
+
+  const needsJob = hasKinds || hasProject || hasTask;
+  const needsImage = hasKinds || hasProject;
+  const needsTaskEvent = hasKinds || hasProject || hasTask;
+  const needsTask = hasProject;
+  const needsSeoChat = hasKinds || hasProject;
+  const needsRefunds = hasProject || hasTask;
+  const excludeTopUps =
+    hasKinds && !params.kinds?.includes("topUp")
+      ? PrismaRaw.sql`AND t."amount" <= 0`
+      : PrismaRaw.empty;
+
+  const taskEventJoin = needsTaskEvent
+    ? hasProject || hasTask
+      ? PrismaRaw.sql`
+          LEFT JOIN LATERAL (
+            SELECT e."id", e."taskId"
+            FROM ${sharedTable("taskEvent")} AS e
+            JOIN ${scope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
+            WHERE ${shared.taskEvent}
+            ORDER BY e."createdAt" ASC, e."id" ASC
+            LIMIT 1
+          ) AS te ON TRUE
+        `
+      : PrismaRaw.sql`
+          LEFT JOIN LATERAL (
+            SELECT e."id"
+            FROM ${sharedTable("taskEvent")} AS e
+            JOIN ${scope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
+            WHERE ${shared.taskEvent}
+            LIMIT 1
+          ) AS te ON TRUE
+        `
+    : PrismaRaw.empty;
+
+  return PrismaRaw.sql`
+    SELECT
+      t."amount",
+      t."createdAt" AS "consumedAt"
+      ${hasKinds ? PrismaRaw.sql`, ${transactionKindCase()} AS "kind"` : PrismaRaw.empty}
+      ${
+        hasProject
+          ? PrismaRaw.sql`,
+            COALESCE(
+              j."projectId",
+              pij."projectId",
+              tk."projectId",
+              rj."projectId",
+              rpij."projectId",
+              rtk."projectId",
+              topup."projectId",
+              bucket."projectId",
+              (sch."usage" #>> '{billing,projectId}')::uuid
+            ) AS "projectId"`
+          : PrismaRaw.empty
+      }
+      ${
+        hasTask
+          ? PrismaRaw.sql`, COALESCE(te."taskId", j."taskId", rtk."id", rj."taskId") AS "taskRef"`
+          : PrismaRaw.empty
+      }
+    FROM ${scope.networkTable("Transaction")} AS t
+    ${hasCandidates ? PrismaRaw.sql`JOIN candidate_txs AS cand ON cand."id" = t."id"` : PrismaRaw.empty}
+    ${needsJob ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("Job")} AS j ON j."transactionId" = t."id"` : PrismaRaw.empty}
+    ${needsImage ? PrismaRaw.sql`LEFT JOIN ${sharedTable("project_image_job")} AS pij ON ${shared.image}` : PrismaRaw.empty}
+    ${taskEventJoin}
+    ${needsTask ? PrismaRaw.sql`LEFT JOIN ${sharedTable("task")} AS tk ON tk."id" = te."taskId"` : PrismaRaw.empty}
+    ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("coworker_usage")} AS cu ON cu."transactionId" = t."id"` : PrismaRaw.empty}
+    ${needsSeoChat ? PrismaRaw.sql`LEFT JOIN ${sharedTable("seo_audit_chat_turn")} AS sch ON ${shared.seoChat}` : PrismaRaw.empty}
+    ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${scope.networkTable("soko_bot_usage")} AS sbu ON sbu."transactionId" = t."id"` : PrismaRaw.empty}
+    ${hasKinds ? PrismaRaw.sql`LEFT JOIN ${sharedTable("contact_people_search")} AS cps ON ${shared.contacts}` : PrismaRaw.empty}
+    ${
+      hasProject
+        ? PrismaRaw.sql`
+            LEFT JOIN LATERAL (
+              SELECT b."projectId"
+              FROM ${scope.networkTable("credit_consumption")} AS cc
+              JOIN ${scope.networkTable("credit_bucket")} AS b ON b."id" = cc."bucketId"
+              WHERE cc."transactionId" = t."id"
+              ORDER BY cc."createdAt" ASC, cc."id" ASC
+              LIMIT 1
+            ) AS bucket ON TRUE
+          `
+        : PrismaRaw.empty
+    }
+    ${
+      needsRefunds
+        ? PrismaRaw.sql`
+            LEFT JOIN ${scope.networkTable("credit_bucket")} AS topup ON topup."sourceTransactionId" = t."id"
+            LEFT JOIN ${scope.networkTable("credit_bucket")} AS linkedrefund
+              ON topup."referenceType" = 'REFUND'
+              AND POSITION('#' IN topup."referenceId") > 0
+              AND linkedrefund."referenceType" = 'REFUND'
+              AND linkedrefund."referenceId" = SPLIT_PART(topup."referenceId", '#', 1)
+            LEFT JOIN ${scope.networkTable("Job")} AS rj ON rj."refundedTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+            LEFT JOIN ${scope.networkTable("task_payment_claim")} AS rpc ON rpc."refundTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+            LEFT JOIN ${sharedTable("taskEvent")} AS rpce ON rpce."id" = rpc."taskEventId"
+            LEFT JOIN ${scope.networkTable("task_x402_payment")} AS rx ON rx."refundTransactionId" = COALESCE(linkedrefund."sourceTransactionId", t."id")
+            LEFT JOIN ${sharedTable("task")} AS rtk ON rtk."id" = COALESCE(rpce."taskId", rx."taskId")
+          `
+        : PrismaRaw.empty
+    }
+    ${hasProject ? PrismaRaw.sql`LEFT JOIN ${sharedTable("project_image_job")} AS rpij ON ${shared.imageRefund}` : PrismaRaw.empty}
+    WHERE ${buildScopeSql(params)}
+      ${buildDateRangeOnTransactionSql(params)}
+      ${excludeTopUps}
+  `;
+}
+
 /**
  * Net credits taken by the rows under the filters: spends minus refunds and
  * other top ups. Positive means credits were spent.
@@ -457,15 +739,83 @@ export async function sumTransactionHistory(
   params: BuildTransactionHistoryParams,
   prismaClient: TransactionHistoryPrismaClient = params.billingScope.networkDb,
 ): Promise<{ credits: number; count: number }> {
-  const rows = await prismaClient.$queryRaw<
-    Array<{ count: bigint; net: bigint | null }>
-  >`
-    SELECT
-      COUNT(*)::BIGINT AS "count",
-      SUM(-ledger."amount")::BIGINT AS "net"
-    FROM (${buildLedgerSql(params)}) AS ledger
-    ${buildWhereSql(buildFilterSql(params))}
-  `;
+  const hasKinds = Boolean(params.kinds && params.kinds.length > 0);
+  const hasProject = params.projectId !== undefined;
+  const hasTask = Boolean(params.taskId);
+  const hasSearch = Boolean(params.q);
+
+  let rows: Array<{ count: bigint; net: bigint | null }>;
+
+  if (
+    !hasProject &&
+    !hasTask &&
+    !hasSearch &&
+    (!hasKinds || (params.kinds?.length === 1 && params.kinds[0] === "topUp"))
+  ) {
+    const topUpOnly = hasKinds
+      ? PrismaRaw.sql`AND t."amount" > 0`
+      : PrismaRaw.empty;
+    rows = await prismaClient.$queryRaw<
+      Array<{ count: bigint; net: bigint | null }>
+    >`
+      SELECT
+        COUNT(*)::BIGINT AS "count",
+        SUM(-t."amount")::BIGINT AS "net"
+      FROM ${params.billingScope.networkTable("Transaction")} AS t
+      WHERE ${buildScopeSql(params)}
+        ${buildDateRangeOnTransactionSql(params)}
+        ${topUpOnly}
+    `;
+  } else {
+    const candidateCtes = params.taskId
+      ? buildTaskCandidateCtesSql(params.taskId, params.billingScope)
+      : typeof params.projectId === "string"
+        ? buildProjectCandidateCtesSql(params.projectId, params)
+        : PrismaRaw.empty;
+    const hasCandidates = Boolean(
+      params.taskId || typeof params.projectId === "string",
+    );
+
+    if (hasSearch) {
+      const filters = buildFilterSql(params);
+      if (hasCandidates) {
+        filters.push(
+          PrismaRaw.sql`ledger."id" IN (SELECT "id" FROM candidate_txs)`,
+        );
+      }
+      rows = await prismaClient.$queryRaw<
+        Array<{ count: bigint; net: bigint | null }>
+      >`
+        ${candidateCtes}
+        SELECT
+          COUNT(*)::BIGINT AS "count",
+          SUM(-ledger."amount")::BIGINT AS "net"
+        FROM (${buildLedgerSql(params)}) AS ledger
+        ${buildWhereSql(filters)}
+      `;
+    } else {
+      const outerFilters = buildFilterSql({
+        ...params,
+        from: undefined,
+        to: undefined,
+      });
+      rows = await prismaClient.$queryRaw<
+        Array<{ count: bigint; net: bigint | null }>
+      >`
+        ${candidateCtes}
+        SELECT
+          COUNT(*)::BIGINT AS "count",
+          SUM(-ledger."amount")::BIGINT AS "net"
+        FROM (${buildTotalLedgerSql(params, {
+          hasKinds,
+          hasProject,
+          hasTask,
+          hasCandidates,
+        })}) AS ledger
+        ${buildWhereSql(outerFilters)}
+      `;
+    }
+  }
 
   return {
     credits: convertCentsToCredits(rows[0]?.net ?? 0n),

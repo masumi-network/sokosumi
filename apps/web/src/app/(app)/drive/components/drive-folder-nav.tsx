@@ -149,47 +149,53 @@ export function DriveFolderNav({
       </div>
 
       {rows.length > 0 ? (
-        <ul
-          className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
-          data-testid="drive-folder-children"
-        >
-          {rows.map((row) => {
-            const isRoom = roomPaths.includes(row.key);
-            const Icon = isRoom ? FolderLock : Folder;
-            const button = (
-              <button
-                type="button"
-                className="bg-card-background hover:bg-accent focus-visible:ring-ring flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
-                title={isRoom ? undefined : row.label}
-                onClick={row.onOpen}
-              >
-                <Icon
-                  className="text-muted-foreground size-5 shrink-0"
-                  aria-hidden
-                />
-                <span className="truncate">{row.label}</span>
-                {isRoom ? (
-                  <span className="text-muted-foreground shrink-0 font-normal">
-                    <span aria-hidden>· </span>
-                    {t("dataRoom")}
-                  </span>
-                ) : null}
-              </button>
-            );
-            return (
-              <li key={row.key}>
-                {isRoom && roomHint ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>{button}</TooltipTrigger>
-                    <TooltipContent>{roomHint}</TooltipContent>
-                  </Tooltip>
-                ) : (
-                  button
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="bg-card-background rounded-xl p-1.5">
+          <ul
+            className="grid grid-cols-1 gap-1 @lg:grid-cols-2 @3xl:grid-cols-3"
+            data-testid="drive-folder-children"
+          >
+            {rows.map((row) => {
+              const isRoom = roomPaths.includes(row.key);
+              const Icon = isRoom ? FolderLock : Folder;
+              const button = (
+                <button
+                  type="button"
+                  className="group hover:bg-background focus-visible:ring-ring flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+                  title={isRoom ? undefined : row.label}
+                  onClick={row.onOpen}
+                >
+                  <Icon
+                    className="text-muted-foreground size-4 shrink-0"
+                    aria-hidden
+                  />
+                  <span className="truncate">{row.label}</span>
+                  {isRoom ? (
+                    <span className="text-muted-foreground shrink-0 text-xs font-normal">
+                      <span aria-hidden>· </span>
+                      {t("dataRoom")}
+                    </span>
+                  ) : null}
+                  <ChevronRight
+                    aria-hidden
+                    className="text-muted-foreground ms-auto size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                </button>
+              );
+              return (
+                <li key={row.key}>
+                  {isRoom && roomHint ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>{button}</TooltipTrigger>
+                      <TooltipContent>{roomHint}</TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    button
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : null}
     </div>
   );

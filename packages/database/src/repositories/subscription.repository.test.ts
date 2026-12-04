@@ -29,6 +29,7 @@ describe("subscriptionRepository", () => {
       orderBy: [
         { periodEnd: { sort: "desc", nulls: "last" } },
         { updatedAt: "desc" },
+        { id: "desc" },
       ],
     });
   });
@@ -161,5 +162,65 @@ describe("subscriptionRepository", () => {
       );
 
     assert.equal(result, newerRow);
+  });
+
+  it("uses the same deterministic updatedAt/periodEnd/id tie-breaker for overlapping active Stripe subscriptions", async () => {
+    const now = new Date("2026-04-10T00:00:00.000Z");
+    const sameUpdatedAt = new Date("2026-04-09T00:00:00.000Z");
+    const starter = {
+      id: "sub-a",
+      plan: "starter",
+      status: "active",
+      stripeSubscriptionId: "stripe_starter",
+      periodStart: new Date("2026-04-01T00:00:00.000Z"),
+      periodEnd: new Date("2026-04-11T00:00:00.000Z"),
+      updatedAt: sameUpdatedAt,
+    };
+    const pro = {
+      id: "sub-b",
+      plan: "pro",
+      status: "active",
+      stripeSubscriptionId: "stripe_pro",
+      periodStart: new Date("2026-04-01T00:00:00.000Z"),
+      periodEnd: new Date("2026-04-12T00:00:00.000Z"),
+      updatedAt: sameUpdatedAt,
+    };
+    let activeOrderBy: unknown;
+    const tx = {
+      subscription: {
+        findMany: async (args: { orderBy?: unknown }) => {
+          activeOrderBy = args.orderBy;
+          // Return in reverse periodEnd order as the single-query path does.
+          return [pro, starter];
+        },
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const legacy =
+      await subscriptionRepository.resolveActiveSubscriptionByReferenceId(
+        "reference-1",
+        tx,
+        now,
+      );
+    assert.deepEqual(activeOrderBy, [
+      { updatedAt: "desc" },
+      { periodEnd: { sort: "desc", nulls: "last" } },
+      { id: "desc" },
+    ]);
+
+    const combined =
+      await subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+        "reference-1",
+        // Feed rows in opposite order to prove in-memory tie-breaking does not depend on input order.
+        {
+          subscription: {
+            findMany: async () => [starter, pro],
+          },
+        } as unknown as Prisma.TransactionClient,
+        now,
+      );
+
+    assert.equal(legacy, pro);
+    assert.equal(combined.active, pro);
   });
 });

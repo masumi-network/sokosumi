@@ -59,6 +59,7 @@ const {
   prismaTaskCountMock,
   prismaProjectFindFirstMock,
   prismaProjectFindManyMock,
+  prismaFileProjectLinkFindManyMock,
   prismaMemberFindUniqueMock,
   prismaQueryRawMock,
   requireTaskReadForRouteVarsMock,
@@ -81,6 +82,7 @@ const {
   prismaTaskCountMock: vi.fn(),
   prismaProjectFindFirstMock: vi.fn(),
   prismaProjectFindManyMock: vi.fn(),
+  prismaFileProjectLinkFindManyMock: vi.fn(),
   prismaMemberFindUniqueMock: vi.fn(),
   prismaQueryRawMock: vi.fn(),
   requireTaskReadForRouteVarsMock: vi.fn(),
@@ -117,6 +119,9 @@ vi.mock("@/lib/db/prisma", () => ({
     project: {
       findFirst: prismaProjectFindFirstMock,
       findMany: prismaProjectFindManyMock,
+    },
+    fileProjectLink: {
+      findMany: prismaFileProjectLinkFindManyMock,
     },
     member: {
       findUnique: prismaMemberFindUniqueMock,
@@ -311,6 +316,7 @@ describe("Drive Tasks Routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requireTaskReadForRouteVarsMock.mockResolvedValue(undefined);
+    prismaFileProjectLinkFindManyMock.mockResolvedValue([]);
     workspaceRepositoryMock.resolveWorkspaceForContext.mockResolvedValue({
       id: "ws_personal",
       userId: "user_123",
@@ -1141,6 +1147,38 @@ describe("Drive Tasks Routes", () => {
           type: "no-project",
           id: "null",
         });
+      });
+
+      it("includes projects that only have confirmed Drive uploads linked to them", async () => {
+        prismaTaskGroupByMock.mockResolvedValue([]);
+        prismaFileProjectLinkFindManyMock.mockResolvedValue([
+          {
+            projectId: "prj_drive_only",
+            resource: { updatedAt: new Date("2026-04-01T15:30:00.000Z") },
+          },
+        ]);
+        prismaProjectFindManyMock.mockResolvedValue([
+          {
+            id: "prj_drive_only",
+            name: "Upload Only Project",
+            tasks: [],
+          },
+        ]);
+        prismaTaskCountMock.mockResolvedValue(0);
+
+        const app = createDriveTasksApp();
+        const res = await app.request("http://localhost/?scope=me");
+
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        expect(json.data).toEqual([
+          {
+            type: "project",
+            id: "prj_drive_only",
+            name: "Upload Only Project",
+            latestFileUpdatedAt: "2026-04-01T15:30:00.000Z",
+          },
+        ]);
       });
     });
 

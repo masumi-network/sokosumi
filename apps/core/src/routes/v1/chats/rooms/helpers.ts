@@ -508,6 +508,10 @@ export async function getChatRoomSidebarFlags(
   roomIds: readonly string[],
   userId: string,
   tx: Prisma.TransactionClient | typeof prisma,
+  viewerMemberships?: readonly Pick<
+    ChatRoomWithMembers["userMembers"][number],
+    "roomId" | "starredAt" | "mutedAt"
+  >[],
 ): Promise<Map<string, ChatRoomSidebarFlags>> {
   const uniqueRoomIds = normalizeUniqueStrings(roomIds);
   if (uniqueRoomIds.length === 0) {
@@ -515,17 +519,18 @@ export async function getChatRoomSidebarFlags(
   }
 
   const [memberships, readStates] = await Promise.all([
-    tx.chatRoomUserMember.findMany({
-      where: {
-        userId,
-        roomId: { in: uniqueRoomIds },
-      },
-      select: {
-        roomId: true,
-        starredAt: true,
-        mutedAt: true,
-      },
-    }),
+    viewerMemberships ??
+      tx.chatRoomUserMember.findMany({
+        where: {
+          userId,
+          roomId: { in: uniqueRoomIds },
+        },
+        select: {
+          roomId: true,
+          starredAt: true,
+          mutedAt: true,
+        },
+      }),
     tx.chatRoomReadState.findMany({
       where: {
         userId,
