@@ -435,6 +435,112 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    it("uses the rehearsal session settings on the forward and return paths", async () => {
+      const database = await copy(`${prefix}_settings`);
+      await prepareSmokeFixture(database);
+      const directory = join(output, "settings");
+      const scoped = `ALTER ROLE CURRENT_USER IN DATABASE ${quote(database)}`;
+      const defaults = {
+        idle_session_timeout: "10s",
+        idle_in_transaction_session_timeout: "11s",
+        transaction_timeout: "12s",
+        statement_timeout: "13s",
+        lock_timeout: "14s",
+        default_transaction_isolation: "serializable",
+      };
+      for (const [setting, value] of Object.entries(defaults))
+        await admin.query(`${scoped} SET ${setting} = '${value}'`);
+      const observed: Record<string, string>[] = [];
+      const readSettings: Move = async (db, time, ...rest) => {
+        const { rows } = await db.query<{ name: string; value: string }>(
+          "SELECT name, current_setting(name) AS value FROM unnest($1::text[]) name",
+          [Object.keys(defaults)],
+        );
+        observed.push(
+          Object.fromEntries(rows.map((row) => [row.name, row.value])),
+        );
+        return move(db, time, ...rest);
+      };
+      try {
+        expect(await execute("run", database, directory, readSettings)).toBe(0);
+        expect(
+          await execute("rollback", database, directory, readSettings),
+        ).toBe(0);
+        const expected = {
+          idle_session_timeout: "0",
+          idle_in_transaction_session_timeout: "0",
+          transaction_timeout: "0",
+          statement_timeout: "5min",
+          lock_timeout: "5s",
+          default_transaction_isolation: "read committed",
+        };
+        expect(observed).toEqual([expected, expected]);
+      } finally {
+        await admin.query(`${scoped} RESET ALL`);
+      }
+    }, 15_000);
+
+    it.each(["Rollback", "Lock sampler"] as const)(
+      "retains the first transaction error during %s cleanup",
+      async (cleanup) => {
+        const database = await copy(`${prefix}_cleanup`);
+        await prepareSmokeFixture(database);
+        const directory = join(output, cleanup);
+        expect(await execute("run", database, directory)).toBe(0);
+        const target = "Restore public objects";
+        let cleanupObserved = false;
+        const runMove: Move = async (db, time, ...rest) => {
+          const {
+            rows: [{ pid }],
+          } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+          return move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === target) {
+                  if (cleanup === "Lock sampler") {
+                    const { rows } = await admin.query(
+                      `SELECT pg_terminate_backend(pid, 5000) AS ended FROM pg_stat_activity
+                   WHERE datname = $1 AND application_name = 'network-rehearsal-lock-sampler'`,
+                      [database],
+                    );
+                    cleanupObserved = rows.length === 1 && rows[0].ended;
+                  }
+                  await db.query("SELECT 1 / 0");
+                }
+                if (name === "Rollback" && cleanup === "Rollback") {
+                  const {
+                    rows: [backend],
+                  } = await admin.query(
+                    "SELECT pg_terminate_backend($1, 5000) AS ended",
+                    [pid],
+                  );
+                  cleanupObserved = backend.ended;
+                }
+                return run();
+              }),
+            ...rest,
+          );
+        };
+        expect(await execute("rollback", database, directory, runMove)).toBe(1);
+        expect(cleanupObserved).toBe(true);
+        const report = await readFile(
+          join(directory, "rollback-report.md"),
+          "utf8",
+        );
+        expect(report).toContain(`${target}: operation failed [22012]`);
+        if (cleanup === "Lock sampler")
+          expect(report).toContain("Lock sampler stopped | FAIL");
+        expect(await withDatabase(database, userSchemas)).toEqual([
+          "mainnet",
+          "preprod",
+          "public",
+          "shared",
+        ]);
+      },
+      15_000,
+    );
+
     it("passes the seeded move, exercises the writes, and reverses to the original catalog", async () => {
       const database = await copy(`${prefix}_clean`);
       await prepareSmokeFixture(database);
