@@ -10490,7 +10490,9 @@ it("shows the brief and every step in one list, rates a step only where the work
       card.getByRole("list", { name: "What the plan stands on" }),
     ).getByText("2 prices on the home page"),
   ).toBeVisible();
-  const leftOut = within(screen.getByTestId("seo-plan-left-out"));
+  const leftOut = within(
+    screen.getByRole("list", { name: "Not in this plan:" }),
+  );
   expect(leftOut.getByText("Authority")).toBeVisible();
   expect(leftOut.getByText("Fix the page first.")).toBeVisible();
   expect(leftOut.queryByText("Content")).toBeNull();

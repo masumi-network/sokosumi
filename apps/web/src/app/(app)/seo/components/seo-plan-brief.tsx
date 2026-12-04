@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import type { SeoPlanMessageModel } from "./seo-plan-message-model";
 
 /**
@@ -43,16 +44,17 @@ export function SeoPlanLeftOut({
   leftOut,
 }: Pick<SeoPlanMessageModel, "leftOut">) {
   const ui = useTranslations("App.Seo");
+  const title = useId();
   if (!leftOut.length) return null;
   return (
     <div
       data-testid="seo-plan-left-out"
       className="border-border text-muted-foreground space-y-1 border-b py-3 text-xs"
     >
-      <p className="text-foreground font-medium">
+      <p id={title} className="text-foreground font-medium">
         {ui("planMessage.notInPlan")}
       </p>
-      <ul role="list" className="space-y-1">
+      <ul role="list" aria-labelledby={title} className="space-y-1">
         {leftOut.map((row) => (
           <li key={row.lever} className="break-words">
             <span className="text-foreground">
