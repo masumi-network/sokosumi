@@ -20,6 +20,10 @@ describe("BillingLoading", () => {
     await act(async () => {
       render(element);
     });
+    expect(screen.getByRole("status").textContent).toBe("");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("App.Billing.loading");
     // The status is not inside a busy subtree that would hold it back.

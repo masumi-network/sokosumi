@@ -1,14 +1,20 @@
 "use client";
 
-import { useHasMounted } from "@/hooks/effects/use-has-mounted";
+import { useState } from "react";
 
-/** Says "loading" once the region is on screen, so it is announced. */
+import { useTimeout } from "@/hooks/effects/use-timeout";
+
+/**
+ * Mounts empty and says "loading" on the next tick: a live region that
+ * changes is announced, one that arrives with its text may not be.
+ */
 export function BillingLoadingStatus({ label }: { label: string }) {
-  const hasMounted = useHasMounted();
+  const [text, setText] = useState("");
+  useTimeout(() => setText(label), 0);
 
   return (
     <div className="sr-only" role="status">
-      {hasMounted ? label : null}
+      {text}
     </div>
   );
 }
