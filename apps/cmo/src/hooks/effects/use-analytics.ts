@@ -8,6 +8,7 @@ import {
   appEvents,
   flushAnalytics,
   GA_MEASUREMENT_ID,
+  GTM_CONTAINER_ID,
   milestones,
   setUserProperties,
   track,
@@ -53,6 +54,11 @@ function loadGtag(userId: string | null) {
   script.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
   script.async = true;
   document.head.append(script);
+  w.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+  const gtmScript = document.createElement("script");
+  gtmScript.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}`;
+  gtmScript.async = true;
+  document.head.append(gtmScript);
   flushAnalytics();
 }
 
