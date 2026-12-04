@@ -97,6 +97,17 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         await owner.getByText("Ada Tester").first().waitFor();
         const anyHand = owner.getByRole("button", { name: /^New task for / });
         assert.equal(await anyHand.count(), 0, "a phone cell has no +");
+        const dayButtons = await owner
+          .getByRole("button", { name: /^Open .+ day, / })
+          .all();
+        assert.ok(dayButtons.length > 0, "the Team grid has day buttons");
+        for (const button of dayButtons) {
+          const bounds = await button.boundingBox();
+          assert.ok(
+            bounds && bounds.width >= 40 && bounds.height >= 40,
+            "each phone day target measures at least 40×40 CSS px",
+          );
+        }
         await assertNoOverflow(owner);
         await owner.screenshot({
           path: `${RESULTS_DIR}team-view-hand-out-${name}.png`,

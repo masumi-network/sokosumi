@@ -85,14 +85,20 @@ export function CalendarTeam({
 
   return (
     <div
-      className="app-scrollbar flex-1 overflow-auto"
+      aria-label={t("view.team")}
+      className={cn(
+        "app-scrollbar min-w-0 flex-1 overflow-auto",
+        compact && "scroll-ps-28",
+      )}
       data-testid="calendar-team"
+      role="region"
+      tabIndex={compact ? 0 : undefined}
     >
       <table className="w-full table-fixed border-separate border-spacing-0">
         <colgroup>
           <col className={compact ? "w-28" : "w-48"} />
           {days.map((day) => (
-            <col key={day} />
+            <col key={day} className={compact ? "w-10" : undefined} />
           ))}
         </colgroup>
         <thead>
@@ -183,7 +189,7 @@ export function CalendarTeam({
                       ? t("header.outOfOffice")
                       : t(`leaveKind.${away.kind}`)
                     : null;
-                  // ponytail: no + on a phone, where a cell is ~26px; a tap opens the Day there.
+                  // ponytail: no + on a phone, where a tap opens the Day.
                   const canHandOut =
                     !compact && !person.id.startsWith("person:");
                   const date = format.dateTime(new Date(`${day}T12:00:00Z`), {
@@ -225,7 +231,7 @@ export function CalendarTeam({
                             name: person.name,
                             date,
                           })}
-                          // The whole cell is the target, so a phone's narrow cell still meets 24px.
+                          // The whole cell is the target, including the space around the bar.
                           className={cn(
                             "absolute inset-0 flex flex-col justify-center p-1.5",
                             canHandOut && "pe-8",
