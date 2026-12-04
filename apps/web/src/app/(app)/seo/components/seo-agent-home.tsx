@@ -174,12 +174,28 @@ function SeoAgentPanel({
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
   const selectedPlan = useSelectedSeoPlan(model);
   const { actionSeverity, actions } = seoOverviewModel(model.data);
-  // The plan the SEO worker wrote for the report in view. It takes the place of the plan block and of the verdict
-  // with its figures and its actions. An earlier report keeps the plan block: its actions may be gone.
-  const message =
-    setup || selectedPlan.historical
+  // The plan the SEO worker wrote for the report in view (including historical reports that carry a written
+  // auditPlan). Only reports without a written auditPlan fall back to the legacy plan block and verdict card.
+  const message = setup
+    ? null
+    : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
+  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
+  const planAuditReport =
+    !model.filters.pageId &&
+    !model.filters.scopeId &&
+    !model.filters.from &&
+    selectedPlan.report?.sourceTaskId
+      ? model.data.auditSearchConsole?.find(
+          (row) =>
+            row.taskId === selectedPlan.report?.sourceTaskId &&
+            row.propertyTotals,
+        )
+      : undefined;
+  const planTraffic = planAuditReport
+    ? null
+    : selectedPlan.historical
       ? null
-      : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
+      : traffic;
   const steps = setup
     ? []
     : brief.steps.filter(
@@ -489,6 +505,8 @@ function SeoAgentPanel({
             model={model}
             message={message}
             titleRef={verdict}
+            traffic={planTraffic}
+            propertyTotals={planAuditReport?.propertyTotals ?? null}
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink

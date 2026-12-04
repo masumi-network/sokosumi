@@ -69,6 +69,7 @@ const RAIL: Record<SeoActionBucket, string> = {
  */
 export function SeoActionWorklist({
   actions,
+  dialogActions,
   dismissed = [],
   dismissedEvidence = [],
   evidence = [],
@@ -77,6 +78,8 @@ export function SeoActionWorklist({
   model,
 }: {
   actions: ProjectSeoAction[];
+  /** Full action pool for deep-linked dialogs when first-wave actions are pinned above the worklist. */
+  dialogActions?: ProjectSeoAction[];
   dismissed?: ProjectSeoAction[];
   /** The recommendations this reader dismissed, from the same rows the list reads. */
   dismissedEvidence?: SeoEvidenceAction[];
@@ -166,7 +169,7 @@ export function SeoActionWorklist({
   // The dialog holds its action by key: a Task for it changes the action, and the dialog shows the new state.
   // An action that left the list closes its dialog, and the dialog does not open again when it comes back.
   // A dismissed action moves to its fold: its dialog stays open on the new state, with its Restore.
-  const opened = [...actions, ...dismissed].find(
+  const opened = [...(dialogActions ?? actions), ...dismissed].find(
     (action) => seoActionKey(action) === effectiveOpenKey,
   );
   if (effectiveOpenKey && !opened) setOpenKey(null);

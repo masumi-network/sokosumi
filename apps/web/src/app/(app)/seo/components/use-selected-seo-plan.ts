@@ -14,7 +14,9 @@ import { useSeasonalClock } from "./seo-seasonal-ideas-model";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 export function useSelectedSeoPlan(model: SeoWorkspaceModel) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [localPicked, setLocalPicked] = useState<string | null>(null);
+  const picked = model.pickedPlanId ?? localPicked;
+  const setPicked = model.setPickedPlanId ?? setLocalPicked;
   const reports = seoPlanReports(model.data);
   const now = useSeasonalClock(
     reports.some((report) => report.planCandidates?.some((row) => row.season)),

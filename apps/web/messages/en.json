@@ -15318,6 +15318,12 @@
           "notMeasuredNote": "No audit has read the daily Search Console data of this page for the whole period. A new audit reads the 400 days before it.",
           "lowCounts": "A period has fewer than {min, number} impressions or clicks. That is too few for a percent.",
           "caveat": "These are Search Console figures for this page alone. They do not rule out seasonality, other changes on the page or a Google update."
+        },
+        "otherTitle": "All other recommendations",
+        "firstWave": {
+          "title": "First wave",
+          "subtitle": "Priority moves from the strategy brief",
+          "progress": "{done} of {total} done"
         }
       },
       "pages": {
@@ -16067,7 +16073,6 @@
         "title": "Strategy",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
-        "reasoning": "Reasoning",
         "direction": "Direction:",
         "alternative": "Alternative considered:",
         "whyNot": "Why not:",
@@ -16078,7 +16083,6 @@
         "wording": "Suggested wording",
         "check": "How you will know it worked",
         "window": "Target month: {month}",
-        "more": "More detail",
         "kinds": {
           "access": "Access",
           "fix": "Page fix",
@@ -16096,7 +16100,6 @@
           "competitors": "Competitors",
           "backlinks": "Backlinks"
         },
-        "notInPlan": "Not in this plan:",
         "levers": {
           "foundations": "Foundations",
           "content": "Content",
@@ -16123,9 +16126,47 @@
           "low": "Do this once the higher steps are done.",
           "uncertain": "The evidence did not settle where this step ranks."
         },
-        "remaining": "{count, plural, one {# more recommendation from this check is on Actions} other {# more recommendations from this check are on Actions}}",
         "discuss": "Discuss this plan",
-        "discussDraft": "Let’s discuss the plan that starts with “{step}”."
+        "discussDraft": "Let’s discuss the plan that starts with “{step}”.",
+        "authorName": "Sokosumi SEO",
+        "briefLabel": "Strategy brief",
+        "skippedForNow": "Skipped for now:",
+        "revisitWhen": "Revisit when:",
+        "followUpDiscussion": "Follow-up discussion",
+        "scorecard": {
+          "demandValue": "{total} / mo",
+          "demandDetail": "{count, plural, one {demand in # keyword} other {demand in # keywords}}",
+          "rankingValue": "{found} of {read}",
+          "ranking": "ranking",
+          "clicksImpressions": "{clicks} clicks ({impressions} impr.)",
+          "pages": "{count, plural, one {# page} other {# pages}}",
+          "checks": "{count, plural, one {# check} other {# checks}}",
+          "competitors": "{count, plural, one {# competitor} other {# competitors}}",
+          "foundValue": "{count} found",
+          "foundSplit": "{firstWave} first wave · {more} more",
+          "foundFirstWave": "{firstWave, plural, one {# first-wave move} other {# first-wave moves}}"
+        },
+        "demand": {
+          "title": "Where the demand sits",
+          "sample": "Top searches",
+          "volumePerMonth": "{volume}/mo"
+        },
+        "posture": {
+          "label": "Strategic posture by lever",
+          "pushNow": "Push now",
+          "hold": "Hold",
+          "firstWaveCount": "{count, plural, one {# first-wave} other {# first-wave}}",
+          "ask": "Ask",
+          "askLeverAria": "Ask why {lever} is on hold",
+          "askLeverDraft": "Why are we holding {lever} for now?"
+        },
+        "handoff": {
+          "title": "{firstWave, plural, one {Ready to act? # first-wave move} other {Ready to act? # first-wave moves}}",
+          "titleWithMore": "{firstWave, plural, one {Ready to act? # first-wave move + {more, plural, one {# other recommendation} other {# other recommendations}}} other {Ready to act? # first-wave moves + {more, plural, one {# other recommendation} other {# other recommendations}}}}",
+          "progress": "{done} of {total} first-wave moves done",
+          "waitingOutside": "{breakdown} waiting outside the first wave",
+          "openActions": "Open Actions ({count})"
+        }
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",

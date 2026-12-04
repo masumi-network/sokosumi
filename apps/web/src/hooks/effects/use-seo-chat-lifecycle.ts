@@ -10,6 +10,7 @@ export function useSeoChatLifecycle(
   alive: RefObject<boolean>,
   controller: RefObject<AbortController | null>,
   pendingAttempt: RefObject<{ fingerprint: string; key: string } | null>,
+  onRetire?: RefObject<(() => void) | undefined>,
 ): void {
   useLayoutEffect(() => {
     alive.current = true;
@@ -17,6 +18,7 @@ export function useSeoChatLifecycle(
       alive.current = false;
       controller.current?.abort();
       pendingAttempt.current = null;
+      onRetire?.current?.();
     };
   }, []);
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useId } from "react";
 import type { SeoPlanMessageModel } from "./seo-plan-message-model";
 
 /**
@@ -36,35 +35,5 @@ export function SeoPlanInsights({
         </li>
       ))}
     </ul>
-  );
-}
-
-/** One quiet line under the steps: the levers the worker left out of this plan, and why. */
-export function SeoPlanLeftOut({
-  leftOut,
-}: Pick<SeoPlanMessageModel, "leftOut">) {
-  const ui = useTranslations("App.Seo");
-  const title = useId();
-  if (!leftOut.length) return null;
-  return (
-    <div
-      data-testid="seo-plan-left-out"
-      className="border-border text-muted-foreground space-y-1 border-b py-3 text-xs"
-    >
-      <p id={title} className="text-foreground font-medium">
-        {ui("planMessage.notInPlan")}
-      </p>
-      <ul role="list" aria-labelledby={title} className="space-y-1">
-        {leftOut.map((row) => (
-          <li key={row.lever} className="break-words">
-            <span className="text-foreground">
-              {ui(`planMessage.levers.${row.lever}`)}
-            </span>
-            {" · "}
-            <span lang="en">{row.why}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

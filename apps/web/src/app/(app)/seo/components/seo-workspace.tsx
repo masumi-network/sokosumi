@@ -48,6 +48,7 @@ import { SeoAgentHome } from "./seo-agent-home";
 import { SEO_ASK_BUTTON_CLEARANCE_CLASS, SeoAskButton } from "./seo-ask-button";
 import { seoAuditNameIsHome } from "./seo-audit-name";
 import { SeoChatPanel } from "./seo-chat-panel";
+import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageError } from "./seo-page-error";
 import { seoReportVersions } from "./seo-report-files-model";
 import { SeoRunButton } from "./seo-run-button";
@@ -86,6 +87,7 @@ import {
   SeoTraffic,
 } from "./seo-workspace-chunks";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
+import { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
 /** A load faster than this shows no skeleton at all. */
@@ -152,6 +154,15 @@ export function SeoWorkspace({
   const model = useSeoWorkspace(workspace);
   usePreloadWhenIdle(preloadSeoTabsInTurn);
   const setup = model.setup;
+  const selectedPlan = useSelectedSeoPlan(model);
+  const actionsBadgeCount = seoOverviewModel(model.data).actions.filter(
+    (action) => action.status !== "implemented" && action.status !== "verified",
+  ).length;
+  const hasWrittenPlan = Boolean(
+    selectedPlan.report?.auditPlan?.steps?.length &&
+      (selectedPlan.report.auditPlan.summary ||
+        selectedPlan.report.auditPlan.thesis?.trim()),
+  );
   // Phones show the agent first; pages and filters open on demand (always open from md up).
   // With only the date filter left, its own button is enough and needs no fold.
   const controls = seoScopeControls(model);
@@ -206,6 +217,16 @@ export function SeoWorkspace({
       ? []
       : seoReportVersions(model.data, model.filters);
   const unavailable = model.loadingScope || model.invalidDates;
+  const inlineChatActive =
+    activeTab === "agent" &&
+    !setup &&
+    !unavailable &&
+    Boolean(model.data.auditId) &&
+    hasWrittenPlan;
+  // Clear floating sheet visibility whenever inline chat owns the Agent tab so switching tabs later never reopens it.
+  if (inlineChatActive && model.chatOpen) {
+    model.setChatOpen(false);
+  }
   // A page the site crawl names opens the Audit's checks of that page. Another page reads afresh, so the Actions
   // unmount under a skeleton: the focus and the scroll move to them once the read of that page is in.
   const actionsPanel = useRef<HTMLDivElement | null>(null);
@@ -314,7 +335,7 @@ export function SeoWorkspace({
       onFocus={preloadOnControlIntent}
       className={cn(
         "space-y-6 [&_details[open]>:not(summary)]:content-rise max-sm:[&_[data-slot=button]]:min-h-10 max-sm:[&_[data-slot=dropdown-menu-trigger]]:min-h-10 max-sm:[&_[data-slot=input]]:min-h-10 max-sm:[&_[data-slot=select-trigger]]:min-h-10",
-        SEO_ASK_BUTTON_CLEARANCE_CLASS,
+        !inlineChatActive && SEO_ASK_BUTTON_CLEARANCE_CLASS,
       )}
     >
       {/* The actions sit on the title row, centred to it, and the pages line has its own row under both: the
@@ -466,6 +487,7 @@ export function SeoWorkspace({
       <Tabs
         value={model.filters.tab}
         onValueChange={(tab) => {
+          if (tab === "agent" && model.chatOpen) model.setChatOpen(false);
           void model.setFilters({ tab: tab as SeoTab });
         }}
         className="gap-4"
@@ -522,6 +544,15 @@ export function SeoWorkspace({
               >
                 <TabIcon tab={tab} />
                 {t(`tabs.${tab}`)}
+                {tab === "actions" && !unavailable && actionsBadgeCount > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    data-testid="seo-actions-tab-count"
+                    className="bg-border text-foreground rounded-full px-1.5 text-2xs font-medium tabular-nums"
+                  >
+                    {actionsBadgeCount}
+                  </span>
+                ) : null}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -657,7 +688,7 @@ export function SeoWorkspace({
           </div>
         )}
       </Tabs>
-      {model.data.auditId ? (
+      {model.data.auditId && !inlineChatActive ? (
         <>
           <SeoAskButton model={model} />
           <SeoChatPanel model={model} />

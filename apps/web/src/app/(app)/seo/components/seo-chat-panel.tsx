@@ -1,8 +1,9 @@
 "use client";
 
+import type { SendSeoAuditChatRequest } from "@sokosumi/core-client";
 import { RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -31,6 +32,7 @@ import { useSeoChat } from "./use-seo-chat";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const SEO_CHAT_SHEET_INPUT_ID = "seo-chat-question";
+export const SEO_INLINE_CHAT_INPUT_ID = "seo-inline-chat-question";
 
 type Chat = ReturnType<typeof useSeoChat>;
 
@@ -57,17 +59,20 @@ function SeoChatHeading({
   );
 }
 
-/** The conversation and its composer, inside the chat sheet. */
+/** The conversation and its composer, inside either the chat sheet or the inline Agent card. */
 function SeoChatThread({
   model,
   chat,
   inputId,
   className,
+  inline = false,
 }: {
   model: SeoWorkspaceModel;
   chat: Chat;
   inputId: string;
   className?: string;
+  /** Natural page flow inside the unified Strategy card rather than a bounded sheet viewport. */
+  inline?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   // A new question stays in view: the thread follows its end. A reply to a
@@ -109,65 +114,82 @@ function SeoChatThread({
         ],
         textOf: (prompt) => t(`agent.prompts.${prompt}`),
       });
+  const hasThreadItems =
+    chat.history.isPending ||
+    chat.history.isError ||
+    chat.turns.length > 0 ||
+    Boolean(chat.pending);
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      <div
-        ref={thread}
-        id={threadId(inputId)}
-        role="group"
-        aria-label={t("chat.title")}
-        // Focusable, so the keyboard can scroll a thread of plain text.
-        tabIndex={0}
-        className="app-scrollbar focus-visible:ring-ring relative min-h-0 flex-1 space-y-6 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset"
-      >
-        {chat.history.isPending ? (
-          <div role="status" className="space-y-4">
-            <span className="sr-only">{t("chat.loadingHistory")}</span>
-            {/* A question on the trailing side, a reply past the agent's face. */}
-            <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
-            <Skeleton className="ms-11 h-16 rounded-lg" />
-          </div>
-        ) : chat.history.isError ? (
-          <div role="alert" className="space-y-2 text-sm">
-            <p>{t("chat.loadFailed")}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              loading={chat.history.isFetching}
-              onClick={() => {
-                void chat.history.refetch();
-              }}
-            >
-              <RotateCw />
-              {t("retry")}
-            </Button>
-          </div>
-        ) : null}
-        {chat.turns.map((turn) => (
-          <SeoChatTurn
-            key={turn.id}
-            turn={turn}
-            model={model}
-            mine={
-              turn.author?.id === chat.viewerId ||
-              (!turn.author && chat.sharing === "personal")
-            }
-          />
-        ))}
-        {chat.pending ? (
-          // The question shows at once, before Core has answered.
-          <div className="content-rise space-y-3">
-            <div className="flex flex-col items-end">
-              <SeoChatQuestion text={chat.pending} />
+      {(!inline || hasThreadItems) && (
+        <div
+          ref={thread}
+          id={threadId(inputId)}
+          role="group"
+          aria-label={t("chat.title")}
+          // Focusable, so the keyboard can scroll a thread of plain text.
+          tabIndex={inline ? undefined : 0}
+          className={cn(
+            "relative min-h-0 space-y-6",
+            inline
+              ? "px-5 pt-4 pb-5 sm:px-6"
+              : "app-scrollbar focus-visible:ring-ring flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset",
+          )}
+        >
+          {chat.history.isPending ? (
+            <div role="status" className="space-y-4">
+              <span className="sr-only">{t("chat.loadingHistory")}</span>
+              {/* A question on the trailing side, a reply past the agent's face. */}
+              <Skeleton className="ms-auto h-9 w-2/3 rounded-lg" />
+              <Skeleton className="ms-11 h-16 rounded-lg" />
             </div>
-            <SeoChatWorking />
-          </div>
-        ) : null}
-      </div>
-      <div className="shrink-0 space-y-2 px-4 pb-4">
+          ) : chat.history.isError ? (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>{t("chat.loadFailed")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                loading={chat.history.isFetching}
+                onClick={() => {
+                  void chat.history.refetch();
+                }}
+              >
+                <RotateCw />
+                {t("retry")}
+              </Button>
+            </div>
+          ) : null}
+          {chat.turns.map((turn) => (
+            <SeoChatTurn
+              key={turn.id}
+              turn={turn}
+              model={model}
+              mine={
+                turn.author?.id === chat.viewerId ||
+                (!turn.author && chat.sharing === "personal")
+              }
+            />
+          ))}
+          {chat.pending ? (
+            // The question shows at once, before Core has answered.
+            <div className="content-rise space-y-3">
+              <div className="flex flex-col items-end">
+                <SeoChatQuestion text={chat.pending} />
+              </div>
+              <SeoChatWorking />
+            </div>
+          ) : null}
+        </div>
+      )}
+      <div
+        className={cn(
+          "shrink-0 space-y-2",
+          inline ? "px-5 pt-3 pb-4 sm:px-6" : "px-4 pb-4",
+        )}
+      >
         {chat.error ? (
           <p role="alert" className="text-destructive text-sm">
             {chat.error}
@@ -204,20 +226,43 @@ export function SeoChatPanel({ model }: { model: SeoWorkspaceModel }) {
   return <SeoChatSheet key={identity} model={model} />;
 }
 
+/**
+ * Inline continuation of the shared SEO agent conversation directly inside the unified Strategy card.
+ * Shares the exact same React Query history cache and composer with the floating sheet used on other tabs.
+ */
+export function SeoInlineChat({
+  model,
+  plan,
+}: {
+  model: SeoWorkspaceModel;
+  plan?: SendSeoAuditChatRequest["plan"];
+}) {
+  const identity = useSeoChatIdentity(model);
+  return <SeoInlineChatBody key={identity} model={model} plan={plan} />;
+}
+
+function SeoInlineChatBody({
+  model,
+  plan,
+}: {
+  model: SeoWorkspaceModel;
+  plan?: SendSeoAuditChatRequest["plan"];
+}) {
+  const chat = useSeoChat(model, { enabled: true, defaultPlan: plan });
+  return (
+    <SeoChatThread
+      model={model}
+      chat={chat}
+      inputId={SEO_INLINE_CHAT_INPUT_ID}
+      inline
+    />
+  );
+}
+
 function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const chat = useSeoChat(model);
-  const { chatDraft } = model;
-  const { setQuestion, sending } = chat;
-  const [consumedDraftId, setConsumedDraftId] = useState<number | null>(null);
-  // A send in flight clears the input when it lands; the draft waits for it and keeps
-  // any unsent text the user typed.
-  if (chatDraft && !sending && chatDraft.id !== consumedDraftId) {
-    setConsumedDraftId(chatDraft.id);
-    setQuestion((typed) =>
-      typed.trim() ? `${typed.trimEnd()}\n\n${chatDraft.text}` : chatDraft.text,
-    );
-  }
+  const { sending } = chat;
   return (
     <Sheet
       open={model.chatOpen}
