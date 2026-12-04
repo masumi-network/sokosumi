@@ -355,71 +355,72 @@ a { color: inherit; }
   will-change: transform;
 }
 .cuso-anim--research {
-  animation: cusoResearch 5.6s ease-in-out infinite;
+  animation: cusoResearch 3.8s ease-in-out infinite;
 }
 .u-card:hover .cuso-anim--research {
-  animation-duration: 2.6s;
+  animation-duration: 2.1s;
 }
 .cuso-anim--watch {
-  animation: cusoWatch 6.2s ease-in-out infinite;
+  animation: cusoWatch 4s ease-in-out infinite;
 }
 .u-card:hover .cuso-anim--watch {
-  animation-duration: 3s;
+  animation-duration: 2.2s;
 }
 .cuso-anim--correct {
-  animation: cusoCorrect 5.4s ease-in-out infinite;
+  animation: cusoCorrect 3.4s ease-in-out infinite;
 }
 .matrix-card:hover .cuso-anim--correct {
-  animation-duration: 2.4s;
+  animation-duration: 1.9s;
 }
 .cuso-anim--hub {
-  animation: cusoHubFloat 4.4s ease-in-out infinite;
+  animation: cusoHubFloat 3.4s ease-in-out infinite;
 }
 .cuso-anim--hub.is-pop {
   animation: cusoHubPop .4s cubic-bezier(.34, 1.5, .64, 1);
 }
 .cuso-anim--point {
-  animation: cusoPoint 4.8s ease-in-out infinite;
+  animation: cusoPoint 3.2s ease-in-out infinite;
 }
 .cuso-anim--wave {
-  animation: cusoWave 5s ease-in-out infinite;
+  animation: cusoWave 3.6s ease-in-out infinite;
 }
 
 @keyframes cusoResearch {
-  0%, 42%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  58% { transform: translate3d(-2px, -3px, 0) rotate(-3deg); }
-  74% { transform: translate3d(2px, -2px, 0) rotate(2deg); }
-  88% { transform: translate3d(0, -1px, 0) rotate(-1deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  28% { transform: translate3d(-4px, -4px, 0) rotate(-4.5deg); }
+  58% { transform: translate3d(3px, -5px, 0) rotate(3.5deg); }
+  82% { transform: translate3d(-1px, -2px, 0) rotate(-1.5deg); }
 }
 @keyframes cusoWatch {
-  0%, 48%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  62% { transform: translate3d(0, -4px, 0) rotate(-2.5deg); }
-  78% { transform: translate3d(0, -2px, 0) rotate(2.5deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  30% { transform: translate3d(0, -5px, 0) rotate(-4deg); }
+  65% { transform: translate3d(0, -3px, 0) rotate(4deg); }
 }
 @keyframes cusoCorrect {
-  0%, 54%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  64% { transform: translate3d(0, -5px, 0) rotate(-2deg) scale(1.03); }
-  74% { transform: translate3d(0, 0, 0) rotate(1.5deg) scale(.99); }
-  84% { transform: translate3d(0, -3px, 0) rotate(-1deg) scale(1.01); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  22% { transform: translate3d(0, 1px, 0) rotate(0deg) scale(1.03, .97); }
+  45% { transform: translate3d(0, -7px, 0) rotate(-3deg) scale(.98, 1.04); }
+  65% { transform: translate3d(0, 0, 0) rotate(2deg) scale(1.01, .99); }
+  80% { transform: translate3d(0, -3px, 0) rotate(-1deg) scale(1); }
 }
 @keyframes cusoHubFloat {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1deg); }
-  50% { transform: translate3d(0, -4px, 0) rotate(1.2deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
+  50% { transform: translate3d(0, -5px, 0) rotate(1.8deg); }
 }
 @keyframes cusoHubPop {
-  0% { transform: translate3d(0, 5px, 0) scale(.9, .92); }
-  55% { transform: translate3d(0, -6px, 0) scale(1.04, 1.05); }
+  0% { transform: translate3d(0, 6px, 0) scale(.88, .92); }
+  55% { transform: translate3d(0, -7px, 0) scale(1.05, 1.06); }
   100% { transform: translate3d(0, 0, 0) scale(1, 1); }
 }
 @keyframes cusoPoint {
-  0%, 52%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  68% { transform: translate3d(5px, -2px, 0) rotate(2deg); }
-  80% { transform: translate3d(1px, 0, 0) rotate(.5deg); }
-  90% { transform: translate3d(4px, -1px, 0) rotate(1.5deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  28% { transform: translate3d(7px, -3px, 0) rotate(3deg); }
+  48% { transform: translate3d(2px, 0, 0) rotate(.5deg); }
+  68% { transform: translate3d(6px, -2px, 0) rotate(2.5deg); }
 }
 @keyframes cusoWave {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
-  50% { transform: translate3d(0, -5px, 0) rotate(2deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-2.5deg); }
+  50% { transform: translate3d(0, -6px, 0) rotate(3deg); }
 }
 
 .hero-lead {
