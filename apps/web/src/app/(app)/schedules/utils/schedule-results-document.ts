@@ -86,7 +86,7 @@ export function scheduleResultsMarkdown({
     parts.push(
       `## ${escapeMarkdownDisplayText(`${formatDay(run.finishedAt)} · ${run.name}`)}`,
       `[${openTaskLabel}](${run.taskUrl})`,
-      nestHeadings(run.result.trim()),
+      nestHeadings(run.result.replace(/\r\n?/g, "\n").trim()),
     );
   }
   return `${parts.join("\n\n")}\n`;

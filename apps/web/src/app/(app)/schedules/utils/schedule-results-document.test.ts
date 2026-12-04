@@ -94,6 +94,31 @@ describe("scheduleResultsMarkdown", () => {
   });
 });
 
+describe("scheduleResultsMarkdown line endings", () => {
+  it("closes a CRLF fence so the next run stays outside the code block", () => {
+    const markdown = scheduleResultsMarkdown({
+      openTaskLabel: "Open task",
+      formatDay: (iso) => iso.slice(0, 10),
+      runs: [
+        {
+          taskUrl: "a",
+          name: "Weekly scan",
+          finishedAt: "2026-12-04T00:00:00.000Z",
+          result: "```\r\n# code\r\n```\r\n# Title",
+        },
+        {
+          taskUrl: "b",
+          name: "Weekly scan",
+          finishedAt: "2026-12-03T00:00:00.000Z",
+          result: "Next",
+        },
+      ],
+    });
+    expect(markdown).not.toContain("\r");
+    expect(markdown).toContain("```\n# code\n```\n### Title\n\n## 2026");
+  });
+});
+
 describe("scheduleResultsFileName", () => {
   it("makes a safe file name, numbering a retry", () => {
     expect(scheduleResultsFileName("Weekly / scan results 2026-12-04", 1)).toBe(
