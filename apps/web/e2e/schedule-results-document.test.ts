@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
 
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -55,12 +55,12 @@ async function finishRun(page: Page, result: string) {
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
   describe(size, () => {
@@ -101,8 +101,9 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await save.click();
 
       await page.waitForURL(/\/documents\/[^/?]+$/);
-      const newest = page.getByText(RESULTS[1]);
-      const older = page.getByText(RESULTS[0]);
+      const doc = page.getByRole("textbox", { name: "Document" });
+      const newest = doc.getByText(RESULTS[1]);
+      const older = doc.getByText(RESULTS[0]);
       await newest.waitFor();
       await older.waitFor();
       const [newestTop, olderTop] = await Promise.all([
