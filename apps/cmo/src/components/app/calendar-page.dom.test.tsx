@@ -262,13 +262,8 @@ it("shows the live creation banner at the top during planning and active product
       />,
     ),
   );
-  const banner = container.querySelector(
-    ".cal .live-gen-inline[role='status']",
-  );
-  expect(banner).not.toBeNull();
-  expect(banner?.textContent).toContain("Planning your month, topic by topic");
-  expect(banner?.querySelector("ol.live-gen-stages")).not.toBeNull();
-  expect(banner?.querySelector('[role="progressbar"]')).not.toBeNull();
+  // The app's strip on top says the month is being planned, not the page.
+  expect(container.querySelector(".cal .live-gen-inline")).toBeNull();
   expect(container.querySelector(".cal-head")?.textContent).not.toContain(
     "being planned",
   );

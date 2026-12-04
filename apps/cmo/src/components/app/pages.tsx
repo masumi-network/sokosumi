@@ -15,7 +15,7 @@ import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
-import { planningLine } from "../../lib/production";
+import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { monthEntries, waitingLine } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -38,7 +38,7 @@ import {
   SubscriptionCard,
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
-import { MonthBar, NetworkBars } from "./today-page";
+import { MonthBar, mediaEntryIds, NetworkBars } from "./today-page";
 import { ViewLink } from "./view-link";
 
 interface PageProps {
@@ -115,7 +115,11 @@ export function ResultsPage({
             <p className="muted">{planningLine(overview.production)}</p>
           ) : (
             <>
-              <MonthBar entries={month} />
+              <MonthBar
+                entries={month}
+                media={mediaEntryIds(overview)}
+                month={monthStatus(overview)}
+              />
               <h3>By network</h3>
               <NetworkBars entries={month} />
             </>

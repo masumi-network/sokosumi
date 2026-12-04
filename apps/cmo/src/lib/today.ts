@@ -213,18 +213,31 @@ export interface MonthProgress {
   total: number;
 }
 
-export function monthProgress(month: Entry[]): MonthProgress {
+/**
+ * A written post still waiting for its picture or video counts as still to
+ * make, so "Written" never runs ahead of the posts that are ready.
+ */
+export function monthProgress(
+  month: Entry[],
+  media: ReadonlySet<string>,
+): MonthProgress {
   // Ads are launched by the owner and never go out as posts.
   const entries = month.filter((entry) => !isAd(entry));
   const count = (status: Entry["status"]) =>
     entries.filter((entry) => entry.status === status && !didNotGoOut(entry))
       .length;
+  const drafts = entries.filter(
+    (entry) => entry.status === "draft" && !didNotGoOut(entry),
+  );
+  const written = drafts.filter((entry) =>
+    pieceMade(entry, media.has(entry.id)),
+  ).length;
   return {
     out: count("published"),
     scheduled: count("scheduled"),
-    written: count("draft"),
+    written,
     notSent: entries.filter(didNotGoOut).length,
-    planned: count("idea"),
+    planned: count("idea") + drafts.length - written,
     total: entries.length,
   };
 }
@@ -253,8 +266,11 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * once the month is made: a month that stopped half made says so.
  */
 export function todayLine(overview: CmoOverview, needs: number): string {
-  if (needs === 1) return "One thing needs you. The rest is on me.";
-  if (needs > 1) return `${needs} things need you. The rest is on me.`;
+  if (needs > 0) {
+    const asks =
+      needs === 1 ? "One thing needs you." : `${needs} things need you.`;
+    return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
+  }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
@@ -278,4 +294,21 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
   return "Nothing needs you. Everything goes out on its day.";
+}
+
+/** The month while it is not made, said beside what needs the owner. */
+function monthNote(overview: CmoOverview): string | null {
+  const { state } = overview.production;
+  const { ready, total } = monthMade(overview);
+  if (state === "planning") return "I'm still planning your month.";
+  if (state === "running" || state === "starting") {
+    return `I'm still making your month: ${ready} of ${total} ready.`;
+  }
+  if (state === "stuck") {
+    return monthGivenUp(overview.production)
+      ? "I couldn't finish this month's posts."
+      : `Your month is paused at ${ready} of ${total}.`;
+  }
+  if (state === "blocked") return "Your month hasn't started yet.";
+  return null;
 }

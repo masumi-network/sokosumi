@@ -7,7 +7,8 @@ import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
 import {
   type LiveMonthStage,
-  liveMonthGeneration,
+  type MonthStatus,
+  monthStatus,
   planningLine,
 } from "../../lib/production";
 import {
@@ -22,7 +23,7 @@ import {
 } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { ChannelIcon } from "../channel-icon";
-import { MonthProgressContent } from "../month-progress-status";
+import { MonthStatusLine } from "../month-progress-status";
 import { viewIntent } from "./view-chunks";
 
 type Entry = ReturnType<typeof monthEntries>[number];
@@ -50,7 +51,11 @@ export function TodayPage({
 }: TodayPageProps) {
   const needs = needsYou(overview);
   const entries = monthEntries(overview);
-  const liveProgress = liveMonthGeneration(overview);
+  const month = monthStatus(overview);
+  const media = mediaEntryIds(overview);
+  // Planning live, the status line says it; otherwise the plain line does.
+  const planning =
+    month?.stage === "planning" ? null : planningLine(overview.production);
   const today = dayIn(overview.timeZone, now);
   return (
     <div className="today">
@@ -62,7 +67,7 @@ export function TodayPage({
         <p className="today-says">{todayLine(overview, needs.length)}</p>
       </header>
 
-      {liveProgress !== null || entries.length > 0 ? (
+      {month !== null || entries.length > 0 ? (
         <section className="card today-month" aria-labelledby="today-month">
           <div className="today-section-head">
             <h2 id="today-month">This month</h2>
@@ -75,20 +80,12 @@ export function TodayPage({
               Results
             </button>
           </div>
-          {liveProgress ? (
-            <div className="today-live" role="status">
-              <MonthProgressContent progress={liveProgress} />
-              {entries.length > 0 && liveProgress.stage !== "planning" ? (
-                <MonthBar entries={entries} />
-              ) : null}
-            </div>
-          ) : planningLine(overview.production) ? (
-            <p className="month-lead muted">
-              {planningLine(overview.production)}
-            </p>
-          ) : (
-            <MonthBar entries={entries} />
-          )}
+          {planning ? (
+            <p className="month-lead muted">{planning}</p>
+          ) : month?.stage !== "planning" && entries.length > 0 ? (
+            <MonthBar entries={entries} media={media} month={month} />
+          ) : null}
+          {month ? <MonthStatusLine status={month} /> : null}
         </section>
       ) : null}
 
@@ -116,7 +113,9 @@ export function TodayPage({
           entries={entries}
           today={today}
           openEntry={openEntry}
-          generatingStage={liveProgress?.stage ?? null}
+          generatingStage={
+            month && month.stage !== "paused" ? month.stage : null
+          }
         />
       </section>
 
@@ -373,9 +372,27 @@ function NetworkCounts({ posts }: { posts: Entry[] }) {
   );
 }
 
-/** The month as one bar: out, scheduled, written, still to make. */
-export function MonthBar({ entries }: { entries: Entry[] }) {
-  const progress = monthProgress(entries);
+/** The ids of the posts whose picture or video is made. */
+export function mediaEntryIds(overview: CmoOverview): ReadonlySet<string> {
+  return new Set(overview.media.map((item) => item.entryId));
+}
+
+/**
+ * The month as one bar: out, scheduled, written, still to make. While the
+ * month is not made yet it counts the posts ready, and the part still to make
+ * pulses while Core makes it.
+ */
+export function MonthBar({
+  entries,
+  media,
+  month,
+}: {
+  entries: Entry[];
+  media: ReadonlySet<string>;
+  month: MonthStatus | null;
+}) {
+  const progress = monthProgress(entries, media);
+  const ready = progress.total - progress.planned;
   const parts = [
     ["out", "Out", progress.out],
     ["scheduled", "Scheduled", progress.scheduled],
@@ -389,9 +406,10 @@ export function MonthBar({ entries }: { entries: Entry[] }) {
   return (
     <div className="month">
       <p className="month-lead">
-        <span className="value num">{progress.out}</span>
+        <span className="value num">{month ? ready : progress.out}</span>
         <span className="muted">
-          of {progress.total} {progress.total === 1 ? "post" : "posts"} out
+          of {progress.total} {progress.total === 1 ? "post" : "posts"}{" "}
+          {month ? "ready" : "out"}
         </span>
       </p>
       <span
@@ -403,7 +421,7 @@ export function MonthBar({ entries }: { entries: Entry[] }) {
           count > 0 ? (
             <span
               key={key}
-              className={`month-part month-${key}`}
+              className={`month-part month-${key}${key === "planned" && month && month.stage !== "paused" ? " month-planned-live" : ""}`}
               style={{ flexGrow: count }}
             />
           ) : null,

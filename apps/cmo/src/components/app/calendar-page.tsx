@@ -26,7 +26,6 @@ import { monthAdCount } from "../../lib/strategy";
 import { dayIn, monthMade, waitingLine } from "../../lib/today";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
-import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { type DraftActions, DraftPost } from "./draft-post";
 
@@ -244,7 +243,6 @@ export function CalendarPage({
   return (
     <div className="cal">
       {waiting}
-      {liveProgress ? <MonthProgressBox progress={liveProgress} /> : null}
       <div className="card cal-head">
         {headNotes.length > 0 ? (
           <p className="note num">{headNotes.join(" · ")}</p>

@@ -172,19 +172,22 @@ it("counts the month by where each post stands", () => {
     status,
   });
   expect(
-    monthProgress([
-      entry("published"),
-      entry("published"),
-      entry("scheduled"),
-      entry("draft"),
-      entry("idea"),
-      {
-        ...entry("idea"),
-        id: "ad",
-        channel: "google_ads",
-        format: "search ad",
-      },
-    ]),
+    monthProgress(
+      [
+        entry("published"),
+        entry("published"),
+        entry("scheduled"),
+        entry("draft"),
+        entry("idea"),
+        {
+          ...entry("idea"),
+          id: "ad",
+          channel: "google_ads",
+          format: "search ad",
+        },
+      ],
+      new Set(),
+    ),
   ).toEqual({
     out: 2,
     scheduled: 1,
@@ -193,6 +196,25 @@ it("counts the month by where each post stands", () => {
     planned: 1,
     total: 5,
   });
+});
+
+it("counts a written post still waiting for its video as still to make", () => {
+  const draft = {
+    date: "2026-11-02",
+    channel: "instagram",
+    title: "Reel",
+    format: "talking_video",
+    status: "draft" as const,
+  };
+  expect(
+    monthProgress(
+      [
+        { ...draft, id: "made" },
+        { ...draft, id: "waits" },
+      ],
+      new Set(["made"]),
+    ),
+  ).toMatchObject({ written: 1, planned: 1, total: 2 });
 });
 
 it("counts a post that did not go out on its own and asks the owner to look", () => {
@@ -209,7 +231,7 @@ it("counts a post that did not go out on its own and asks the owner to look", ()
     ? { ...overview.strategy, calendar: [failed, ...rest] }
     : null;
   const withFailed = { ...overview, strategy, approvedStrategy: strategy };
-  expect(monthProgress(monthEntries(withFailed)).notSent).toBe(1);
+  expect(monthProgress(monthEntries(withFailed), new Set()).notSent).toBe(1);
   expect(needsYou(withFailed)).toContainEqual({
     id: "not-sent",
     title: "1 post didn't go out",
@@ -313,7 +335,7 @@ it("leaves a post X paused out of Needs you: it is still scheduled, and Core ret
     : null;
   const held = { ...overview, strategy, approvedStrategy: strategy };
   expect(needsYou(held).map((item) => item.id)).not.toContain("not-sent");
-  expect(monthProgress(monthEntries(held))).toMatchObject({
+  expect(monthProgress(monthEntries(held), new Set())).toMatchObject({
     notSent: 0,
     scheduled: 1,
   });
@@ -401,6 +423,38 @@ describe("todayLine", () => {
   it("counts the month while a run is about to make the rest", () => {
     expect(todayLine(at("starting"), 0)).toBe(
       `I'm making your month: ${made.ready} of ${made.total} ready.`,
+    );
+  });
+
+  it("names the month beside what needs the owner, never hiding it", () => {
+    expect(todayLine(at("running"), 1)).toBe(
+      `One thing needs you. I'm still making your month: ${made.ready} of ${made.total} ready.`,
+    );
+    expect(todayLine(at("planning"), 1)).toBe(
+      "One thing needs you. I'm still planning your month.",
+    );
+    expect(todayLine(at("stuck"), 2)).toBe(
+      `2 things need you. Your month is paused at ${made.ready} of ${made.total}.`,
+    );
+    expect(todayLine(at("blocked"), 1)).toBe(
+      "One thing needs you. Your month hasn't started yet.",
+    );
+    const givenUp = at("stuck");
+    expect(
+      todayLine(
+        {
+          ...givenUp,
+          production: {
+            ...givenUp.production,
+            writerFailed: true,
+            retryAt: null,
+          },
+        },
+        1,
+      ),
+    ).toBe("One thing needs you. I couldn't finish this month's posts.");
+    expect(todayLine(at("ready"), 1)).toBe(
+      "One thing needs you. The rest is on me.",
     );
   });
 
