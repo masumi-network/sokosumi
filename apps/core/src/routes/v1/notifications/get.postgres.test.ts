@@ -19,7 +19,7 @@ import {
   TASK_FOLLOW_UP_MESSAGE_KEY,
   TASK_INPUT_REQUIRED_MESSAGE_KEY,
 } from "@sokosumi/utils";
-import type { Pool, PoolClient } from "pg";
+import { Client, type Pool, type PoolClient } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -49,6 +49,7 @@ import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { NETWORK_HEADER } from "@/middleware/network-scope";
 import mountFollowUps from "@/routes/sync/notification-follow-ups/get";
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
 import { onSplitLayout } from "@/test/split-layout";
 import { drainWaitUntil } from "@/test/wait-until";
 import {
@@ -106,12 +107,11 @@ vi.mock("@vercel/functions", async (importOriginal) => {
     attachDatabasePool: (pool: Pool) => {
       database.pools.push(pool);
       pool.on("connect", (client: PoolClient) => {
-        const query = client.query.bind(client) as (
-          ...args: unknown[]
-        ) => unknown;
         (client as { query: unknown }).query = (...args: unknown[]) => {
           database.statements++;
-          return query(...args);
+          return (
+            Client.prototype.query as (...args: unknown[]) => unknown
+          ).apply(client, args);
         };
       });
       actual.attachDatabasePool(pool);
@@ -311,6 +311,44 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
     expect(
       Object.fromEntries(body.data.map((item) => [item.id, item.network])),
     ).toEqual({ [jobRowId]: "mainnet", [taskRowId]: null });
+  });
+
+  it("filters Needs Action before limiting the page", async () => {
+    await prisma.notification.createMany({
+      data: [
+        {
+          id: jobRowId,
+          userId: user.id,
+          kind: NotificationKind.JOB,
+          referenceId: jobId,
+          eventId: "job-action",
+          messageKey: JOB_INPUT_REQUIRED_MESSAGE_KEY,
+          messageParams: "{}",
+          createdAt: at,
+        },
+        {
+          id: taskRowId,
+          userId: user.id,
+          kind: NotificationKind.TASK,
+          referenceId: "inactive-task",
+          eventId: "task-update",
+          messageKey: "Notifications.Task.completed",
+          messageParams: "{}",
+          createdAt: new Date(at.getTime() + 1),
+        },
+      ],
+    });
+    await request("?needsAction=true&limit=1");
+    const { body, statements } = await recordCursorPage(() =>
+      request("?needsAction=true&limit=1"),
+    );
+    expect(body).toMatchObject({
+      data: [{ id: jobRowId, network: null }],
+      meta: {
+        pagination: { cursor: null, limit: 1, total: 1, nextCursor: null },
+      },
+    });
+    expectCursorPageSql(statements, "notification", 11);
   });
 
   it("keeps the untagged create and duplicate on the same row and statement budget", async () => {

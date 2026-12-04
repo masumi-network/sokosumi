@@ -61,7 +61,7 @@ exports[`GET /v1/notifications network > preserves Mainnet bodies and statement 
         },
       },
     },
-    "statements": 8,
+    "statements": 6,
   },
   "needsAction": {
     "body": {
@@ -90,7 +90,7 @@ exports[`GET /v1/notifications network > preserves Mainnet bodies and statement 
         },
       },
     },
-    "statements": 13,
+    "statements": 11,
   },
   "paged": {
     "body": {
@@ -119,7 +119,7 @@ exports[`GET /v1/notifications network > preserves Mainnet bodies and statement 
         },
       },
     },
-    "statements": 9,
+    "statements": 7,
   },
   "readAll": {
     "body": {

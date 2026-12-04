@@ -8,7 +8,9 @@ import { resolveMemberOrganizationById } from "@/helpers/organization";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import {
   createPaginationMeta,
+  hydrateCursorPage,
   parseCursorPagination,
+  readCursorPage,
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
@@ -87,8 +89,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const userContext = requireUserAuthContext(c.var.authContext);
     const queryParams = c.req.valid("query");
     const { kind, status } = queryParams;
-    const { cursor, take } = parseCursorPagination(queryParams);
-    const takePlusOne = take + 1;
     const organizationId = userContext.organizationId;
 
     const userId = userContext.userId;
@@ -108,6 +108,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     if (status === "archived") {
       const membership = await organizationMembership;
       if (!membership || !isOrganizationOwnerOrAdmin(membership.role)) {
+        const { cursor, take } = parseCursorPagination(queryParams);
         return ok(
           c,
           z.array(chatRoomSchema).parse([]),
@@ -134,37 +135,46 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...membershipVisibleActiveRoomWhere(organizationId),
           };
 
-    const [rows, count] = await Promise.all([
-      prisma.chatRoom.findMany({
-        where,
-        take: takePlusOne,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        include: chatRoomInclude,
-        // `id` breaks ties so the cursor walk is a total order; `updatedAt`
-        // alone is not unique and would drop or repeat rows across pages.
-        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      }),
-      prisma.chatRoom.count({ where }),
-      organizationMembership,
-    ]);
-
-    const hasMore = rows.length === takePlusOne;
-    const rooms = rows.slice(0, take);
-
-    // Message writes advance the stored timestamp used by both pagination
-    // and room read responses.
-    const paginationMeta = createPaginationMeta(
-      rooms,
-      count,
-      take,
-      hasMore,
-      cursor,
+    const { data, pagination } = await readCursorPage(
+      c.var.networkScope,
+      queryParams,
+      {
+        read: async (take, cursor) => {
+          const [rows] = await Promise.all([
+            prisma.chatRoom.findMany({
+              where,
+              take,
+              ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+              select: { id: true },
+              // Message writes advance the stored timestamp used by both pagination
+              // and room read responses.
+              // `id` breaks ties so the cursor walk is a total order; `updatedAt`
+              // alone is not unique and would drop or repeat rows across pages.
+              orderBy: [
+                { updatedAt: "desc" },
+                { createdAt: "desc" },
+                { id: "desc" },
+              ],
+            }),
+            organizationMembership,
+          ]);
+          return rows;
+        },
+        count: () => prisma.chatRoom.count({ where }),
+        mapPage: async (page) => {
+          const rooms = await hydrateCursorPage(
+            page.map(({ id }) => id),
+            (ids) =>
+              prisma.chatRoom.findMany({
+                where: { AND: [where, { id: { in: ids } }] },
+                include: chatRoomInclude,
+              }),
+          );
+          return mapSidebarRooms(rooms, userId, organizationId);
+        },
+      },
     );
 
-    return ok(
-      c,
-      await mapSidebarRooms(rooms, userId, organizationId),
-      paginationMeta,
-    );
+    return ok(c, data, pagination);
   });
 }

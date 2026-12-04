@@ -1,8 +1,8 @@
 import "@hono/zod-openapi";
 
-import type { Pool } from "pg";
+import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
 import { copyHistoricalTaskEventDatabase } from "@/test/historical-task-event-database";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -22,16 +22,15 @@ vi.mock("@vercel/functions", async (load) => ({
   attachDatabasePool(pool: Pool) {
     pools.push(pool);
     pool.on("connect", (client) => {
-      const query = client.query.bind(client) as (
-        ...args: unknown[]
-      ) => unknown;
       (client as { query: unknown }).query = (...args: unknown[]) => {
         const config = args[0] as Omit<Statement, "pid"> | string;
         statements.push({
           pid: (client as typeof client & { processID: number }).processID,
           ...(typeof config === "string" ? { text: config } : config),
         });
-        return query(...args);
+        return (
+          Client.prototype.query as (...args: unknown[]) => unknown
+        ).apply(client, args);
       };
     });
   },
@@ -403,6 +402,34 @@ describe.runIf(enabled)("Task event readers", () => {
         meta: { pagination: { total: 1, nextCursor: null } },
       });
     }
+  });
+
+  it("pages Coworker events before reading their projections", async () => {
+    const lookahead = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", comment: "mainnet" },
+      select: { id: true },
+    });
+    const request = () =>
+      world.request("/coworkers/me/events?limit=1", world.coworkerToken);
+    await request();
+    const { body, statements } = await recordCursorPage(request);
+    expect(body).toMatchObject({
+      data: [expect.objectContaining({ id: expect.any(String) })],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: onSplitLayout ? 13 : 8,
+          nextCursor: expect.any(String),
+        },
+      },
+    });
+    expectCursorPageSql(
+      statements,
+      "taskEvent",
+      onSplitLayout ? 13 : 14,
+      lookahead.id,
+    );
   });
 
   it.each([

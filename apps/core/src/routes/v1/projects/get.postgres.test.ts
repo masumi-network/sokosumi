@@ -4,6 +4,8 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { projectListItemSchema } from "@/schemas/project.schema";
+import { expectCursorPageSql, recordCursorPage } from "@/test/cursor-page-sql";
+import { onSplitLayout } from "@/test/split-layout";
 import mountListProjects from "./get";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
@@ -151,6 +153,20 @@ describe.skipIf(!enabled)(
       expect(second.status, JSON.stringify(secondBody)).toBe(200);
       expect(projectListItemSchema.parse(secondBody.data[0]).id).toBe(newerId);
       expect(secondBody.meta.pagination.nextCursor).toBeNull();
+
+      const { body, statements } = await recordCursorPage(() =>
+        app.request("http://localhost/?limit=1"),
+      );
+      expect(body).toMatchObject({
+        data: firstBody.data,
+        meta: { pagination: firstBody.meta.pagination },
+      });
+      expectCursorPageSql(
+        statements,
+        "project",
+        onSplitLayout ? 6 : 5,
+        newerId,
+      );
     });
   },
 );
