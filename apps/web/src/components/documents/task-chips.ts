@@ -1,4 +1,6 @@
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
+  type EditorState,
   type Extension,
   Facet,
   StateEffect,
@@ -8,6 +10,13 @@ import { type EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { TaskStatus } from "@sokosumi/core-client";
 import { getTaskStatusDotColorClass } from "@/app/tasks/components/task-status-badge";
 import { taskLinkRef } from "@/lib/tasks/task-link-ref";
+
+/** A Markdown syntax node, as the tree's `iterate` hands it over. */
+interface UrlNode {
+  from: number;
+  to: number;
+  node: { parent: { name: string } | null };
+}
 
 /** More would turn a plan into a board, and each one is a read. */
 const MAX_TASK_CHIPS = 20;
@@ -21,6 +30,8 @@ export interface TaskChip {
   name: string;
   status: TaskStatus;
   statusLabel: string;
+  /** The assignee's name; none when unassigned. */
+  owner?: string;
   /** Already worded, e.g. "Due 12 Dec". */
   due?: string;
 }
@@ -38,30 +49,40 @@ export interface TaskChipSource {
   open(href: string): void;
 }
 
-const LINK =
-  /\]\(\s*<?([^)\s>]+)|<([a-z][\w+.-]*:[^>\s]+)>|(https?:\/\/[^\s)<>\]]+)/gi;
-
 function pageHost(): string | undefined {
   return typeof location === "undefined" ? undefined : location.host;
 }
 
-/** The Tasks a Document links to, in order, each once, outside code. */
-export function documentTaskRefs(text: string, host = pageHost()): string[] {
+/** The link a Markdown `URL` node names: `<…>` destinations lose their brackets. */
+export function urlNodeHref(text: string): string {
+  return text.replace(/^<(.*)>$/, "$1");
+}
+
+/** The Task a `URL` node links to, unless it sits in an image. */
+function urlNodeRef(state: EditorState, node: UrlNode): string | null {
+  if (node.node.parent?.name === "Image") return null;
+  return taskLinkRef(
+    urlNodeHref(state.sliceDoc(node.from, node.to)),
+    pageHost(),
+  );
+}
+
+/**
+ * The Tasks a Document links to, in order, each once. Read from the same
+ * Markdown tree the live preview draws, so code and images never count.
+ */
+export function documentTaskRefs(state: EditorState): string[] {
   const refs = new Set<string>();
-  let inFence = false;
-  for (const line of text.split("\n")) {
-    if (line.trimStart().startsWith("```")) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    for (const m of line.replace(/`[^`]*`/g, "").matchAll(LINK)) {
-      const href = (m[1] ?? m[2] ?? m[3] ?? "").replace(/[.,;:!?]+$/, "");
-      const ref = taskLinkRef(href, host);
+  const tree =
+    ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
+  tree.iterate({
+    enter(node) {
+      if (refs.size === MAX_TASK_CHIPS) return false;
+      if (node.name !== "URL") return;
+      const ref = urlNodeRef(state, node);
       if (ref) refs.add(ref);
-      if (refs.size === MAX_TASK_CHIPS) return [...refs];
-    }
-  }
+    },
+  });
   return [...refs];
 }
 
@@ -82,13 +103,13 @@ const taskChipOpen = Facet.define<
   combine: (all) => all[0] ?? (() => {}),
 });
 
-/** The chip for a link at `href`, if the reader may see one. */
+/** The chip for a `URL` node, if the reader may see one. */
 export function taskChipFor(
   view: EditorView,
-  href: string,
+  node: UrlNode,
 ): TaskChip | undefined {
   const chips = view.state.field(taskChipField, false);
-  const ref = chips?.size ? taskLinkRef(href, pageHost()) : null;
+  const ref = chips?.size ? urlNodeRef(view.state, node) : null;
   return ref ? chips?.get(ref) : undefined;
 }
 
@@ -107,12 +128,15 @@ export class TaskChipWidget extends WidgetType {
       o.chip.name === this.chip.name &&
       o.chip.status === this.chip.status &&
       o.chip.statusLabel === this.chip.statusLabel &&
+      o.chip.owner === this.chip.owner &&
       o.chip.due === this.chip.due
     );
   }
   toDOM(view: EditorView) {
     const { chip } = this;
-    const state = [chip.statusLabel, chip.due].filter(Boolean).join(" · ");
+    const state = [chip.statusLabel, chip.owner, chip.due]
+      .filter(Boolean)
+      .join(" · ");
     const a = document.createElement("a");
     a.href = chip.href;
     a.className =
@@ -137,6 +161,9 @@ export class TaskChipWidget extends WidgetType {
     a.append(label);
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {
+      // Cmd, Ctrl, Shift or middle click keep the browser's own tab handling.
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+        return;
       e.preventDefault();
       view.state.facet(taskChipOpen)(chip.href);
     };
@@ -159,7 +186,7 @@ export function taskChips(source: TaskChipSource): Extension {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let live = true;
     const scan = () => {
-      const refs = documentTaskRefs(view.state.doc.toString());
+      const refs = documentTaskRefs(view.state);
       const next = refs.join(" ");
       if (next === key) return;
       key = next;

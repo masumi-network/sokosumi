@@ -16,7 +16,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  * Route Handler, so a busy room's cards never queue behind server actions.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ taskId: string }> },
 ) {
   const session = await readRouteSession();
@@ -24,6 +24,13 @@ export async function GET(
     return coreSessionUnavailableJson("Unavailable", session);
   if (session.status === "signedOut")
     return NextResponse.json({ error: "Signed out" }, { status: 401 });
+
+  // The reader's cache keeps cards per workspace. A read started before a
+  // workspace switch would answer for the new one: no card, not a wrong one.
+  const workspace = new URL(request.url).searchParams.get("workspace");
+  const active = session.session.session?.activeOrganizationId ?? "";
+  if (workspace !== null && workspace !== active)
+    return NextResponse.json(null, { headers: NO_STORE });
 
   const { taskId } = await params;
   const task = await taskService.getTaskById(taskId);

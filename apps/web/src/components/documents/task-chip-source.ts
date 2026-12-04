@@ -54,6 +54,7 @@ export function createTaskChipSource(options: Options): TaskChipSource {
             name: data.name,
             status: data.status,
             statusLabel: options.statusLabel(data.status),
+            owner: data.assignee?.name,
             due: data.dueOn
               ? options.dueLabel(data.dueOn, data.status)
               : undefined,

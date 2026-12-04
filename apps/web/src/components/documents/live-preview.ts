@@ -291,7 +291,7 @@ function build(view: EditorView): DecorationSet {
         }
         if (name === "Table") return false; // drawn by `tableBlocks`
         if (name === "URL") {
-          const chip = taskChipFor(view, state.sliceDoc(node.from, node.to));
+          const chip = taskChipFor(view, node);
           const parent = node.node.parent;
           if (chip && parent?.name === "Link") {
             // The link keeps its words; the status follows them.

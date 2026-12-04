@@ -83,8 +83,8 @@ const task: Task = {
   selectableStatuses: [],
 };
 
-function card(ref = "SOK-12") {
-  return GET(new Request(`https://web.test/api/tasks/${ref}/card`), {
+function card(ref = "SOK-12", query = "") {
+  return GET(new Request(`https://web.test/api/tasks/${ref}/card${query}`), {
     params: Promise.resolve({ taskId: ref }),
   });
 }
@@ -122,6 +122,27 @@ describe("Task link card read", () => {
     const response = await card("SOK-99");
     expect(response.status).toBe(200);
     expect(await response.json()).toBeNull();
+  });
+
+  it("answers null when the session moved to another workspace", async () => {
+    mocks.session.mockResolvedValue({
+      status: "authenticated",
+      session: {
+        user: { id: "u1" },
+        session: { activeOrganizationId: "org-b" },
+      },
+    });
+    expect(await (await card("SOK-12", "?workspace=org-a")).json()).toBeNull();
+    expect(mocks.getTask).not.toHaveBeenCalled();
+    expect(
+      await (await card("SOK-12", "?workspace=org-b")).json(),
+    ).toMatchObject({ id: "task-1" });
+  });
+
+  it("reads a Personal workspace card as an empty workspace", async () => {
+    expect(await (await card("SOK-12", "?workspace=")).json()).toMatchObject({
+      id: "task-1",
+    });
   });
 
   it("requires a session", async () => {

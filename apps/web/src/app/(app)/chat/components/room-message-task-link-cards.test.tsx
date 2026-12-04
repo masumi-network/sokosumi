@@ -77,7 +77,7 @@ describe("RoomMessageTaskLinkCards", () => {
     renderCards("Have a look\n\n[SOK-12 Fix login](/tasks/SOK-12)");
     expect(await screen.findByText("Fix login · RUNNING")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/tasks/SOK-12/card",
+      "/api/tasks/SOK-12/card?workspace=org",
       expect.objectContaining({ credentials: "same-origin" }),
     );
   });

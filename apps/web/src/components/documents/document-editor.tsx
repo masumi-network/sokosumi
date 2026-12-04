@@ -43,6 +43,7 @@ import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
 import { createTaskChipSource } from "./task-chip-source";
 import { taskChips } from "./task-chips";
+import { textOnClose } from "./text-on-close";
 
 /** Above this the file opens as Source, where nothing is decorated. */
 export const LARGE_FILE_CHARS = 400_000;
@@ -92,6 +93,8 @@ interface Props {
   onReady(): void;
   /** Uploads next to the document and returns Markdown for it. */
   onUpload(file: File): Promise<string>;
+  /** The editor's last text, as it closes. */
+  onClose(text: string): void;
   /** Called with the first caret line so the page can fade its header. */
   onTyping(): void;
   labels: Record<string, string>;
@@ -185,7 +188,7 @@ export default function DocumentEditor(props: Props) {
   );
   // Read by the chip source when a chip is drawn, so words stay current.
   const chipWords = useLatestRef({ tStatus, tDue, formatter, today });
-  useTaskLinkCardRecheck();
+  useTaskLinkCardRecheck(true);
 
   useImperativeHandle(props.handle, () => ({
     get view() {
@@ -270,6 +273,7 @@ export default function DocumentEditor(props: Props) {
           p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
         ),
         documentTheme,
+        textOnClose((text) => p().onClose(text)),
         taskChips(
           createTaskChipSource({
             queryClient,

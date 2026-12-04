@@ -21,7 +21,9 @@ export function taskLinkCardQuery(scope: ChatQueryScopeInput, taskRef: string) {
     enabled: !!scope.userId,
     queryFn: async ({ signal }): Promise<TaskCardData | null> => {
       const response = await fetch(
-        `/api/tasks/${encodeURIComponent(taskRef)}/card`,
+        // Names the workspace this key is for; the route answers null when
+        // the session is in another one, so no card lands under a wrong key.
+        `/api/tasks/${encodeURIComponent(taskRef)}/card?workspace=${encodeURIComponent(scope.workspaceId ?? "")}`,
         { signal, credentials: "same-origin", cache: "no-store" },
       );
       if (!response.ok) throw new Error("Task card unavailable");

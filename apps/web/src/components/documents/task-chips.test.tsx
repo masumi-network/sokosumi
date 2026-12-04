@@ -13,25 +13,36 @@ import {
 
 const HOST = "app.sokosumi.com";
 
+const refsIn = (doc: string) =>
+  documentTaskRefs(
+    EditorState.create({
+      doc,
+      extensions: markdown({ base: markdownLanguage }),
+    }),
+  );
+
 describe("documentTaskRefs", () => {
   it("finds Task links in links, autolinks and bare URLs, each once", () => {
     const text = [
-      "Plan: [launch page](/tasks/SOK-1) and https://app.sokosumi.com/tasks/SOK-2.",
-      "- [ ] <https://app.sokosumi.com/tasks/SOK-3>",
-      "Again [here](/tasks/SOK-1)",
+      `Plan: [launch page](/tasks/SOK-1) and https://${HOST}/tasks/SOK-2.`,
+      `- [ ] <https://${HOST}/tasks/SOK-3>`,
+      "Again [here](/tasks/SOK-1) and [brackets](</tasks/SOK-5>)",
       "[elsewhere](https://evil.example/tasks/SOK-4) [page](/projects/p1)",
     ].join("\n");
-    expect(documentTaskRefs(text, HOST)).toEqual(["SOK-1", "SOK-2", "SOK-3"]);
+    expect(refsIn(text)).toEqual(["SOK-1", "SOK-2", "SOK-3", "SOK-5"]);
   });
 
-  it("skips code and stops at twenty", () => {
-    const many = Array.from({ length: 25 }, (_, i) => `/tasks/T-${i}`)
-      .map((h) => `[t](${h})`)
-      .join(" ");
-    expect(
-      documentTaskRefs("```\n[x](/tasks/SOK-9)\n```\n`/tasks/SOK-8`", HOST),
-    ).toEqual([]);
-    expect(documentTaskRefs(many, HOST)).toHaveLength(20);
+  it("skips code of every fence, inline code and images, then stops at twenty", () => {
+    const code = [
+      "```\n[x](/tasks/SOK-9)\n```",
+      "~~~\n[x](/tasks/SOK-7)\n~~~",
+      "`[x](/tasks/SOK-8)`",
+      "![shot](/tasks/SOK-6)",
+    ].join("\n\n");
+    expect(refsIn(code)).toEqual([]);
+    const many = Array.from({ length: 25 }, (_, i) => `[t](/tasks/T-${i})`);
+    // Code examples first can't crowd out the real links after them.
+    expect(refsIn(`${code}\n\n${many.join(" ")}`)).toHaveLength(20);
   });
 });
 
@@ -41,6 +52,7 @@ const chip: TaskChip = {
   name: "Write the launch page",
   status: TaskStatus.RUNNING,
   statusLabel: "Running",
+  owner: "Bo",
   due: "Due 12 Dec",
 };
 
@@ -68,6 +80,19 @@ function mount(doc: string, source: TaskChipSource) {
 }
 
 describe("taskChips", () => {
+  it("shows a chip after a <…> link destination too", async () => {
+    const v = mount("See [launch page](</tasks/SOK-1>)", {
+      watch: (_refs, emit) => {
+        emit(new Map([["SOK-1", chip]]));
+        return () => {};
+      },
+      open: () => {},
+    });
+    await vi.waitFor(() =>
+      expect(v.dom.querySelector(".cm-task-chip")).not.toBeNull(),
+    );
+  });
+
   it("shows the live status after a Task link and opens the Task", async () => {
     const open = vi.fn();
     const source: TaskChipSource = {
@@ -81,14 +106,23 @@ describe("taskChips", () => {
     const v = mount("See [launch page](/tasks/SOK-1) today", source);
     await vi.waitFor(() =>
       expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
-        "Running · Due 12 Dec",
+        "Running · Bo · Due 12 Dec",
       ),
     );
     const el = v.dom.querySelector<HTMLAnchorElement>(".cm-task-chip")!;
     expect(el.getAttribute("href")).toBe("/tasks/SOK-1");
     expect(el.getAttribute("aria-label")).toBe(
-      "Write the launch page: Running · Due 12 Dec",
+      "Write the launch page: Running · Bo · Due 12 Dec",
     );
+    // Cmd or Ctrl click keeps the browser's new-tab handling.
+    const newTab = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      metaKey: true,
+    });
+    el.dispatchEvent(newTab);
+    expect(newTab.defaultPrevented).toBe(false);
+    expect(open).not.toHaveBeenCalled();
     el.click();
     expect(open).toHaveBeenCalledWith("/tasks/SOK-1");
   });
@@ -110,7 +144,7 @@ describe("taskChips", () => {
     ].map((s) => [s.textContent, s.className]);
     expect(parts).toEqual([
       ["Write the launch page ·", "min-w-0 truncate"],
-      ["Running · Due 12 Dec", "shrink-0 whitespace-nowrap"],
+      ["Running · Bo · Due 12 Dec", "shrink-0 whitespace-nowrap"],
     ]);
     expect(v.dom.textContent).not.toContain("/tasks/SOK-1");
   });

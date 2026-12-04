@@ -549,6 +549,9 @@ export function DocumentPage(props: Props) {
           {save !== "readonly" ? (
             <div hidden={!editorReady}>
               <DocumentEditor
+                // A new reader or workspace gets a new editor, and with it
+                // Task chips read under that scope.
+                key={`${props.userId}:${props.organizationId}`}
                 handle={editor}
                 text={startText.trim() === "" ? "" : startText}
                 source={source}
@@ -561,6 +564,13 @@ export function DocumentPage(props: Props) {
                 onReady={() => setEditorReady(true)}
                 onUpload={onUpload}
                 onTyping={onTyping}
+                onClose={(last) => {
+                  // A save or draft still to run reads this, not stale state,
+                  // and an editor opened in its place starts from it.
+                  latest.current.text = last;
+                  setText(last);
+                  setStartText(last);
+                }}
                 labels={labels}
                 viewer={{
                   userId: props.userId,

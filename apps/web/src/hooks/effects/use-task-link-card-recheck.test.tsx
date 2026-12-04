@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,5 +83,28 @@ describe("useTaskLinkCardRecheck", () => {
     });
     expect(invalidate).toHaveBeenCalledTimes(1);
     view.unmount();
+  });
+
+  it("also asks a watched no-card link again when a Document wants it", async () => {
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    // A Document watches both links; the one without a card is observed.
+    const observer = new QueryObserver(client, {
+      queryKey: none,
+      queryFn: () => null,
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    const stop = observer.subscribe(() => {});
+    const doc = renderHook(() => useTaskLinkCardRecheck(true), { wrapper });
+
+    await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
+    expect(invalidatedKeys(invalidate).at(-1)).toEqual([shown, none]);
+
+    // Chat alone keeps its old rule: only shown cards.
+    doc.unmount();
+    const chat = renderHook(() => useTaskLinkCardRecheck(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
+    expect(invalidatedKeys(invalidate).at(-1)).toEqual([shown]);
+    chat.unmount();
+    stop();
   });
 });

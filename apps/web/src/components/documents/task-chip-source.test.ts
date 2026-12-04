@@ -35,7 +35,7 @@ function source(userId: string | null = "u1") {
 
 function stubCards(byRef: Record<string, object | null>) {
   const fetch = vi.fn(async (url: string) => {
-    const ref = decodeURIComponent(url.split("/")[3] ?? "");
+    const ref = decodeURIComponent(url.split("?")[0]?.split("/")[3] ?? "");
     return new Response(JSON.stringify(byRef[ref] ?? null), { status: 200 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -49,14 +49,17 @@ async function settle() {
 describe("createTaskChipSource", () => {
   it("emits a chip for each Task the reader can open, none for the rest", async () => {
     const fetch = stubCards({
-      "SOK-1": card("a", { dueOn: "2026-12-12" }),
+      "SOK-1": card("a", {
+        dueOn: "2026-12-12",
+        assignee: { id: "u2", name: "Bo", kind: "user" },
+      }),
       "SOK-2": null,
     });
     const seen: ReadonlyMap<string, TaskChip>[] = [];
     source().watch(["SOK-1", "SOK-2"], (m) => seen.push(m));
     await settle();
     expect(fetch).toHaveBeenCalledWith(
-      "/api/tasks/SOK-1/card",
+      "/api/tasks/SOK-1/card?workspace=w1",
       expect.objectContaining({ credentials: "same-origin" }),
     );
     const last = seen.at(-1)!;
@@ -67,6 +70,7 @@ describe("createTaskChipSource", () => {
       name: "Task a",
       status: TaskStatus.RUNNING,
       statusLabel: `label:${TaskStatus.RUNNING}`,
+      owner: "Bo",
       due: "due:2026-12-12",
     });
   });
