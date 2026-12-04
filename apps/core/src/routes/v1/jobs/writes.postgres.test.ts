@@ -949,6 +949,9 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
 
   const core = createCoreApp();
   const app = new Hono().use(requestId()).route("/", core);
+  // Finish Better Auth's OAuth resource seed before recording request SQL.
+  const { auth } = await import("@/lib/auth");
+  await auth.$context;
 
   return {
     app,
