@@ -216,11 +216,11 @@ export const creditBucketRepository = {
     const lifetimeUsedSql = subscriptionPeriod
       ? Prisma.sql`
           CASE
-            WHEN (${currentSubPeriodSql}) THEN COALESCE(SUM(cc.amount), 0)::bigint
-            ELSE 0::bigint
+            WHEN (${currentSubPeriodSql}) THEN COALESCE(SUM(cc.amount), 0)::text
+            ELSE '0'
           END
         `
-      : Prisma.sql`0::bigint`;
+      : Prisma.sql`'0'`;
 
     const periodUsedSql = subscriptionPeriod
       ? Prisma.sql`
@@ -231,13 +231,20 @@ export const creditBucketRepository = {
                   AND cc."createdAt" < ${now}
               ),
               0
-            )::bigint
-            ELSE 0::bigint
+            )::text
+            ELSE '0'
           END
         `
-      : Prisma.sql`0::bigint`;
+      : Prisma.sql`'0'`;
 
-    return await tx.$queryRaw<CreditsViewBucketRow[]>`
+    const rows = await tx.$queryRaw<
+      Array<
+        Omit<CreditsViewBucketRow, "lifetimeUsedCents" | "periodUsedCents"> & {
+          lifetimeUsedCents: string;
+          periodUsedCents: string;
+        }
+      >
+    >`
       WITH bucket_avail AS (
         SELECT
           cb.id,
@@ -275,6 +282,12 @@ export const creditBucketRepository = {
       LEFT JOIN ${sharedTable("project")} p ON p.id = b."projectId"
       ORDER BY b."expiresAt" ASC NULLS LAST, b.amount ASC, b."createdAt" ASC, b.id ASC
     `;
+
+    return rows.map((row) => ({
+      ...row,
+      lifetimeUsedCents: BigInt(row.lifetimeUsedCents),
+      periodUsedCents: BigInt(row.periodUsedCents),
+    }));
   },
 
   /**

@@ -511,8 +511,9 @@ function buildTaskCandidateCtesSql(
 
 function buildProjectCandidateCtesSql(
   projectId: string,
-  scope: NetworkScope,
+  params: BuildTransactionHistoryParams,
 ): PrismaRaw.Sql {
+  const scope = params.billingScope;
   const { network } = scope;
   const untagged = ownsUntaggedSharedRows(network);
   return PrismaRaw.sql`
@@ -567,10 +568,21 @@ function buildProjectCandidateCtesSql(
               FROM ${sharedTable("project_image_job")} AS rpij
               WHERE rpij."projectId" = ${projectId}::uuid AND rpij."refundTransactionId" IS NOT NULL
               UNION
-              SELECT sch."transactionId" AS "id"
-              FROM ${sharedTable("seo_audit_chat_turn")} AS sch
-              WHERE (sch."usage" #>> '{billing,projectId}')::uuid = ${projectId}::uuid
-                AND sch."transactionId" IS NOT NULL
+              -- Scope to the caller's wallet before the ::uuid cast (OFFSET 0
+              -- prevents predicate pushdown so malformed JSON in another wallet
+              -- cannot fail this query with 22P02).
+              SELECT scoped."transactionId" AS "id"
+              FROM (
+                SELECT
+                  sch."transactionId",
+                  sch."usage" #>> '{billing,projectId}' AS "rawProjectId"
+                FROM ${sharedTable("seo_audit_chat_turn")} AS sch
+                JOIN ${scope.networkTable("Transaction")} AS t ON t."id" = sch."transactionId"
+                WHERE ${buildScopeSql(params)}
+                  AND sch."transactionId" IS NOT NULL
+                OFFSET 0
+              ) AS scoped
+              WHERE scoped."rawProjectId"::uuid = ${projectId}::uuid
             `
           : PrismaRaw.empty
       }
@@ -758,7 +770,7 @@ export async function sumTransactionHistory(
     const candidateCtes = params.taskId
       ? buildTaskCandidateCtesSql(params.taskId, params.billingScope)
       : typeof params.projectId === "string"
-        ? buildProjectCandidateCtesSql(params.projectId, params.billingScope)
+        ? buildProjectCandidateCtesSql(params.projectId, params)
         : PrismaRaw.empty;
     const hasCandidates = Boolean(
       params.taskId || typeof params.projectId === "string",

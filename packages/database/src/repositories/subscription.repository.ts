@@ -2,6 +2,13 @@ import type { Prisma, Subscription } from "../generated/prisma/client.js";
 import { ACTIVE_SUBSCRIPTION_STATUSES } from "../helpers/subscription.js";
 import type { SharedDb } from "../types/shared-db.js";
 
+const LATEST_SUBSCRIPTION_ORDER_BY: Prisma.SubscriptionOrderByWithRelationInput[] =
+  [
+    { periodEnd: { sort: "desc", nulls: "last" } },
+    { updatedAt: "desc" },
+    { id: "desc" },
+  ];
+
 function activeSubscriptionStatusWhere(): Prisma.SubscriptionWhereInput {
   return {
     status: {
@@ -86,11 +93,7 @@ async function getLatestStartedActiveSubscriptionByReferenceId(
       ...activeSubscriptionStatusWhere(),
       ...subscriptionPeriodStartedAtOrBefore(now),
     },
-    orderBy: [
-      { periodEnd: { sort: "desc", nulls: "last" } },
-      { updatedAt: "desc" },
-      { id: "desc" },
-    ],
+    orderBy: LATEST_SUBSCRIPTION_ORDER_BY,
   });
 }
 
@@ -151,10 +154,7 @@ export const subscriptionRepository = {
       where: {
         referenceId,
       },
-      orderBy: [
-        { periodEnd: { sort: "desc", nulls: "last" } },
-        { updatedAt: "desc" },
-      ],
+      orderBy: LATEST_SUBSCRIPTION_ORDER_BY,
     });
   },
 
@@ -190,11 +190,7 @@ export const subscriptionRepository = {
       where: {
         referenceId,
       },
-      orderBy: [
-        { periodEnd: { sort: "desc", nulls: "last" } },
-        { updatedAt: "desc" },
-        { id: "desc" },
-      ],
+      orderBy: LATEST_SUBSCRIPTION_ORDER_BY,
     });
 
     return selectActiveAndLatestSubscription(rows, now);

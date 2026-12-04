@@ -947,6 +947,12 @@ describe.runIf(enabled)(
         const userId = randomUUID();
         const orgId = randomUUID();
         const workspaceId = randomUUID();
+        const foreignUserId = randomUUID();
+        const foreignOrgId = randomUUID();
+        const foreignWorkspaceId = randomUUID();
+        const foreignSeoAuditId = randomUUID();
+        const foreignSeoTurnId = randomUUID();
+        const txForeignSeo = randomUUID();
         const projectId = randomUUID();
         const otherProjectId = randomUUID();
         const taskId = randomUUID();
@@ -992,19 +998,30 @@ describe.runIf(enabled)(
           txProjectBucketTopUp,
           txProjectBucketSpend,
           txSeoChatSpend,
+          txForeignSeo,
           txUnattributed,
         ];
 
         try {
-          await prisma.user.create({
-            data: {
-              id: userId,
-              name: "Ledger Parity",
-              email: `${userId}@example.test`,
-              emailVerified: true,
-              createdAt: t0,
-              updatedAt: t0,
-            },
+          await prisma.user.createMany({
+            data: [
+              {
+                id: userId,
+                name: "Ledger Parity",
+                email: `${userId}@example.test`,
+                emailVerified: true,
+                createdAt: t0,
+                updatedAt: t0,
+              },
+              {
+                id: foreignUserId,
+                name: "Foreign Ledger User",
+                email: `${foreignUserId}@example.test`,
+                emailVerified: true,
+                createdAt: t0,
+                updatedAt: t0,
+              },
+            ],
           });
           await prisma.organization.create({
             data: {
@@ -1012,6 +1029,14 @@ describe.runIf(enabled)(
               name: "Ledger Parity Org",
               slug: orgId,
               workspace: { create: { id: workspaceId } },
+            },
+          });
+          await prisma.organization.create({
+            data: {
+              id: foreignOrgId,
+              name: "Foreign Ledger Org",
+              slug: foreignOrgId,
+              workspace: { create: { id: foreignWorkspaceId } },
             },
           });
           await prisma.project.createMany({
@@ -1055,14 +1080,23 @@ describe.runIf(enabled)(
               },
             ],
           });
-          await prisma.seoAudit.create({
-            data: {
-              id: seoAuditId,
-              workspaceId,
-              projectId: null,
-              name: "Parity SEO Audit",
-              createdById: userId,
-            },
+          await prisma.seoAudit.createMany({
+            data: [
+              {
+                id: seoAuditId,
+                workspaceId,
+                projectId: null,
+                name: "Parity SEO Audit",
+                createdById: userId,
+              },
+              {
+                id: foreignSeoAuditId,
+                workspaceId: foreignWorkspaceId,
+                projectId: null,
+                name: "Foreign SEO Audit",
+                createdById: foreignUserId,
+              },
+            ],
           });
           await db.agent.create({
             data: {
@@ -1173,12 +1207,21 @@ describe.runIf(enabled)(
                 createdAt: t1,
                 updatedAt: t1,
               },
-              // SEO chat spend whose usage.billing.projectId uses uppercase UUID.
+              // SEO chat spend whose usage.billing.projectId uses non-hyphenated uppercase UUID.
               {
                 id: txSeoChatSpend,
                 organizationId: orgId,
                 userId,
                 amount: -2n * CREDIT,
+                createdAt: t1,
+                updatedAt: t1,
+              },
+              // Unrelated foreign wallet SEO spend with malformed non-UUID projectId (must never break caller's totals).
+              {
+                id: txForeignSeo,
+                organizationId: foreignOrgId,
+                userId: foreignUserId,
+                amount: -1n * CREDIT,
                 createdAt: t1,
                 updatedAt: t1,
               },
@@ -1265,20 +1308,39 @@ describe.runIf(enabled)(
               signAttemptCount: 1,
             },
           });
-          await prisma.seoAuditChatTurn.create({
-            data: {
-              id: seoTurnId,
-              auditId: seoAuditId,
-              userId,
-              idempotencyKey: seoTurnId,
-              requestHash: "parity-seo-chat",
-              question: "Parity SEO question",
-              scopeSnapshot: {},
-              model: "test",
-              leaseExpiresAt: t2,
-              usage: { billing: { projectId: projectId.toUpperCase() } },
-              transactionId: txSeoChatSpend,
-            },
+          await prisma.seoAuditChatTurn.createMany({
+            data: [
+              {
+                id: seoTurnId,
+                auditId: seoAuditId,
+                userId,
+                idempotencyKey: seoTurnId,
+                requestHash: "parity-seo-chat",
+                question: "Parity SEO question",
+                scopeSnapshot: {},
+                model: "test",
+                leaseExpiresAt: t2,
+                usage: {
+                  billing: {
+                    projectId: projectId.replaceAll("-", "").toUpperCase(),
+                  },
+                },
+                transactionId: txSeoChatSpend,
+              },
+              {
+                id: foreignSeoTurnId,
+                auditId: foreignSeoAuditId,
+                userId: foreignUserId,
+                idempotencyKey: foreignSeoTurnId,
+                requestHash: "foreign-seo-chat",
+                question: "Foreign SEO question",
+                scopeSnapshot: {},
+                model: "test",
+                leaseExpiresAt: t2,
+                usage: { billing: { projectId: "legacy-project-slug" } },
+                transactionId: txForeignSeo,
+              },
+            ],
           });
           await db.creditBucket.createMany({
             data: [
@@ -1445,9 +1507,11 @@ describe.runIf(enabled)(
             where: { sourceTransactionId: { in: allTxIds } },
           });
           await prisma.seoAuditChatTurn.deleteMany({
-            where: { id: seoTurnId },
+            where: { id: { in: [seoTurnId, foreignSeoTurnId] } },
           });
-          await prisma.seoAudit.deleteMany({ where: { id: seoAuditId } });
+          await prisma.seoAudit.deleteMany({
+            where: { id: { in: [seoAuditId, foreignSeoAuditId] } },
+          });
           await db.taskPaymentClaim.deleteMany({ where: { id: claimId } });
           await db.taskX402Payment.deleteMany({ where: { id: x402Id } });
           await db.job.deleteMany({ where: { id: jobId } });
@@ -1465,8 +1529,12 @@ describe.runIf(enabled)(
           await prisma.project.deleteMany({
             where: { id: { in: [projectId, otherProjectId] } },
           });
-          await prisma.organization.deleteMany({ where: { id: orgId } });
-          await prisma.user.deleteMany({ where: { id: userId } });
+          await prisma.organization.deleteMany({
+            where: { id: { in: [orgId, foreignOrgId] } },
+          });
+          await prisma.user.deleteMany({
+            where: { id: { in: [userId, foreignUserId] } },
+          });
         }
       },
       TIMEOUT,
@@ -1486,11 +1554,18 @@ describe.runIf(enabled)(
 
         const boundaryUserId = randomUUID();
         const overdrawnUserId = randomUUID();
+        const overdrawnSubUserId = randomUUID();
         const tiedSubUserId = randomUUID();
+        const tiedCanceledUserId = randomUUID();
         const subStarterId = randomUUID();
         const subProId = randomUUID();
-        const txIds = Array.from({ length: 7 }, () => randomUUID());
-        const bucketIds = Array.from({ length: 5 }, () => randomUUID());
+        const overdrawnSubId = randomUUID();
+        const [canceledLowId, canceledHighId] = [
+          randomUUID(),
+          randomUUID(),
+        ].sort();
+        const txIds = Array.from({ length: 10 }, () => randomUUID());
+        const bucketIds = Array.from({ length: 6 }, () => randomUUID());
 
         try {
           await prisma.user.createMany({
@@ -1512,9 +1587,25 @@ describe.runIf(enabled)(
                 updatedAt: created,
               },
               {
+                id: overdrawnSubUserId,
+                name: "Overdrawn Sub Bigint User",
+                email: `${overdrawnSubUserId}@example.test`,
+                emailVerified: true,
+                createdAt: created,
+                updatedAt: created,
+              },
+              {
                 id: tiedSubUserId,
                 name: "Tied Sub User",
                 email: `${tiedSubUserId}@example.test`,
+                emailVerified: true,
+                createdAt: created,
+                updatedAt: created,
+              },
+              {
+                id: tiedCanceledUserId,
+                name: "Tied Canceled Sub User",
+                email: `${tiedCanceledUserId}@example.test`,
                 emailVerified: true,
                 createdAt: created,
                 updatedAt: created,
@@ -1541,6 +1632,34 @@ describe.runIf(enabled)(
                 status: "active",
                 periodStart,
                 periodEnd: proPeriodEnd,
+                updatedAt: tiedUpdatedAt,
+              },
+              {
+                id: overdrawnSubId,
+                plan: "pro",
+                referenceId: overdrawnSubUserId,
+                stripeSubscriptionId: `sub_overdrawn_${overdrawnSubId}`,
+                status: "active",
+                periodStart,
+                periodEnd: proPeriodEnd,
+                updatedAt: tiedUpdatedAt,
+              },
+              {
+                id: canceledLowId,
+                plan: "starter",
+                referenceId: tiedCanceledUserId,
+                status: "canceled",
+                periodStart,
+                periodEnd: starterPeriodEnd,
+                updatedAt: tiedUpdatedAt,
+              },
+              {
+                id: canceledHighId,
+                plan: "pro",
+                referenceId: tiedCanceledUserId,
+                status: "canceled",
+                periodStart,
+                periodEnd: starterPeriodEnd,
                 updatedAt: tiedUpdatedAt,
               },
             ],
@@ -1588,6 +1707,24 @@ describe.runIf(enabled)(
                 id: txIds[6],
                 userId: tiedSubUserId,
                 amount: 20n * CREDIT,
+                createdAt: created,
+              },
+              {
+                id: txIds[7],
+                userId: overdrawnSubUserId,
+                amount: 8_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: txIds[8],
+                userId: overdrawnSubUserId,
+                amount: -5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: txIds[9],
+                userId: overdrawnSubUserId,
+                amount: -5_000_000_000_000_000_000n,
                 createdAt: created,
               },
             ],
@@ -1649,6 +1786,18 @@ describe.runIf(enabled)(
                 createdAt: created,
                 expiresAt: proPeriodEnd,
               },
+              // Huge current-period subscription bucket whose SUM(consumptions) = 10e18 exceeds int64 max
+              // for BOTH lifetime and period sums, while remainder (-2e18) fits signed bigint. Must not throw 22003.
+              {
+                id: bucketIds[5],
+                userId: overdrawnSubUserId,
+                sourceTransactionId: txIds[7],
+                amount: 8_000_000_000_000_000_000n,
+                referenceType:
+                  CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+                createdAt: created,
+                expiresAt: proPeriodEnd,
+              },
             ],
           });
 
@@ -1665,6 +1814,20 @@ describe.runIf(enabled)(
                 id: randomUUID(),
                 bucketId: bucketIds[3],
                 transactionId: txIds[5],
+                amount: 5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: randomUUID(),
+                bucketId: bucketIds[5],
+                transactionId: txIds[8],
+                amount: 5_000_000_000_000_000_000n,
+                createdAt: created,
+              },
+              {
+                id: randomUUID(),
+                bucketId: bucketIds[5],
+                transactionId: txIds[9],
                 amount: 5_000_000_000_000_000_000n,
                 createdAt: created,
               },
@@ -1696,6 +1859,28 @@ describe.runIf(enabled)(
           expect(overdrawnPayload.spendable).toBe(0);
           expect(overdrawnPayload.extra.buckets).toEqual([]);
 
+          const [legacyOverdrawnSubCredits, overdrawnSubPayload] =
+            await Promise.all([
+              getCurrentSubscriptionCredits({
+                subscription: { periodStart, periodEnd: proPeriodEnd },
+                userId: overdrawnSubUserId,
+                organizationId: null,
+                scope,
+                now: fixedNow,
+              }),
+              buildCreditsPayload({
+                userId: overdrawnSubUserId,
+                organizationId: null,
+                referenceId: overdrawnSubUserId,
+                scope,
+                now: fixedNow,
+              }),
+            ]);
+          expect(overdrawnSubPayload.spendable).toBe(0);
+          expect(overdrawnSubPayload.subscription?.credits).toEqual(
+            legacyOverdrawnSubCredits,
+          );
+
           const [legacyActive, combinedSubs] = await Promise.all([
             subscriptionRepository.resolveActiveSubscriptionByReferenceId(
               tiedSubUserId,
@@ -1710,6 +1895,22 @@ describe.runIf(enabled)(
           ]);
           expect(legacyActive?.id).toBe(subProId);
           expect(combinedSubs.active?.id).toBe(subProId);
+
+          const [legacyCanceledLatest, combinedCanceledSubs] =
+            await Promise.all([
+              subscriptionRepository.getLatestSubscriptionByReferenceId(
+                tiedCanceledUserId,
+                scope.sharedDb,
+              ),
+              subscriptionRepository.resolveActiveAndLatestSubscriptionByReferenceId(
+                tiedCanceledUserId,
+                scope.sharedDb,
+                fixedNow,
+              ),
+            ]);
+          expect(legacyCanceledLatest?.id).toBe(canceledHighId);
+          expect(combinedCanceledSubs.active).toBeNull();
+          expect(combinedCanceledSubs.latest?.id).toBe(canceledHighId);
 
           const tiedPayload = await buildCreditsPayload({
             userId: tiedSubUserId,
@@ -1733,11 +1934,29 @@ describe.runIf(enabled)(
           });
           await db.transaction.deleteMany({ where: { id: { in: txIds } } });
           await prisma.subscription.deleteMany({
-            where: { id: { in: [subStarterId, subProId] } },
+            where: {
+              id: {
+                in: [
+                  subStarterId,
+                  subProId,
+                  overdrawnSubId,
+                  canceledLowId,
+                  canceledHighId,
+                ],
+              },
+            },
           });
           await prisma.user.deleteMany({
             where: {
-              id: { in: [boundaryUserId, overdrawnUserId, tiedSubUserId] },
+              id: {
+                in: [
+                  boundaryUserId,
+                  overdrawnUserId,
+                  overdrawnSubUserId,
+                  tiedSubUserId,
+                  tiedCanceledUserId,
+                ],
+              },
             },
           });
         }

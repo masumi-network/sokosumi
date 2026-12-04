@@ -29,6 +29,7 @@ describe("subscriptionRepository", () => {
       orderBy: [
         { periodEnd: { sort: "desc", nulls: "last" } },
         { updatedAt: "desc" },
+        { id: "desc" },
       ],
     });
   });

@@ -571,6 +571,8 @@ export async function buildCreditsPayload(params: {
       }
     : null;
 
+  // Sum per-bucket signed 64-bit remainders in arbitrary-precision JS bigint
+  // so multi-bucket totals beyond int64 max (~922.3M credits) do not throw 22003.
   let totalCents = 0n;
   const spendableExtraProjectRows: CreditsViewBucketRow[] = [];
   const spendableExtraPoolRows: CreditsViewBucketRow[] = [];
