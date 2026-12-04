@@ -31,6 +31,7 @@ async function DocumentContent({ params }: Props) {
     <DocumentPage
       id={id}
       organizationId={organizationId}
+      userId={session?.user?.id ?? null}
       name={doc.resource.displayName}
       pathname={doc.resource.pathname}
       initialText={doc.text}

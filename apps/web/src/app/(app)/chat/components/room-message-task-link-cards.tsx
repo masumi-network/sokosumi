@@ -4,18 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { standaloneTaskLinkRefs } from "@/app/chat/utils/room-message-task-links";
-import { TaskCard, type TaskCardData } from "@/app/tasks/components/task-card";
+import { TaskCard } from "@/app/tasks/components/task-card";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
 import { useTaskLinkCardRecheck } from "@/hooks/effects/use-task-link-card-recheck";
 import { useSession } from "@/lib/auth/auth.client";
-import { chatQueryKeys } from "@/queries/chat";
-
-/**
- * A card's data counts as confirmed access this long. The shared re-check runs
- * every minute while the window is in front; a card whose re-check is late
- * (a background tab, a throttled read, a failure) is withdrawn, not left up.
- */
-const TASK_LINK_CARD_CONFIRMED_MS = 90_000;
+import { taskLinkCardQuery } from "@/queries/task-link-card";
 
 function TaskLinkCard({ taskRef }: { taskRef: string }) {
   const { data: session } = useSession();
@@ -25,27 +18,12 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
     [tStatus],
   );
   const userId = session?.user.id;
-  const { data, isError, isStale } = useQuery({
-    // Per reader and workspace: one reader's card never shows for another.
-    queryKey: chatQueryKeys.taskLinkCard(
+  const { data, isError, isStale } = useQuery(
+    taskLinkCardQuery(
       { userId, workspaceId: session?.session.activeOrganizationId },
       taskRef,
     ),
-    enabled: !!userId,
-    queryFn: async ({ signal }): Promise<TaskCardData | null> => {
-      const response = await fetch(
-        `/api/tasks/${encodeURIComponent(taskRef)}/card`,
-        { signal, credentials: "same-origin", cache: "no-store" },
-      );
-      if (!response.ok) throw new Error("Task card unavailable");
-      // null: no access, gone or archived. The message keeps its plain link.
-      return (await response.json()) as TaskCardData | null;
-    },
-    staleTime: TASK_LINK_CARD_CONFIRMED_MS,
-    // The chat refresh scheduler owns re-checks (useTaskLinkCardRecheck).
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  );
   // Unconfirmed access shows nothing: a failed re-check keeps the last data,
   // and data past its confirmed time could outlive the reader's access.
   if (!data || isError || isStale) return null;

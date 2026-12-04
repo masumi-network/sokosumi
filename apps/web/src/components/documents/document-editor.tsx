@@ -17,8 +17,19 @@ import {
 } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useFormatter, useNow, useTimeZone, useTranslations } from "next-intl";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import {
+  DUE_DAY_FORMAT,
+  dayInTimeZone,
+  dueDayDate,
+  isTaskOverdue,
+} from "@/app/tasks/utils/task-due";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useTaskLinkCardRecheck } from "@/hooks/effects/use-task-link-card-recheck";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
 import { AccessoryBar } from "./accessory-bar";
 import {
@@ -30,6 +41,8 @@ import {
 } from "./live-preview";
 import { SelectionToolbar } from "./selection-toolbar";
 import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
+import { createTaskChipSource } from "./task-chip-source";
+import { taskChips } from "./task-chips";
 
 /** Above this the file opens as Source, where nothing is decorated. */
 export const LARGE_FILE_CHARS = 400_000;
@@ -82,6 +95,8 @@ interface Props {
   /** Called with the first caret line so the page can fade its header. */
   onTyping(): void;
   labels: Record<string, string>;
+  /** Who reads Task links' live status, and in which workspace. */
+  viewer: { userId: string | null; workspaceId: string | null };
   handle: Ref<DocumentEditorHandle>;
 }
 
@@ -158,6 +173,19 @@ export default function DocumentEditor(props: Props) {
   const indexRef = useRef(0);
   indexRef.current = index;
   const [bar, setBar] = useState<{ x: number; y: number } | null>(null);
+
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const tStatus = useTranslations("App.Tasks.Filters.statusOptions");
+  const tDue = useTranslations("App.Tasks.Due");
+  const formatter = useFormatter();
+  const today = dayInTimeZone(
+    useNow({ updateInterval: 60_000 }),
+    useTimeZone(),
+  );
+  // Read by the chip source when a chip is drawn, so words stay current.
+  const chipWords = useLatestRef({ tStatus, tDue, formatter, today });
+  useTaskLinkCardRecheck();
 
   useImperativeHandle(props.handle, () => ({
     get view() {
@@ -242,6 +270,27 @@ export default function DocumentEditor(props: Props) {
           p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
         ),
         documentTheme,
+        taskChips(
+          createTaskChipSource({
+            queryClient,
+            scope: p().viewer,
+            statusLabel: (status) => chipWords.current.tStatus(status),
+            dueLabel: (dueOn, status) => {
+              const w = chipWords.current;
+              const date = w.formatter.dateTime(
+                dueDayDate(dueOn),
+                DUE_DAY_FORMAT,
+              );
+              return isTaskOverdue(dueOn, status, w.today)
+                ? w.tDue("overdue", { date })
+                : w.tDue("due", { date });
+            },
+            open: (href) => {
+              p().onSave();
+              router.push(href);
+            },
+          }),
+        ),
         keymap.of([
           {
             key: "ArrowDown",

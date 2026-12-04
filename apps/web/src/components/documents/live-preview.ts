@@ -10,6 +10,8 @@ import {
   WidgetType,
 } from "@codemirror/view";
 
+import { TaskChipWidget, taskChipFor } from "./task-chips";
+
 export { markdownLanguage };
 
 const hidden = Decoration.replace({});
@@ -288,6 +290,29 @@ function build(view: EditorView): DecorationSet {
           return false;
         }
         if (name === "Table") return false; // drawn by `tableBlocks`
+        if (name === "URL") {
+          const chip = taskChipFor(view, state.sliceDoc(node.from, node.to));
+          const parent = node.node.parent;
+          if (chip && parent?.name === "Link") {
+            // The link keeps its words; the status follows them.
+            out.push(
+              Decoration.widget({
+                widget: new TaskChipWidget(chip, false),
+                side: 1,
+              }).range(parent.to),
+            );
+          } else if (chip) {
+            const whole = parent?.name === "Autolink" ? parent : node;
+            if (!onActive(whole.from, whole.to)) {
+              out.push(
+                Decoration.replace({
+                  widget: new TaskChipWidget(chip, true),
+                }).range(whole.from, whole.to),
+              );
+              return false;
+            }
+          }
+        }
         const style = INLINE_STYLE[name];
         if (style && node.to > node.from) {
           out.push(mark(style).range(node.from, node.to));

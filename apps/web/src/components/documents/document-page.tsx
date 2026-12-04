@@ -64,6 +64,8 @@ type Save = "saved" | "saving" | "offline" | "readonly" | "error";
 interface Props {
   id: string;
   organizationId: string | null;
+  /** The signed-in reader, for Task links' live status. */
+  userId: string | null;
   name: string;
   pathname: string | null;
   initialText: string;
@@ -560,6 +562,10 @@ export function DocumentPage(props: Props) {
                 onUpload={onUpload}
                 onTyping={onTyping}
                 labels={labels}
+                viewer={{
+                  userId: props.userId,
+                  workspaceId: props.organizationId,
+                }}
               />
             </div>
           ) : null}
