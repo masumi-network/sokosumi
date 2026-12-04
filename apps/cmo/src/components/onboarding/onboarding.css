@@ -25,11 +25,7 @@ body:has(.ob) .site-header {
 .ob-brand {
   display: flex;
   justify-content: center;
-  padding: 20px 24px 0;
-}
-
-.ob-logo {
-  height: 22px;
+  padding: 20px 24px 12px;
 }
 
 /* Thin-line clean surfaces across every onboarding page until the dashboard. */

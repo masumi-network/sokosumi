@@ -373,10 +373,6 @@ body:has(.name-setup) > .site-header {
   padding-bottom: 16px;
 }
 
-.name-setup-brand .ob-logo {
-  height: 22px;
-}
-
 .name-setup-inner {
   margin: auto 0;
   display: grid;
