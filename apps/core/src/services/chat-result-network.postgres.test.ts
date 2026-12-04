@@ -432,8 +432,9 @@ async function recordPreview(turnId: string, result: unknown, n: number) {
       status: "COMPLETED",
       verification: "LOCAL_TRANSACTION",
       disposition: "APPLIED",
-      createdAt: CLOCK,
-      committedAt: CLOCK,
+      // Call n is n ms after CLOCK: readers order a turn's calls by time only.
+      createdAt: new Date(CLOCK.getTime() + n),
+      committedAt: new Date(CLOCK.getTime() + n),
     },
   });
 }
