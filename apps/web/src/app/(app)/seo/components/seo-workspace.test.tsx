@@ -27,6 +27,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import * as publicEnv from "@/config/env.public";
@@ -241,6 +242,8 @@ beforeEach(() => {
   saveGoal.mockReset();
 });
 afterEach(() => {
+  // Unmount before the client and the fetch stub go: a mounted query refetches on clear, through the real fetch.
+  cleanup();
   sessionStorage.clear();
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
@@ -996,6 +999,57 @@ describe("SEO workspace integration", () => {
     expect(
       screen.queryByRole("button", { name: /^Fix four/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps a viewer's rows in the verdict card, under the headline that counts them", async () => {
+    const workspace = seoTestCheckedAudit();
+    workspace.availableActions = {
+      ...workspace.availableActions,
+      canEdit: false,
+      canRequestAnalysis: false,
+    };
+    const observationId = workspace.observations[0].id;
+    const pageUrl = workspace.pages[0].url;
+    workspace.findings.push({
+      id: "one",
+      observationId,
+      pageUrl,
+      device: "mobile",
+      rowId: "R-one",
+      title: "Check one",
+      severity: "major",
+      evidence: ["found"],
+      sourceRef: "html:head",
+      observedAt: new Date("2026-01-03T12:00:00Z"),
+    });
+    workspace.actions.push({
+      id: "fix-one",
+      observationId,
+      pageUrl,
+      findingIds: ["one"],
+      title: "Fix one",
+      why: "Why",
+      effort: "low",
+      expectedEffect: "Effect",
+      edit: null,
+      taskId: null,
+      status: "recommended",
+      kind: "fix",
+      evidence: [],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace);
+    const verdict = await screen.findByTestId("seo-agent-verdict");
+    expect(verdict).toHaveTextContent("1 thing to fix");
+    // A viewer has no lead step; the row stayed under the chart, far from the headline that counted it.
+    const card = verdict.parentElement;
+    if (!card) throw new Error("Missing verdict card");
+    expect(
+      within(card).getByRole("button", { name: /^Fix one/ }),
+    ).toBeVisible();
   });
 
   it.each([
@@ -3960,6 +4014,11 @@ describe("SEO workspace integration", () => {
   });
 
   it("marks a page change and a confirmed fix on the traffic chart and keys them", () => {
+    // happy-dom lays nothing out; a marker row with no width draws no markers.
+    const width = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 600, 16));
+    onTestFinished(() => width.mockRestore());
     const workspace = seoTestWorkspace();
     const days = Array.from({ length: 14 }, (_, day) =>
       new Date(Date.UTC(2026, 9, day + 1)).toISOString().slice(0, 10),

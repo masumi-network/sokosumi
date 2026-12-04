@@ -9,7 +9,9 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -130,16 +132,27 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
         <SelectItem value="all">
           {t("allPagesCount", { count: data.pages.length })}
         </SelectItem>
-        {data.scopes.map((scope) => (
-          <SelectItem key={scope.id} value={`scope:${scope.id}`}>
-            {scope.name}
-          </SelectItem>
-        ))}
-        {data.pages.map((page) => (
-          <SelectItem key={page.id} value={`page:${page.id}`}>
-            <bdi>{page.label || page.url}</bdi>
-          </SelectItem>
-        ))}
+        {/* Labelled groups: a saved selection and a single page read alike in one flat list. */}
+        {data.scopes.length > 0 && (
+          <SelectGroup>
+            <SelectLabel>{t("pages.groups")}</SelectLabel>
+            {data.scopes.map((scope) => (
+              <SelectItem key={scope.id} value={`scope:${scope.id}`}>
+                {scope.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        )}
+        {data.pages.length > 0 && (
+          <SelectGroup>
+            <SelectLabel>{t("pages.title")}</SelectLabel>
+            {data.pages.map((page) => (
+              <SelectItem key={page.id} value={`page:${page.id}`}>
+                <bdi>{page.label || page.url}</bdi>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        )}
       </SelectContent>
     </Select>
   );

@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { SEO_MAX_MONITOR_RUNS } from "./seo-form-model";
 import { SeoMonitorChange } from "./seo-monitor-change";
 import { seoMonitorPagesDiffer, seoMonitorRunsLeft } from "./seo-monitor-model";
@@ -221,6 +221,7 @@ export function SeoMonitorRow({
                   <AlertDialogFooter>
                     <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
                     <AlertDialogAction
+                      className={buttonVariants({ variant: "destructive" })}
                       onClick={() => void row.changeState("end")}
                     >
                       {t("endConfirm")}

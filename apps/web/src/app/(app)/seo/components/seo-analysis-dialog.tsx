@@ -7,7 +7,7 @@ import {
 } from "@sokosumi/utils";
 import { CalendarClock, ChevronDown, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,6 +45,12 @@ import {
   seoAnalysisMaxCredits,
   seoScopePage,
 } from "./seo-form-model";
+import {
+  revealFocused,
+  SEO_SCROLL_DIALOG_BODY_CLASS,
+  SEO_SCROLL_DIALOG_CLASS,
+  SEO_SCROLL_DIALOG_FOOTER_CLASS,
+} from "./seo-scroll-dialog";
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
@@ -69,6 +75,7 @@ export function SeoAnalysisDialog({
   const t = useTranslations("App.Seo");
   const form = useSeoAnalysisForm(model, monitor);
   const formElement = useRef<HTMLFormElement>(null);
+  const formId = useId();
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
   const [keepSetupSelection, setKeepSetupSelection] = useState(true);
@@ -214,7 +221,10 @@ export function SeoAnalysisDialog({
       }}
     >
       <DialogContent
-        className="max-h-dvh overflow-y-auto sm:max-w-lg"
+        // A margin round the dialog, and the buttons pinned at its foot: with the options open, the run button
+        // stayed under the screen's edge.
+        className={SEO_SCROLL_DIALOG_CLASS}
+        onFocus={revealFocused}
         // The dialog itself, not "Change options": a ring on the fold outshone the submit. Tab goes on from here.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -230,7 +240,8 @@ export function SeoAnalysisDialog({
         </DialogHeader>
         <form
           ref={formElement}
-          className="space-y-6"
+          id={formId}
+          className={cn(SEO_SCROLL_DIALOG_BODY_CLASS, "space-y-6")}
           // A closed field the browser refuses cannot take focus: open the fields so its message shows.
           onInvalidCapture={() => form.setOptionsOpen(true)}
           onSubmit={(event) => {
@@ -573,54 +584,59 @@ export function SeoAnalysisDialog({
               {t("setup.goal.reviewChanged")}
             </p>
           ) : null}
-          <DialogFooter className="sm:items-center">
-            {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
-            {blocked || form.staleGoal ? (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={model.pending}
-                onClick={() => model.setDialog(null)}
-              >
-                {t("analysis.returnToAudit")}
-              </Button>
-            ) : null}
-            {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
+        </form>
+        {/* Insets start inside the dialog padding, so the negative margins set the footer on the dialog edge. */}
+        {/* Below the scrolling form, not over it: a sticky footer covered the focused field under it. */}
+        <DialogFooter
+          className={cn(SEO_SCROLL_DIALOG_FOOTER_CLASS, "sm:items-center")}
+        >
+          {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
+          {blocked || form.staleGoal ? (
             <Button
-              type="submit"
-              variant="primary"
-              loading={model.pending || form.selectingProperty}
-              disabled={
-                blocked ||
-                form.selectingProperty ||
-                form.staleGoal ||
-                form.focusPlan?.audits.length === 0 ||
-                model.pending ||
-                (monitor && !form.rule) ||
-                !form.workspace.scope.pageIds.length ||
-                form.workspace.scope.pageIds.length > SEO_MAX_PAGES
-              }
+              type="button"
+              variant="ghost"
+              disabled={model.pending}
+              onClick={() => model.setDialog(null)}
             >
-              {monitor ? <CalendarClock /> : <Play />}
-              {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
-              {monitor
-                ? t(`monitor.schedule.${form.kind}`)
-                : full
-                  ? title
-                  : t(`analysis.start.${form.kind}`)}
+              {t("analysis.returnToAudit")}
             </Button>
-            {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
+          ) : null}
+          {/* The one commit of the dialog wears the one brand fill, as every Sokosumi form's submit. */}
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={model.pending || form.selectingProperty}
+            disabled={
+              blocked ||
+              form.selectingProperty ||
+              form.staleGoal ||
+              form.focusPlan?.audits.length === 0 ||
+              model.pending ||
+              (monitor && !form.rule) ||
+              !form.workspace.scope.pageIds.length ||
+              form.workspace.scope.pageIds.length > SEO_MAX_PAGES
+            }
+          >
+            {monitor ? <CalendarClock /> : <Play />}
+            {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
+            {monitor
+              ? t(`monitor.schedule.${form.kind}`)
+              : full
+                ? title
+                : t(`analysis.start.${form.kind}`)}
+          </Button>
+          {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
                 runs and its price in the summary card, so the footer stays empty there. Last in the markup so the
                 reversed phone column puts it over the button; first in the row from sm. Always mounted, so a price
                 that appears is spoken. */}
-            <p
-              className="text-muted-foreground text-sm empty:hidden max-sm:text-center sm:order-first sm:mr-auto"
-              aria-live="polite"
-            >
-              {monitor ? null : price}
-            </p>
-          </DialogFooter>
-        </form>
+          <p
+            className="text-muted-foreground text-sm empty:hidden max-sm:text-center sm:order-first sm:mr-auto"
+            aria-live="polite"
+          >
+            {monitor ? null : price}
+          </p>
+        </DialogFooter>
         {form.warning ? (
           <SeoSearchConsoleWarning
             // Each refusal asks afresh: its choice starts empty, also for the same focus page.

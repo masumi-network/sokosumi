@@ -266,7 +266,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
             >
               {t("cancel")}
             </Button>
-            <Button type="submit" disabled={model.pending}>
+            <Button type="submit" variant="primary" disabled={model.pending}>
               {t("save")}
             </Button>
           </DialogFooter>

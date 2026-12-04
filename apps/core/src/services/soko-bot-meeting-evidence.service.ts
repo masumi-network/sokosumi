@@ -17,7 +17,10 @@ import {
   type RhythmScopeBot,
   rhythmTaskScope,
 } from "@/lib/soko-bot/rhythm-task-scope";
-import { confirmedMeetingContacts } from "@/services/contacts-context.service";
+import {
+  type MeetingParticipantContact,
+  meetingParticipantContacts,
+} from "@/services/contacts-context.service";
 import {
   activeIntegrationsForBot,
   fetchInboxPage,
@@ -37,7 +40,7 @@ import type {
 } from "@/services/soko-bot-rhythms.service";
 
 const SLOT_MS = 30 * 60 * 1_000;
-const MEETING_GUEST_LIMIT = 6;
+const MEETING_PARTICIPANT_LIMIT = 20;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const MEETING_MAIL_LOOKBACK_DAYS = 365;
 const TITLE_MATCH_LOOKBACK_DAYS = 7;
@@ -331,11 +334,18 @@ export async function meetingPrep(
         organization: { workspace: { id: bot.workspaceId } },
         user: { emailVerified: true, ...memberAddresses },
       },
-      select: { user: { select: { email: true } } },
+      select: { user: { select: { email: true, name: true } } },
     }),
   ]);
   const memberMailboxes = new Set(
     members.map(({ user }) => mailboxKey(user.email)),
+  );
+  const memberNamesByMailbox = new Map(
+    members.flatMap(({ user }) =>
+      user.name?.trim()
+        ? [[mailboxKey(user.email), user.name.trim()] as const]
+        : [],
+    ),
   );
   const ownerEmails = new Set(fetched.flatMap((event) => event.selfEmails));
   if (owner) ownerEmails.add(owner);
@@ -351,10 +361,29 @@ export async function meetingPrep(
   );
   const lines: string[] = [];
   const mailByGuest = new Map<string, MeetingMail[]>();
+
+  function formatParticipantLabel(
+    guest: { email: string; name: string | null },
+    contacts: Map<string, MeetingParticipantContact> | null,
+  ): string {
+    const contact = contacts?.get(guest.email.toLowerCase());
+    const memberName = memberNamesByMailbox.get(mailboxKey(guest.email));
+    const displayName = guest.name ?? contact?.name ?? memberName ?? null;
+    if (!displayName) return guest.email;
+    const label = escapeMarkdownLinkLabel(displayName);
+    const person = contact
+      ? `[${label}](${contactDetailHref(contact.id, bot.workspaceId)})`
+      : label;
+    const role = contact?.role ? ` (${contact.role})` : "";
+    return `${person} <${guest.email}>${role}`;
+  }
+
   for (const event of events) {
-    const outside = event.guests.filter(
+    const nonOwner = event.guests.filter(
+      ({ email }) => !ownerEmails.has(email),
+    );
+    const outside = nonOwner.filter(
       ({ email }) =>
-        !ownerEmails.has(email) &&
         !memberMailboxes.has(mailboxKey(email)) &&
         (emailDomain(email) !== ownDomain || FREEMAIL_DOMAINS.has(ownDomain)),
     );
@@ -362,30 +391,65 @@ export async function meetingPrep(
       possibleAliasLocals.has(email.split("@")[0]),
     );
     const unresolved = new Set(possibleAliases.map(({ email }) => email));
-    const guests = outside
-      .filter(({ email }) => !unresolved.has(email))
-      .slice(0, MEETING_GUEST_LIMIT);
-    const external = guests.map(({ email }) => email);
-    if (external.length === 0) continue;
+    const allExternalGuests = outside.filter(
+      ({ email }) => !unresolved.has(email),
+    );
+    if (allExternalGuests.length === 0) continue;
+
+    const externalEmailSet = new Set(
+      allExternalGuests.map(({ email }) => email),
+    );
+    const teamGuests = nonOwner.filter(
+      ({ email }) => !externalEmailSet.has(email) && !unresolved.has(email),
+    );
+    const externalGuests = allExternalGuests.slice(
+      0,
+      MEETING_PARTICIPANT_LIMIT,
+    );
+    const remainingSlots = Math.max(
+      0,
+      MEETING_PARTICIPANT_LIMIT - externalGuests.length,
+    );
+    const listedTeamGuests = teamGuests.slice(0, remainingSlots);
+    const omittedCount =
+      allExternalGuests.length -
+      externalGuests.length +
+      (teamGuests.length - listedTeamGuests.length);
+    const allListedParticipants = [...externalGuests, ...listedTeamGuests];
+
     // Context only: a failed lookup must not cost the meeting its prep.
-    const contacts = await confirmedMeetingContacts(
-      bot.workspaceId,
-      guests,
-    ).catch(() => null);
-    const labels = guests.map(({ email, name }) => {
-      if (!name) return email;
-      const contact = contacts?.get(email);
-      const label = escapeMarkdownLinkLabel(name);
-      const guest = contact
-        ? `[${label}](${contactDetailHref(contact.id, bot.workspaceId)})`
-        : label;
-      const role = contact?.role ? ` (${contact.role})` : "";
-      return `${guest} <${email}>${role}`;
-    });
+    const contacts = await meetingParticipantContacts({
+      workspaceId: bot.workspaceId,
+      guests: allListedParticipants,
+      timeZone: bot.ingestTimezone,
+    }).catch(() => null);
+
+    const externalLabels = externalGuests.map((guest) =>
+      formatParticipantLabel(guest, contacts),
+    );
+    const teamLabels = listedTeamGuests.map((guest) =>
+      formatParticipantLabel(guest, contacts),
+    );
+    const external = externalGuests.map(({ email }) => email);
+
     lines.push(
       `## Meeting ${when(event.startsAt, bot.ingestTimezone)}: ${event.title} [${event.provider}:${event.id}]`,
-      `- From outside: ${labels.join(", ")}`,
+      `- From outside: ${externalLabels.join(", ")}`,
     );
+    if (teamLabels.length > 0) {
+      lines.push(
+        `- Also attending (team): ${teamLabels.join(", ")}${omittedCount > 0 ? ` (+${omittedCount} more)` : ""}`,
+      );
+    } else if (omittedCount > 0) {
+      lines.push(`- Additional participants: +${omittedCount} more`);
+    }
+    const contactNotes = allListedParticipants.flatMap(({ email }) => {
+      const contact = contacts?.get(email.toLowerCase());
+      return contact?.line ? [`  - ${contact.line}`] : [];
+    });
+    if (contactNotes.length > 0) {
+      lines.push("- From Contacts:", ...contactNotes);
+    }
     if (unresolved.size)
       lines.push(
         `- Attendee identity unconfirmed (possible owner address): ${[...unresolved].join(", ")}`,

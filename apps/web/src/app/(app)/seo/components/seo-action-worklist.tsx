@@ -175,13 +175,14 @@ export function SeoActionWorklist({
       {filters.length > 1 ? (
         // One control with its parts: the app's segmented look, buttons with a pressed state.
         // On a phone the parts keep one line and the track scrolls: wrapped, the pills broke into uneven rows.
+        // A faded edge says the track goes on, where a count cut at the edge looked broken.
         // min-w-0: a fieldset is at least as wide as its content by default, and would not scroll.
         <div className="flex px-2">
           <fieldset
             ref={filterLine}
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
-              "min-w-0 overflow-x-auto",
+              "scroll-edge-x min-w-0 overflow-x-auto",
             )}
           >
             <legend className="sr-only">{t("actions.filter.label")}</legend>

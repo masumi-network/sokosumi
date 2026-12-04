@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useFormatter } from "next-intl";
 import { type KeyboardEvent, type PointerEvent, useId, useState } from "react";
+import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -21,6 +22,7 @@ import {
   type SeoMarkerKind,
   type SeoTrendPoint,
   seoChartEvents,
+  seoMarkerLayout,
   seoTrendModel,
 } from "./seo-trend-model";
 
@@ -54,6 +56,18 @@ const BAR_FILL = 0.7;
 
 /** Width of a marker icon, `size-3.5`, in rem so it follows the reader's font size. */
 const MARKER_ICON_REM = 0.875;
+
+/** Least distance between the starts of two marker icons: the icon and a small gap. */
+const MARKER_STEP_REM = 1;
+
+/** The root font size the rem sizes resolve to before the marker row is measured. */
+const DEFAULT_REM_PX = 16;
+
+/** Width of one digit of a count marker, `text-xs` tabular figures with room to spare, in rem. */
+const MARKER_DIGIT_REM = 0.5;
+
+/** Inner left and right padding of a count marker together, `px-0.5`, in rem. */
+const MARKER_COUNT_PADDING_REM = 0.25;
 
 const MARKER_ICONS: Record<SeoMarkerKind, LucideIcon> = {
   audit: ScanSearch,
@@ -89,6 +103,27 @@ export function SeoTrendChart({
   const format = report ? english : local;
   const hintId = useId();
   const [active, setActive] = useState<number | null>(null);
+  const [markerRow, setMarkerRow] = useState<HTMLDivElement | null>(null);
+  const [markerRoom, setMarkerRoom] = useState({
+    width: 0,
+    rem: DEFAULT_REM_PX,
+  });
+  useLayoutResizeObserver(
+    markerRow,
+    () => {
+      if (!markerRow) return;
+      // clientWidth rounds a fractional plot up, and a marker placed on that width passed the plot edge.
+      const width = markerRow.getBoundingClientRect().width;
+      const rem =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).fontSize,
+        ) || DEFAULT_REM_PX;
+      setMarkerRoom((prev) =>
+        prev.width === width && prev.rem === rem ? prev : { width, rem },
+      );
+    },
+    { immediate: true },
+  );
   const [announced, setAnnounced] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const model = seoTrendModel(
@@ -175,16 +210,31 @@ export function SeoTrendChart({
   const barWidth = model.band * BAR_FILL;
   const plotHeight = compact ? "h-32 sm:h-48" : "h-48";
   const tickLabels = model.ticks.map((tick) => formatValue(tick.value));
-  const widestTick = tickLabels.reduce(
-    (widest, label) => (label.length > widest.length ? label : widest),
-    "",
-  );
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
   );
-  // The key names only the icons drawn; a weaker event of a marked day is in the readout.
+  const markerXs = plottedChanges.map((change) => change.x);
+  const markerIcon = MARKER_ICON_REM * markerRoom.rem;
+  const markerSlots = seoMarkerLayout(
+    markerXs,
+    markerRoom.width,
+    markerIcon,
+    MARKER_STEP_REM * markerRoom.rem,
+    (days) =>
+      Math.max(
+        markerIcon,
+        (String(days).length * MARKER_DIGIT_REM + MARKER_COUNT_PADDING_REM) *
+          markerRoom.rem,
+      ),
+  );
+  const markerCount = markerSlots.find((slot) => slot.to > slot.from);
+  // The key names only the icons drawn; a weaker event of a marked day is in the readout, and so are the days of a
+  // count.
   const markedKinds = SEO_MARKER_KINDS.filter((kind) =>
-    plottedChanges.some((change) => change.kind === kind),
+    markerSlots.some(
+      (slot) =>
+        slot.to === slot.from && plottedChanges[slot.from].kind === kind,
+    ),
   );
   return (
     <figure lang={report ? "en" : undefined} className="min-w-0 space-y-3">
@@ -240,11 +290,16 @@ export function SeoTrendChart({
               plotHeight,
             )}
           >
-            {/* The labels are absolute and add no width: the widest one, hidden, sizes the column, so a long
-                count stays inside the card on a phone. */}
-            <span className="invisible block h-0 overflow-hidden">
-              {widestTick}
-            </span>
+            {/* The labels are absolute and add no width: every label, hidden, sizes the column, so a long
+                count stays inside the card on a phone. The browser measures them, not a character count. */}
+            {model.ticks.map((tick, index) => (
+              <span
+                key={tick.value}
+                className="invisible block h-0 overflow-hidden"
+              >
+                {tickLabels[index]}
+              </span>
+            ))}
             {model.ticks.map((tick, index) => (
               <span
                 key={tick.value}
@@ -272,7 +327,8 @@ export function SeoTrendChart({
                 <rect
                   key={`update:${update.name}`}
                   data-testid="seo-trend-update"
-                  className="fill-quinary"
+                  // In dark mode Neutral 900 met the card's Neutral 950: one step lighter, so the band shows.
+                  className="fill-quinary dark:fill-quaternary"
                   x={update.x}
                   width={update.width}
                   y={0}
@@ -410,9 +466,23 @@ export function SeoTrendChart({
           {plottedChanges.length ? (
             <>
               <span />
-              {/* One icon per marked day, under its dashed line: the strongest event of that day. */}
-              <div aria-hidden className="relative h-4">
-                {plottedChanges.map((change) => {
+              {/* One icon per marked day with room, under its dashed line: the strongest event of that day. */}
+              {/* Days too near to draw apart share one marker that counts them; the readout names each event. */}
+              <div ref={setMarkerRow} aria-hidden className="relative h-4">
+                {markerSlots.map(({ from, to, left, width }) => {
+                  const change = plottedChanges[from];
+                  // Centred on its day, held inside the plot at either edge. A near day's icon steps aside.
+                  if (to > from)
+                    return (
+                      <span
+                        key={change.date}
+                        data-testid="seo-trend-marker"
+                        className="bg-muted text-foreground absolute h-3.5 rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium whitespace-nowrap tabular-nums"
+                        style={{ left, minWidth: width }}
+                      >
+                        {to - from + 1}
+                      </span>
+                    );
                   const Icon = MARKER_ICONS[change.kind];
                   return (
                     <Icon
@@ -424,10 +494,7 @@ export function SeoTrendChart({
                           ? "text-foreground"
                           : "text-muted-foreground",
                       )}
-                      // Centred on its day, held inside the plot at either edge.
-                      style={{
-                        left: `clamp(0px, calc(${change.x}% - ${MARKER_ICON_REM / 2}rem), calc(100% - ${MARKER_ICON_REM}rem))`,
-                      }}
+                      style={{ left }}
                     />
                   );
                 })}
@@ -462,7 +529,7 @@ export function SeoTrendChart({
         </div>
       </div>
       {/* One short key for the marks; the readout names each day's events. */}
-      {markedKinds.length || model.updatesAsOf ? (
+      {markedKinds.length || markerCount || model.updatesAsOf ? (
         <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
           {markedKinds.map((kind) => {
             const Icon = MARKER_ICONS[kind];
@@ -473,11 +540,23 @@ export function SeoTrendChart({
               </li>
             );
           })}
+          {markerCount ? (
+            <li className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="bg-muted text-foreground h-3.5 min-w-3.5 shrink-0 rounded-sm px-0.5 text-center text-xs leading-3.5 font-medium tabular-nums"
+              >
+                {markerCount.to - markerCount.from + 1}
+              </span>
+              {t("markerCount")}
+            </li>
+          ) : null}
           {model.updates.map((update) => (
             <li key={update.name} className="flex items-center gap-1.5">
               <span
                 aria-hidden
-                className="bg-quinary border-border size-3 shrink-0 rounded-xs border"
+                // The band's fill with a Neutral 400 or 600 edge: the border token vanished on the dark card.
+                className="bg-quinary dark:bg-quaternary border-tertiary size-3 shrink-0 rounded-xs border"
               />
               {update.open
                 ? t("googleUpdateOpen", {

@@ -1,8 +1,10 @@
 @import "tailwindcss";
-@plugin "@tailwindcss/typography";
-
 @import "tw-animate-css";
 @import "./native-checkbox.css";
+@import "./scroll-edge.css";
+
+/* After the imports: CSS drops an @import that follows any other rule. */
+@plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet
@@ -797,55 +799,6 @@ body:has(vercel-live-feedback) main[data-app-main]::after {
 
   @media (prefers-reduced-motion: reduce) {
     animation-name: content-in;
-  }
-}
-
-@property --edge-top {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --edge-bottom {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@keyframes edge-top {
-  to {
-    --edge-top: 20px;
-  }
-}
-
-@keyframes edge-bottom {
-  from {
-    --edge-bottom: 20px;
-  }
-  to {
-    --edge-bottom: 0px;
-  }
-}
-
-/* Scroll-edge fade: content softens where it slides under the edge instead
-   of meeting a hard line. Only the edges that have content beyond them fade;
-   browsers without scroll-driven animations keep the plain edge. */
-@utility scroll-edge-y {
-  @supports (animation-timeline: scroll()) {
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 var(--edge-top),
-      #000 calc(100% - var(--edge-bottom)),
-      transparent
-    );
-    animation:
-      edge-top linear both,
-      edge-bottom linear both;
-    animation-timeline: scroll(self), scroll(self);
-    animation-range:
-      0 20px,
-      calc(100% - 20px) 100%;
   }
 }
 

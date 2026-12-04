@@ -27,7 +27,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -37,7 +37,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer>"
+              "<newcomer>",
+              true
             ]
           },
           {
@@ -788,8 +789,8 @@
           "userId": "<newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -865,7 +866,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -875,7 +876,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<returning newcomer>"
+              "<returning newcomer>",
+              true
             ]
           },
           {
@@ -1491,8 +1493,8 @@
           "userId": "<returning newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -1553,7 +1555,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -1563,7 +1565,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<doubled newcomer>"
+              "<doubled newcomer>",
+              true
             ]
           },
           {
@@ -2242,7 +2245,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 53>",
               "<time>",
@@ -2252,7 +2255,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<doubled newcomer>"
+              "<doubled newcomer>",
+              true
             ]
           },
           {
@@ -2870,8 +2874,8 @@
           "userId": "<doubled newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -2941,7 +2945,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -2951,7 +2955,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<unlucky newcomer>"
+              "<unlucky newcomer>",
+              true
             ]
           },
           {
@@ -3804,8 +3809,8 @@
           "userId": "<admin's person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -3991,8 +3996,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -4197,8 +4202,8 @@
           "userId": "<admin's repeated person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         },
         {
           "id": "<id 4>",
@@ -4213,8 +4218,8 @@
           "userId": "<admin's repeated person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -4495,8 +4500,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -5063,8 +5068,8 @@
           "userId": "<admin's person with null Project id>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -5259,8 +5264,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -5657,8 +5662,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -5826,8 +5831,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -6213,8 +6218,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -6694,7 +6699,7 @@
           "values": ["<empty lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<empty lane>",
             "active",
@@ -6707,7 +6712,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<empty lane>",
             "active",
@@ -6786,8 +6791,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -6853,7 +6858,7 @@
           "values": ["<full lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<full lane>",
             "active",
@@ -6866,7 +6871,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<full lane>",
             "active",
@@ -6945,8 +6950,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -7151,7 +7156,7 @@
           "values": ["<doubled lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -7164,7 +7169,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -7221,7 +7226,7 @@
           "values": ["<doubled lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -7234,7 +7239,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -7342,8 +7347,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -7518,7 +7523,7 @@
           "values": ["<unlucky lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<unlucky lane>",
             "active",
@@ -7531,7 +7536,7 @@
           ]
         },
         {
-          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<unlucky lane>",
             "active",
@@ -7620,7 +7625,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -7630,7 +7635,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer>"
+              "<newcomer>",
+              true
             ]
           },
           {
@@ -8369,8 +8375,8 @@
           "userId": "<newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -8446,7 +8452,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -8456,7 +8462,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<returning newcomer>"
+              "<returning newcomer>",
+              true
             ]
           },
           {
@@ -9072,8 +9079,8 @@
           "userId": "<returning newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -9134,7 +9141,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -9144,7 +9151,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<doubled newcomer>"
+              "<doubled newcomer>",
+              true
             ]
           },
           {
@@ -9811,7 +9819,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 53>",
               "<time>",
@@ -9821,7 +9829,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<doubled newcomer>"
+              "<doubled newcomer>",
+              true
             ]
           },
           {
@@ -10439,8 +10448,8 @@
           "userId": "<doubled newcomer>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -10510,7 +10519,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -10520,7 +10529,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<unlucky newcomer>"
+              "<unlucky newcomer>",
+              true
             ]
           },
           {
@@ -11355,8 +11365,8 @@
           "userId": "<admin's person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -11536,8 +11546,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -11736,8 +11746,8 @@
           "userId": "<admin's repeated person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         },
         {
           "id": "<id 4>",
@@ -11752,8 +11762,8 @@
           "userId": "<admin's repeated person>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -12022,8 +12032,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -12579,8 +12589,8 @@
           "userId": "<admin's person with null Project id>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -12768,8 +12778,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -13148,8 +13158,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -13312,8 +13322,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -13682,8 +13692,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -14145,7 +14155,7 @@
           "values": ["<empty lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<empty lane>",
             "active",
@@ -14158,7 +14168,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<empty lane>",
             "active",
@@ -14237,8 +14247,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -14304,7 +14314,7 @@
           "values": ["<full lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<full lane>",
             "active",
@@ -14317,7 +14327,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<full lane>",
             "active",
@@ -14396,8 +14406,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -14590,7 +14600,7 @@
           "values": ["<doubled lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -14603,7 +14613,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -14660,7 +14670,7 @@
           "values": ["<doubled lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -14673,7 +14683,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<doubled lane>",
             "active",
@@ -14781,8 +14791,8 @@
           "userId": null,
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -14951,7 +14961,7 @@
           "values": ["<unlucky lane>", "active", "1", "0"]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8",
           "values": [
             "<unlucky lane>",
             "active",
@@ -14964,7 +14974,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+          "sql": "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
           "values": [
             "<unlucky lane>",
             "active",
@@ -15059,7 +15069,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -15069,7 +15079,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer with a bonus>"
+              "<newcomer with a bonus>",
+              true
             ]
           },
           {
@@ -15790,8 +15801,8 @@
           "userId": "<newcomer with a bonus>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -15854,7 +15865,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -15864,7 +15875,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer with a bonus and a period>"
+              "<newcomer with a bonus and a period>",
+              true
             ]
           },
           {
@@ -16559,7 +16571,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"public\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"public\".\"VendorPermission\"),CAST($7::text AS \"public\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"public\".\"vendor_grant\".\"id\", \"public\".\"vendor_grant\".\"createdAt\", \"public\".\"vendor_grant\".\"updatedAt\", \"public\".\"vendor_grant\".\"vendorId\", \"public\".\"vendor_grant\".\"workspaceId\", \"public\".\"vendor_grant\".\"permission\"::text, \"public\".\"vendor_grant\".\"status\"::text, \"public\".\"vendor_grant\".\"resolvedAt\", \"public\".\"vendor_grant\".\"resolvedById\", \"public\".\"vendor_grant\".\"requestedByUserId\", \"public\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -16569,7 +16581,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<unlucky newcomer with a bonus>"
+              "<unlucky newcomer with a bonus>",
+              true
             ]
           },
           {
@@ -17295,7 +17308,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -17305,7 +17318,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer with a bonus>"
+              "<newcomer with a bonus>",
+              true
             ]
           },
           {
@@ -18022,8 +18036,8 @@
           "userId": "<newcomer with a bonus>",
           "coworkerId": null,
           "sokoBotId": null,
-          "transactionId": null,
-          "network": null
+          "network": null,
+          "transactionId": null
         }
       ],
       "notifications": [
@@ -18086,7 +18100,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -18096,7 +18110,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<newcomer with a bonus and a period>"
+              "<newcomer with a bonus and a period>",
+              true
             ]
           },
           {
@@ -18787,7 +18802,7 @@
             "values": ["<id 2>", "1", "0"]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\"",
+            "sql": "INSERT INTO \"shared\".\"vendor_grant\" (\"id\",\"createdAt\",\"updatedAt\",\"vendorId\",\"workspaceId\",\"permission\",\"status\",\"resolvedAt\",\"resolvedById\",\"grantedOnWorkspaceCreate\") VALUES ($1,$2,$3,$4,$5,CAST($6::text AS \"shared\".\"VendorPermission\"),CAST($7::text AS \"shared\".\"VendorGrantStatus\"),$8,$9,$10) RETURNING \"shared\".\"vendor_grant\".\"id\", \"shared\".\"vendor_grant\".\"createdAt\", \"shared\".\"vendor_grant\".\"updatedAt\", \"shared\".\"vendor_grant\".\"vendorId\", \"shared\".\"vendor_grant\".\"workspaceId\", \"shared\".\"vendor_grant\".\"permission\"::text, \"shared\".\"vendor_grant\".\"status\"::text, \"shared\".\"vendor_grant\".\"resolvedAt\", \"shared\".\"vendor_grant\".\"resolvedById\", \"shared\".\"vendor_grant\".\"requestedByUserId\", \"shared\".\"vendor_grant\".\"grantedOnWorkspaceCreate\"",
             "values": [
               "<id 3>",
               "<time>",
@@ -18797,7 +18812,8 @@
               "workspace",
               "GRANTED",
               "<time>",
-              "<unlucky newcomer with a bonus>"
+              "<unlucky newcomer with a bonus>",
+              true
             ]
           },
           {
@@ -19479,5 +19495,6 @@
       "expiries": [],
       "wakeTimesWithinTheCall": []
     }
-  }
+  },
+  "__recordedOnHead": true
 }

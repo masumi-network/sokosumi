@@ -14,6 +14,15 @@ interface MeetingContact {
   role: string | null;
 }
 
+export interface MeetingParticipantContact {
+  id: string;
+  name: string;
+  kind: string;
+  role: string | null;
+  /** Compact Contacts dossier line (role, org, stage, lists, known by, last touchpoint, summary). */
+  line: string | null;
+}
+
 /** An email channel is unique per workspace. A channel match alone does not identify an invitee by name. */
 export async function meetingContactMailboxes(
   workspaceId: string,
@@ -76,6 +85,56 @@ export async function confirmedMeetingContacts(
       .filter(Boolean)
       .join(" @ ");
     matches.set(value, { id: contact.id, role: role || null });
+  }
+  return matches;
+}
+
+/**
+ * Resolves Contacts records for meeting participants by exact workspace email —
+ * including bare email invites that carry no display name. Skips a PERSON match
+ * only when the calendar invitation explicitly names a different person.
+ */
+export async function meetingParticipantContacts(input: {
+  workspaceId: string;
+  guests: readonly MailAddress[];
+  timeZone: string;
+}): Promise<Map<string, MeetingParticipantContact>> {
+  const emails = [
+    ...new Set(input.guests.map(({ email }) => email.toLowerCase())),
+  ];
+  const matches = new Map<string, MeetingParticipantContact>();
+  if (!emails.length) return matches;
+  const inviteNames = new Map(
+    input.guests.map(({ email, name }) => [email.toLowerCase(), name ?? null]),
+  );
+  const [channels, lines] = await Promise.all([
+    meetingContactMailboxes(input.workspaceId, emails),
+    contactLinesByEmail({
+      workspaceId: input.workspaceId,
+      emails,
+      timeZone: input.timeZone,
+    }),
+  ]);
+  for (const { value, contact } of channels) {
+    const email = value.toLowerCase();
+    const inviteName = inviteNames.get(email);
+    if (
+      inviteName &&
+      contact.kind === "PERSON" &&
+      !inviteNamesPerson(inviteName, contact)
+    ) {
+      continue;
+    }
+    const role = [contact.role, contact.organization]
+      .filter(Boolean)
+      .join(" @ ");
+    matches.set(email, {
+      id: contact.id,
+      name: contact.name,
+      kind: contact.kind,
+      role: role || null,
+      line: lines.get(email) ?? null,
+    });
   }
   return matches;
 }

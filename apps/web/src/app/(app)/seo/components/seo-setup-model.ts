@@ -9,6 +9,13 @@ import {
 } from "./seo-form-model";
 
 /**
+ * The id of the workspace notice that says checks are off; the run of the checks card points to it. The setup card
+ * shows the reason in place of that notice, so the header run, which points to the notice, gets its reason from here.
+ * The two never show together.
+ */
+export const SEO_DISPATCH_PAUSED_ID = "seo-dispatch-paused";
+
+/**
  * done: finished. next: the one step that carries the primary button.
  * running: a check is in flight. waiting: needs the step before it.
  */

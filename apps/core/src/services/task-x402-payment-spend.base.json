@@ -321,12 +321,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 3>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 3>"
         }
       ],
       "payments": [
@@ -522,12 +522,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         }
       ],
       "payments": [
@@ -668,7 +668,7 @@
             "values": ["<Owner's Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<Owner's Organization>",
               "active",
@@ -681,7 +681,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<Owner's Organization>",
               "active",
@@ -707,7 +707,7 @@
             "values": ["<Owner's Organization>", "active", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"public\".\"subscription\".\"periodStart\" <= $6 AND \"public\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"id\" DESC OFFSET $8",
             "values": [
               "<Owner's Organization>",
               "active",
@@ -720,7 +720,7 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC LIMIT $7 OFFSET $8",
+            "sql": "SELECT \"public\".\"subscription\".\"id\", \"public\".\"subscription\".\"createdAt\", \"public\".\"subscription\".\"updatedAt\", \"public\".\"subscription\".\"plan\", \"public\".\"subscription\".\"referenceId\", \"public\".\"subscription\".\"stripeCustomerId\", \"public\".\"subscription\".\"stripeSubscriptionId\", \"public\".\"subscription\".\"status\", \"public\".\"subscription\".\"periodStart\", \"public\".\"subscription\".\"periodEnd\", \"public\".\"subscription\".\"trialStart\", \"public\".\"subscription\".\"trialEnd\", \"public\".\"subscription\".\"cancelAtPeriodEnd\", \"public\".\"subscription\".\"cancelAt\", \"public\".\"subscription\".\"canceledAt\", \"public\".\"subscription\".\"endedAt\", \"public\".\"subscription\".\"seats\", \"public\".\"subscription\".\"billingInterval\", \"public\".\"subscription\".\"stripeScheduleId\" FROM \"public\".\"subscription\" WHERE (\"public\".\"subscription\".\"referenceId\" = $1 AND \"public\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"public\".\"subscription\".\"periodStart\" IS NULL OR \"public\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"public\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"public\".\"subscription\".\"updatedAt\" DESC, \"public\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8",
             "values": [
               "<Owner's Organization>",
               "active",
@@ -1002,12 +1002,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 3>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 3>"
         }
       ],
       "payments": [
@@ -1337,12 +1337,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         }
       ],
       "payments": [
@@ -1555,12 +1555,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         }
       ],
       "payments": [
@@ -1838,12 +1838,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 3>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 3>"
         }
       ],
       "payments": [
@@ -2306,12 +2306,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         }
       ],
       "payments": [
@@ -2516,12 +2516,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 1>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 1>"
         }
       ],
       "payments": [
@@ -3104,12 +3104,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 3>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 3>"
         }
       ],
       "payments": [
@@ -3785,12 +3785,12 @@
           "status": "OUT_OF_CREDITS",
           "comment": null,
           "cents": "20000000000",
-          "transactionId": null,
           "network": null,
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": null
         }
       ],
       "payments": [],
@@ -3933,12 +3933,12 @@
           "status": "OUT_OF_CREDITS",
           "comment": null,
           "cents": "20000000000",
-          "transactionId": null,
           "network": null,
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": null
         }
       ],
       "payments": [],
@@ -4518,12 +4518,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         },
         {
           "id": "<id 6>",
@@ -4532,12 +4532,12 @@
           "status": "OUT_OF_CREDITS",
           "comment": null,
           "cents": "20000000000",
-          "transactionId": null,
           "network": null,
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": null
         }
       ],
       "payments": [
@@ -5146,12 +5146,12 @@
           "status": "OUT_OF_CREDITS",
           "comment": null,
           "cents": "20000000000",
-          "transactionId": null,
           "network": null,
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": null
         },
         {
           "id": "<id 6>",
@@ -5160,12 +5160,12 @@
           "status": null,
           "comment": null,
           "cents": "20000000000",
-          "transactionId": "<id 2>",
           "network": "mainnet",
           "userId": null,
           "coworkerId": "<coworker>",
           "sokoBotId": null,
-          "channel": "SOKOSUMI"
+          "channel": "SOKOSUMI",
+          "transactionId": "<id 2>"
         }
       ],
       "payments": [
@@ -13339,5 +13339,6 @@
       "payments": [],
       "paymentActions": []
     }
-  }
+  },
+  "__recordedOnHead": true
 }
