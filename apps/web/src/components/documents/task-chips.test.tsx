@@ -80,6 +80,25 @@ function mount(doc: string, source: TaskChipSource) {
 }
 
 describe("taskChips", () => {
+  it("keeps a long first word out of the unbreakable part", async () => {
+    const long = "Supercalifragilisticexpialidocious".repeat(2);
+    const v = mount(`x\n\nhttps://${HOST}/tasks/SOK-1`, {
+      watch: (_refs, emit) => {
+        emit(new Map([["SOK-1", { ...chip, name: `${long} launch` }]]));
+        return () => {};
+      },
+      open: () => {},
+    });
+    await vi.waitFor(() =>
+      expect(v.dom.querySelector(".cm-task-chip")).not.toBeNull(),
+    );
+    const nowrap = v.dom.querySelector(".cm-task-chip > .whitespace-nowrap");
+    expect(nowrap?.textContent).toBe("S");
+    expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
+      `${long} launch · Running · Bo · Due 12 Dec`,
+    );
+  });
+
   it("shows a chip after a <…> link destination too", async () => {
     const v = mount("See [launch page](</tasks/SOK-1>)", {
       watch: (_refs, emit) => {
@@ -141,10 +160,11 @@ describe("taskChips", () => {
     expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
       "Write the launch page · Running · Bo · Due 12 Dec",
     );
-    // The dot stays with the first word when the chip wraps.
+    // The dot stays with the first character only, so even a long first
+    // word ("Write…" or a 60-letter one) wraps on a narrow screen.
     expect(
       v.dom.querySelector(".cm-task-chip > .whitespace-nowrap")?.textContent,
-    ).toBe("Write");
+    ).toBe("W");
     // Inline text that wraps with its line: no box that could outgrow it.
     expect(v.dom.querySelector(".cm-task-chip")?.className).not.toMatch(
       /flex|nowrap|truncate|max-w/,

@@ -149,14 +149,15 @@ export class TaskChipWidget extends WidgetType {
     const dot = document.createElement("span");
     dot.setAttribute("aria-hidden", "true");
     dot.className = `mr-1.5 inline-block size-2 rounded-full align-middle ${getTaskStatusDotColorClass(chip.status)}`;
-    const [first, ...rest] = (
-      this.named ? `${chip.name} · ${state}` : state
-    ).split(" ");
-    // The dot never ends a line on its own.
+    const [first = "", ...rest] = Array.from(
+      this.named ? `${chip.name} · ${state}` : state,
+    );
+    // The dot never ends a line on its own: it holds the first character
+    // only, so a long first word still wraps.
     const lead = document.createElement("span");
     lead.className = "whitespace-nowrap";
-    lead.append(dot, first ?? "");
-    a.append(lead, rest.length ? ` ${rest.join(" ")}` : "");
+    lead.append(dot, first);
+    a.append(lead, rest.join(""));
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {
       // Cmd, Ctrl, Shift or middle click keep the browser's own tab handling.
