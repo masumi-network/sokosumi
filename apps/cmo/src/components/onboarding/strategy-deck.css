@@ -1,0 +1,466 @@
+/*
+ * Minimal interactive Strategy Deck: calm left chapter rail inside a grey tray
+ * paired with one focused slide card. Follows design-system.md strictly: 1px
+ * hairlines, scale type sizes, no colour literals, no shadows on pickers or
+ * static cards.
+ */
+
+.ob-deck {
+  --ob-deck-w: min(960px, 100vw - 64px);
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  width: var(--ob-deck-w);
+  margin-inline: calc((100% - var(--ob-deck-w)) / 2);
+}
+
+.page-strategy .ob-deck {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.ob-deck-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-deck-rail-label {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ob-deck-tabs {
+  display: grid;
+  gap: 6px;
+}
+
+.ob-deck-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    color 80ms;
+}
+
+.ob-deck-tab:hover {
+  border-color: var(--control-line-strong);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.ob-deck-tab[aria-current="step"] {
+  border-color: var(--control-line-strong);
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-deck-tab:active {
+  background: var(--border);
+}
+
+.ob-deck-tab:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ob-deck-num {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-mark);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-deck-tab[aria-current="step"] .ob-deck-num {
+  border-color: var(--strip);
+  background: var(--strip);
+  color: var(--strip-foreground);
+  font-weight: 700;
+}
+
+.ob-deck-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-deck-rail-foot {
+  margin-top: auto;
+  padding: 10px 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ob-deck-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ob-deck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-deck-kicker {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ob-deck-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ob-deck-content {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.ob-deck-title {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.ob-deck-lead {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.ob-deck-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ob-deck-box {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.ob-deck-box-strong {
+  border-color: var(--line);
+  background: var(--card);
+}
+
+.ob-deck-box-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ob-deck-block {
+  display: grid;
+  gap: 10px;
+}
+
+.ob-deck-pillars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-pillar {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.ob-deck-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.ob-deck-alts {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-deck-alts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-deck-tiers {
+  display: grid;
+  gap: 10px;
+}
+
+.ob-deck-tier {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-deck-tier-primary {
+  border-color: var(--line);
+  background: var(--card);
+}
+
+.ob-deck-tier-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ob-deck-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ob-deck-tier-badge-primary {
+  border-color: var(--line);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 700;
+}
+
+.ob-deck-tier-nets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ob-deck-net-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ob-deck-tier-reasons {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.ob-deck-tier-reasons strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-deck-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-stage-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.ob-deck-examples {
+  display: grid;
+  gap: 8px;
+}
+
+.ob-deck-example {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+}
+
+.ob-deck-example-btn {
+  cursor: pointer;
+  transition:
+    background-color 80ms,
+    border-color 80ms;
+}
+
+.ob-deck-example-btn:hover {
+  border-color: var(--control-line-strong);
+  background: var(--card);
+}
+
+.ob-deck-example-btn:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ob-deck-example-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ob-deck-example-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ob-deck-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-deck-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .ob-deck {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  .ob-deck-rail {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .ob-deck-tabs {
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+
+  .ob-deck-tab {
+    flex: none;
+    width: auto;
+  }
+
+  .ob-deck-rail-foot {
+    display: none;
+  }
+
+  .ob-deck-stage {
+    padding: 18px 16px;
+  }
+
+  .ob-deck-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
