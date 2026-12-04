@@ -11,7 +11,7 @@ export function createPrismaClient(
   poolOrUrl: string | Pool,
   options?: PrismaClientPoolOptions,
 ): PrismaClient {
-  const adapter = new PrismaPg(
+  const adapter = new PrismaPgQueriesInTurn(
     typeof poolOrUrl === "string"
       ? {
           connectionString: poolOrUrl,
@@ -28,6 +28,47 @@ export function createPrismaClient(
     options,
   );
   return new PrismaClient({ adapter });
+}
+
+type PgAdapter = Awaited<ReturnType<PrismaPg["connect"]>>;
+type PgTransaction = Awaited<ReturnType<PgAdapter["startTransaction"]>>;
+
+/**
+ * A transaction runs on one pooled `pg` connection, and Prisma's query
+ * interpreter loads the relations of an `include` with `Promise.all`. Inside a
+ * `$transaction` (batch or interactive) those child queries all reach that one
+ * connection at once, which `pg` 8 warns about ("Calling client.query() when
+ * the client is already executing a query") and `pg` 9 refuses. The
+ * connection ran them one at a time anyway; this keeps that order here, so
+ * each query starts after the one before it settles. Queries outside a
+ * transaction go to `pool.query`, a connection each, and are left alone.
+ */
+class PrismaPgQueriesInTurn extends PrismaPg {
+  override async connect(): Promise<PgAdapter> {
+    const adapter = await super.connect();
+    const startTransaction = adapter.startTransaction.bind(adapter);
+    adapter.startTransaction = async (isolationLevel) =>
+      runQueriesInTurn(await startTransaction(isolationLevel));
+    return adapter;
+  }
+}
+
+/**
+ * Replaces the methods on the transaction itself, not on a wrapper, so the
+ * savepoint statements it sends through `this.executeRaw` take their turn too.
+ */
+function runQueriesInTurn(transaction: PgTransaction): PgTransaction {
+  let previous: Promise<unknown> = Promise.resolve();
+  const inTurn =
+    <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> => {
+      const result = previous.then(() => run(...args));
+      previous = result.catch(() => undefined);
+      return result;
+    };
+  transaction.queryRaw = inTurn(transaction.queryRaw.bind(transaction));
+  transaction.executeRaw = inTurn(transaction.executeRaw.bind(transaction));
+  return transaction;
 }
 
 export interface PrismaClientPoolOptions {

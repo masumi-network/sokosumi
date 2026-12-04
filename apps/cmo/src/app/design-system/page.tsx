@@ -64,6 +64,8 @@ const SWATCHES: Swatch[] = [
   { name: "Muted text", token: "--muted" },
   { name: "Ink line", token: "--line" },
   { name: "Hairline", token: "--border" },
+  { name: "Button line", token: "--control-line" },
+  { name: "Button line, strong", token: "--control-line-strong" },
   { name: "Iris", token: "--primary" },
   { name: "Iris hover", token: "--primary-hover" },
   { name: "On Iris", token: "--primary-foreground" },
@@ -92,6 +94,7 @@ const TYPE: TypeStep[] = [
 ];
 
 const RADII: Radius[] = [
+  { name: "Button", token: "--radius-button" },
   { name: "Mark", token: "--radius-mark" },
   { name: "Control", token: "--radius-control" },
   { name: "Card", token: "--radius-card" },
@@ -99,6 +102,7 @@ const RADII: Radius[] = [
 ];
 
 const SHADOWS = [
+  { name: "Button shadow", className: "ds-shadow-button" },
   { name: "Shadow", className: "ds-shadow" },
   { name: "Big shadow", className: "ds-shadow-big" },
 ];

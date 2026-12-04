@@ -8,7 +8,6 @@ import {
 } from "../generated/prisma/client.js";
 import {
   buildCreditBucketScopeSql,
-  buildEnterprisePoolScopeSql,
   buildOrganizationPoolScopeSql,
   type CreditBucketScopeContext,
   hasAssignedOrganizationSeat,
@@ -127,7 +126,6 @@ describe("resolveCreditBucketScopeContext", () => {
       organizationId: "org-1",
       poolAccess: "enterprise",
     });
-    assert.ok(buildEnterprisePoolScopeSql(context));
   });
 
   it("allows shared pool for unassigned members on a free organization", async () => {

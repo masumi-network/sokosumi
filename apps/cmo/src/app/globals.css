@@ -17,6 +17,13 @@
   --line: light-dark(#0c0c0c, #fafafa);
   --border: light-dark(#e5e5e5, #262626);
   /*
+   * A button's and a picker's edge (the brand guide's buttons and states):
+   * ink on a light page; on a dark one a softer white that turns strong on
+   * hover and on the picked one.
+   */
+  --control-line: light-dark(#0c0c0c, rgb(255 255 255 / 0.45));
+  --control-line-strong: light-dark(#0c0c0c, rgb(255 255 255 / 0.7));
+  /*
    * One scale, shared with the landing page. Every outlined thing (cards,
    * frames, Cuso's picture, inputs, buttons) takes the line; chips, tags,
    * small buttons and avatar circles the small one. A 1px hairline is only
@@ -25,8 +32,9 @@
   --line-width: 3px;
   --line-width-small: 2px;
   /* Iris is a fill, never text or a thin mark. */
-  --primary: light-dark(#ff51ff, #d141d1);
-  --primary-hover: #ff51ff;
+  --iris: #ff51ff;
+  --primary: light-dark(var(--iris), #d141d1);
+  --primary-hover: var(--iris);
   --primary-foreground: #0c0c0c;
   --peach: #ffc8f0;
   /* Green and yellow are fills under a primary-foreground glyph. */
@@ -47,26 +55,27 @@
   --net-seo: #d4f5dc;
   --net-ads: #ffe2c4;
   /*
-   * Hard shadows: an offset, no blur, nothing above 6px. The shadow sits
-   * under anything you can click or type in; the big one only under the one
-   * card that needs the owner now and the hire screen's button. What you
-   * cannot click has a line and no shadow. A pressed element moves by its own
-   * offset and drops the shadow.
+   * Hard shadows: an offset, no blur, nothing above 6px. A button that does
+   * something stands on the Iris shadow, the same in both themes, and sinks
+   * into it when pressed. Inputs and the cards that open something take the
+   * ink one; the big one only the post that is open on the Calendar. A picker
+   * and what you cannot click have no shadow.
    */
   --offset: 4px;
   --offset-big: 6px;
+  --offset-button: 3px;
   --shadow: var(--offset) var(--offset) 0 var(--line);
   --shadow-big: var(--offset-big) var(--offset-big) 0 var(--line);
-  /* The same shadow in Iris: the picked tile, and a second button on a strip. */
-  --shadow-iris: var(--offset) var(--offset) 0 var(--primary);
+  --shadow-button: var(--offset-button) var(--offset-button) 0 var(--iris);
   /* A strip: the black band that crosses a page. It inverts in dark. */
   --strip: light-dark(#0c0c0c, #fafafa);
   --strip-foreground: light-dark(#ffffff, #0c0c0c);
-  --shadow-on-strip: var(--offset) var(--offset) 0 var(--strip-foreground);
   /* Cuso's avatar circle stays light in both themes so his outline reads. */
   --stage: #f5f5f5;
   /* Headings: PP Mori SemiBold, pulled tight. */
   --tracking-heading: -0.03em;
+  /* Buttons and pickers. */
+  --radius-button: 6px;
   --radius-mark: 8px;
   --radius-control: 12px;
   --radius-card: 20px;
@@ -247,52 +256,61 @@ p {
   gap: 12px;
 }
 
+/*
+ * A button that does something (the brand guide's buttons and states): the
+ * card fill on a 1px edge, standing on the Iris shadow. The primary one
+ * speaks a weight up; a secondary one is the same button at 600.
+ */
 .button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--primary);
-  box-shadow: var(--shadow);
-  color: var(--primary-foreground);
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
+  background: var(--card);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-button);
+  color: var(--foreground);
   font: inherit;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 700;
   /* Links styled as buttons (Back) look like the buttons beside them. */
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color 150ms,
-    transform 150ms;
+    background-color 80ms,
+    border-color 80ms,
+    box-shadow 80ms,
+    transform 80ms;
 }
 
 .button:hover {
-  background: var(--primary-hover);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
 }
 
-/* Pressed: pushed flat, the shadow gone. */
+/*
+ * Pressed: it sinks into its shadow and takes the press tint. An answer
+ * already given stays pressed in, so it reads on a white or a grey row.
+ */
 .button:active:not(:disabled),
+.button[aria-pressed="true"]:not(.button-ghost),
 .button-down {
-  transform: translate(var(--offset), var(--offset));
+  transform: translate(var(--offset-button), var(--offset-button));
   box-shadow: none;
+  background: var(--border);
 }
 
 .button:focus-visible {
   outline: 2px solid var(--foreground);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
 .button-secondary {
-  background: var(--card);
-  color: var(--foreground);
-}
-
-.button-secondary:hover {
-  background: var(--surface);
+  font-weight: 600;
 }
 
 /* Any SubmitButton (including menu items that are not .button). Without
@@ -423,7 +441,13 @@ button[aria-busy="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .button {
+  .button,
+  .chip,
+  .cal-filter,
+  .ob-tabs button,
+  .nav a,
+  button.week-post,
+  button.trend-rising-item {
     transition: none;
   }
 
@@ -466,32 +490,14 @@ body:has(.app) .site-header {
   flex: 1;
 }
 
-/* Small is always the secondary look: the pill line and the pill shadow. */
+/* Small is the secondary button a size down, for dense rows. */
 .button-small {
   gap: 6px;
   min-height: 32px;
   padding: 0 12px;
-  border-width: var(--line-width-small);
-  background: var(--card);
-  box-shadow: var(--shadow);
-  color: var(--foreground);
+  box-shadow: var(--shadow-button);
   font-size: 0.75rem;
   font-weight: 600;
-}
-
-.button-small:hover:not(.button-ghost) {
-  background: var(--surface);
-}
-
-.button-small:active:not(:disabled) {
-  transform: translate(var(--offset), var(--offset));
-}
-
-/* The picked one of a set is filled with Iris. */
-.button-secondary[aria-pressed="true"],
-.button-small[aria-pressed="true"]:not(.button-ghost) {
-  background: var(--primary);
-  color: var(--primary-foreground);
 }
 
 .start-over {
@@ -538,16 +544,21 @@ body:has(.app) .site-header {
 }
 
 .button-ghost:hover {
+  border-color: var(--clear);
   background: var(--clear);
   color: var(--foreground);
 }
 
-/* Disabled: flat, no Iris, no shadow, no press. */
+.button-ghost:active:not(:disabled) {
+  background: var(--clear);
+}
+
+/* Disabled: faded, no shadow, no press, no hover. */
 .button:disabled:not(.button-ghost) {
-  border-color: var(--border);
-  background: var(--surface);
+  border-color: var(--control-line);
+  background: var(--card);
   box-shadow: none;
-  color: var(--muted);
+  opacity: 0.35;
   transform: none;
 }
 
@@ -605,12 +616,6 @@ a.button {
   font-weight: 600;
 }
 
-/* Inside a picked toggle the badge sits on Iris as a card. */
-[aria-pressed="true"] > .count {
-  background: var(--background);
-  color: var(--foreground);
-}
-
 .dot {
   flex: none;
   width: 8px;
@@ -633,34 +638,71 @@ a.button {
   font-weight: 400;
 }
 
-.chip {
-  padding: 4px 14px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
+/*
+ * A picker chip (the brand guide's toggle chip): tabs, filters and the
+ * chat's suggestions. It picks rather than does, so it casts no shadow; the
+ * picked one is the strong line and the hover tint, a weight up.
+ */
+.chip,
+.cal-filter,
+.ob-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
   background: var(--card);
-  box-shadow: var(--shadow);
   color: var(--foreground);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 150ms,
-    transform 150ms;
+    background-color 80ms,
+    border-color 80ms,
+    transform 80ms;
 }
 
-.chip:hover {
+.chip:hover,
+.cal-filter:hover,
+.ob-tabs button:hover {
+  border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
-.chip:active {
-  transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
+.chip:active,
+.cal-filter:active,
+.ob-tabs button:active {
+  transform: translate(1px, 1px);
+  background: var(--border);
 }
 
-.chip[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"],
+.cal-filter[aria-pressed="true"],
+.ob-tabs button[aria-selected="true"],
+.ob-tabs button[aria-pressed="true"] {
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.chip:focus-visible,
+.cal-filter:focus-visible,
+.ob-tabs button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+.chip:disabled,
+.cal-filter:disabled,
+.ob-tabs button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* The business's own mark, shared by onboarding and the app. */
@@ -902,8 +944,8 @@ textarea {
   gap: 10px;
   width: 100%;
   padding: 4px 8px 4px 4px;
-  border: var(--line-width) solid var(--clear);
-  border-radius: var(--radius-control);
+  border: 1px solid var(--clear);
+  border-radius: var(--radius-button);
   background: none;
   color: var(--foreground);
   font: inherit;
@@ -913,7 +955,8 @@ textarea {
 
 .brand-button:hover,
 .brand-button[aria-expanded="true"] {
-  background: var(--card);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
 }
 
 .brand-button:focus-visible {
@@ -921,11 +964,13 @@ textarea {
   outline-offset: 2px;
 }
 
-/* One of the brand's pages is open: it reads as the page you are on. */
+/*
+ * One of the brand's pages is open: it reads as the page you are on. The
+ * sidebar and the phone's top bar are already the tint, so it takes the card.
+ */
 .brand-button[data-active] {
-  border-color: var(--line);
+  border-color: var(--control-line-strong);
   background: var(--card);
-  box-shadow: var(--shadow);
 }
 
 .brand-name {
@@ -1007,7 +1052,7 @@ textarea {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--foreground);
   content: "";
 }
 
@@ -1061,10 +1106,11 @@ textarea {
   background: var(--border);
 }
 
-/* Settings is open: the picked page's fill, around the avatar. */
+/* Settings is open: the picked page's line and tint, around the avatar. */
 .avatar-ring-active,
 .who-button:hover .avatar-ring-active {
-  background: var(--primary);
+  background: var(--border);
+  box-shadow: inset 0 0 0 1px var(--control-line-strong);
 }
 
 .who-button .avatar {
@@ -1135,19 +1181,25 @@ textarea {
   gap: 4px;
 }
 
+/* A nav row is a picker (the brand guide's nav item): no fill, no shadow. */
 .nav a {
   display: flex;
   flex: none;
   align-items: center;
   gap: 12px;
-  height: 48px;
-  padding: 0 14px;
-  border: var(--line-width) solid var(--clear);
-  border-radius: var(--radius-control);
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--clear);
+  border-radius: var(--radius-button);
   color: var(--foreground);
-  font-size: 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    background-color 80ms,
+    border-color 80ms,
+    transform 80ms;
 }
 
 .nav-label {
@@ -1157,14 +1209,19 @@ textarea {
 }
 
 .nav a:hover {
-  background: var(--card);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
 }
 
-/* The page you are on: a white card on its line with the hard shadow. */
+.nav a:active {
+  transform: translate(1px, 1px);
+  background: var(--border);
+}
+
+/* The page you are on: the strong line on the card, as the sidebar is the tint. */
 .nav a.active {
-  border-color: var(--line);
+  border-color: var(--control-line-strong);
   background: var(--card);
-  box-shadow: var(--shadow);
   font-weight: 600;
 }
 
@@ -1419,10 +1476,6 @@ a.cuso-says:focus-visible {
 
   .nav {
     padding-top: 8px;
-  }
-
-  .nav a {
-    height: 40px;
   }
 }
 
@@ -2077,7 +2130,7 @@ video.draft-media {
   .suggest {
     flex-wrap: nowrap;
     overflow-x: auto;
-    /* Room for the chips' hard shadow inside the scroller. */
+    /* Room for a chip's focus ring inside the scroller. */
     padding: 0 6px 6px 0;
     scrollbar-width: none;
   }
@@ -3935,43 +3988,6 @@ video.draft-media {
   gap: 8px;
 }
 
-.cal-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--card);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 0.875rem;
-  box-shadow: var(--shadow);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color 150ms,
-    transform 150ms;
-}
-
-.cal-filter:hover {
-  background: var(--surface);
-  color: var(--foreground);
-}
-
-.cal-filter:active {
-  transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
-}
-
-/* Every filter is a button and casts the shadow; the picked one is filled. */
-.cal-filter[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 600;
-}
-
 .cal-week {
   display: flex;
   flex-direction: column;
@@ -5035,18 +5051,24 @@ button.week-post {
   width: 100%;
   min-width: 0;
   padding: 4px 6px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
+  box-shadow: var(--shadow-button);
   font: inherit;
   font-size: 0.75rem;
   text-align: left;
   cursor: pointer;
-  transition: transform 150ms;
+  transition:
+    box-shadow 80ms,
+    transform 80ms;
+}
+
+button.week-post:hover {
+  border-color: var(--control-line-strong);
 }
 
 button.week-post:active {
-  transform: translate(var(--offset), var(--offset));
+  transform: translate(var(--offset-button), var(--offset-button));
   box-shadow: none;
 }
 
@@ -5240,16 +5262,17 @@ button.week-more {
     gap: 0;
     min-height: 64px;
     padding: 4px 0;
-    border: var(--line-width-small) solid var(--line);
-    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-button);
     background: var(--card);
-    box-shadow: var(--shadow);
     font-size: 0.6875rem;
   }
 
+  /* A date to pick: the picked one is the strong line and the tint. */
   .week-day[data-shown] button.week-date {
-    background: var(--primary);
-    color: var(--primary-foreground);
+    border-color: var(--control-line-strong);
+    background: var(--surface);
+    font-weight: 600;
   }
 
   .week-date b {
@@ -5343,15 +5366,15 @@ button.week-more {
   -webkit-tap-highlight-color: var(--clear);
 }
 
-/* The icon sits on a pill; the page you are on fills it with Iris. */
+/* The icon sits on a pill; the page you are on draws its line and tint. */
 .tab-icon {
   position: relative;
   display: grid;
   place-items: center;
   width: 52px;
   height: 30px;
-  border: var(--line-width-small) solid var(--clear);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--clear);
+  border-radius: var(--radius-button);
   transition:
     background-color 150ms,
     transform 150ms;
@@ -5363,9 +5386,8 @@ button.week-more {
 }
 
 .tab.active .tab-icon {
-  border-color: var(--line);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  border-color: var(--control-line-strong);
+  background: var(--card);
 }
 
 /* Pressed: the pill gives under the thumb at once. */
@@ -5401,7 +5423,7 @@ button.week-more {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 0;
+  border: 1px solid var(--clear);
   border-radius: var(--radius-control);
   background: none;
   color: var(--foreground);
@@ -5418,8 +5440,8 @@ button.week-more {
 }
 
 .tabbar-more a.active {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
   font-weight: 600;
 }
 
@@ -6079,10 +6101,6 @@ body:has(.app) > .cookie-panel {
   gap: 8px;
 }
 
-.live-gen-pill {
-  border-radius: var(--radius-pill);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .live-gen-bar::after {
     animation: live-gen-run 1.6s ease-in-out infinite;
@@ -6180,45 +6198,38 @@ button.trend-rising-item {
   width: 100%;
   min-height: 44px;
   padding: 14px 16px;
-  border: var(--line-width-small) solid var(--line);
-  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
   background: var(--card);
-  box-shadow: var(--shadow);
   color: var(--foreground);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 150ms,
-    transform 150ms;
+    background-color 80ms,
+    border-color 80ms,
+    transform 80ms;
 }
 
+/* A trend to pick: a picker, so no shadow; the picked one is the line and the tint. */
 button.trend-rising-item:hover {
+  border-color: var(--control-line-strong);
   background: var(--surface);
 }
 
 button.trend-rising-item:active {
-  transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
+  transform: translate(1px, 1px);
+  background: var(--border);
 }
 
 button.trend-rising-item:focus-visible {
   outline: 2px solid var(--foreground);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
 button.trend-rising-item[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-button.trend-rising-item[aria-pressed="true"] .note {
-  color: var(--primary-foreground);
-}
-
-button.trend-rising-item[aria-pressed="true"] .tag:not([class*="net-"]) {
-  background: var(--card);
-  color: var(--foreground);
+  border-color: var(--control-line-strong);
+  background: var(--surface);
 }
 
 .trend-rising-name {
@@ -6438,21 +6449,6 @@ button.trend-rising-item[aria-pressed="true"] .tag:not([class*="net-"]) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* Explicit rest shadow satisfies design-guards flatChoices beside [aria-selected="true"]. */
-.mcp-tabs button {
-  box-shadow: var(--shadow);
-}
-
-.mcp-tabs button[aria-selected="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.mcp-tabs button[aria-selected="true"]:hover {
-  background: var(--primary-hover);
-  color: var(--primary-foreground);
 }
 
 .mcp-panel,

@@ -215,10 +215,10 @@ describe.runIf(onSplitLayout)("raw SQL tables on the split layout", () => {
       ),
     ).toBe(0n);
     expect(
-      await creditBucketRepository.listAvailableBucketsWithBalances(
+      await creditBucketRepository.readWalletBucketsForCreditsView(
         "mainnet",
-        userId,
-        null,
+        { workspace: "personal", userId },
+        { now: new Date(), subscriptionPeriod: null },
         models.shared,
       ),
     ).toEqual([]);

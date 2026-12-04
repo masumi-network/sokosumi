@@ -97,7 +97,7 @@ for (const mode of ["production", "development", "preview"] as const) {
               expect(isNetworkRoutingEnabled()).toBe(flag);
               expect(captureMessage).not.toHaveBeenCalled();
               const { initSentry } = await import("@/lib/sentry");
-              initSentry();
+              await initSentry();
               expect(captureMessage).toHaveBeenCalledTimes(disabled ? 1 : 0);
               const { masumiClients } = await import("@/clients/masumi");
               for (const [network, configured] of [

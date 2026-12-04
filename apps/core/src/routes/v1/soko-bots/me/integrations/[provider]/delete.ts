@@ -35,7 +35,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
       return ok(c, { disconnected: true as const });
     } catch (error) {
-      mapIntegrationError(error);
+      return mapIntegrationError(error);
     }
   });
 }

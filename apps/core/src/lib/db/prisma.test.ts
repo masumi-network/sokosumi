@@ -2,6 +2,7 @@ import type { Pool } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Network } from "@/lib/network";
+import { coreLogEvents } from "@/test/core-log";
 
 const mocks = vi.hoisted(() => ({
   attachDatabasePool: vi.fn(),
@@ -135,6 +136,48 @@ describe("Core database clients", () => {
     expect(mocks.attachDatabasePool).toHaveBeenCalledTimes(1);
     expect(pool.options.max).toBe(10);
     expect(pool.options.idleTimeoutMillis).toBe(5_000);
+  });
+
+  it("bounds and logs a queued pool checkout", async () => {
+    const { pool } = await loadClients();
+    expect(pool.options.connectionTimeoutMillis).toBe(5_000);
+    // Keep requests queued without opening a socket.
+    pool.options.max = 0;
+    vi.useFakeTimers({
+      toFake: ["Date", "performance", "setTimeout", "clearTimeout"],
+    });
+    try {
+      const checkouts = Array.from({ length: 3 }, () =>
+        expect(pool.connect()).rejects.toThrow("timeout exceeded"),
+      );
+      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await Promise.all(checkouts);
+      const checkoutLogs = () =>
+        coreLogEvents().filter(
+          (event) => event.operation === "database_pool_checkout",
+        );
+      expect(checkoutLogs()).toEqual([
+        expect.objectContaining({
+          level: "info",
+          operation: "database_pool_checkout",
+          waitMs: 5_000,
+          totalCount: 0,
+          waitingCount: 1,
+        }),
+      ]);
+
+      await vi.advanceTimersByTimeAsync(55_000);
+      const laterCheckout = expect(pool.connect()).rejects.toThrow(
+        "timeout exceeded",
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      await laterCheckout;
+      expect(checkoutLogs()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      await pool.end();
+    }
   });
 
   it("builds a Network's client on first use and keeps it across a module reload", async () => {

@@ -22,13 +22,16 @@ export function ChunkBoundary({
   ...rest
 }: Omit<ComponentProps<typeof SharedChunkBoundary>, "fallback"> &
   Pick<DefaultErrorBoundaryProps, "boundaryName" | "context"> & {
-    fallback?: ReactNode;
+    /** Replaces the error card; a function gets the boundary's retry. */
+    fallback?: ReactNode | ((retry: () => void) => ReactNode);
   }) {
   return (
     <SharedChunkBoundary
       {...rest}
       fallback={(retry) =>
-        fallback ?? <DefaultErrorBoundaryError onRetry={retry} />
+        typeof fallback === "function"
+          ? fallback(retry)
+          : (fallback ?? <DefaultErrorBoundaryError onRetry={retry} />)
       }
       onError={(error, info) => {
         reportBoundaryError(error, info, { boundaryName, context });

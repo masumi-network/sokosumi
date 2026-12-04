@@ -1,6 +1,7 @@
 import type { Notice } from "@sokosumi/core-client";
 import { hasAdminRole } from "@sokosumi/utils";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AuthenticatedRoomCache } from "@/app/chat/components/authenticated-room-cache";
 import { HistorySearchDialogProvider } from "@/app/components/history-search-dialog-provider";
@@ -18,14 +19,18 @@ import { OrgPresenceProvider } from "@/contexts/org-presence-provider";
 import { OrganizationSeatContext } from "@/contexts/organization-seat-context";
 import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
 import { getRequestPath, signInRedirectPath } from "@/lib/auth/auth.server";
-import { readRouteSession } from "@/lib/auth/route-session";
+import { readRenderRouteSession } from "@/lib/auth/route-session";
 import { coreClient } from "@/lib/clients/core.client";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
-import { isWorkspaceReady, workspaceGatePath } from "@/lib/workspace-gate";
+import {
+  isWorkspaceReady,
+  workspaceAccessFrom,
+  workspaceGatePath,
+} from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import AppShellOverlays from "./app-shell-overlays";
@@ -75,7 +80,17 @@ interface AuthenticatedAppFrameProps {
 export default async function AuthenticatedAppFrame({
   children,
 }: AuthenticatedAppFrameProps) {
-  const sessionRead = await readRouteSession();
+  // Request time only: a runtime prefetch must not keep a Core outage (or
+  // the session it read) in the browser, and the rest reads Core uncached.
+  await connection();
+  // Both reads authenticate from the cookie, so the Workspaces read runs
+  // beside the session read. Each is the request's one read: the page's
+  // private caches share it.
+  const workspacesRead = userService.getRenderWorkspaces().then(
+    (data) => ({ data }),
+    (error: unknown) => ({ error }),
+  );
+  const sessionRead = await readRenderRouteSession();
   if (sessionRead.status === "unavailable") {
     return <CoreUnavailableNotice />;
   }
@@ -99,11 +114,14 @@ export default async function AuthenticatedAppFrame({
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate
   // (gate page distinguishes identity vs temporary load failure for the user).
   let workspaceGate: string | null = null;
-  try {
-    const workspaceAccess = await userService.getWorkspaceAccess();
-    workspaceGate = workspaceAccess?.gate ?? null;
-  } catch (error) {
-    console.error("Failed to load workspace access for app frame", error);
+  const workspacesResult = await workspacesRead;
+  if ("error" in workspacesResult) {
+    console.error(
+      "Failed to load workspace access for app frame",
+      workspacesResult.error,
+    );
+  } else {
+    workspaceGate = workspaceAccessFrom(workspacesResult.data).gate;
   }
   if (!isWorkspaceReady(workspaceGate)) {
     redirect(workspaceGatePath(await getRequestPath()));
@@ -115,7 +133,8 @@ export default async function AuthenticatedAppFrame({
 
   // One Core read (ADR 0051, cached per request): the Workspace switcher's
   // list and the active workspace's social providers.
-  const workspaces = (await userService.getMyWorkspaces())?.workspaces ?? [];
+  const workspaces =
+    "data" in workspacesResult ? workspacesResult.data.workspaces : [];
   const activeWorkspace = workspaces.find(
     (workspace) => workspace.organizationId === activeOrganizationId,
   );

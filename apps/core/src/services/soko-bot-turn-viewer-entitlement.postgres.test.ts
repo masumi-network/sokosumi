@@ -107,9 +107,17 @@ describe.runIf(enabled)("Preprod workspace entitlement", () => {
 
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await blocker?.end();
-    await db?.end();
-    await prisma.$disconnect();
+    try {
+      if (onSplitLayout) {
+        await db?.query(
+          `DELETE FROM ${shared("sync_metadata")} WHERE key IN ('network-pause:preprod', 'network-generation:preprod')`,
+        );
+      }
+    } finally {
+      await blocker?.end();
+      await db?.end();
+      await prisma.$disconnect();
+    }
   });
 
   function makeApp(caller: CallerIdentity) {

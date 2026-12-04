@@ -37,6 +37,46 @@ export type CreditBucketScopeContext =
   | PersonalCreditBucketScopeContext
   | OrganizationCreditBucketScopeContext;
 
+export function buildOrganizationCreditBucketScopeContext(params: {
+  userId: string | null;
+  organizationId: string;
+  billingPlan: Awaited<ReturnType<typeof resolveOrganizationBillingPlan>>;
+  member: { seatAssignedAt: Date | null } | null;
+}): OrganizationCreditBucketScopeContext {
+  const isConsumableEnterprise = isConsumableEnterprisePlan(params.billingPlan);
+  const requiresAssignedSeat =
+    params.billingPlan.mode === "enterprise_contract" ||
+    (params.billingPlan.mode === "self_serve" &&
+      params.billingPlan.plan !== "free");
+
+  if (params.userId === null) {
+    return {
+      workspace: "organization",
+      userId: params.userId,
+      organizationId: params.organizationId,
+      poolAccess: isConsumableEnterprise ? "enterprise" : "shared",
+    };
+  }
+
+  const hasAssignedSeat = params.member?.seatAssignedAt != null;
+
+  let poolAccess: OrganizationCreditPoolAccess = "none";
+  if (!requiresAssignedSeat && params.member != null) {
+    poolAccess = "shared";
+  } else if (hasAssignedSeat && isConsumableEnterprise) {
+    poolAccess = "enterprise";
+  } else if (hasAssignedSeat) {
+    poolAccess = "shared";
+  }
+
+  return {
+    workspace: "organization",
+    userId: params.userId,
+    organizationId: params.organizationId,
+    poolAccess,
+  };
+}
+
 export async function resolveCreditBucketScopeContext(
   userId: string | null,
   organizationId: string | null,
@@ -58,42 +98,21 @@ export async function resolveCreditBucketScopeContext(
     tx,
     now,
   );
-  const isConsumableEnterprise = isConsumableEnterprisePlan(billingPlan);
-  const requiresAssignedSeat =
-    billingPlan.mode === "enterprise_contract" ||
-    (billingPlan.mode === "self_serve" && billingPlan.plan !== "free");
+  const member =
+    userId === null
+      ? null
+      : await memberRepository.getMemberByUserIdAndOrganizationId(
+          userId,
+          organizationId,
+          tx,
+        );
 
-  if (userId === null) {
-    return {
-      workspace: "organization",
-      userId,
-      organizationId,
-      poolAccess: isConsumableEnterprise ? "enterprise" : "shared",
-    };
-  }
-
-  const member = await memberRepository.getMemberByUserIdAndOrganizationId(
+  return buildOrganizationCreditBucketScopeContext({
     userId,
     organizationId,
-    tx,
-  );
-  const hasAssignedSeat = member?.seatAssignedAt != null;
-
-  let poolAccess: OrganizationCreditPoolAccess = "none";
-  if (!requiresAssignedSeat && member != null) {
-    poolAccess = "shared";
-  } else if (hasAssignedSeat && isConsumableEnterprise) {
-    poolAccess = "enterprise";
-  } else if (hasAssignedSeat) {
-    poolAccess = "shared";
-  }
-
-  return {
-    workspace: "organization",
-    userId,
-    organizationId,
-    poolAccess,
-  };
+    billingPlan,
+    member,
+  });
 }
 
 function isConsumableEnterprisePlan(
@@ -223,23 +242,4 @@ export function creditBucketSpendOrderSql(
   return projectId
     ? Prisma.sql`ORDER BY ("projectId" IS NULL) ASC, ${order}`
     : Prisma.sql`ORDER BY ${order}`;
-}
-
-export function buildEnterprisePoolScopeSql(
-  context: CreditBucketScopeContext,
-): Prisma.Sql | null {
-  if (
-    context.workspace !== "organization" ||
-    context.poolAccess !== "enterprise"
-  ) {
-    return null;
-  }
-
-  return Prisma.sql`
-    cb."organizationId" = ${context.organizationId}
-    AND cb."referenceType" IN (
-      ${CreditBucketReferenceType.ENTERPRISE_PERIOD},
-      ${CreditBucketReferenceType.ENTERPRISE_TOP_UP}
-    )
-  `;
 }

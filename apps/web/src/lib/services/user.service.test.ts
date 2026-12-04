@@ -44,6 +44,8 @@ vi.mock("@/lib/auth/auth.server", () => ({
   getSession: (...args: unknown[]) => getSessionMock(...args),
 }));
 
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+
 vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers()),
 }));
@@ -194,6 +196,29 @@ describe("user.service", () => {
 
       expect(getMyMemberInOrganizationMock).not.toHaveBeenCalled();
       expect(result).toBeNull();
+    });
+  });
+
+  describe("getRenderWorkspaces", () => {
+    it("reads the reader's Workspaces from Core", async () => {
+      const workspaces = { workspaces: [], pendingInvitationCount: 0 };
+      getMyWorkspacesMock.mockResolvedValueOnce({ data: workspaces });
+
+      const { userService } = await import("./user.service");
+
+      await expect(userService.getRenderWorkspaces()).resolves.toEqual(
+        workspaces,
+      );
+    });
+
+    it("rejects with Core's failure, so the outage is not kept", async () => {
+      getMyWorkspacesMock.mockRejectedValueOnce(new Error("core down"));
+
+      const { userService } = await import("./user.service");
+
+      await expect(userService.getRenderWorkspaces()).rejects.toThrow(
+        "core down",
+      );
     });
   });
 

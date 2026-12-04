@@ -286,7 +286,7 @@ export async function getSeoConnection(
 ) {
   await requireSeoConnectionOwner(owner);
   const base = { provider, name: SEO_CONNECTION_PROVIDERS[provider].name };
-  if (!getComposio())
+  if (!(await getComposio()))
     return seoConnectionStatusSchema.parse({
       ...base,
       status: "unavailable",

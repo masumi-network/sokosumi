@@ -147,7 +147,7 @@ export function ConnectAgentCard({
               aria-selected={selected}
               aria-controls={`mcp-panel-${config.id}`}
               tabIndex={selected ? 0 : -1}
-              className="button button-secondary button-small"
+              className="chip"
               onClick={() => setSelectedClient(config.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >

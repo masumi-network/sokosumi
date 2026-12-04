@@ -4,7 +4,6 @@ import {
   buildOrganizationDriveFilePathname,
   convertCreditsToCents,
 } from "@sokosumi/utils";
-import { PDFDocument, StandardFonts } from "pdf-lib";
 import { channelSlugWithId } from "@/helpers/channel-slug";
 import { databaseNow } from "@/lib/db/database-now";
 import {
@@ -383,6 +382,7 @@ async function ensurePadierfind(
 }
 
 async function pdf(title: string, lines: string[]): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   const page = doc.addPage([595, 842]);
   const font = await doc.embedFont(StandardFonts.Helvetica);

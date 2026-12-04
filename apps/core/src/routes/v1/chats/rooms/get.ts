@@ -91,35 +91,31 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const takePlusOne = take + 1;
     const organizationId = userContext.organizationId;
 
-    let organizationRole: string | null = null;
-    if (organizationId) {
-      const membership = await resolveMemberOrganizationById({
-        id: organizationId,
-        userId: userContext.userId,
-        tx: prisma,
-      });
-      organizationRole = membership.role;
-    }
+    const userId = userContext.userId;
+    const organizationMembership = organizationId
+      ? resolveMemberOrganizationById({
+          id: organizationId,
+          userId,
+          tx: prisma,
+        })
+      : null;
 
     // Active: membership of caller AND (active-org rooms ∪ guest rooms ∪
     // Personal Directs ∪ org-less matched channels). No active org:
     // org-less Directs (incl. AI 1:1s) ∪ guest rooms ∪ matched-channel memberships.
     // Archived rooms are always org channels, so personal workspace returns
     // empty for status=archived. Archived list is OWNER/ADMIN only.
-    const canManageAnyArchived =
-      organizationRole != null && isOrganizationOwnerOrAdmin(organizationRole);
-    if (
-      (!organizationId && status === "archived") ||
-      (status === "archived" && !canManageAnyArchived)
-    ) {
-      return ok(
-        c,
-        z.array(chatRoomSchema).parse([]),
-        createPaginationMeta([], 0, take, false, cursor),
-      );
+    if (status === "archived") {
+      const membership = await organizationMembership;
+      if (!membership || !isOrganizationOwnerOrAdmin(membership.role)) {
+        return ok(
+          c,
+          z.array(chatRoomSchema).parse([]),
+          createPaginationMeta([], 0, take, false, cursor),
+        );
+      }
     }
 
-    const userId = userContext.userId;
     const where =
       status === "archived"
         ? {
@@ -149,6 +145,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       }),
       prisma.chatRoom.count({ where }),
+      organizationMembership,
     ]);
 
     const hasMore = rows.length === takePlusOne;

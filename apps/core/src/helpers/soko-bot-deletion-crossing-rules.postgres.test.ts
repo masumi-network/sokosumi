@@ -161,6 +161,10 @@ describe.runIf(ON_POSTGRES)("Soko Bot deletion and crossing keys", () => {
         async (tx) => {
           const world = newSokoBotDeletionWorld();
           await seed(tx, world);
+          // A worker can reuse a database with a control row from an earlier suite.
+          if (preprod !== "off") {
+            await tx.syncMetadata.deleteMany({ where: { key: pauseKey } });
+          }
           if (preprod === "open") {
             await insertRow(tx, sharedTable("sync_metadata"), {
               id: world.id("preprodState"),

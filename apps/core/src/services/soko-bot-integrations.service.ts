@@ -91,7 +91,7 @@ async function loadCatalog(): Promise<{
   entries: SokoBotIntegrationCatalogEntry[];
   hidden: HiddenToolkit[];
 } | null> {
-  const composio = getComposio();
+  const composio = await getComposio();
   if (!composio) return null;
   for (const limit of CATALOG_SIZES) {
     const toolkits = await composio.toolkits
@@ -221,7 +221,7 @@ export async function revokeSokoBotIntegrationAccounts(
   }[],
 ): Promise<{ revoked: number; failed: string[] }> {
   if (rows.length === 0) return { revoked: 0, failed: [] };
-  const composio = getComposio();
+  const composio = await getComposio();
   if (!composio) return { revoked: 0, failed: rows.map((r) => r.provider) };
 
   const failed = new Set<string>();

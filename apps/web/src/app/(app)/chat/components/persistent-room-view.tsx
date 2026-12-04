@@ -1,8 +1,11 @@
 "use client";
 
+import { lazyChunk, usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import type { RoomTranscriptEntry } from "@/app/chat/utils/room-transcript-cache";
+import { ChunkBoundary } from "@/components/lazy-chunk";
 import {
   RoomBootstrapContext,
   useRoomRouteBootstrap,
@@ -10,9 +13,35 @@ import {
 import { chatQueryKeys } from "@/queries/chat";
 import { usePaintedRoom, useRoomCache } from "./room-cache-provider";
 import { RoomOpenLoadingView } from "./room-open-loading-view";
-import { RoomsClient, type RoomsClientProps } from "./rooms-client";
+import type { RoomsClientProps } from "./rooms-client";
 
 const NO_ROOM_KEY = chatQueryKeys.noRoomTranscript();
+
+// `dynamic` repeats the `import()` inline: Next reads it there to preload the
+// chunk of a server-rendered room.
+const roomsClient = lazyChunk(
+  dynamic(() => import("./rooms-client").then((module) => module.RoomsClient)),
+  () => import("./rooms-client").then((module) => module.RoomsClient),
+);
+const LoadedRoomsClient = roomsClient.Component;
+
+/**
+ * The room on its own chunk, so a chat page without an open room (`/chat`)
+ * does not load it before its first paint. A room URL still renders it on the
+ * server and preloads its chunk; `PersistentRoomView` warms it while idle, so
+ * a room opened by a click finds it loaded.
+ */
+function RoomsClient(props: RoomsClientProps) {
+  return (
+    <ChunkBoundary
+      boundaryName="rooms-client"
+      chunks={[roomsClient]}
+      loading={<RoomOpenLoadingView />}
+    >
+      <LoadedRoomsClient {...props} />
+    </ChunkBoundary>
+  );
+}
 
 /**
  * Lives above the route's loading boundary. Next owns URLs and access
@@ -24,6 +53,7 @@ export function PersistentRoomView({ children }: { children: ReactNode }) {
   const painted = usePaintedRoom();
   const cache = useRoomCache();
   const requestedId = painted?.requestedId;
+  usePreloadWhenIdle(roomsClient.preload);
   // Keeps the click's read for the target alive while chat shows; the
   // session reads it without observing, so it still expires elsewhere.
   useQuery<RoomTranscriptEntry>(

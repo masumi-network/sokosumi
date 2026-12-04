@@ -44,14 +44,23 @@ interface SokoBotHomeProps {
   /** Every request in Needs you, from any workspace and about Tasks, Jobs,
    * grants or access; null when it could not be read. */
   needsYouCount?: number | null;
+  /** The reader's Tasks due today or overdue, first; nothing when none are. */
+  myDay?: ReactNode;
+  /** {@link SokoBotHomeFeed}, below My day. It streams in after the
+   * greeting and composer paint. */
+  feed?: ReactNode;
+}
+
+interface SokoBotHomeFeedProps {
+  bot: Pick<SokoBotHomeBot, "name">;
+  /** The day's numbers; null when they could not be read. */
+  summary: TaskActivitySummary | null;
   /** Tasks the team moved in the last 24 hours, newest first. */
   teamTasks: SokoBotHomeTask[];
   /** Important chat messages the reader has not read, last 24 hours. */
   chats?: SokoBotHomeChat[];
   /** Schedules the bot got in the last 24 hours, its built-in ones aside. */
   schedules?: SokoBotHomeSchedule[];
-  /** The reader's Tasks due today or overdue, first; nothing when none are. */
-  myDay?: ReactNode;
   /**
    * The time the page read inside its prefetch cache. A clock read here,
    * outside that cache, would cut a link prefetch of Home short.
@@ -78,66 +87,17 @@ export async function SokoBotHome({
   summary,
   inOrganization = false,
   needsYouCount = null,
-  teamTasks,
-  chats = [],
-  schedules = [],
   myDay,
-  needsYou,
-  now,
+  feed,
 }: SokoBotHomeProps) {
-  const [t, tStats, tStatus, format] = await Promise.all([
+  const [t, tStats] = await Promise.all([
     getTranslations("App.Chat.Landing.SokoBotHome"),
     getTranslations("App.Chat.Landing.stats"),
-    getTranslations("App.Tasks.Filters.statusOptions"),
-    getFormatter(),
   ]);
   const botName = bot.name?.trim() || t("defaultName");
-  const stats = summary
-    ? [
-        summary.completed > 0
-          ? tStats("completed", { count: summary.completed })
-          : null,
-        summary.workedMinutes >= 60
-          ? tStats("workedHours", {
-              hours: Math.round(summary.workedMinutes / 60),
-            })
-          : summary.workedMinutes > 0
-            ? tStats("worked", { minutes: summary.workedMinutes })
-            : null,
-        summary.createdByOtherHumans > 0
-          ? tStats("byTeammates", { count: summary.createdByOtherHumans })
-          : null,
-      ].filter((stat): stat is string => stat !== null)
-    : [];
   const awaitingInput = summary?.awaitingInput ?? 0;
-  // One list, newest first: a chat sits among the Tasks by its last
-  // activity, a new schedule by when it was set up.
-  const rows = [
-    ...teamTasks.map((task) => ({
-      kind: "task" as const,
-      at: task.updatedAt,
-      task,
-    })),
-    ...chats.map((chat) => ({ kind: "chat" as const, at: chat.at, chat })),
-    ...schedules.map((schedule) => ({
-      kind: "schedule" as const,
-      at: schedule.createdAt,
-      schedule,
-    })),
-  ].sort((a, b) => b.at.getTime() - a.at.getTime());
   const pillClassName =
     "bg-muted text-foreground hover:bg-quinary focus-visible:ring-ring inline-flex h-8 items-center gap-2 rounded-full px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2";
-  const timeOf = (at: Date) => (
-    <time
-      dateTime={at.toISOString()}
-      title={format.dateTime(at, "dateTimeMedium")}
-      className="text-muted-foreground shrink-0 text-end text-sm whitespace-nowrap tabular-nums"
-    >
-      {/* The sidebar's short form, on its clock: "Active 2m ago" beside
-          "2m ago", both moving. */}
-      <ShortTimeAgo at={at} now={now} />
-    </time>
-  );
 
   const suggestions = [
     t("suggestions.catchUp"),
@@ -199,85 +159,157 @@ export async function SokoBotHome({
     >
       <div className="flex flex-col gap-10">
         {myDay}
-        <div id="soko-bot-home-needs-you" className="scroll-mt-4">
-          {needsYou}
-        </div>
-        <section aria-labelledby="soko-bot-home-day">
-          <h2
-            id="soko-bot-home-day"
-            className="text-foreground px-3 pb-2 text-sm font-medium"
-          >
-            {tStats("recent")}
-            {stats.length > 0 ? (
-              <span className="text-muted-foreground font-normal">
-                {" "}
-                · {stats.join(" · ")}
-              </span>
-            ) : null}
-          </h2>
-          {summary ? null : <SokoBotHomeStatsError />}
-          {rows.length > 0 ? (
-            <ul className="flex flex-col">
-              {rows.map((row) =>
-                row.kind === "schedule" ? (
-                  <HomeRow
-                    key={`schedule:${row.schedule.id}`}
-                    href={`${SOKO_BOT_ROUTE}?schedule=${encodeURIComponent(row.schedule.id)}`}
-                    icon={
-                      <CalendarClock
-                        aria-hidden
-                        className="text-muted-foreground size-4 shrink-0"
-                      />
-                    }
-                    title={row.schedule.name}
-                    meta={t("newSchedule", { name: botName })}
-                    time={timeOf(row.at)}
-                    open={t("open")}
-                  />
-                ) : row.kind === "chat" ? (
-                  <HomeRow
-                    key={`chat:${row.chat.roomId}`}
-                    href={chatRoomMessageHref(
-                      row.chat.roomId,
-                      row.chat.messageId,
-                    )}
-                    icon={
-                      <MessageCircle
-                        aria-hidden
-                        className="text-muted-foreground size-4 shrink-0"
-                      />
-                    }
-                    title={row.chat.title}
-                    meta={row.chat.from}
-                    time={timeOf(row.at)}
-                    open={t("open")}
-                  />
-                ) : (
-                  <HomeRow
-                    key={row.task.id}
-                    href={`/tasks/${encodeURIComponent(row.task.id)}`}
-                    icon={
-                      <TaskStatusIcon
-                        status={row.task.status}
-                        label={tStatus(row.task.status)}
-                      />
-                    }
-                    title={row.task.name}
-                    meta={row.task.who}
-                    time={timeOf(row.at)}
-                    open={t("open")}
-                  />
-                ),
-              )}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground px-3 py-2 text-sm">
-              {t("quietDay", { name: botName })}
-            </p>
-          )}
-        </section>
+        {feed}
       </div>
     </SokoBotHomeComposer>
+  );
+}
+
+/**
+ * The Soko Bot home below the composer: what needs the reader, then a quiet
+ * list of what the team moved in the last day, with the important chat
+ * messages the reader has not read among it.
+ */
+export async function SokoBotHomeFeed({
+  bot,
+  summary,
+  teamTasks,
+  chats = [],
+  schedules = [],
+  needsYou,
+  now,
+}: SokoBotHomeFeedProps) {
+  const [t, tStats, tStatus, format] = await Promise.all([
+    getTranslations("App.Chat.Landing.SokoBotHome"),
+    getTranslations("App.Chat.Landing.stats"),
+    getTranslations("App.Tasks.Filters.statusOptions"),
+    getFormatter(),
+  ]);
+  const botName = bot.name?.trim() || t("defaultName");
+  const stats = summary
+    ? [
+        summary.completed > 0
+          ? tStats("completed", { count: summary.completed })
+          : null,
+        summary.workedMinutes >= 60
+          ? tStats("workedHours", {
+              hours: Math.round(summary.workedMinutes / 60),
+            })
+          : summary.workedMinutes > 0
+            ? tStats("worked", { minutes: summary.workedMinutes })
+            : null,
+        summary.createdByOtherHumans > 0
+          ? tStats("byTeammates", { count: summary.createdByOtherHumans })
+          : null,
+      ].filter((stat): stat is string => stat !== null)
+    : [];
+  // One list, newest first: a chat sits among the Tasks by its last
+  // activity, a new schedule by when it was set up.
+  const rows = [
+    ...teamTasks.map((task) => ({
+      kind: "task" as const,
+      at: task.updatedAt,
+      task,
+    })),
+    ...chats.map((chat) => ({ kind: "chat" as const, at: chat.at, chat })),
+    ...schedules.map((schedule) => ({
+      kind: "schedule" as const,
+      at: schedule.createdAt,
+      schedule,
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  const timeOf = (at: Date) => (
+    <time
+      dateTime={at.toISOString()}
+      title={format.dateTime(at, "dateTimeMedium")}
+      className="text-muted-foreground shrink-0 text-end text-sm whitespace-nowrap tabular-nums"
+    >
+      {/* The sidebar's short form, on its clock: "Active 2m ago" beside
+          "2m ago", both moving. */}
+      <ShortTimeAgo at={at} now={now} />
+    </time>
+  );
+
+  return (
+    <>
+      <div id="soko-bot-home-needs-you" className="scroll-mt-4">
+        {needsYou}
+      </div>
+      <section aria-labelledby="soko-bot-home-day">
+        <h2
+          id="soko-bot-home-day"
+          className="text-foreground px-3 pb-2 text-sm font-medium"
+        >
+          {tStats("recent")}
+          {stats.length > 0 ? (
+            <span className="text-muted-foreground font-normal">
+              {" "}
+              · {stats.join(" · ")}
+            </span>
+          ) : null}
+        </h2>
+        {summary ? null : <SokoBotHomeStatsError />}
+        {rows.length > 0 ? (
+          <ul className="flex flex-col">
+            {rows.map((row) =>
+              row.kind === "schedule" ? (
+                <HomeRow
+                  key={`schedule:${row.schedule.id}`}
+                  href={`${SOKO_BOT_ROUTE}?schedule=${encodeURIComponent(row.schedule.id)}`}
+                  icon={
+                    <CalendarClock
+                      aria-hidden
+                      className="text-muted-foreground size-4 shrink-0"
+                    />
+                  }
+                  title={row.schedule.name}
+                  meta={t("newSchedule", { name: botName })}
+                  time={timeOf(row.at)}
+                  open={t("open")}
+                />
+              ) : row.kind === "chat" ? (
+                <HomeRow
+                  key={`chat:${row.chat.roomId}`}
+                  href={chatRoomMessageHref(
+                    row.chat.roomId,
+                    row.chat.messageId,
+                  )}
+                  icon={
+                    <MessageCircle
+                      aria-hidden
+                      className="text-muted-foreground size-4 shrink-0"
+                    />
+                  }
+                  title={row.chat.title}
+                  meta={row.chat.from}
+                  time={timeOf(row.at)}
+                  open={t("open")}
+                />
+              ) : (
+                <HomeRow
+                  key={row.task.id}
+                  href={`/tasks/${encodeURIComponent(row.task.id)}`}
+                  icon={
+                    <TaskStatusIcon
+                      status={row.task.status}
+                      label={tStatus(row.task.status)}
+                    />
+                  }
+                  title={row.task.name}
+                  meta={row.task.who}
+                  time={timeOf(row.at)}
+                  open={t("open")}
+                />
+              ),
+            )}
+          </ul>
+        ) : (
+          <p className="text-muted-foreground px-3 py-2 text-sm">
+            {t("quietDay", { name: botName })}
+          </p>
+        )}
+      </section>
+    </>
   );
 }
 
