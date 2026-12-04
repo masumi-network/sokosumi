@@ -50,6 +50,7 @@ import {
 } from "./questions";
 import { Refusal } from "./refusal";
 import { type PlanPhase, planUnfitted } from "./step";
+import { StrategyDeck } from "./strategy-deck";
 import { GoalBlock } from "./tiles";
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
@@ -896,6 +897,26 @@ export function PlanReview({
             ) : null}
           </>
         )}
+
+        <StrategyDeck
+          overview={overview}
+          strategy={strategy}
+          goal={goal}
+          onAsk={
+            locked
+              ? undefined
+              : (text, label) => send(label ?? text, () => onRequest(text))
+          }
+          onOpenEntry={setOpen}
+          onOpenFull={
+            full
+              ? undefined
+              : () => {
+                  setFull(true);
+                  fullHead.current?.scrollIntoView({ behavior: "smooth" });
+                }
+          }
+        />
 
         <div className="ob-fullplan" data-open={full}>
           <h2 ref={fullHead} className="ob-fullplan-head">
