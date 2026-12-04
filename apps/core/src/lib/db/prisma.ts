@@ -3,13 +3,25 @@ import type { Prisma } from "@sokosumi/database";
 import { createPrismaClient } from "@sokosumi/database/client";
 import { configureSqlTables } from "@sokosumi/database/sql-tables";
 import { attachDatabasePool } from "@vercel/functions";
-import { Pool, type PoolClient } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 
 import { getEnv } from "@/config/env";
 import { createCoreLogger } from "@/lib/evlog";
+import {
+  previewTimingProbeEnabled,
+  recordProbeStatement,
+} from "@/lib/middleware-timing-probe";
 import { type Network, requireNetworkOn } from "@/lib/network";
 
 type PoolCallback = Parameters<Pool["connect"]>[0];
+
+// Count at the pg client seam used by recorded-sql, including transaction SQL.
+class ProbeClient extends Client {
+  override query = ((...args: unknown[]) => {
+    recordProbeStatement();
+    return Reflect.apply(super.query, this, args);
+  }) as Client["query"];
+}
 
 class CorePool extends Pool {
   private nextSlowCheckoutLogAt = 0;
@@ -95,6 +107,7 @@ function createCoreDatabase(): CoreDatabase {
   const env = getEnv();
   const pool = new CorePool({
     connectionString: env.DATABASE_URL,
+    ...(previewTimingProbeEnabled ? { Client: ProbeClient } : {}),
     // Shared by all three clients: while Preprod is off, Mainnet has all of
     // them; one long transaction on any client holds one. Kept at 10 with
     // Preprod on: this is per instance, Vercel adds instances under load, and

@@ -9,6 +9,10 @@ import { errorHandler } from "@/helpers/error-handler";
 import { bindCoreRequestContext, coreEvlogMiddleware } from "@/lib/evlog";
 import { betterAuthEvlogMiddleware } from "@/lib/evlog-better-auth";
 import { logMasumiPaymentRuntime } from "@/lib/masumi-payment-runtime";
+import {
+  previewTimingProbeEnabled,
+  startMiddlewareTimingProbe,
+} from "@/lib/middleware-timing-probe";
 import { initSentry } from "@/lib/sentry";
 import { maintenanceMiddleware } from "@/middleware/maintenance";
 import { sentryMiddleware } from "@/middleware/sentry";
@@ -27,6 +31,9 @@ export function createCoreApp() {
   app.use(sentryMiddleware());
   app.use(coreEvlogMiddleware());
   app.use(bindCoreRequestContext());
+  if (previewTimingProbeEnabled) {
+    app.use(startMiddlewareTimingProbe(getEnv().DATABASE_URL));
+  }
   app.use(betterAuthEvlogMiddleware());
   app.use(maintenanceMiddleware());
   app.onError(errorHandler);

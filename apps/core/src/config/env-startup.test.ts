@@ -377,6 +377,7 @@ describe("the deploy step that checks the schema layout", () => {
   it("stops the Vercel build before any migration when the check fails", async () => {
     const { code, steps } = await vercelBuild({
       NETWORK_PREPROD_ENABLED: "true",
+      VERCEL_ENV: "production",
     });
 
     expect(code).not.toBe(0);
@@ -385,11 +386,19 @@ describe("the deploy step that checks the schema layout", () => {
   }, 30_000);
 
   it("reaches the migration on today's layout", async () => {
-    const { code, steps } = await vercelBuild({});
+    const { code, steps } = await vercelBuild({ VERCEL_ENV: "production" });
 
     expect(code).toBe(0);
     expect(steps.trim().split("\n").at(-1)).toBe(
       "pnpm --filter @sokosumi/database prisma:migrate:deploy",
     );
+  }, 30_000);
+
+  it("builds the timing probe preview without migrations", async () => {
+    const { code, steps } = await vercelBuild({ VERCEL_ENV: "preview" });
+
+    expect(code).toBe(0);
+    expect(steps).toContain("node scripts/check-bundle-includes.mjs");
+    expect(steps).not.toContain("prisma:migrate:deploy");
   }, 30_000);
 });

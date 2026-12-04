@@ -5,6 +5,7 @@ import type { MiddlewareHandler } from "hono";
 
 import { auth } from "@/lib/auth";
 import { deferBetterAuthRequestLogs } from "@/lib/evlog-library-logs";
+import { timeProbeStage } from "@/lib/middleware-timing-probe";
 
 /**
  * Documented Hono wiring: https://www.evlog.dev/use-cases/better-auth/overview
@@ -76,7 +77,9 @@ export function betterAuthEvlogMiddleware(): MiddlewareHandler<EvlogVariables> {
     // actor. Cookie identify must not run first or user/session from the
     // browser cookie land on a service-credential event.
     if (log && !c.req.header("authorization")) {
-      await identify(log, c.req.raw.headers, c.req.path);
+      await timeProbeStage("evlog-identity", () =>
+        identify(log, c.req.raw.headers, c.req.path),
+      );
     }
 
     return await next();

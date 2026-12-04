@@ -2,6 +2,11 @@ import { OpenAPIHono, type RouteConfig, z } from "@hono/zod-openapi";
 
 import { formatZodErrorMessage, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
+import {
+  previewTimingProbeEnabled,
+  timeProbeMiddleware,
+  timeProbeStage,
+} from "@/lib/middleware-timing-probe";
 import { type AuthVariables, authMiddleware } from "@/middleware/auth";
 import { coworkerContextMiddleware } from "@/middleware/coworker-context";
 import {
@@ -116,28 +121,56 @@ export class OpenAPIHonoWithAuth<
       defaultHook: defaultValidationHook,
     });
 
-    this.use(authMiddleware);
+    this.use(timeProbeMiddleware("auth", authMiddleware));
     if (mainnetOnly === true) {
-      this.use(requireMainnetOnlyFeatureMiddleware);
+      this.use(
+        timeProbeMiddleware(
+          "mainnet-guard",
+          requireMainnetOnlyFeatureMiddleware,
+        ),
+      );
     } else if (mainnetOnly) {
       for (const rule of mainnetOnly) {
         if (typeof rule === "string") {
-          this.use(rule, requireMainnetOnlyFeatureMiddleware);
+          this.use(
+            rule,
+            timeProbeMiddleware(
+              "mainnet-guard",
+              requireMainnetOnlyFeatureMiddleware,
+            ),
+          );
         } else {
           this.use(
             rule.path,
-            requireMainnetOnlyFeatureForMethods(rule.methods),
+            timeProbeMiddleware(
+              "mainnet-guard",
+              requireMainnetOnlyFeatureForMethods(rule.methods),
+            ),
           );
         }
       }
     }
-    this.use(coworkerContextMiddleware);
-    this.use(organizationContextMiddleware);
+    this.use(
+      timeProbeMiddleware("coworker-context", coworkerContextMiddleware),
+    );
+    this.use(
+      timeProbeMiddleware("organization", organizationContextMiddleware),
+    );
     // After the Organization of the request is known: Preprod access depends on it.
-    this.use(networkScopeMiddleware);
-    this.use(workspaceMiddleware(includeWorkspaceContext));
+    this.use(timeProbeMiddleware("network-scope", networkScopeMiddleware));
+    this.use(
+      timeProbeMiddleware(
+        "workspace",
+        workspaceMiddleware(includeWorkspaceContext),
+      ),
+    );
     if (requireOrganizationProductSeat) {
-      this.use(organizationProductSeatMiddleware);
+      this.use(
+        timeProbeMiddleware("product-seat", organizationProductSeatMiddleware),
+      );
+    }
+    if (previewTimingProbeEnabled) {
+      this.use((_c, next) => timeProbeStage("handler", next));
     }
   }
 }

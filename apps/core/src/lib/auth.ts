@@ -72,6 +72,7 @@ import {
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
+import { previewTimingProbeEnabled } from "@/lib/middleware-timing-probe";
 import { networksThatAreOn } from "@/lib/network";
 import {
   mcpOAuthResource,
@@ -817,10 +818,12 @@ export const auth = betterAuth({
       // for Core's MCP server, never usable at `/v1` (ADR 0076). Tokens for
       // `/mcp/cmo` or `https://mcp.cmo.xyz` carry `cmo:mcp` and never work at
       // `/mcp` or `/v1` (ADR 0088). Per-client resource links stay enforced.
-      resources: [
-        mcpOAuthResource(betterAuthBaseUrl),
-        ...cmoMcpOAuthResources(betterAuthBaseUrl),
-      ],
+      resources: previewTimingProbeEnabled
+        ? []
+        : [
+            mcpOAuthResource(betterAuthBaseUrl),
+            ...cmoMcpOAuthResources(betterAuthBaseUrl),
+          ],
       // Each cold start writes the fields `mcpOAuthResource` sets (name,
       // access-token TTL, allowed scopes) onto the existing row, so a change
       // to them ships with the deploy. Columns it leaves out, such as
