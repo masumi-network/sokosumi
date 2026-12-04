@@ -31,6 +31,8 @@ describe.skipIf(!databaseUrl)(
     const prefix = `wayback_${randomBytes(5).toString("hex")}`;
     const template = `${prefix}_seed`;
     const owner = `${prefix}_owner`;
+    // CI's PostgreSQL asks for a password; a role without one cannot log in.
+    const ownerPassword = randomBytes(24).toString("hex");
     const databases = new Set<string>();
     const sessions = new Set<Client>();
     let base: URL;
@@ -41,7 +43,10 @@ describe.skipIf(!databaseUrl)(
     function url(database: string, user?: string) {
       const result = new URL(base);
       result.pathname = `/${database}`;
-      if (user) result.username = user;
+      if (user) {
+        result.username = user;
+        result.password = ownerPassword;
+      }
       return result.href;
     }
 
@@ -92,7 +97,9 @@ describe.skipIf(!databaseUrl)(
       output = await mkdtemp(join(tmpdir(), "network-way-back-"));
       admin = new Client(url("postgres"));
       await admin.connect();
-      await admin.query(`CREATE ROLE ${quote(owner)} LOGIN`);
+      await admin.query(
+        `CREATE ROLE ${quote(owner)} LOGIN PASSWORD '${ownerPassword}'`,
+      );
       // The forward run counts trigger calls.
       await admin.query(
         `GRANT SET ON PARAMETER track_functions TO ${quote(owner)}`,
