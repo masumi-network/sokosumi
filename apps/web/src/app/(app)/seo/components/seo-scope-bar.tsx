@@ -137,7 +137,7 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
         {/* A rule over each group: "All" always leads, so a group never opens the list. */}
         {data.scopes.length > 0 && (
           <>
-            <SelectSeparator />
+            <SelectSeparator className="forced-colors:border-t" />
             <SelectGroup>
               <SelectLabel>{t("pages.groups")}</SelectLabel>
               {data.scopes.map((scope) => (
@@ -150,7 +150,7 @@ export function SeoPagePicker({ model }: { model: SeoWorkspaceModel }) {
         )}
         {data.pages.length > 0 && (
           <>
-            <SelectSeparator />
+            <SelectSeparator className="forced-colors:border-t" />
             <SelectGroup>
               <SelectLabel>{t("pages.title")}</SelectLabel>
               {data.pages.map((page) => (

@@ -53,7 +53,7 @@ import { useSeoAuditList } from "./use-seo-audit-list";
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 /** The dot before a meta part: as wide as the old gap, dot and gap, so the line reads as before. */
-const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center";
+const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center select-none";
 /** A meta part shrinks with the column and its words break before the clip can cut them. */
 const AUDIT_META_PART_CLASS = "flex min-w-0";
 const AUDIT_META_TEXT_CLASS = "min-w-0 [overflow-wrap:anywhere]";
@@ -213,15 +213,16 @@ export function SeoAuditIndex({
           <ul className="space-y-2" hidden={!audits.length}>
             {audits.map((audit) => {
               const description = (
-                <>
+                // The icon and the text move as one: an archived row keeps room for them, and only Restore goes
+                // under them when the row is narrow. The room never passes the row, at any text size.
+                <div
+                  className={cn(
+                    "flex flex-1 items-center gap-3",
+                    archived ? "min-w-[min(100%,12rem)]" : "min-w-0",
+                  )}
+                >
                   <SearchCheck className="size-5 shrink-0" aria-hidden />
-                  {/* An archived row keeps room for its text: Restore goes under it when the row is narrow. */}
-                  <div
-                    className={cn(
-                      "flex-1 space-y-2",
-                      archived ? "min-w-40" : "min-w-0",
-                    )}
-                  >
+                  <div className="min-w-0 flex-1 space-y-2">
                     <h3 className="font-medium break-words">{audit.name}</h3>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}
                     {audit.lastCheck || audit.hasActiveCheck ? (
@@ -251,7 +252,7 @@ export function SeoAuditIndex({
                       </span>
                     </p>
                   </div>
-                </>
+                </div>
               );
               return (
                 <li key={audit.id}>
