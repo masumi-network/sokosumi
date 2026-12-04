@@ -171,6 +171,9 @@ export async function cmoSubscriptionAllowsWork(
   return paid.subscribed || paid.testerCreditsLeft || freeHiring;
 }
 
+/** Polar subscription statuses that keep Cuso running (active or 1-month free trial). */
+const LIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"];
+
 /**
  * What pays for the Cuso: an active CMO subscription (a scheduled cancel
  * counts until the period ends; past due and ended do not), and Tester
@@ -195,7 +198,7 @@ export async function cmoPaidFor(
           where: {
             projectId,
             endedAt: null,
-            status: "active",
+            status: { in: LIVE_SUBSCRIPTION_STATUSES },
             OR: [
               { cancelAtPeriodEnd: false },
               { currentPeriodEnd: { gt: now } },
@@ -221,7 +224,7 @@ export async function cmoPaidFor(
       where: {
         projectId,
         endedAt: null,
-        status: "active",
+        status: { in: LIVE_SUBSCRIPTION_STATUSES },
         OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
       },
       select: { tier: true },
@@ -248,7 +251,7 @@ export async function cmoPaidFor(
       where: {
         projectId,
         endedAt: null,
-        status: "active",
+        status: { in: LIVE_SUBSCRIPTION_STATUSES },
         OR: [{ cancelAtPeriodEnd: false }, { currentPeriodEnd: { gt: now } }],
       },
       select: { tier: true },

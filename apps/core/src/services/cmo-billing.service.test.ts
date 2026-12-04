@@ -291,7 +291,10 @@ describe("how much of the month a plan makes", () => {
     expect(await cmoPlanLevel("project-1", NOW)).toBe("steady");
     expect(polarSubscriptionFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ status: "active", endedAt: null }),
+        where: expect.objectContaining({
+          status: { in: ["active", "trialing"] },
+          endedAt: null,
+        }),
       }),
     );
   });
