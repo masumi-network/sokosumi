@@ -90,8 +90,7 @@ export function SokoBotSetupHeader({
           className={cn("size-24 rounded-full", imageUrl && "border")}
         />
       ) : (
-        // A bare grey disc read as a picture that failed to load; the bot icon
-        // says the face goes here. Decorative: the heading names the step.
+        // A bare grey disc read as a picture that failed to load.
         <span
           aria-hidden="true"
           className={cn(
