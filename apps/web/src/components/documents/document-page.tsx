@@ -43,7 +43,14 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
-import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
+import {
+  nextEditionText,
+  nextEditionTitle,
+} from "@/lib/documents/next-edition";
+import {
+  isDriveFileUploadDuplicate,
+  uploadDriveFile,
+} from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
@@ -251,13 +258,16 @@ export function DocumentPage(props: Props) {
     idle.current = setTimeout(() => setTyping(false), 1500);
   }, []);
 
+  /** The folder this Document sits in, as Files uploads name it. */
+  const folderOptions = () =>
+    ({
+      ...store,
+      folder: pathname?.split("/").slice(0, -1).slice(2).join("/") || undefined,
+    }) as Parameters<typeof uploadDriveFile>[1];
+
   const onUpload = useCallback(
     async (file: File) => {
-      const folder = pathname?.split("/").slice(0, -1).slice(2).join("/");
-      const r = await uploadDriveFile(file, {
-        ...store,
-        folder: folder || undefined,
-      } as Parameters<typeof uploadDriveFile>[1]);
+      const r = await uploadDriveFile(file, folderOptions());
       const href = `/api/drive/files/${r.resourceId}/content?scope=${store.scope}${
         store.scope === "org" ? `&organizationId=${store.organizationId}` : ""
       }`;
@@ -265,6 +275,30 @@ export function DocumentPage(props: Props) {
     },
     [props.pathname, props.organizationId],
   );
+
+  /** A copy beside this one, dated today, without the ticked to-dos. */
+  async function startNextEdition() {
+    const base = nextEditionTitle(title, new Date());
+    const body = nextEditionText(getText());
+    try {
+      for (let n = 1; ; n++) {
+        const name = `${n === 1 ? base : `${base} ${n}`}${ext}`;
+        try {
+          const r = await uploadDriveFile(
+            new File([body], name, { type: "text/markdown" }),
+            folderOptions(),
+          );
+          toast.success(t("nextEditionDone", { name: title }));
+          router.push(`/documents/${r.resourceId}`);
+          return;
+        } catch (e) {
+          if (!isDriveFileUploadDuplicate(e) || n >= 9) throw e;
+        }
+      }
+    } catch {
+      toast.error(t("nextEditionFailed"));
+    }
+  }
 
   async function fetchRemote() {
     const res = await fetch(
@@ -387,6 +421,11 @@ export function DocumentPage(props: Props) {
               <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
                 {t("outline")}
               </DropdownMenuItem>
+              {props.readOnly || !pathname ? null : (
+                <DropdownMenuItem onSelect={() => void startNextEdition()}>
+                  {t("nextEdition")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() =>
