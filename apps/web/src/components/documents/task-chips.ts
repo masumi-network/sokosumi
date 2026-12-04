@@ -149,7 +149,14 @@ export class TaskChipWidget extends WidgetType {
     const dot = document.createElement("span");
     dot.setAttribute("aria-hidden", "true");
     dot.className = `mr-1.5 inline-block size-2 rounded-full align-middle ${getTaskStatusDotColorClass(chip.status)}`;
-    a.append(dot, this.named ? `${chip.name} · ${state}` : state);
+    const [first, ...rest] = (
+      this.named ? `${chip.name} · ${state}` : state
+    ).split(" ");
+    // The dot never ends a line on its own.
+    const lead = document.createElement("span");
+    lead.className = "whitespace-nowrap";
+    lead.append(dot, first ?? "");
+    a.append(lead, rest.length ? ` ${rest.join(" ")}` : "");
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {
       // Cmd, Ctrl, Shift or middle click keep the browser's own tab handling.

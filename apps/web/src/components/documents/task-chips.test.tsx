@@ -141,6 +141,10 @@ describe("taskChips", () => {
     expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
       "Write the launch page · Running · Bo · Due 12 Dec",
     );
+    // The dot stays with the first word when the chip wraps.
+    expect(
+      v.dom.querySelector(".cm-task-chip > .whitespace-nowrap")?.textContent,
+    ).toBe("Write");
     // Inline text that wraps with its line: no box that could outgrow it.
     expect(v.dom.querySelector(".cm-task-chip")?.className).not.toMatch(
       /flex|nowrap|truncate|max-w/,
