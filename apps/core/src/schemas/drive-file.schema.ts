@@ -46,6 +46,11 @@ export const createDriveFileUploadSessionRequestSchema = z
       description:
         "Target folder path relative to scope root (empty/omit for root)",
     }),
+    projectId: z.string().uuid().optional().openapi({
+      example: "019a0000-0000-7000-8000-000000000000",
+      description:
+        "Optional project ID in the active workspace to link this file to on finalize",
+    }),
   })
   .refine(
     (data) => {

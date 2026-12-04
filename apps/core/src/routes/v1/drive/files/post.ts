@@ -28,10 +28,12 @@ import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
+import { requireProjectAccess } from "@/lib/image-studio/access";
 import {
   createDriveFileUploadSessionRequestSchema,
   driveFileUploadSessionSchema,
 } from "@/schemas/drive-file.schema";
+import { requireNotCmoProject } from "@/services/cmo-cuso.service";
 import { reserveDriveUploadResource } from "@/services/file-catalog.service";
 
 const route = withCoworkerContextHeaderParameters(
@@ -145,6 +147,20 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw conflict("A folder with that name already exists");
     }
 
+    const workspace = await resolveDriveTasksWorkspace({
+      userContext,
+      scope: body.scope,
+      organizationId: body.organizationId,
+    });
+    if (body.projectId) {
+      await requireProjectAccess({
+        projectId: body.projectId,
+        workspaceId: workspace.workspaceId,
+        userId: userContext.userId,
+      });
+      await requireNotCmoProject(body.projectId, workspace.workspaceId);
+    }
+
     const store = await driveWriteStore(pathname);
     const grant = await createBlobUploadGrant({
       pathname,
@@ -159,11 +175,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // Reserve the document's identity before any bytes exist, so the
     // finalize callback has something to authenticate against and an
     // abandoned grant is visible rather than invisible.
-    const workspace = await resolveDriveTasksWorkspace({
-      userContext,
-      scope: body.scope,
-      organizationId: body.organizationId,
-    });
     await reserveDriveUploadResource({
       key: {
         workspaceId: workspace.workspaceId,
