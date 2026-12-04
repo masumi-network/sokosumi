@@ -1,6 +1,5 @@
 import { isStudioLogoMime, sniffImageMimeFromBytes } from "@sokosumi/utils";
 import { DomUtils, parseDocument } from "htmlparser2";
-import sharp from "sharp";
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -90,6 +89,7 @@ export async function prepareWebsiteLogo(icon: {
   if (!svg && (!mime || !isStudioLogoMime(mime))) return null;
   try {
     // Decode from memory with no base URL, and publish only the rendered pixels.
+    const { default: sharp } = await import("sharp");
     const image = sharp(bytes, { limitInputPixels: 4_000_000 });
     const { format, pages = 1 } = await image.metadata();
     if (pages !== 1 || (svg && format !== "svg")) return null;

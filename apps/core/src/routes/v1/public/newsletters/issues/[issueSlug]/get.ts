@@ -1,5 +1,4 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { renderNewsletterEmail } from "@sokosumi/email";
 
 import { getEnv } from "@/config/env";
 import { notFound } from "@/helpers/error";
@@ -56,6 +55,7 @@ export default function mount(app: OpenAPIHono) {
     });
     if (!issue) throw notFound("Newsletter issue not found");
 
+    const { renderNewsletterEmail } = await import("@sokosumi/email");
     const { html } = await renderNewsletterEmail({
       mode: "web",
       newsletter: {

@@ -5,7 +5,6 @@ import {
   designMdPalette,
   normalizeHex,
 } from "@sokosumi/utils";
-import sharp from "sharp";
 
 import { getEnv } from "@/config/env";
 import { type BrandVisual, readBrandVisual } from "@/lib/brand-visual";
@@ -240,6 +239,7 @@ const LOGO_WIDTH = 1024;
  */
 export async function logoPng(bytes: Buffer): Promise<Buffer | null> {
   try {
+    const { default: sharp } = await import("sharp");
     const first = await sharp(bytes, {
       limitInputPixels: 16_000_000,
     }).metadata();
@@ -268,6 +268,7 @@ export async function logoPng(bytes: Buffer): Promise<Buffer | null> {
 
 /** Whether every visible pixel of a logo is near white. */
 async function lightOnly(png: Buffer): Promise<boolean> {
+  const { default: sharp } = await import("sharp");
   const { data, info } = await sharp(png)
     .ensureAlpha()
     .raw()

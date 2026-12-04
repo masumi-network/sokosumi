@@ -5,7 +5,6 @@ import {
   type Prisma,
   TaskStatus,
 } from "@sokosumi/database";
-import { renderNewsletterEmail } from "@sokosumi/email";
 import {
   CORE_API_ERROR_KINDS,
   canArchiveTaskStatus,
@@ -187,6 +186,7 @@ export async function renderNewsletterIssuePreview(
   brand?: NewsletterBrand,
 ) {
   const newsletter = await getNewsletter(scope);
+  const { renderNewsletterEmail } = await import("@sokosumi/email");
   return renderNewsletterEmail({
     newsletter: {
       name: newsletter.name,

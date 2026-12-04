@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 import { unprocessableEntity } from "@/helpers/error";
 
 const MAX_CUTOUT_PIXELS = 12_000_000;
@@ -13,6 +11,7 @@ export async function validateStudioProductCutout(
       "Choose a still PNG with a transparent background for the original product photo.",
     );
   try {
+    const { default: sharp } = await import("sharp");
     const source = sharp(bytes, { limitInputPixels: MAX_CUTOUT_PIXELS });
     const { format, hasAlpha, pages } = await source.metadata();
     if (format === "png" && hasAlpha && (pages ?? 1) === 1) {
@@ -32,6 +31,7 @@ export async function composeStudioProductCutout(
   cutout: Uint8Array,
   outputFormat: string,
 ) {
+  const { default: sharp } = await import("sharp");
   const background = sharp(backdrop, { limitInputPixels: MAX_BACKDROP_PIXELS });
   const { autoOrient, pages } = await background.metadata();
   if (

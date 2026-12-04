@@ -1,5 +1,4 @@
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
-import sharp from "sharp";
 
 import { unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -33,6 +32,7 @@ export async function setCmoPresenter(input: {
   const cuso = await requireCuso(input);
   let jpeg: Buffer;
   try {
+    const { default: sharp } = await import("sharp");
     jpeg = await sharp(input.photo)
       .rotate()
       .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true })
