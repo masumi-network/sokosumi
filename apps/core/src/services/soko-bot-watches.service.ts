@@ -16,6 +16,7 @@ import {
   runAsBackgroundWork,
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
+import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
@@ -528,6 +529,7 @@ export async function followUpConnectedApp(
       sokoBotId,
       createdAt: { gte: since },
       finalAnswer: { contains: `connect=${provider}` },
+      ...(isPreprodOn() ? { network: "mainnet" } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: 5,
