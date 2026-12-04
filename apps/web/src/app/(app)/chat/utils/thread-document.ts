@@ -22,9 +22,10 @@ function threadTitle(text: string, fallback: string): string {
 }
 
 /**
- * A thread as one Markdown Document: a title from the parent, a link back to
- * the thread, then the parent and every reply in time order with author and
- * time. Deleted and room status messages are left out.
+ * A thread as one Markdown Document: a link back to the thread, then the
+ * parent and every reply in time order with author and time. The title, from
+ * the parent's first line, names the file. Deleted and room status messages
+ * are left out.
  */
 export function threadDocumentMarkdown(input: {
   parent: ChatRoomMessage;
@@ -48,12 +49,8 @@ export function threadDocumentMarkdown(input: {
     labels.fallbackTitle,
   );
 
-  const lines = [
-    `# ${title}`,
-    "",
-    `[${labels.openThread}](${input.threadUrl})`,
-    "",
-  ];
+  // No heading: the Document page shows the file name, which carries the title.
+  const lines = [`[${labels.openThread}](${input.threadUrl})`, ""];
   for (const message of messages) {
     lines.push(
       `**${messageSender(message).name}** · ${input.formatTime(new Date(message.createdAt))}`,

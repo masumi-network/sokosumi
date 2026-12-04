@@ -60,8 +60,6 @@ describe("threadDocumentMarkdown", () => {
 
     expect(text).toBe(
       [
-        "# Launch plan for Friday",
-        "",
         "[Open the thread](https://app.test/chat/rooms/room-1?message=parent)",
         "",
         "**Ada** · 09:00",
@@ -93,6 +91,19 @@ describe("threadDocumentMarkdown", () => {
     expect(text).not.toContain("gone");
   });
 
+  it("takes the title from the parent's first line, not as a heading", () => {
+    const { title, markdown: text } = threadDocumentMarkdown({
+      parent,
+      replies: [],
+      threadUrl: "https://app.test/t",
+      labels: { openThread: "Open", fallbackTitle: "Chat thread" },
+      formatTime: () => "09:00",
+    });
+
+    expect(title).toBe("Launch plan for Friday");
+    expect(text).not.toMatch(/^# /m);
+  });
+
   it("falls back to a plain title when the parent has no words", () => {
     const { title, markdown: text } = threadDocumentMarkdown({
       parent: message("parent", "2026-12-01T09:00:00Z", "  \n> \n"),
@@ -103,7 +114,7 @@ describe("threadDocumentMarkdown", () => {
     });
 
     expect(title).toBe("Chat thread");
-    expect(text.startsWith("# Chat thread\n")).toBe(true);
+    expect(text.startsWith("[Open](https://app.test/t)\n")).toBe(true);
   });
 });
 
