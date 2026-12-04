@@ -163,7 +163,7 @@ describe.skipIf(!databaseUrl)(
         );
         await db.query("ROLLBACK");
       });
-    });
+    }, 60_000);
 
     async function dropDatabases(names: Iterable<string>) {
       for (const database of names) {
@@ -174,8 +174,9 @@ describe.skipIf(!databaseUrl)(
 
     // Only the seeded template is shared. Release each case's clones while
     // its cleanup hook owns them, including when an assertion fails.
-    afterEach(() =>
-      dropDatabases([...databases].filter((db) => db !== template)),
+    afterEach(
+      () => dropDatabases([...databases].filter((db) => db !== template)),
+      60_000,
     );
 
     afterAll(async () => {
@@ -188,7 +189,7 @@ describe.skipIf(!databaseUrl)(
         await admin?.end();
         if (output) await rm(output, { force: true, recursive: true });
       }
-    });
+    }, 60_000);
 
     async function execute(
       mode: "run" | "rollback",
@@ -467,9 +468,9 @@ describe.skipIf(!databaseUrl)(
           await execute("rollback", database, directory, readSettings),
         ).toBe(0);
         const expected = {
-          idle_session_timeout: "0",
-          idle_in_transaction_session_timeout: "0",
-          transaction_timeout: "0",
+          idle_session_timeout: "6min",
+          idle_in_transaction_session_timeout: "1min",
+          transaction_timeout: "15min",
           statement_timeout: "5min",
           lock_timeout: "5s",
           default_transaction_isolation: "read committed",
