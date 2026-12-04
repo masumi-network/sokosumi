@@ -92,7 +92,10 @@ const HOST_ORG_ID = "org_host";
 const GUEST_ROOM_ID = "550e8400-e29b-41d4-a716-446655440099";
 const PERSONAL_DIRECT_ID = "550e8400-e29b-41d4-a716-446655440088";
 
-function createApp(organizationId: string | null) {
+function createApp(
+  organizationId: string | null,
+  activeOrganizationRole?: MemberRole,
+) {
   const app = new OpenAPIHonoWithAuth();
   app.onError(errorHandler);
   app.use("*", async (c, next) => {
@@ -102,6 +105,12 @@ function createApp(organizationId: string | null) {
       userId: USER_ID,
       organizationId,
       role: "user",
+      ...(activeOrganizationRole && {
+        activeOrganizationMembership: {
+          id: "member_1",
+          role: activeOrganizationRole,
+        },
+      }),
     });
     return await next();
   });
@@ -524,7 +533,9 @@ describe("GET /chats/rooms", () => {
   });
 
   it("returns an empty archived list for a plain member (no creator filter)", async () => {
-    const response = await createApp(ORG_ID).request("/?status=archived");
+    const response = await createApp(ORG_ID, MemberRole.MEMBER).request(
+      "/?status=archived",
+    );
 
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -540,11 +551,13 @@ describe("GET /chats/rooms", () => {
   ])(
     "lists all archived membership rooms for an organization %s",
     async (_label, role) => {
-      memberFindUniqueMock.mockResolvedValue({ role });
-
-      const response = await createApp(ORG_ID).request("/?status=archived");
+      const response = await createApp(ORG_ID, role).request(
+        "/?status=archived",
+      );
 
       expect(response.status).toBe(200);
+      expect(organizationFindUniqueMock).not.toHaveBeenCalled();
+      expect(memberFindUniqueMock).not.toHaveBeenCalled();
       expect(prismaTransactionMock).not.toHaveBeenCalled();
       const where = roomFindManyMock.mock.calls[0]?.[0]?.where as Record<
         string,
