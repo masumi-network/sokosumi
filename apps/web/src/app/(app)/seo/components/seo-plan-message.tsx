@@ -6,21 +6,19 @@ import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
+import { SeoActionsLinkRow } from "./seo-agent-steps";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoPlanInsights, SeoPlanLeftOut } from "./seo-plan-brief";
 import { SeoPlanDiscussButton } from "./seo-plan-discuss-button";
 import {
   type SeoPlanMessageModel,
   seoPlanLead,
 } from "./seo-plan-message-model";
 import { SeoPlanReasoning } from "./seo-plan-reasoning";
-import { SeoPlanRemaining } from "./seo-plan-remaining";
 import { SeoPlanStep } from "./seo-plan-step";
 import { SeoFoldSummary } from "./seo-shared";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
-
-/** The steps the plan shows open; the rest wait one fold away. */
-const PLAN_LEAD_STEPS = 3;
 
 /** A fold under the overview's introduction, in the weight of the body text. */
 const OVERVIEW_FOLD_CLASS =
@@ -58,18 +56,16 @@ export function SeoPlanMessage({
     options.find((o) => o.value === selected.report?.id)?.label ?? "";
   const first = message.steps[0];
   // The plan leads with two sentences, the evidence and the direction; the rest of both texts sits under the fold.
+  // A thesis leads alone, and the fold keeps the summary and the strategy whole.
   const {
     lead: planLead,
     summaryRest,
     directionRest,
-  } = seoPlanLead(message.summary, message.strategy);
+  } = seoPlanLead(message.summary, message.strategy, message.thesis);
   const lead = planLead || first?.action;
   const hasOverview = Boolean(
     summaryRest || directionRest || message.alternative || message.revisit,
   );
-  // The first steps lead; the rest stay one fold away, in the plan's order.
-  const shown = message.steps.slice(0, PLAN_LEAD_STEPS);
-  const more = message.steps.slice(PLAN_LEAD_STEPS);
   const { canEdit } = model.data.availableActions;
   const open = (tab: "actions" | "traffic" | "rankings") => () =>
     void model.setFilters({ tab });
@@ -95,6 +91,7 @@ export function SeoPlanMessage({
         >
           {lead}
         </p>
+        <SeoPlanInsights insights={message.insights} />
         {hasOverview ? (
           <details key={selected.report?.id} className="min-w-0">
             <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
@@ -151,7 +148,7 @@ export function SeoPlanMessage({
           aria-label={ui("planMessage.steps")}
           className="border-border border-t"
         >
-          {shown.map((step, index) => (
+          {message.steps.map((step, index) => (
             <SeoPlanStep
               key={step.index}
               step={step}
@@ -162,29 +159,6 @@ export function SeoPlanMessage({
             />
           ))}
         </ol>
-        {more.length > 0 && (
-          // The steps after the first ones stay reachable without pushing the ways forward down the page.
-          <details
-            className="border-border border-b"
-            data-testid="seo-plan-more-steps"
-          >
-            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-              {ui("planMessage.moreSteps", { count: more.length })}
-            </SeoFoldSummary>
-            <ol role="list" aria-label={ui("planMessage.moreStepsLabel")}>
-              {more.map((step, at) => (
-                <SeoPlanStep
-                  key={step.index}
-                  step={step}
-                  index={shown.length + at}
-                  defaultOpen={false}
-                  lead={lead}
-                  model={model}
-                />
-              ))}
-            </ol>
-          </details>
-        )}
         {canEdit && message.dismissedSteps.length > 0 && (
           // A dismissed step leaves the plan and stays here for its Restore; the plan's own words name it.
           <details
@@ -232,7 +206,23 @@ export function SeoPlanMessage({
             </ul>
           </details>
         )}
-        <SeoPlanRemaining message={message} model={model} />
+        <SeoPlanLeftOut leftOut={message.leftOut} />
+        {message.remaining.length > 0 && (
+          // The check's other fixes live on the Actions tab; one quiet row leads there, framed by the plan itself.
+          <div className="border-border border-b py-1">
+            <ul
+              role="list"
+              data-testid="seo-plan-remaining"
+              className="-mx-2 [&>li>button]:border-0 [&>li>button]:px-2"
+            >
+              <SeoActionsLinkRow model={model} onClick={open("actions")}>
+                {ui("planMessage.remaining", {
+                  count: message.remaining.length,
+                })}
+              </SeoActionsLinkRow>
+            </ul>
+          </div>
+        )}
         {status ? (
           <div className="border-border border-b py-3 empty:hidden">
             {status}

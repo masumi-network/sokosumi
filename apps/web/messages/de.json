@@ -16040,7 +16040,7 @@
         "purpose": "Sieh, welche Suchanfragen zu Klicks führten und bei welchen deine Seiten ohne Klick erschienen."
       },
       "planMessage": {
-        "title": "Plan für diese Prüfung",
+        "title": "Strategie",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
         "reasoning": "Begründung",
@@ -16063,8 +16063,29 @@
           "offsite": "Außerhalb der Website",
           "measure": "Messung"
         },
-        "moreSteps": "{count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
-        "moreStepsLabel": "Weitere Schritte des Plans",
+        "insights": "Worauf der Plan beruht",
+        "sources": {
+          "search_console": "Search Console",
+          "analytics": "Analytics",
+          "crawl": "Seitenprüfung",
+          "keywords": "Keyword-Daten",
+          "competitors": "Wettbewerber",
+          "backlinks": "Backlinks"
+        },
+        "notInPlan": "Nicht in diesem Plan:",
+        "levers": {
+          "foundations": "Grundlagen",
+          "content": "Inhalte",
+          "internal_links": "Interne Links",
+          "authority": "Autorität",
+          "measurement": "Messung"
+        },
+        "scope": {
+          "pages": "{pages, plural, one {# Seite} other {# Seiten}}",
+          "pagesOf": "{pages, number} von {sitePages, plural, one {# Seite} other {# Seiten}}",
+          "impressions": "{count, plural, one {{value} Impression} other {{value} Impressionen}}",
+          "clicks": "{count, plural, one {{value} Klick} other {{value} Klicks}}"
+        },
         "priorityName": "Priorität im Plan",
         "priority": {
           "high": "Hoch",
@@ -16078,7 +16099,7 @@
           "low": "Erledige dies, sobald die wichtigeren Schritte erledigt sind.",
           "uncertain": "Die Belege haben nicht geklärt, wo dieser Schritt steht."
         },
-        "remaining": "{count, plural, one {# weitere Empfehlung dieser Prüfung} other {# weitere Empfehlungen dieser Prüfung}}",
+        "remaining": "{count, plural, one {# weitere Korrektur dieser Prüfung steht unter Aktionen} other {# weitere Korrekturen dieser Prüfung stehen unter Aktionen}}",
         "discuss": "Diesen Plan besprechen",
         "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt."
       },

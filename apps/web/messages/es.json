@@ -16040,7 +16040,7 @@
         "purpose": "Descubre qué búsquedas generaron clics y en cuáles aparecieron tus páginas sin recibir clics."
       },
       "planMessage": {
-        "title": "Plan para esta comprobación",
+        "title": "Estrategia",
         "pdf": "Abrir el PDF completo de la auditoría",
         "pdfMissing": "Esta comprobación no tiene PDF",
         "reasoning": "Razonamiento",
@@ -16063,8 +16063,29 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "moreSteps": "{count, plural, one {# paso más} other {# pasos más}}",
-        "moreStepsLabel": "Más pasos del plan",
+        "insights": "En qué se basa el plan",
+        "sources": {
+          "search_console": "Search Console",
+          "analytics": "Analítica",
+          "crawl": "Comprobación de páginas",
+          "keywords": "Datos de palabras clave",
+          "competitors": "Competidores",
+          "backlinks": "Enlaces entrantes"
+        },
+        "notInPlan": "Fuera de este plan:",
+        "levers": {
+          "foundations": "Fundamentos",
+          "content": "Contenido",
+          "internal_links": "Enlaces internos",
+          "authority": "Autoridad",
+          "measurement": "Medición"
+        },
+        "scope": {
+          "pages": "{pages, plural, one {# página} other {# páginas}}",
+          "pagesOf": "{pages, number} de {sitePages, plural, one {# página} other {# páginas}}",
+          "impressions": "{count, plural, one {{value} impresión} other {{value} impresiones}}",
+          "clicks": "{count, plural, one {{value} clic} other {{value} clics}}"
+        },
         "priorityName": "Prioridad del plan",
         "priority": {
           "high": "Alta",
@@ -16078,7 +16099,7 @@
           "low": "Haz esto cuando terminen los pasos más importantes.",
           "uncertain": "La evidencia no dejó claro en qué lugar está este paso."
         },
-        "remaining": "{count, plural, one {# recomendación más de esta comprobación} other {# recomendaciones más de esta comprobación}}",
+        "remaining": "{count, plural, one {# corrección más de esta comprobación está en Acciones} other {# correcciones más de esta comprobación están en Acciones}}",
         "discuss": "Comentar este plan",
         "discussDraft": "Hablemos del plan que empieza con «{step}»."
       },

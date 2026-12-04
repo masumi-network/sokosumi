@@ -108,20 +108,15 @@ export function seoPlanMessage(
             : ("open" as const),
     };
   });
-  // The actions of this report that wait for the reader and that no step of the plan names, worst issue first.
-  const remaining = workspace.actions
-    .filter(
-      (action) =>
-        action.observationId === report.id &&
-        WAITING.has(action.status) &&
-        action.dismissed !== true &&
-        !settled(action) &&
-        !linked.has(action),
-    )
-    .map((action) => ({ action, severity: severity(action) }))
-    .toSorted(
-      (a, b) => actionSeverityRank(b.severity) - actionSeverityRank(a.severity),
-    );
+  // The actions of this report that wait for the reader and that no step of the plan names: the Actions tab lists them.
+  const remaining = workspace.actions.filter(
+    (action) =>
+      action.observationId === report.id &&
+      WAITING.has(action.status) &&
+      action.dismissed !== true &&
+      !settled(action) &&
+      !linked.has(action),
+  );
   const visibleSteps = steps.filter(
     (step) => !step.dismissed && !settledSteps.has(step.index),
   );
@@ -130,6 +125,10 @@ export function seoPlanMessage(
   return {
     summary: leadSettled ? (visibleSteps[0]?.why ?? "") : plan.summary,
     strategy: leadSettled ? undefined : plan.strategy,
+    thesis: leadSettled ? undefined : plan.thesis,
+    insights: plan.insights ?? [],
+    /** The levers the worker weighed and left out for now, with its reason. */
+    leftOut: (plan.levers ?? []).filter((lever) => lever.status === "not_now"),
     ...seoPlanReasoning(leadSettled ? {} : plan),
     steps: visibleSteps,
     dismissedSteps: steps.filter((step) => step.dismissed),
@@ -162,13 +161,6 @@ export function seoPlanReasoning(
   };
 }
 
-/** The worst issue first, as the Actions tab orders its rows; an action from search data alone counts last. */
-function actionSeverityRank(severity: SeoIssueSeverity | null) {
-  return severity
-    ? SEO_ISSUE_SEVERITY_NAMES.length -
-        SEO_ISSUE_SEVERITY_NAMES.indexOf(severity)
-    : 0;
-}
 export type SeoPlanMessageModel = NonNullable<
   ReturnType<typeof seoPlanMessage>
 >;
@@ -208,8 +200,23 @@ export function seoPlanSentences(text: string, count: number) {
 /**
  * What the plan leads with: two sentences, the evidence first and the direction it points, each from its own
  * text. A text alone leads with two of its own sentences. The rest of both goes under the fold.
+ * A thesis leads alone: then the summary and the strategy go under the fold whole, unless one says the same.
  */
-export function seoPlanLead(summary: string, strategy: string | undefined) {
+export function seoPlanLead(
+  summary: string,
+  strategy: string | undefined,
+  thesis?: string,
+) {
+  const brief = thesis?.trim();
+  if (brief) {
+    const own = (text: string | undefined) =>
+      text?.trim() && text.trim() !== brief ? text.trim() : "";
+    return {
+      lead: brief,
+      summaryRest: own(summary),
+      directionRest: own(strategy),
+    };
+  }
   const evidence = seoPlanSentences(summary, 1);
   const direction = seoPlanSentences(strategy ?? "", 1);
   if (!direction.lead) {

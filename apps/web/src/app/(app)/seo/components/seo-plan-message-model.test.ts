@@ -380,12 +380,7 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     }),
     (row) => (row.id === "r" ? "critical" : null),
   );
-  // The worst issue first, then the plan's own order.
-  expect(message?.remaining.map((row) => row.action.id)).toEqual([
-    "r",
-    "c1",
-    "c2",
-  ]);
+  expect(message?.remaining.map((row) => row.id)).toEqual(["c1", "c2", "r"]);
   expect(message?.remaining.length).toBe(3);
   expect(message?.dismissedSteps.map((row) => row.review)).toEqual([
     {
@@ -402,6 +397,20 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     none,
   );
   expect(kept?.remaining).toEqual([]);
+});
+
+it("leads with the thesis alone and keeps the summary and strategy whole for the fold, without the text the thesis says", () => {
+  expect(
+    seoPlanLead(
+      "The audit found two prices. The page also lacks a title.",
+      "Fix the price first.",
+      "Fix the price first.",
+    ),
+  ).toEqual({
+    lead: "Fix the price first.",
+    summaryRest: "The audit found two prices. The page also lacks a title.",
+    directionRest: "",
+  });
 });
 
 it("leads with the evidence and the direction, one sentence each, and keeps the rest for the fold", () => {
@@ -521,7 +530,7 @@ it("promotes no fix whose only findings the owner dismissed, also when the write
     action: "Add a favicon",
     actions: [fix],
   });
-  expect(restored?.remaining.map((row) => row.action.id)).toEqual(["orphan"]);
+  expect(restored?.remaining.map((row) => row.id)).toEqual(["orphan"]);
   // A fix with a Task stays on its step: the plan shows the work in progress.
   const started = {
     ...fix,

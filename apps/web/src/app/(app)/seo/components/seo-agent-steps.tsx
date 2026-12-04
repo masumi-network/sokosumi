@@ -216,9 +216,12 @@ export function SeoStepRow({
 export function SeoActionsLinkRow({
   model,
   children,
+  onClick = model.showStrategy,
 }: {
   model: SeoWorkspaceModel;
   children: ReactNode;
+  /** Where the row leads; the keyword strategy's group by default. */
+  onClick?: () => void;
 }) {
   return (
     <li className="content-rise">
@@ -228,7 +231,7 @@ export function SeoActionsLinkRow({
           SEO_ROW_BUTTON_CLASS,
           "text-muted-foreground px-4 py-2.5 text-sm",
         )}
-        onClick={model.showStrategy}
+        onClick={onClick}
       >
         <span className="min-w-0 flex-1">{children}</span>
         <ChevronRight className={SEO_ROW_ARROW_CLASS} />
