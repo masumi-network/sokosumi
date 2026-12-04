@@ -139,7 +139,7 @@ export class TaskChipWidget extends WidgetType {
     const a = document.createElement("a");
     a.href = chip.href;
     a.className =
-      "cm-task-chip mx-1 inline-flex max-w-80 items-center gap-1.5 rounded-md border border-border bg-background px-2 align-baseline text-sm leading-6 text-foreground no-underline hover:bg-quinary";
+      "cm-task-chip mx-1 inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 rounded-md border border-border bg-background px-2 align-baseline text-sm leading-6 text-foreground no-underline hover:bg-quinary";
     a.contentEditable = "false";
     a.setAttribute("aria-label", `${chip.name}: ${state}`);
     a.title = chip.name;

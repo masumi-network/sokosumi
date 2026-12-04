@@ -147,6 +147,10 @@ describe("taskChips", () => {
     const parts = [
       ...v.dom.querySelectorAll(".cm-task-chip > span:not([aria-hidden])"),
     ].map((s) => [s.textContent, s.className]);
+    // Never wider than the line it sits on, whatever the screen.
+    expect(v.dom.querySelector(".cm-task-chip")?.className).toContain(
+      "max-w-[min(100%,20rem)]",
+    );
     // A long name or owner truncates; status and due date stay whole.
     expect(parts).toEqual([
       ["Write the launch page ·", "min-w-0 truncate"],
