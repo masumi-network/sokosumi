@@ -59,6 +59,15 @@ describe("nextEditionText", () => {
     expect(nextEditionText(indented)).toBe(indented);
   });
 
+  it("keeps code under a ticked to-do as code", () => {
+    const next = nextEditionText(
+      lines("- [x] Done", "", "      - [x] literal"),
+    );
+    expect(next).toBe(lines("", "    - [x] literal"));
+    // Still code, not a ticked to-do: the edition after it keeps it too.
+    expect(nextEditionText(next)).toBe(next);
+  });
+
   it("is never empty, so Files can store it", () => {
     expect(nextEditionText("- [x] Done")).toBe("\n");
     expect(nextEditionText("")).toBe("\n");

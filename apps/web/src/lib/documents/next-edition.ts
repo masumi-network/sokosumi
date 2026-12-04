@@ -48,13 +48,14 @@ export function nextEditionText(text: string): string {
       const first = lineAt(node.from);
       const last = lineAt(node.to - 1);
       dropped.add(first);
-      const children = lines
-        .slice(first + 1, last + 1)
-        .filter((l) => l.trim() !== "")
-        .map(indentOf);
-      if (children.length === 0) return;
-      const itemIndent = node.from - starts[first]!;
-      const shift = Math.max(0, Math.min(...children) - itemIndent);
+      // Children sit at the item's continuation indent: the mark and the
+      // spaces after it (one when there are more than four, as CommonMark
+      // reads it). Removing exactly that keeps indentation inside them, so
+      // an indented code block under the item stays code.
+      const mark = node.node.getChild("ListMark");
+      if (!mark) return;
+      const gap = /^ */.exec(text.slice(mark.to))?.[0].length ?? 0;
+      const shift = mark.to - mark.from + (gap > 4 ? 1 : gap);
       for (let i = first + 1; i <= last; i++) dedent[i]! += shift;
     },
   });
