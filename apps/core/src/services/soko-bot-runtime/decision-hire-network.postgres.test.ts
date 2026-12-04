@@ -352,6 +352,231 @@ describe.runIf(
       await holder.end();
     }
   });
+  /**
+   * Commits `change` once the reservation is committed: before the last access
+   * decision's first read, or right after that read.
+   */
+  function atLastAccessDecision(
+    hire: Decision,
+    change: () => Promise<unknown>,
+    when: "before" | "after its first read" = "before",
+  ) {
+    const gate = control.requirePreprodTurnMayProceed;
+    let done = false;
+    vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementation(
+      async (...args) => {
+        if (done || (await hire.reservation())?.outcome !== "processing")
+          return gate(...args);
+        done = true;
+        if (when === "before") await change();
+        const admitted = await gate(...args);
+        if (when !== "before") await change();
+        return admitted;
+      },
+    );
+  }
+  /**
+   * Makes the write that records a refusal fail in the database: every time,
+   * or only the first `failures` times. Returns the function that removes it.
+   */
+  async function refusalSettlementFault(failures = 2 ** 31 - 1) {
+    const receipts = shared("soko_bot_tool_call");
+    const counter = shared("refusal_settlement_fault_seq");
+    await db.query(`CREATE SEQUENCE ${counter}`);
+    await db.query(
+      `ALTER TABLE ${receipts} ADD CONSTRAINT "refusal_settlement_fault" CHECK ("disposition" <> 'REJECTED' OR nextval('${counter}') > ${failures}) NOT VALID`,
+    );
+    return async () => {
+      await db.query(
+        `ALTER TABLE ${receipts} DROP CONSTRAINT IF EXISTS "refusal_settlement_fault"`,
+      );
+      await db.query(`DROP SEQUENCE IF EXISTS ${counter}`);
+    };
+  }
+  it.each([1, 2])(
+    "answers the refusal when recording it commits after %i failed attempts",
+    async (failures) => {
+      const hire = await world.decision("hire_agent");
+      let clear: (() => Promise<void>) | undefined;
+      atLastAccessDecision(hire, async () => {
+        await pause();
+        clear = await refusalSettlementFault(failures);
+      });
+      try {
+        await expect(hire.resolve()).rejects.toMatchObject({
+          kind: "preprod_paused",
+        });
+      } finally {
+        await clear?.();
+      }
+      expect((await hire.read()).status).toBe("PENDING");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
+  it("keeps the outcome unresolved when a refusal cannot be recorded", async () => {
+    const hire = await world.decision("hire_agent");
+    let clear: (() => Promise<void>) | undefined;
+    atLastAccessDecision(hire, async () => {
+      await pause();
+      clear = await refusalSettlementFault();
+    });
+    try {
+      await expect(hire.resolve()).rejects.toThrow(
+        "Pending decision processing outcome is ambiguous",
+      );
+    } finally {
+      await clear?.();
+    }
+    expect((await hire.read()).status).toBe("PROCESSING");
+    expect(await hire.reservation()).toMatchObject({ outcome: "ambiguous" });
+    expect(ssrfSafeFetch).not.toHaveBeenCalled();
+    await assertEffects(hire, false, "UNKNOWN");
+  });
+  it("takes the last access decision from one moment", async () => {
+    const hire = await world.decision("hire_agent");
+    atLastAccessDecision(hire, revoke, "after its first read");
+    await expect(hire.resolve()).rejects.toMatchObject({
+      kind: "preprod_access_required",
+    });
+    expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+    expect((await hire.read()).status).toBe("PROCESSING");
+    expect(await hire.reservation()).toMatchObject({ outcome: "ambiguous" });
+    await assertEffects(hire, false, "UNKNOWN");
+  });
+  it.each(["network", "attempt", "outcome", "receipt"] as const)(
+    "settles only its own open attempt after a seller rejection (changed %s)",
+    async (changed) => {
+      const hire = await world.decision("hire_agent");
+      let replacement: Awaited<ReturnType<Decision["reservation"]>> | null =
+        null;
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(async () => {
+        if (changed === "receipt") {
+          await prisma.sokoBotToolCall.updateMany({
+            where: hire.key,
+            data: { disposition: "APPLIED" },
+          });
+        } else {
+          await prisma.sokoBotDelegation.update({
+            where: { turnId_toolCallId: hire.key },
+            data:
+              changed === "network"
+                ? { network: "mainnet" }
+                : changed === "outcome"
+                  ? { outcome: "ambiguous" }
+                  : {
+                      error: serializeSellerReservationMarker(
+                        createSellerReservationMarker(
+                          "hire_agent",
+                          (await hire.read()).proposal,
+                        ),
+                      ),
+                    },
+          });
+        }
+        replacement = await hire.reservation();
+        return new Response(null, { status: 400 });
+      });
+      if (changed === "receipt")
+        expectCoreLog("warn", "A seller's start_job call failed", 1);
+      await expect(hire.resolve()).rejects.toThrow();
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+      if (changed === "receipt") {
+        expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+        await assertEffects(hire, false, "APPLIED");
+        return;
+      }
+      expect(await hire.reservation()).toEqual(replacement);
+      expect((await hire.read()).status).toBe("PROCESSING");
+      await assertEffects(hire, false, "UNKNOWN");
+    },
+  );
+  it.each([false, true])(
+    "requires the acting member's Workspace membership at the last check (platform role %s)",
+    async (platform) => {
+      const org = await organization();
+      const hire = await world.decision("hire_agent");
+      const actor = await prisma.user.create({
+        data: {
+          name: "Acting member",
+          email: world.ids.user + "-acts@example.invalid",
+          emailVerified: true,
+          preprodEnabled: true,
+          ...(platform ? { role: "admin" } : {}),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      const membership = { userId: actor.id, organizationId: org.id };
+      await prisma.member.create({
+        data: { ...membership, role: "member", seatAssignedAt: new Date() },
+      });
+      await prisma.sokoBot.update({
+        where: { id: world.ids.bot },
+        data: { userId: null },
+      });
+      await prisma.sokoBotPendingDecision.update({
+        where: { id: hire.id },
+        data: { requestedByUserId: actor.id },
+      });
+      await prisma.sokoBotTurn.update({
+        where: { id: world.ids.turn },
+        data: { askedByUserId: world.ids.user },
+      });
+      atLastAccessDecision(hire, () =>
+        prisma.member.deleteMany({ where: membership }),
+      );
+      await expect(hire.resolve()).rejects.toMatchObject({
+        kind: "preprod_access_required",
+      });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      expect((await hire.read()).status).toBe("EXPIRED");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
+  it.each(["membership removed", "role lowered"] as const)(
+    "requires that the approving member may still answer at the last check (%s)",
+    async (change) => {
+      const org = await organization();
+      const approver = await prisma.user.create({
+        data: {
+          name: "Approver",
+          email: world.ids.user + "-answers@example.invalid",
+          emailVerified: true,
+          role: "admin",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      const membership = { userId: approver.id, organizationId: org.id };
+      await prisma.member.create({ data: { ...membership, role: "admin" } });
+      const hire = await world.decision("hire_agent");
+      atLastAccessDecision(hire, () =>
+        change === "role lowered"
+          ? prisma.member.updateMany({
+              where: membership,
+              data: { role: "member" },
+            })
+          : prisma.member.deleteMany({ where: membership }),
+      );
+      await expect(
+        runtime.resolveDecision(
+          approver.id,
+          hire.id,
+          true,
+          true,
+          undefined,
+          scope(),
+        ),
+      ).rejects.toThrow();
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      expect((await hire.read()).status).toBe("PENDING");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
   async function organization() {
     const org = await prisma.organization.create({
       data: {

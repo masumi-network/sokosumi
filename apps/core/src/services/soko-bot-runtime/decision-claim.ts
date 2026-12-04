@@ -22,6 +22,7 @@ import {
   findResolvableSokoBotDecision,
   isAuthorizedReconciledForeignDecision,
 } from "@/helpers/soko-bot-management";
+import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import {
   assertMainnetScope,
   type NetworkScope,
@@ -255,20 +256,32 @@ export async function prepareDecision(
       (await authorizedPreprodWorkspaces({ userId }, [workspaceId], db)).has(
         workspaceId,
       );
-    if (!(await allowed(member))) {
+    // Acting takes the member's own place in the Workspace, whatever their
+    // platform role.
+    const acts = await db.workspace.findFirst({
+      where: sokoBotWorkspaceAccessWhere(member, workspaceId),
+      select: { id: true },
+    });
+    if (!acts || !(await allowed(member))) {
       throw new DetachedNetworkRefusal(
         CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
       );
     }
-    if (
-      resolverUserId !== member &&
-      ownerConfirmed &&
-      (!resolverUserId || !(await allowed(resolverUserId)))
-    ) {
+    if (resolverUserId === member || !ownerConfirmed) return;
+    if (!resolverUserId || !(await allowed(resolverUserId))) {
       throw forbidden("You have no Preprod access in this workspace", {
         kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
       });
     }
+    const answers = await findResolvableSokoBotDecision(
+      resolverUserId,
+      decisionId,
+      true,
+      true,
+      db,
+    );
+    if (!answers)
+      throw new SokoBotRuntimeValidationError("Pending decision not found");
   }
 
   let resumeProcessing = false;

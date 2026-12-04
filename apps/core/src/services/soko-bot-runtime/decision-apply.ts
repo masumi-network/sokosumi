@@ -413,13 +413,27 @@ export async function applyDecision(
                 "Agent hire reservation changed during approval",
               );
             } catch (error) {
-              await settlePreprodReservation(
-                sellerReservationMarker,
-                error instanceof DetachedNetworkRefusal && error.final
-                  ? "EXPIRED"
-                  : "PENDING",
-                error,
-              );
+              // The seller was not called, so the refusal is recorded before
+              // it is answered: a fresh transaction for each attempt.
+              for (let attempt = 1; ; attempt += 1) {
+                try {
+                  await settlePreprodReservation(
+                    sellerReservationMarker,
+                    error instanceof DetachedNetworkRefusal && error.final
+                      ? "EXPIRED"
+                      : "PENDING",
+                    error,
+                  );
+                  break;
+                } catch (unsettled) {
+                  if (unsettled instanceof SokoBotRuntimeConflictError)
+                    throw unsettled;
+                  if (attempt === 3)
+                    throw new SokoBotRuntimeConflictError(
+                      "Pending decision processing outcome is ambiguous",
+                    );
+                }
+              }
               throw error;
             }
           }
