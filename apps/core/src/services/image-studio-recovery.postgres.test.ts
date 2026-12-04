@@ -451,6 +451,7 @@ describe.skipIf(!enabled)("Talking video history", () => {
         });
         await next();
       });
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { default: mountTalkingVideos } = await import(
         "@/routes/v1/projects/[id]/image-studio/talking-videos-get"
       );
@@ -559,6 +560,7 @@ describe.skipIf(!enabled)("Studio ad batches", () => {
         });
         await next();
       });
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { default: mountBatchAssets } = await import(
         "@/routes/v1/projects/[id]/image-studio/batch-assets-get"
       );
@@ -936,6 +938,7 @@ describe.skipIf(!enabled)(
           });
           await next();
         });
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { default: mountStudioGet } = await import(
           "@/routes/v1/projects/[id]/image-studio/get"
         );

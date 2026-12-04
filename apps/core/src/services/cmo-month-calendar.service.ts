@@ -1219,6 +1219,7 @@ export async function runCmoMonthCalendar(
         },
       );
     if (whole && options.kickProduction !== false) {
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The calendar failure path records the run and reports failures after planning begins.
       const { kickCmoProduction } = await import(
         "@/services/cmo-production.service"
       );

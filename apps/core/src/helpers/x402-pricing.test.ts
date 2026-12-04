@@ -111,6 +111,7 @@ describe("calculateCentsFromX402Amount", () => {
     }));
     try {
       const { calculateCentsFromX402Amount: calculateWithRaisedFloor } =
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         await import("./x402-pricing");
       const cents = calculateWithRaisedFloor(
         // 1 whole token = 1 credit = 1e10 cents — below the 5-credit floor.

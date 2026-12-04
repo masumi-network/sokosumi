@@ -4768,6 +4768,7 @@ describe.runIf(enabled)(
             workspaceId: WS_ORG_A,
           },
         });
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { renameJobReturningDetailsOnSplit } = await import(
           "@/helpers/job-detail"
         );
@@ -5446,9 +5447,11 @@ async function runRenameSchedule(
       }
       case "syncCompletionFirst": {
         // The Job sync completes the Job and holds its COMMIT.
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { applyAgentState, jobSyncInclude } = await import(
           "@/services/job-sync-state.service"
         );
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { mapJobWithStatus } = await import("@sokosumi/database/helpers");
         const scope = world.createNetworkScope(target.network);
         const original = await scope.networkDb.job.findUniqueOrThrow({
@@ -5562,8 +5565,11 @@ async function runRenameSchedule(
         // Every connection of Core's pool is taken when the rename asks for
         // one; it gets one once they are given back. Called as `patch.ts`
         // calls it, past the access check, which needs connections too.
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { jobInclude } = await import("@sokosumi/database");
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { errorHandler } = await import("@/helpers/error-handler");
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { renameJobReturningDetailsOnSplit } = await import(
           "@/helpers/job-detail"
         );

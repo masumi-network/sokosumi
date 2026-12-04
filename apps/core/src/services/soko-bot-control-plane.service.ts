@@ -3962,6 +3962,7 @@ export class SokoBotControlPlane {
               "This Soko Bot's owner has paused unprompted work",
             );
           }
+          // biome-ignore lint/plugin/no-dynamic-import-in-try: The transaction rolls back on import failure and errors other than an idempotency race are rethrown.
           const { localDayStart } = await import(
             "@/services/soko-bot-proactive.service"
           );
@@ -5202,6 +5203,7 @@ export class SokoBotControlPlane {
             indexed.event.type === "action.result" ||
             indexed.event.type === "reasoning.completed")
         ) {
+          // biome-ignore lint/plugin/no-dynamic-import-in-try: A stream failure enters turn reconciliation and the renewal timer is stopped in finally.
           const { publishSokoBotChatProgress } = await import(
             "@/services/soko-bot-chat.service"
           );
@@ -6794,6 +6796,7 @@ export class SokoBotControlPlane {
       }
       let retry: SokoBotTurnStartResult;
       try {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path records the retry failure and rethrows.
         const { failedRetryInput } = await import(
           "./soko-bot-admin-retry.service"
         );

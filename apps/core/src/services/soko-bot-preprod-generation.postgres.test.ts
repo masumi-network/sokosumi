@@ -930,6 +930,7 @@ describe.skipIf(!enabled)(
           expect(
             await prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
           ).toBe(0);
+          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { createNetworkScope } = await import("@/lib/db/network-scope");
           for (const network of ["mainnet", "preprod"] as const) {
             const { networkDb } = createNetworkScope(network);

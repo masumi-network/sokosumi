@@ -1,0 +1,22 @@
+language js
+
+pattern import_call() {
+  or {
+    JsImportCallExpression(),
+    JsParenthesizedExpression(expression=import_call())
+  }
+}
+
+JsAwaitExpression(argument=import_call()) as $load where {
+  $load <: within JsBlockStatement() as $body where {
+    // Grit compares the bound blocks by structure, so stop at a catch or finally with identical code.
+    $body <: within or {
+      JsTryStatement(body=$body),
+      JsTryFinallyStatement(body=$body)
+    } until or {
+      JsCatchClause(),
+      JsFinallyClause()
+    }
+  },
+  register_diagnostic(span=$load, message="A catch can hide a dynamic import failure. Move the import outside the try block or handle the import error explicitly.", severity="error")
+}

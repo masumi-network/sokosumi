@@ -11,7 +11,7 @@ const STEP_NAME = "Check migration folders against the base branch";
 // This suite runs without a cache whenever ci.yml or the step's test file
 // changes.
 describe("the Test Packages migration step", () => {
-  it("is the last packages step and compares with the merge commit's first parent", async () => {
+  it("runs the root migration command as the last packages step even when tests fail", async () => {
     const workflow = await readFile(
       path.join(repoRoot, ".github", "workflows", "ci.yml"),
       "utf8",
@@ -26,7 +26,7 @@ describe("the Test Packages migration step", () => {
     assert.ok(step, `the packages job has no "${STEP_NAME}" step`);
 
     // The whole rest of the job must be this text, so the step stays last,
-    // and a changed condition, guard, base, or command fails here.
+    // and a changed condition, event input, or command fails here.
     assert.equal(
       step,
       [
@@ -34,24 +34,19 @@ describe("the Test Packages migration step", () => {
         "        env:",
         "          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
         "          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}",
-        "        run: |",
-        '          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then',
-        '            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || ! git rev-parse --verify --quiet "HEAD^2" >/dev/null; then',
-        '              echo "::error::HEAD is not the pull request merge commit $GITHUB_SHA with both parents fetched, so HEAD^1 is not the base branch."',
-        "              exit 1",
-        "            fi",
-        '            base="HEAD^1"',
-        '          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then',
-        '            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"',
-        '            base="$MERGE_GROUP_BASE_SHA"',
-        "          else",
-        '            git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"',
-        '            echo "::notice::Compared with origin/$DEFAULT_BRANCH. If this branch is behind it, its newer folders show as removed. Merge it first."',
-        '            base="origin/$DEFAULT_BRANCH"',
-        "          fi",
-        '          MIGRATION_ORDER_BASE_REF="$base" pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/migration-prefix-order.test.ts',
+        "        run: pnpm migration:order",
         "",
       ].join("\n"),
+    );
+  });
+
+  it("shares the migration script with the root command", async () => {
+    const manifest = JSON.parse(
+      await readFile(path.join(repoRoot, "package.json"), "utf8"),
+    );
+    assert.equal(
+      manifest.scripts["migration:order"],
+      "bash scripts/ci/migration-order.sh",
     );
   });
 

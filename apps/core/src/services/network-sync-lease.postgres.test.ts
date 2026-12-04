@@ -224,6 +224,7 @@ it.runIf(enabled && onSplitLayout)(
       // A pause row whose value is not one the switch stores: a plain stamp
       // reads it as paused, as before; an admitted claim, which a pause
       // would pass, finds the control unreadable.
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { expectCoreLog } = await import("@/test/core-log");
       expectCoreLog(
         "error",

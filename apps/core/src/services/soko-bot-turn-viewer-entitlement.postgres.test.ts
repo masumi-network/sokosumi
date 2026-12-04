@@ -1394,6 +1394,7 @@ describe.runIf(enabled)("Preprod workspace entitlement", () => {
         .mockImplementation((...args) => traceLines.push(args.join(" ")));
       try {
         process.argv = [...argv.slice(0, 2), rich.preprodTurnId];
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const traceModule = (await import(
           "../../scripts/soko-bot-trace.mjs"
         )) as {

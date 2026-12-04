@@ -155,11 +155,14 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
       });
       if (!event) return suppress("EVENT_UNAVAILABLE");
       step = "task_publication";
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
       const { publishTaskEventData } = await import("@/lib/ably/publish");
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
       const { notifyTaskStatusEvent } = await import(
         "@/helpers/task-notifications"
       );
       if (!(await renewLease())) return false;
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
       const { deliverCalendarInvalidationsNow } = await import(
         "@/helpers/calendar-invalidation"
       );
@@ -168,6 +171,7 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
         effect.receipt.capability === "archive_task" &&
         event.task.archivedAt
       ) {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
         const { markTaskArchivedRead } = await import(
           "@/helpers/task-notifications"
         );
@@ -194,6 +198,7 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
         );
     } else if (effect.purpose === "CHAT_MESSAGE") {
       const { emitChatMessageNotifications, persistChatHumanMentions } =
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
         await import("@/helpers/chat-human-mentions");
       const payload = chatPayload.parse(effect.payload);
       step = "persist";
@@ -299,9 +304,11 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
       const message = prepared.message;
       if (!message || !message.senderSokoBot) return false;
       const room = message.room;
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
       const { publishChatRoomMessageRealtimeById } = await import(
         "@/helpers/chat-room-message-realtime"
       );
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
       const { invalidateChatRoomMessageReaders } = await import(
         "@/helpers/chat-room-message-created-effects"
       );
@@ -334,6 +341,7 @@ export async function deliverSokoBotEffect(id: string): Promise<boolean> {
         select: { id: true },
       });
       if (mentions.length) {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The outbox records the failure and retries under its lease.
         const { dispatchChatRoomMention } = await import(
           "@/services/chat-room-coworker-dispatch.service"
         );

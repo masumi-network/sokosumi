@@ -164,15 +164,15 @@ describe("newestMigration", () => {
 // step. This test fails when the name read below drifts from the one CI sets.
 describe("the Test Packages step", () => {
   it("runs this file with the base ref set", () => {
-    const workflow = readFileSync(
-      join(packageRoot, "../../.github/workflows/ci.yml"),
+    const script = readFileSync(
+      join(packageRoot, "../../scripts/ci/migration-order.sh"),
       "utf8",
     );
-    const step = workflow
+    const command = script
       .split("\n")
       .find((line) => line.trimStart().startsWith(`${baseRefVariable}=`));
-    expect(step).toContain("pnpm --filter @sokosumi/database");
-    expect(step).toContain(
+    expect(command).toContain("pnpm --filter @sokosumi/database");
+    expect(command).toContain(
       relative(packageRoot, fileURLToPath(import.meta.url)),
     );
   });
@@ -218,12 +218,11 @@ describe("listMigrationFolders", () => {
   });
 });
 
-// CI sets MIGRATION_ORDER_BASE_REF to the PR merge commit's first parent, or
-// on workflow_dispatch to the default branch tip. Locally, run `git fetch
-// origin main` and merge `origin/main`. Then run
-// `MIGRATION_ORDER_BASE_REF=origin/main pnpm --filter @sokosumi/database
-// exec vitest run src/helpers/migration-prefix-order.test.ts`. The head side
-// reads the working tree, so remove untracked migration folders first.
+// CI sets MIGRATION_ORDER_BASE_REF to the PR merge commit's first parent, the
+// merge group's base SHA, or on workflow_dispatch to the default branch tip.
+// Locally, run `pnpm migration:order` to fetch and compare with `origin/main`.
+// If the branch is behind main, merge `origin/main` first. The head side
+// reads the working tree, including untracked migration folders.
 describe.skipIf(!baseRef)("prisma/migrations against the base ref", () => {
   it("adds only stamped folders after the base's newest and keeps the rest", () => {
     const head = readdirSync(migrationsDir, { withFileTypes: true })

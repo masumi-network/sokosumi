@@ -607,6 +607,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
               ...options(),
             }),
           );
+          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { refundJob } = await import("@/services/job-refund");
           const scope = preprod;
           await scope.netTransactionOnce(

@@ -801,11 +801,13 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
       vi.resetModules();
       vi.stubEnv("PGOPTIONS", "-c TimeZone=America/Los_Angeles");
       vi.doUnmock("@/lib/db/prisma");
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       local = (await import("@/lib/db/prisma")).default;
       const [session] = await local.$queryRaw<
         { zone: string }[]
       >`SELECT current_setting('TimeZone') AS zone`;
       expect(session?.zone).toBe("America/Los_Angeles");
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { failSeoAnalysesOfEndedTasks } = await import(
         "./project-seo-import.service"
       );

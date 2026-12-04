@@ -686,7 +686,9 @@ describe.runIf(Boolean(privateDatabase))(
       const done = Promise.withResolvers<void>();
       parityDone = done.promise;
       try {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { recordStatements } = await import("@/test/record-statements");
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { prepareTurnActionResultPreviews } = await import(
           "./turn-action-result-previews.service"
         );
@@ -767,6 +769,7 @@ describe.runIf(Boolean(privateDatabase))(
           });
         // Production's state: Preprod off, so every route sends origin/main's
         // exact statements (the turn lookup's projection included).
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const env = (await import("@/config/env")).getEnv();
         const preprodWasOn = env.NETWORK_PREPROD_ENABLED;
         env.NETWORK_PREPROD_ENABLED = false;

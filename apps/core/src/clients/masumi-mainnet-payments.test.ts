@@ -324,6 +324,7 @@ it.each([
         vi.stubEnv(field, undefined);
       for (const [field, value] of Object.entries(configured))
         if (process.env[field] === undefined) vi.stubEnv(field, value);
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { masumiClients } = await import("./masumi");
       if (set === "both") {
         const payment = masumiClients("mainnet").payment;

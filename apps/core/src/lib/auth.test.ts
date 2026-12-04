@@ -1081,6 +1081,7 @@ describe("core auth config", () => {
         NETWORK: deployment ?? "Preprod",
       });
       try {
+        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         await import("./auth");
         expect(apiKeyPluginMock).toHaveBeenCalledWith(
           expect.objectContaining({

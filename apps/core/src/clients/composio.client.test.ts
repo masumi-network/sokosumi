@@ -1592,6 +1592,7 @@ describe("getComposio", () => {
     );
     vi.stubGlobal("fetch", fetchSpy);
     try {
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { getComposio } = await import("@/clients/composio.client");
       expect(await getComposio()).not.toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 50));

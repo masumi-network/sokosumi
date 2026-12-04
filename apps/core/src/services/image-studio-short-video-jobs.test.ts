@@ -121,6 +121,7 @@ vi.mock("@/lib/db/transaction", async () => ({
   serializableTransaction: async (run: (tx: unknown) => Promise<unknown>) => {
     transaction.open = true;
     try {
+      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       return await run((await import("@/lib/db/prisma")).default);
     } finally {
       transaction.open = false;
