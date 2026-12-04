@@ -27,12 +27,14 @@ describe("useSeoAskButtonToastOffset", () => {
     expect(
       document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
     ).toBe("76px");
+    expect(hasMarker()).toBe(true);
 
     unmount();
 
     expect(
       document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
     ).toBe("");
+    expect(hasMarker()).toBe(false);
   });
 
   // The ask button's scroll room keys on this marker: a hidden route must not keep it.

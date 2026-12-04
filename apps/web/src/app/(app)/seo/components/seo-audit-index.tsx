@@ -53,7 +53,8 @@ import { useSeoAuditList } from "./use-seo-audit-list";
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 /** Enlarged text: a long label wraps inside the card instead of running past it. */
-const AUDIT_WRAP_CLASS = "h-auto max-w-full whitespace-normal";
+const AUDIT_WRAP_CLASS =
+  "h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]";
 const AUDIT_BADGE_CLASS = cn(
   AUDIT_WRAP_CLASS,
   "min-h-5 shrink py-0.5 leading-tight",
