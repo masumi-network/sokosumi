@@ -367,7 +367,7 @@
         rarityEl.hidden = false;
       }
       if (titleEl) {
-        titleEl.textContent = `Your friend pulled ${cusoCard.name} and invited you.`;
+        titleEl.textContent = `Your friend got ${cusoCard.name} and invited you.`;
       }
     }
 
@@ -398,14 +398,13 @@
     const pills = Array.from(grid.querySelectorAll(".logo-pill[data-platform]"));
     if (!pills.length) return;
 
-    const defaultHtml = detail.innerHTML;
     let pinned = null;
 
     function show(pill) {
       pills.forEach((p) => p.classList.toggle("is-active", p === pill));
       if (!pill) {
         detail.classList.remove("is-active");
-        detail.innerHTML = defaultHtml;
+        detail.textContent = "";
         return;
       }
       const name = pill.dataset.platform || "";
