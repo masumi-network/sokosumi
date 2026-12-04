@@ -49,22 +49,14 @@
   </header>
 
   <main id="main">
-    <!-- HERO -->
-    <section class="cli-hero container">
-      <div class="cli-hero-copy">
-        <span class="cuso-stage cli-hero-cuso" data-cuso-video>
-          <video class="cuso-stage__vid" muted playsinline loop preload="auto" aria-hidden="true">
-            <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
-            <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
-          </video>
-          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso researching" />
-          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso researching" />
-        </span>
+    <!-- HERO: TERMINAL FIRST -->
+    <section class="cli-hero container" aria-label="CMO.XYZ Terminal">
+      <div class="cli-hero-head">
         <h1 class="display cli-h1">
           Your AI CMO, <span class="cli-hl">in your terminal.</span>
         </h1>
         <p class="cli-lead">
-          Run your whole marketing stack without leaving the shell. Chat with Cuso, attach local docs with <code>@file.md</code>, pull weekly SEO and trend reports as JSON, or wire your coding agent straight into <code>mcp.cmo.xyz</code>.
+          Chat with Cuso from your shell, attach local files with <code>@file.md</code>, or wire your coding agent straight into <code>mcp.cmo.xyz</code>.
         </p>
 
         <div class="cli-install" aria-label="Install CMO CLI">
@@ -89,54 +81,80 @@
         </div>
 
         <div class="cli-hero-sublinks">
-          <span>Sign in with browser OAuth 2.1 or <code>CMO_TOKEN</code></span>
-          <span class="cli-sep" aria-hidden="true">·</span>
-          <span class="cli-hero-sublinks__group">
-            <a href="/llms.txt" data-cta="cli_llms_txt">Read llms.txt →</a>
-            <span aria-hidden="true">·</span>
-            <a href="/pricing" data-cta="cli_hero_pricing">See plans →</a>
-          </span>
+          <a href="/llms.txt" data-cta="cli_llms_txt">Read llms.txt →</a>
         </div>
       </div>
-    </section>
 
-    <!-- INTERACTIVE TERMINAL SHOWCASE -->
-    <section class="cli-section container" aria-label="Interactive terminal preview">
-      <div class="cli-term-tray">
-        <div class="cli-term-tabs" role="tablist" aria-label="CLI examples">
-          <button class="cli-term-tab" type="button" role="tab" aria-selected="true" data-term-tab="chat">
+      <!-- MAIN HERO ELEMENT: REAL CMO.XYZ ASCII TERMINAL -->
+      <div class="cli-hero-stage" id="cliHeroTerminal">
+        <div class="cli-term-tabs" role="tablist" aria-label="Terminal examples">
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="true" data-term-tab="release">
             <span class="cli-term-dot" aria-hidden="true"></span>
-            <span>Chat &amp; @file.md</span>
+            <span>Ship a release</span>
+          </button>
+          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="register">
+            <span class="cli-term-dot" aria-hidden="true"></span>
+            <span>/register</span>
           </button>
           <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="seo">
             <span class="cli-term-dot" aria-hidden="true"></span>
-            <span>SEO, GEO &amp; Trends</span>
+            <span>SEO &amp; Competitors</span>
           </button>
           <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="json">
             <span class="cli-term-dot" aria-hidden="true"></span>
-            <span>One-shot --json</span>
-          </button>
-          <button class="cli-term-tab" type="button" role="tab" aria-selected="false" data-term-tab="council">
-            <span class="cli-term-dot" aria-hidden="true"></span>
-            <span>Marketing Council</span>
+            <span>Pipe --json</span>
           </button>
         </div>
 
         <div class="cli-terminal">
           <div class="cli-terminal__chrome">
-            <span class="cli-terminal__dots" aria-hidden="true"><span></span><span></span><span></span></span>
-            <span data-term-title>cmo — Interactive TUI (provenmetal.com)</span>
-            <button class="cli-copy-btn" type="button" data-term-copy data-cta="cli_copy_scene">
+            <span class="cli-terminal__dots" aria-hidden="true">
+              <span class="cli-dot-r"></span>
+              <span class="cli-dot-y"></span>
+              <span class="cli-dot-g"></span>
+            </span>
+            <span class="cli-terminal__title" data-term-title>cmo — ~/acme-app</span>
+            <button class="cli-copy-btn cli-copy-btn--term" type="button" data-term-copy data-cta="cli_copy_scene">
               <span data-copy-label>Copy</span>
             </button>
           </div>
+
           <div class="cli-terminal__body">
+            <!-- Exact Ink TUI Welcome Card with ASCII CMO.XYZ Logo -->
+            <div class="cli-tui-welcome" data-term-welcome>
+              <pre class="cli-ascii" aria-label="CMO.XYZ ASCII logo"><span class="cli-ascii-cmo"> ██████╗ ███╗   ███╗  ██████╗ </span><span class="cli-ascii-xyz">      ██╗  ██╗ ██╗   ██╗ ███████╗</span>
+<span class="cli-ascii-cmo">██╔════╝ ████╗ ████║ ██╔═══██╗</span><span class="cli-ascii-xyz">      ╚██╗██╔╝ ╚██╗ ██╔╝ ╚══███╔╝</span>
+<span class="cli-ascii-cmo">██║      ██╔████╔██║ ██║   ██║</span><span class="cli-ascii-xyz">       ╚███╔╝   ╚████╔╝    ███╔╝ </span>
+<span class="cli-ascii-cmo">██║      ██║╚██╔╝██║ ██║   ██║</span><span class="cli-ascii-xyz">       ██╔██╗    ╚██╔╝    ███╔╝  </span>
+<span class="cli-ascii-cmo">╚██████╗ ██║ ╚═╝ ██║ ╚██████╔╝</span><span class="cli-ascii-xyz">  ██╗ ██╔╝ ██╗    ██║    ███████╗</span>
+<span class="cli-ascii-cmo"> ╚═════╝ ╚═╝     ╚═╝  ╚═════╝ </span><span class="cli-ascii-xyz">  ╚═╝ ╚═╝  ╚═╝    ╚═╝    ╚══════╝</span></pre>
+              <div class="cli-tui-meta">
+                <span class="cli-t-muted">Your AI CMO in the terminal · powered by Cuso</span>
+                <span class="cli-tui-status">
+                  <span class="cli-t-bold" data-term-brand>acme.com</span>
+                  <span class="cli-t-green" data-term-conn>● connected</span>
+                </span>
+              </div>
+              <div class="cli-tui-quick" data-term-quick>
+                <span><strong class="cli-t-iris">/register</strong> <span class="cli-t-muted">sign up</span></span>
+                <span><strong class="cli-t-iris">/status</strong> <span class="cli-t-muted">overview</span></span>
+                <span><strong class="cli-t-iris">/brand</strong> <span class="cli-t-muted">Brand Brain</span></span>
+                <span><strong class="cli-t-iris">/plan</strong> <span class="cli-t-muted">strategy</span></span>
+                <span><strong class="cli-t-iris">/seo</strong> <span class="cli-t-muted">SEO audit</span></span>
+                <span><strong class="cli-t-iris">/competitors</strong> <span class="cli-t-muted">ad intel</span></span>
+              </div>
+            </div>
+
+            <!-- Live Transcript Output -->
             <pre class="cli-terminal__lines" data-term-lines></pre>
-            <div>
+
+            <!-- Exact Ink TUI Input Prompt -->
+            <div class="cli-terminal__foot">
               <div class="cli-terminal__input-bar">
                 <div class="cli-terminal__input-left">
                   <span class="cli-t-iris">cmo&gt;</span>
-                  <span data-term-prompt>Draft 3 LinkedIn launch posts from @CHANGELOG.md</span>
+                  <span data-term-prompt></span>
+                  <span class="cli-cursor" aria-hidden="true"></span>
                 </div>
               </div>
               <div class="cli-terminal__hint">Enter to send · Tab to complete /commands · @file.md to attach · Ctrl+C to exit</div>
@@ -150,7 +168,7 @@
     <section class="cli-section container" aria-label="Three ways to run Cuso">
       <div class="sec-head">
         <h2 class="display">Built for terminal-first founders.</h2>
-        <p>Same Brand Brain, publishing calendar, and guardrails as app.cmo.xyz — right where you already ship.</p>
+        <p>Same Brand Brain, publishing calendar, and guardrails as app.cmo.xyz, right where you already ship.</p>
       </div>
       <div class="u-tray">
         <div class="cli-pillars">
@@ -158,7 +176,7 @@
             <div>
               <div class="cli-pillar__kicker">1 · Interactive Harness</div>
               <h3 class="cli-pillar__title">Full-screen Cuso TUI</h3>
-              <p class="cli-pillar__copy">Run <code>cmo</code> to open an interactive session with Tab autocomplete for slash commands, multi-brand switching, and instant <code>@file.md</code> attachments from your repo.</p>
+              <p class="cli-pillar__copy">Run <code>cmo</code> to launch the terminal harness. Use <code>/register</code> to create an account and connect OAuth in one step, switch brands, and attach repo files with <code>@file.md</code>.</p>
             </div>
             <div class="cli-pillar__foot">
               <span>$ cmo</span>
@@ -177,7 +195,7 @@
             <div>
               <div class="cli-pillar__kicker">2 · Scriptable &amp; Pipeable</div>
               <h3 class="cli-pillar__title">One-shot prompts &amp; JSON</h3>
-              <p class="cli-pillar__copy">Trigger Cuso from a release script, GitHub Action, or cron job. Pass <code>-p</code> for a single turn and <code>--json</code> to pipe clean structured data straight into <code>jq</code>.</p>
+              <p class="cli-pillar__copy">Trigger Cuso from a release script, GitHub Action, or cron job. Pass <code>-p</code> for a single turn and <code>--json</code> to pipe clean structured output straight into <code>jq</code>.</p>
             </div>
             <div class="cli-pillar__foot">
               <span>$ cmo -p "..." --json</span>
@@ -196,7 +214,7 @@
             <div>
               <div class="cli-pillar__kicker">3 · Direct MCP Access</div>
               <h3 class="cli-pillar__title">29 live tools, 9 playbooks</h3>
-              <p class="cli-pillar__copy">Authenticate once via browser OAuth 2.1 PKCE or an agent bearer token. Inspect every live tool with <code>cmo tools</code> or invoke any <code>cuso_*</code> tool directly.</p>
+              <p class="cli-pillar__copy">Authenticate once via browser OAuth 2.1 PKCE or an agent token. Inspect every live tool with <code>cmo tools</code> or invoke any <code>cuso_*</code> tool directly.</p>
             </div>
             <div class="cli-pillar__foot">
               <span>$ cmo call cuso_seo_read</span>
@@ -214,130 +232,13 @@
       </div>
     </section>
 
-    <!-- COMMAND REFERENCE -->
-    <section class="cli-section container" aria-label="Command reference">
-      <div class="sec-head">
-        <h2 class="display">Every command, click to copy.</h2>
-        <p>Use subcommands directly from your shell or the matching slash commands inside the interactive TUI.</p>
-      </div>
-      <div class="cli-ref-grid">
-        <div class="cli-ref-card">
-          <div class="cli-ref-card__head">
-            <h3>Shell &amp; Auth</h3>
-            <span class="cli-ref-badge">Subcommands</span>
-          </div>
-          <ul class="cli-cmd-list">
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo login">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">cmo login [--token &lt;tok&gt;]</span>
-                  <span class="cli-cmd-desc">Sign in via browser OAuth 2.1 or a bearer agent token</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd='cmo -p "Draft posts for @CHANGELOG.md"'>
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">cmo -p "&lt;message&gt;"</span>
-                  <span class="cli-cmd-desc">Run a one-shot prompt (supports @file.md attachments)</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo cusos">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">cmo cusos &amp; cmo use &lt;id&gt;</span>
-                  <span class="cli-cmd-desc">List all your CMO.XYZ brands and switch active brand</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo plans --interval year">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">cmo plans [--interval year]</span>
-                  <span class="cli-cmd-desc">Compare monthly and yearly tiers before signing up</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo tools">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">cmo tools &amp; cmo call &lt;tool&gt;</span>
-                  <span class="cli-cmd-desc">List live MCP tools or invoke any cuso_* tool with JSON</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <div class="cli-ref-card">
-          <div class="cli-ref-card__head">
-            <h3>Daily Marketing Ops</h3>
-            <span class="cli-ref-badge">TUI &amp; Shell</span>
-          </div>
-          <ul class="cli-cmd-list">
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo status">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">/status · /brand · /plan</span>
-                  <span class="cli-cmd-desc">Inspect Brand Brain, strategy, channels, and billing</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo posts">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">/calendar · /posts · /drafts</span>
-                  <span class="cli-cmd-desc">Review upcoming schedule and drafts waiting for approval</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo seo">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">/seo</span>
-                  <span class="cli-cmd-desc">Read weekly SEO, GEO &amp; AEO audits and Search Console clicks</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo trends">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">/trends · /competitors</span>
-                  <span class="cli-cmd-desc">Check Trend Radar breakouts and tracked Meta ad moves</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-            <li>
-              <button class="cli-cmd-row" type="button" data-copy-cmd="cmo history">
-                <span class="cli-cmd-main">
-                  <span class="cli-cmd-code">/history · /channels · /billing</span>
-                  <span class="cli-cmd-desc">Read recent Cuso chat, connected networks, and plan usage</span>
-                </span>
-                <span class="cli-cmd-tag" data-copy-label>Copy</span>
-              </button>
-            </li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
     <!-- CONNECT ANY AGENT VIA MCP -->
     <section class="cli-section container" aria-label="Connect any coding agent via MCP">
       <div class="cli-mcp-band">
         <div>
           <span class="cli-pillar__kicker">Streamable HTTP MCP</span>
-          <h2 class="display" style="margin-top:8px;font-size:clamp(1.6rem,2.8vw,2.2rem);line-height:1.15;">Or plug Cuso into your own agent.</h2>
-          <p class="cli-pillar__copy" style="margin-top:12px;">
+          <h2 class="display cli-mcp-title">Or plug Cuso into your own agent.</h2>
+          <p class="cli-pillar__copy">
             Point Claude Code, Codex, Hermes, Meta Muse, or OpenClaw at <strong>https://mcp.cmo.xyz</strong>. Your agent gets 29 tools, 13 live resources, and 9 built-in marketing playbooks out of the box.
           </p>
           <div class="cli-mcp-pills">
@@ -355,7 +256,7 @@
               <button class="cli-mcp-tab" type="button" role="tab" aria-selected="false" data-mcp-tab="json">mcp.json</button>
               <button class="cli-mcp-tab" type="button" role="tab" aria-selected="false" data-mcp-tab="curl">Direct CLI</button>
             </div>
-            <button class="cli-copy-btn" type="button" data-mcp-copy data-cta="cli_copy_mcp">
+            <button class="cli-copy-btn cli-copy-btn--term" type="button" data-mcp-copy data-cta="cli_copy_mcp">
               <span data-copy-label>Copy</span>
             </button>
           </div>
@@ -378,7 +279,7 @@
             <span>OAuth 2.1 PKCE &amp; revocable agent tokens</span>
           </li>
         </ul>
-        <a href="/llms.txt" style="color:var(--fg);font-weight:600;text-decoration:underline;text-underline-offset:3px;">Full agent guide →</a>
+        <a class="cli-trust-link" href="/llms.txt">Read llms.txt →</a>
       </div>
     </section>
 
@@ -395,7 +296,7 @@
         </span>
         <div>
           <h2 class="display">Ready to run marketing from your shell?</h2>
-          <p class="closing-sub">Join the early access list or sign in with your CMO.XYZ account to connect Cuso in 30 seconds.</p>
+          <p class="closing-sub">Create an account with <code>cmo register</code> or join early access to launch Cuso in 30 seconds.</p>
           <div class="cli-closing-actions">
             <a class="cmo-btn" href="/#waitlist" data-cta="cli_closing_waitlist">Join the waitlist →</a>
             <a class="cmo-btn cmo-btn--quiet" href="https://app.cmo.xyz/login" data-cta="cli_closing_login">Log in to app</a>
