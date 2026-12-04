@@ -1,6 +1,10 @@
 name: Network switch SQL parity
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "37 3 * * *"
   workflow_dispatch:
@@ -9,34 +13,82 @@ permissions:
   contents: read
 
 jobs:
-  parity:
+  changes:
+    name: Detect SQL parity changes
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        layout: [today, split]
-    env:
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      relevant: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'merge_group'
+      - name: Detect changes to parity and cache inventory inputs
+        id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ github.event.merge_group.base_sha }}
+          ref: ${{ github.event.merge_group.head_sha }}
+          predicate-quantifier: "every"
+          filters: |
+            relevant:
+              - '{.github/workflows/network-sql-parity.yml,.github/actions/setup/**,apps/core/**,apps/web/src/**,apps/web/tsconfig.json,packages/database/**,pnpm-lock.yaml}'
+              - '!**/*.md'
+
+  parity-today:
+    name: parity (today)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    env: &parity-db
       DATABASE_URL: postgresql://user:password@localhost:5432/sokosumi
       DATABASE_URL_UNPOOLED: postgresql://user:password@localhost:5432/sokosumi
     steps:
-      - name: Start PostgreSQL
+      - &start-postgres
+        name: Start PostgreSQL
         # Production has no JIT provider.
         run: >-
           nohup docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
           --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off > /tmp/postgres.log 2>&1 &
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-      - uses: ./.github/actions/setup
-      - name: Build Core dependencies
+      - &checkout
+        uses: actions/checkout@v7
+      - &setup
+        uses: ./.github/actions/setup
+      - &build-core-dependencies
+        name: Build Core dependencies
         run: pnpm exec turbo run build prisma:generate --filter=@sokosumi/core^... --output-logs=errors-only
-      - name: Wait for PostgreSQL
+      - &wait-postgres
+        name: Wait for PostgreSQL
         run: timeout 120 bash -c 'until docker exec postgres pg_isready --host 127.0.0.1 --username user; do sleep 1; done' || { cat /tmp/postgres.log; exit 1; }
-      - name: Apply migrations
+      - &apply-migrations
+        name: Apply migrations
         run: pnpm prisma:migrate:deploy
+      - &check-parity
+        name: Check recorded SQL and business results
+        env:
+          PARITY_SQL: "1"
+          RUN_DATABASE_INTEGRATION_TESTS: "true"
+          POSTGRES_TEST_DATABASE_PER_WORKER: "true"
+        run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
+
+  parity-split:
+    name: parity (split)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    env: *parity-db
+    steps:
+      - *start-postgres
+      - *checkout
+      - *setup
+      - *build-core-dependencies
+      - *wait-postgres
+      - *apply-migrations
       - name: Split the database into shared, mainnet and preprod
-        if: matrix.layout == 'split'
         env:
           PSQL: docker exec -i postgres psql
           PG_DUMP: docker exec postgres pg_dump
@@ -48,22 +100,17 @@ jobs:
           DATABASE_SCHEMA_PREPROD=preprod
           SPLIT_LAYOUT_RUN=must-pass
           ENV
-      - name: Check recorded SQL and business results
-        env:
-          PARITY_SQL: "1"
-          RUN_DATABASE_INTEGRATION_TESTS: "true"
-          POSTGRES_TEST_DATABASE_PER_WORKER: "true"
-        run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
+      - *check-parity
 
-  # Pull requests only print the Web cache sites missing from the Network
-  # switch's classification list; this job fails on them.
+  # Test Web prints missing sites from the Network switch's classification
+  # list by default; this job fails on them.
   cache-inventory:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-      - uses: ./.github/actions/setup
+      - *checkout
+      - *setup
       # Test Web's turbo task builds these first; vitest runs directly so a
       # cached pass without the variable is never replayed.
       - name: Build Web dependencies
@@ -75,3 +122,23 @@ jobs:
         run: |
           test -f apps/web/src/lib/network/network-cache-inventory.test.ts
           pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false
+
+  result:
+    name: Network SQL parity
+    needs: [changes, parity-today, parity-split, cache-inventory]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check parity and cache inventory results
+        env:
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          CHANGES: ${{ needs.changes.result }}
+          TODAY: ${{ needs.parity-today.result }}
+          SPLIT: ${{ needs.parity-split.result }}
+          INVENTORY: ${{ needs.cache-inventory.result }}
+        run: |
+          case "$RELEVANT:$CHANGES:$TODAY:$SPLIT:$INVENTORY" in
+            true:success:success:success:success | false:success:skipped:skipped:skipped) exit 0 ;;
+          esac
+          echo "::error::Network SQL parity failed (relevant: $RELEVANT, changes: $CHANGES, today: $TODAY, split: $SPLIT, cache inventory: $INVENTORY)"
+          exit 1

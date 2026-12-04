@@ -8,6 +8,14 @@ export const GLOBAL_MESSAGE_PATHS = [
   "CookieConsent",
 ] as const;
 
+/** Public auth pages inherit Library and Components from the root provider. */
+export const AUTH_PAGE_MESSAGE_PATHS = [
+  "Auth",
+  "App.Account.OAuthCallback",
+  "App.Account.OAuthConsent",
+  "App.Error",
+] as const;
+
 /** Auth + invitation/join flows + workspace gate shell. */
 export const AUTH_MESSAGE_PATHS = [
   "Auth",

@@ -194,6 +194,7 @@ export async function dispatchJobFailureNotification(
       return;
     }
 
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: Sentry reports notification failures without interrupting job sync.
     const { renderJobFailureNotificationEmail } = await import(
       "@sokosumi/email"
     );

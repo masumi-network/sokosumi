@@ -6,14 +6,18 @@ import {
 } from "../generated/prisma/client.js";
 import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
 
-const serviceplanGrantCheckedWorkspaceIds = new Set<string>();
+const serviceplanGrantCache = {
+  checkedWorkspaceIds: new Set<string>(),
+  vendorMissing: false,
+};
 
 function markServiceplanGrantChecked(workspaceId: string): void {
-  serviceplanGrantCheckedWorkspaceIds.add(workspaceId);
+  serviceplanGrantCache.checkedWorkspaceIds.add(workspaceId);
 }
 
 export function clearServiceplanGrantWorkspaceCacheForTests(): void {
-  serviceplanGrantCheckedWorkspaceIds.clear();
+  serviceplanGrantCache.checkedWorkspaceIds.clear();
+  serviceplanGrantCache.vendorMissing = false;
 }
 
 export const vendorGrantRepository = {
@@ -22,6 +26,7 @@ export const vendorGrantRepository = {
    * Skips when a grant row already exists so user denials/revocations are preserved.
    * In-process cache is a perf hint only; entries are set for committed reads (existing
    * row or unique race), never for uncommitted creates.
+   * A missing vendor is cached across workspaces until the instance restarts.
    */
   async ensureServiceplanWorkspaceGrantOnCreate({
     workspaceId,
@@ -32,7 +37,10 @@ export const vendorGrantRepository = {
     resolvedByUserId: string | null;
     tx: Prisma.TransactionClient;
   }): Promise<void> {
-    if (serviceplanGrantCheckedWorkspaceIds.has(workspaceId)) {
+    if (
+      serviceplanGrantCache.vendorMissing ||
+      serviceplanGrantCache.checkedWorkspaceIds.has(workspaceId)
+    ) {
       return;
     }
 
@@ -57,6 +65,7 @@ export const vendorGrantRepository = {
     });
 
     if (!vendor) {
+      serviceplanGrantCache.vendorMissing = true;
       return;
     }
 

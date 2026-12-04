@@ -13,7 +13,7 @@ import router from "./index";
  * until Polar applies it at the renewal.
  */
 
-/** Credits are stored as cents, base 10^10 (apps/core/AGENTS.md). */
+/** Credits are stored as cents, base 10^10 (docs/agents/core-credits.md#credit-conversion). */
 const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({

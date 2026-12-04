@@ -334,5 +334,5 @@ wait for unpark/cancel events.
 
 - [Coworker workspace early access](./coworker-workspace-access-api.md) — human-side pilot grants (not VendorGrant)
 - [Coworker metadata](./../coworker-metadata.md) — marketplace profile and offers JSON
-- [Core AGENTS.md](../../apps/core/AGENTS.md) — route patterns and auth
+- [Core route patterns](../agents/core-route-patterns.md) — route patterns; [Core handler actor menu](../../apps/core/AGENTS.md#handler-actor-menu-user-scoped-auth) — actor selection
 - PR [#3300](https://github.com/masumi-network/sokosumi/pull/3300) — full feature summary and test plan

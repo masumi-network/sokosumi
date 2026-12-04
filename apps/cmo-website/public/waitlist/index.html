@@ -33,6 +33,63 @@
   </header>
 
   <main class="s3-main">
+    <!-- FULL-PAGE TICKET CELEBRATION OVERLAY -->
+    <div class="ticket-overlay" id="ticketOverlay" role="dialog" aria-modal="true" aria-labelledby="ticketHeading" hidden>
+      <div class="ticket-overlay__rays" aria-hidden="true"></div>
+      <div class="ticket-overlay__confetti" aria-hidden="true">
+        <svg class="t-star t-star--1" viewBox="0 0 24 24" width="40" height="40"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--2" viewBox="0 0 24 24" width="32" height="32"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--3" viewBox="0 0 24 24" width="38" height="38"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#ffffff" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--4" viewBox="0 0 24 24" width="30" height="30"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--5" viewBox="0 0 24 24" width="44" height="44"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#000000" stroke="#000000" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <svg class="t-star t-star--6" viewBox="0 0 24 24" width="34" height="34"><polygon points="12,1.6 15.1,8.1 22.2,9.1 17.1,14.1 18.3,21.2 12,17.8 5.7,21.2 6.9,14.1 1.8,9.1 8.9,8.1" fill="#fde047" stroke="#000000" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span class="t-bit t-bit--1"></span>
+        <span class="t-bit t-bit--2"></span>
+        <span class="t-bit t-bit--3"></span>
+        <span class="t-bit t-bit--4"></span>
+        <span class="t-bit t-bit--5"></span>
+        <span class="t-bit t-bit--6"></span>
+        <span class="t-bit t-bit--7"></span>
+        <span class="t-bit t-bit--8"></span>
+      </div>
+
+      <button type="button" class="ticket-overlay__close" id="ticketCloseBtn" aria-label="Continue to card pack">×</button>
+
+      <div class="ticket-overlay__inner" id="ticketCardWrap">
+        <h2 class="ticket-overlay__title display" id="ticketHeading">You're in line!</h2>
+
+        <div class="paper-ticket">
+          <div class="paper-ticket__top">
+            <span>PAPER TICKET</span>
+            <strong>CMO.XYZ</strong>
+          </div>
+          <div class="paper-ticket__no">No.</div>
+          <div class="paper-ticket__num display" id="ticketNumber">1</div>
+
+          <div class="paper-ticket__tear" aria-hidden="true">
+            <span class="paper-ticket__notch paper-ticket__notch--l"></span>
+            <span class="paper-ticket__dash"></span>
+            <span class="paper-ticket__notch paper-ticket__notch--r"></span>
+          </div>
+
+          <div class="paper-ticket__ahead" id="ticketAhead">0 ahead</div>
+          <p class="paper-ticket__sub">Invite friends to jump +25 spots each, or draw your Cuso card right now.</p>
+          <div class="paper-ticket__progress" aria-hidden="true">
+            <span class="paper-ticket__progress-fill" id="ticketProgress"></span>
+          </div>
+        </div>
+
+        <p class="ticket-overlay__note">
+          Ticket's yours. Tear open your Cuso card pack next to claim your card and move up the line.
+        </p>
+
+        <div class="ticket-overlay__actions">
+          <button type="button" class="ticket-btn ticket-btn--white" id="ticketCopyBtn">Copy invite link</button>
+          <button type="button" class="ticket-btn ticket-btn--black" id="ticketDrawBtn">Draw my Cuso card →</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Loading / Empty fallback -->
     <section class="stage-panel is-active" id="stageLoading">
       <span class="cuso-stage flow-cuso" data-cuso-video>

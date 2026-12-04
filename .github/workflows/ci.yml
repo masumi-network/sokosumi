@@ -122,6 +122,10 @@ jobs:
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
+    env: &migrated-db
+      DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+      NODE_OPTIONS: --throw-deprecation
     steps:
       # A plain background container, not a `services:` entry: services
       # block the first step for ~23s (image pull plus health checks),
@@ -155,16 +159,19 @@ jobs:
       # and outbox triggers, which prisma db push does not install.
       - &apply-migrations
         name: Apply migrations to PostgreSQL
-        env: &migrated-db
-          DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
-          DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
         run: pnpm prisma:migrate:deploy
 
       # Seconds, so it runs before the PostgreSQL suites. On drift it prints
       # the SQL the next `prisma migrate dev` would generate and exits 2.
       - name: Check Prisma schema matches migrations
-        env: *migrated-db
         run: pnpm prisma:check-drift
+
+      - &sample-postgres-locks
+        name: Sample PostgreSQL locks while tests run
+        run: |
+          nohup bash scripts/ci/sample-postgres-locks.sh "$RUNNER_TEMP/postgres-locks.json" \
+            docker exec -i postgres psql --username user --dbname postgres \
+            > "$RUNNER_TEMP/postgres-lock-sampler.log" 2>&1 < /dev/null &
 
       - name: Test the Network rehearsal harness against PostgreSQL
         env:
@@ -232,11 +239,26 @@ jobs:
         # No `if: ${{ !cancelled() }}`: this job holds no unit suite whose
         # failure it would have to report past, so a failed migration or drift
         # check stops it here.
-        env: *migrated-db
         run: |
           RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false
+
+      - &dump-postgres-locks
+        name: Print live PostgreSQL lock sample and limits
+        if: ${{ failure() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/postgres-locks.json" ]; then
+            echo 'Peak observed PostgreSQL lock count while tests ran:'
+            jq . "$RUNNER_TEMP/postgres-locks.json"
+          else
+            echo 'No PostgreSQL lock sample was captured.'
+            if [ -f "$RUNNER_TEMP/postgres-lock-sampler.log" ]; then
+              cat "$RUNNER_TEMP/postgres-lock-sampler.log"
+            fi
+            docker exec postgres psql -X --username user --dbname postgres \
+              -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
+          fi
 
   # The same PostgreSQL suites on the new layout: one database, its tables in
   # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
@@ -280,6 +302,8 @@ jobs:
           PG_DUMP: docker exec postgres pg_dump
         run: packages/database/scripts/split-network-layout.sh "postgresql://user:password@localhost:5432/sokosumi"
 
+      - *sample-postgres-locks
+
       # Every file not on the pending list, as `Test Core PostgreSQL` runs
       # them: Vitest's exit code is the verdict.
       - name: Test against PostgreSQL on the split layout
@@ -302,11 +326,17 @@ jobs:
         env: *split-layout
         run: |
           report="$RUNNER_TEMP/split-layout-pending.json"
+          log="$RUNNER_TEMP/split-layout-pending.log"
           rm -f "$report"
           SPLIT_LAYOUT_RUN=pending RUN_DATABASE_INTEGRATION_TESTS=true POSTGRES_TEST_DATABASE_PER_WORKER=true \
             pnpm --filter core --fail-if-no-match test .postgres.test.ts \
             --passWithNoTests=false --reporter=default --reporter=json \
-            --outputFile.json="$report" || true
+            --outputFile.json="$report" 2>&1 | tee "$log" || true
+          # A deprecation or an unclassified suite must fail even when
+          # all pending files failed as expected.
+          if grep -Eq 'DeprecationWarning|Unclassified Serializable PostgreSQL suite' "$log"; then
+            exit 1
+          fi
           pnpm --filter core exec tsx scripts/split-layout-pending.mts "$report"
 
       # PREPARE resolves converted SQL against the split schemas without executing it.
@@ -314,6 +344,8 @@ jobs:
         if: ${{ !cancelled() }}
         env: *split-layout
         run: pnpm --filter core exec tsx scripts/prepare-raw-sql.ts
+
+      - *dump-postgres-locks
 
   # One job for the same reason as `web`: the unit suite, behind the same
   # `Setup`. Its PostgreSQL suites, migrations and drift check run beside it
@@ -382,7 +414,8 @@ jobs:
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
-      # branch. On pull_request, HEAD is the PR merge commit. Its first parent
+      # branch. See scripts/ci/migration-order.sh for base selection.
+      # On pull_request, HEAD is the PR merge commit. Its first parent
       # is that base, and it holds every base folder the PR did not remove.
       # A merge group compares with the `main` commit the group was built on.
       # workflow_dispatch has no merge commit, so it compares with the default
@@ -394,22 +427,7 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ] || ! git rev-parse --verify --quiet "HEAD^2" >/dev/null; then
-              echo "::error::HEAD is not the pull request merge commit $GITHUB_SHA with both parents fetched, so HEAD^1 is not the base branch."
-              exit 1
-            fi
-            base="HEAD^1"
-          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
-            base="$MERGE_GROUP_BASE_SHA"
-          else
-            git fetch --no-tags --depth=1 origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
-            echo "::notice::Compared with origin/$DEFAULT_BRANCH. If this branch is behind it, its newer folders show as removed. Merge it first."
-            base="origin/$DEFAULT_BRANCH"
-          fi
-          MIGRATION_ORDER_BASE_REF="$base" pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false src/helpers/migration-prefix-order.test.ts
+        run: pnpm migration:order
 
   cli:
     name: Test CLI

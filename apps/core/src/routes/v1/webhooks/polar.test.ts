@@ -7,7 +7,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import router from "./index";
 
-/** Credits are stored as cents, base 10^10 (apps/core/AGENTS.md). */
+/** Credits are stored as cents, base 10^10 (docs/agents/core-credits.md#credit-conversion). */
 const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({

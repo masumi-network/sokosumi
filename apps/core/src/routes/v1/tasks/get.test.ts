@@ -439,7 +439,10 @@ describe("GET /tasks", () => {
       data: [{ id: "tsk_a", commentsCount: 3 }],
       meta: { pagination: { total: 2, nextCursor: "tsk_a" } },
     });
-    const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
+    expect(taskFindManyMock.mock.lastCall?.[0]?.where).toEqual({
+      AND: [expect.any(Object), { id: { in: ["tsk_a"] } }],
+    });
+    const include = taskFindManyMock.mock.lastCall?.[0]?.include;
     // Only the latest status change, for how long the Task has sat in it.
     expect(include.events).toEqual({
       where: { status: { not: null } },
@@ -500,23 +503,25 @@ describe("GET /tasks", () => {
   ])(
     "limits workspace-label suggestions on a project list for a $actor",
     async ({ auth, workspace, expected }) => {
+      taskFindManyMock.mockResolvedValue([createTask()]);
       const response = await createApp(auth, workspace).request(
         "http://localhost/?projectId=33333333-3333-4333-8333-333333333333",
       );
       expect(response.status).toBe(200);
-      const include = taskFindManyMock.mock.calls[0]?.[0].include;
+      const include = taskFindManyMock.mock.lastCall?.[0].include;
       expect(include.workspaceTagDecisions.where).toMatchObject(expected);
       expect(include.workspaceTags).toBeDefined();
     },
   );
 
   it("does not include task links for coworker-scoped task list reads", async () => {
+    taskFindManyMock.mockResolvedValue([createTask()]);
     const app = createApp(COWORKER_AUTH_CONTEXT, null);
 
     const response = await app.request("http://localhost/");
 
     expect(response.status).toBe(200);
-    const include = taskFindManyMock.mock.calls[0]?.[0]?.include;
+    const include = taskFindManyMock.mock.lastCall?.[0]?.include;
     expect(include).not.toHaveProperty("linksFrom");
     expect(include).not.toHaveProperty("linksTo");
   });
@@ -994,7 +999,7 @@ describe("GET /tasks", () => {
         },
         number: 7,
       },
-      createTask(),
+      { ...createTask(), id: "tsk_b" },
     ]);
     taskCountMock.mockResolvedValue(2);
 
@@ -1006,9 +1011,10 @@ describe("GET /tasks", () => {
   });
 
   it("selects only the project identifier fields for the list", async () => {
+    taskFindManyMock.mockResolvedValue([createTask()]);
     await createApp().request("http://localhost/");
 
-    expect(taskFindManyMock.mock.calls[0]![0].include.project).toEqual({
+    expect(taskFindManyMock.mock.lastCall?.[0].include.project).toEqual({
       select: { id: true, name: true, identifier: true, logo: true },
     });
   });
@@ -1082,7 +1088,7 @@ describe("GET /tasks", () => {
     it("returns the scheduleId of each Task", async () => {
       taskFindManyMock.mockResolvedValue([
         { ...createTask(), scheduleId: SCHEDULE_ID },
-        createTask(),
+        { ...createTask(), id: "tsk_b" },
       ]);
       taskCountMock.mockResolvedValue(2);
 

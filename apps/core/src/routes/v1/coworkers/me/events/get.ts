@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { type Prisma, TaskStatus } from "@sokosumi/database";
+import { TaskStatus } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { requireCoworkerCapability } from "@/helpers/access-control";
@@ -7,10 +7,7 @@ import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
 } from "@/helpers/openapi";
-import {
-  createPaginationMeta,
-  parseCursorPagination,
-} from "@/helpers/pagination";
+import { hydrateCursorPage, readCursorPage } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
 import {
@@ -93,9 +90,6 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     await requireCoworkerCapability(authContext.coworkerId, "tasks");
     const queryParams = c.req.valid("query");
 
-    const { cursor, take } = parseCursorPagination(queryParams);
-    const takePlusOne = take + 1;
-
     const where = {
       task: {
         assigneeId: authContext.coworkerId,
@@ -103,24 +97,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     };
 
-    const eventArgs = {
-      orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
-      include: taskEventReadInclude(taskEventApiInclude),
-    };
-    async function readPageWithTotal<T>(
-      pageQuery: Prisma.PrismaPromise<T>,
-    ): Promise<[T, number | null]> {
-      if (queryParams.includeTotal === "false") return [await pageQuery, null];
-      return prisma.$transaction([
-        pageQuery,
-        prisma.taskEvent.count({ where }),
-      ]);
-    }
+    function selectEvents(take: number, cursor: string | undefined) {
+      if (!cursor)
+        return prisma.taskEvent.findMany({
+          where,
+          take,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
 
-    async function readCursorPage(anchorId: string) {
       const eventTable = sharedTable("taskEvent");
-      const [page, total] = await readPageWithTotal(
-        prisma.$queryRaw<{ id: string }[]>`
+      // Prisma skips the first eligible row at or after the anchor, even when
+      // the anchor's Task has moved out of the Coworker's assigned work.
+      return prisma.$queryRaw<{ id: string }[]>`
           SELECT e.id
           FROM ${eventTable} e
           JOIN ${sharedTable("task")} t ON t.id = e."taskId"
@@ -129,49 +118,42 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             AND (e."createdAt", e.id) >= (
               SELECT anchor."createdAt", anchor.id
               FROM ${eventTable} anchor
-              WHERE anchor.id = ${anchorId}
+              WHERE anchor.id = ${cursor}
             )
           ORDER BY e."createdAt" ASC, e.id ASC
-          LIMIT ${takePlusOne} OFFSET 1
-        `,
-      );
-      // Prisma skips the first eligible row at or after the anchor, even when
-      // the anchor's Task has moved out of the Coworker's assigned work.
-      const hydrated = page.length
-        ? await prisma.taskEvent.findMany({
-            ...eventArgs,
-            where: { ...where, id: { in: page.map(({ id }) => id) } },
-          })
-        : [];
-      return [hydrated, total, page.length === takePlusOne] as const;
+          LIMIT ${take} OFFSET 1
+        `;
     }
 
-    const [events, count, cursorHasMore] = cursor
-      ? await readCursorPage(cursor)
-      : await readPageWithTotal(
-          prisma.taskEvent.findMany({ ...eventArgs, where, take: takePlusOne }),
+    const { data, pagination } = await readCursorPage(queryParams, {
+      readWithTotal: async (take, cursor) => {
+        const selection = selectEvents(take, cursor);
+        if (queryParams.includeTotal === "false") {
+          return [await selection, null] as const;
+        }
+        return prisma.$transaction(
+          [selection, prisma.taskEvent.count({ where })],
+          { isolationLevel: "RepeatableRead" },
         );
-
-    const hasMore = cursorHasMore ?? events.length === takePlusOne;
-    const pagedEvents = events.slice(0, take);
-    const paginationMeta = createPaginationMeta(
-      pagedEvents,
-      count,
-      take,
-      hasMore,
-      cursor,
-    );
-
-    return ok(
-      c,
-      z
-        .array(taskEventSchema)
-        .parse(
-          (await withTaskEventTransactions(prisma, pagedEvents)).map((e) =>
-            mapTaskEvent(e, { onBehalfOfOwner: true }),
-          ),
-        ),
-      paginationMeta,
-    );
+      },
+      mapPage: async (page) => {
+        const events = await hydrateCursorPage(
+          page.map(({ id }) => id),
+          (ids) =>
+            prisma.taskEvent.findMany({
+              where: { ...where, id: { in: ids } },
+              include: taskEventReadInclude(taskEventApiInclude),
+            }),
+        );
+        return z
+          .array(taskEventSchema)
+          .parse(
+            (await withTaskEventTransactions(prisma, events)).map((event) =>
+              mapTaskEvent(event, { onBehalfOfOwner: true }),
+            ),
+          );
+      },
+    });
+    return ok(c, data, pagination);
   });
 }

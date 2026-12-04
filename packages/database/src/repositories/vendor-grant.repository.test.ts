@@ -143,12 +143,13 @@ describe("vendorGrantRepository", () => {
     assert.equal(findUniqueCalls, 1);
   });
 
-  it("retries grant lookup when the Serviceplan vendor seed is missing", async () => {
-    let findUniqueCalls = 0;
+  it("caches a missing Serviceplan vendor across workspaces", async () => {
+    let grantLookupCalls = 0;
+    let vendorLookupCalls = 0;
     const tx = {
       vendorGrant: {
         findUnique: async () => {
-          findUniqueCalls += 1;
+          grantLookupCalls += 1;
           return null;
         },
         create: async () => {
@@ -156,7 +157,10 @@ describe("vendorGrantRepository", () => {
         },
       },
       vendor: {
-        findUnique: async () => null,
+        findUnique: async () => {
+          vendorLookupCalls += 1;
+          return null;
+        },
       },
     } as unknown as Prisma.TransactionClient;
 
@@ -166,11 +170,12 @@ describe("vendorGrantRepository", () => {
       tx,
     });
     await vendorGrantRepository.ensureServiceplanWorkspaceGrantOnCreate({
-      workspaceId: "workspace-1",
+      workspaceId: "workspace-2",
       resolvedByUserId: null,
       tx,
     });
 
-    assert.equal(findUniqueCalls, 2);
+    assert.equal(vendorLookupCalls, 1);
+    assert.equal(grantLookupCalls, 1);
   });
 });
