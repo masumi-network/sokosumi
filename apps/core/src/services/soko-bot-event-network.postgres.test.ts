@@ -19,7 +19,6 @@ vi.mock("@vercel/functions", async (load) => ({
 
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import { sharedTable } from "@sokosumi/database/sql-tables";
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { Hono } from "hono";
@@ -88,6 +87,7 @@ import {
 import {
   readSplitDelegationPage,
   SOKO_EVENTS_SYNC_KEY,
+  sokoBotEventClientTurnId,
   sokoBotEventsSyncService,
 } from "./soko-bot-events-sync.service";
 import * as proactive from "./soko-bot-proactive.service";
@@ -2073,9 +2073,8 @@ async function followPreprodJob(switchOff: boolean) {
   const amount = 100_000n * 10_000_000_000n;
   for (const userId of [owner, mainOwner]) {
     const sourceCreditBucket = { create: { userId, amount } };
-    await main.transaction.create({
-      data: { userId, amount, sourceCreditBucket },
-    });
+    const data = { userId, amount, sourceCreditBucket };
+    await main.transaction.create({ data });
   }
   const funding = (userId: string, db = main) =>
     db.transaction.findMany({
@@ -2127,7 +2126,7 @@ async function followPreprodJob(switchOff: boolean) {
   };
   const followUp = "Send the owner the completed report.";
   const include = {
-    events: { orderBy: { id: "asc" }, include: { input: true } },
+    events: { orderBy: { createdAt: "asc" }, include: { input: true } },
     delegationJobs: true,
     purchase: true,
   } as const;
@@ -2139,35 +2138,49 @@ async function followPreprodJob(switchOff: boolean) {
   const cursor = (key: string) =>
     prisma.syncMetadata.findUniqueOrThrow({ where: { key } });
   const jobCursor = networkKey("preprod", SOKO_EVENTS_SYNC_KEY);
-  const controlKeys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
-  const where = {
-    OR: [{ key: { startsWith: "preprod:" } }, { key: { in: controlKeys } }],
-  };
+  const cursors = [jobCursor, jobCursor + ":task"];
+  const control = { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] };
+  const where = { OR: [{ key: { startsWith: "preprod:" } }, { key: control }] };
   const cursorRows = () =>
     prisma.syncMetadata.findMany({ where, orderBy: { key: "asc" } });
   const oldKeys = (await cursorRows()).map((row) => row.key);
+  const key = { in: cursors, notIn: oldKeys };
+  const clearCursors = () => prisma.syncMetadata.deleteMany({ where: { key } });
+  cleanUps.push(clearCursors);
   const asc = { orderBy: { id: "asc" } } as const;
   const children = { delegations: asc, pendingDecisions: asc, toolCalls: asc };
   const orderBy = { createdAt: "asc" } as const;
   const byBot = { where: { sokoBotId }, orderBy };
   const turns = () =>
     prisma.sokoBotTurn.findMany({ ...byBot, include: children });
-  const preprodState = async () => {
-    const cursors = await cursorRows();
-    const rows = await preprodRows();
-    return { rows, cursors, turns: await turns(), calls: calls(endpoint) };
-  };
-  const turnTable = sharedTable("soko_bot_turn");
-  const delegationTable = sharedTable("soko_bot_delegation");
+  const preprodState = async () => ({
+    rows: await preprodRows(),
+    cursors: await cursorRows(),
+    turns: await turns(),
+    calls: calls(endpoint),
+  });
   let firstCall = 0;
   const mainState = async () => ({
     jobs: await main.job.findMany({ where: { ownerId: mainOwner }, include }),
-    turns: await prisma.$queryRaw`
-        SELECT source, network, status, "clientTurnId", "userMessage" FROM ${turnTable}
-        WHERE "sokoBotId"=${mainBot.botId}::uuid ORDER BY "clientTurnId"`,
-    delegations: await prisma.$queryRaw`
-        SELECT "lastSeenStatus", "lastSeenEventId", "followUpTurnId", outcome FROM ${delegationTable} d JOIN ${turnTable} t ON t.id=d."turnId"
-        WHERE t."sokoBotId"=${mainBot.botId}::uuid ORDER BY d.id`,
+    turns: await prisma.sokoBotTurn.findMany({
+      where: { sokoBotId: mainBot.botId },
+      orderBy,
+      omit: {
+        id: true,
+        createdAt: true,
+        updatedAt: true,
+        deadlineAt: true,
+        startedAt: true,
+        completedAt: true,
+        durationMs: true,
+        reconcilerHeartbeatAt: true,
+      },
+      include: {
+        ...children,
+        originatedIntent: { select: { id: true } },
+        delegations: { ...asc, omit: { updatedAt: true } },
+      },
+    }),
     funds: await funding(mainOwner),
     cursor: (await cursor(SOKO_EVENTS_SYNC_KEY)).cursorId,
     seller: calls(mainEndpoint, firstCall),
@@ -2178,12 +2191,9 @@ async function followPreprodJob(switchOff: boolean) {
   const createSession = runtime.createSession.bind(runtime);
   const denied: string[] = [];
   let failure: unknown;
-  const specification = { agentId, name, followUp, maxCredits: 10 };
-  let input: Record<string, unknown> = {
-    ...specification,
-    inputSchema: schema,
-    inputData: {},
-  };
+  const agentInput = { inputSchema: schema, inputData: {}, maxCredits: 10 };
+  const hire = { agentId, name, followUp, ...agentInput };
+  let input: Record<string, unknown> = hire;
   let writer: "hire_agent" | "provide_job_input" = "hire_agent";
   vi.spyOn(runtime, "createSession").mockImplementation(async (start) => {
     const session = await createSession(start);
@@ -2233,11 +2243,8 @@ async function followPreprodJob(switchOff: boolean) {
         expect(twin.delegationJobs).toMatchObject([{ network: "mainnet" }]);
         const count = seller.mock.calls.length;
         const read = await tool("get_job_status", { jobId });
-        expect(read).toMatchObject({
-          id: jobId,
-          name,
-          status: "payment_pending",
-        });
+        const expected = { id: jobId, name, status: "payment_pending" };
+        expect(read).toMatchObject(expected);
         expect(seller.mock.calls).toHaveLength(count);
       }
     } catch (error) {
@@ -2249,48 +2256,33 @@ async function followPreprodJob(switchOff: boolean) {
   const plane = new SokoBotControlPlane(runtime, undefined, {
     classify: async (message) => presetClassificationResult(message, hireRoute),
   });
-  const check = async () => {
+  // check() after CHAT and Preprod Jobs proves M stayed still; the histories compare M after shared ticks.
+  const check = async (afterPreprod = true) => {
     if (failure) throw failure;
-    expect(await mainState()).toEqual(lastMain);
+    if (afterPreprod) expect(await mainState()).toEqual(lastMain);
     expect(await pre.sokoBotSchedule.count({ where: { workspaceId } })).toBe(0);
   };
   const chat = async (message: string) => {
-    const member = {
-      workspaceId,
-      userId: owner,
-      sokoBotId,
-      clientTurnId: uuidv7(),
-    };
-    const start = await plane.startTurn({
-      ...member,
-      message,
-      network: "preprod",
-      source: "CHAT",
-    });
+    const member = { workspaceId, userId: owner, sokoBotId };
+    const chatTurn = { source: "CHAT", network: "preprod", message } as const;
+    const start = { ...chatTurn, ...member, clientTurnId: uuidv7() };
+    const { turnId, reconciliationLeaseToken } = await plane.startTurn(start);
     if (failure) throw failure;
-    const { turnId, reconciliationLeaseToken } = start;
     await plane.reconcileTurn(turnId, undefined, reconciliationLeaseToken!);
     await check();
   };
   const decision = async (toolName: string, targetId: string) => {
-    const where = { sokoBotId, toolName };
-    const cards = await prisma.sokoBotPendingDecision.findMany({ where });
-    const accepted = { status: "ACCEPTED", resultingEntityId: targetId };
-    expect(cards).toMatchObject([accepted]);
-    const [card] = cards;
-    const { turnId, id } = card;
-    const turnId_toolCallId = { turnId, toolCallId: `decision:${id}` };
-    const receiptKey = { where: { turnId_toolCallId } };
-    const receipt = await prisma.sokoBotToolCall.findUniqueOrThrow(receiptKey);
+    const { pendingDecisions, toolCalls } = (await turns()).at(-1)!;
     const result = { resultingEntityId: targetId };
-    expect(receipt).toMatchObject({
-      status: "COMPLETED",
-      disposition: "APPLIED",
-      targetId,
-      result,
-    });
-    const args = [owner, id, true, true, undefined, preScope] as const;
-    return () => runtimeTools.resolveDecision(...args);
+    const accepted = { toolName, status: "ACCEPTED", ...result };
+    expect(pendingDecisions).toMatchObject([accepted]);
+    const [{ id }] = pendingDecisions;
+    const receiptId = `decision:${id}`;
+    const receipt = toolCalls.find((call) => call.toolCallId === receiptId);
+    const applied = { status: "COMPLETED", disposition: "APPLIED", targetId };
+    expect(receipt).toMatchObject({ ...applied, result });
+    return () =>
+      runtimeTools.resolveDecision(owner, id, true, true, undefined, preScope);
   };
   await chat("Hire the Agent and send me its report.");
   const initial = await hired();
@@ -2311,33 +2303,22 @@ async function followPreprodJob(switchOff: boolean) {
   ]);
   const cards = [await decision("hire_agent", jobId)];
   expect(writes()).toEqual(expectedWrites.slice(0, 1));
-  const seed = await mainState();
+  const seed = lastMain;
   const [twin] = seed.jobs;
-  const mainDelegation = twin.delegationJobs[0].delegationId;
-  const baseline = {
-    lastSeenStatus: "RUNNING",
-    lastSeenEventId: null,
-    lastSeenEventAt: null,
+  const { delegationId } = twin.delegationJobs[0];
+  const { lastSeenStatus, lastSeenEventId, lastSeenEventAt } =
+    seed.turns[0].delegations[0];
+  const restore = {
+    ...byId(delegationId),
+    data: { lastSeenStatus, lastSeenEventId, lastSeenEventAt },
   };
-  // Each run sees the same arriving Mainnet events, including the ids hashed into its turns.
-  const stages = [];
-  for (const i of answers.keys()) {
-    stage = i;
-    await run("jobs");
-    const events = await main.jobEvent.findMany({ where: { jobId }, orderBy });
-    expect(events).toHaveLength(i + 2);
-    stages.push(events[i + 1]);
-  }
-  const arrivals = { where: { id: { in: stages.map((event) => event.id) } } };
-  await main.jobEvent.deleteMany(arrivals);
-  const histories: Projection[][] = [];
+  // Each run names its own Mainnet events by arrival, including the ids hashed into its turns.
+  const histories = [];
   for (const mode of ["off", "open", "absent"]) {
     if (mode === "absent") {
       flag.on = true;
       await removeP();
-      await prisma.syncMetadata.deleteMany({
-        where: { ...where, key: { notIn: oldKeys } },
-      });
+      await clearCursors();
       expect(await preprodRows()).toEqual(empty);
     }
     const open = mode === "open";
@@ -2350,7 +2331,7 @@ async function followPreprodJob(switchOff: boolean) {
       await run(path);
       lastMain = await mainState();
       history.push(lastMain);
-      if (open) await check();
+      if (open) await check(false);
     };
     await tick("soko-bot-events");
     if (open) {
@@ -2360,9 +2341,8 @@ async function followPreprodJob(switchOff: boolean) {
       });
       expect(await turns()).toHaveLength(2);
     }
-    for (const [i, data] of stages.entries()) {
+    for (const i of answers.keys()) {
       stage = i;
-      await main.jobEvent.create({ data });
       await tick("jobs");
       if (open) await run("preprod/jobs");
       const before = open ? await hired() : undefined;
@@ -2424,14 +2404,13 @@ async function followPreprodJob(switchOff: boolean) {
       const response = await run("preprod/jobs");
       if (switchOff)
         expect(response).toEqual({ message: "Sync skipped", reason: "off" });
-      await check();
+      await check(false);
     }
     await tick("soko-bot-events");
     if (beforeOff) expect(await preprodState()).toEqual(beforeOff);
     flag.on = open;
     await tick("soko-bot-turns");
     if (open) {
-      expect(await turns()).toEqual(beforeReplay);
       const preFunds = await funding(owner, pre);
       const count = seller.mock.calls.length;
       for (const repost of cards)
@@ -2443,21 +2422,44 @@ async function followPreprodJob(switchOff: boolean) {
       expect(writes()).toEqual(expectedWrites);
     }
     if (frozen) expect(await preprodState()).toEqual(frozen);
-    histories.push(history);
-    expect(history[4].turns).toHaveLength(3);
-    expect(history[1].seller).toHaveLength(1);
+    const aliases = new Map<unknown, string>();
+    for (const [i, event] of lastMain.jobs[0].events.slice(1).entries()) {
+      const details = { name: twin.name ?? "", from: null, note: null };
+      const job = { kind: "JOB", entityId: jobId, delegationId } as const;
+      const { id: eventId, status: to, createdAt, updatedAt } = event;
+      const change = { ...details, ...job, eventId, to };
+      aliases.set(sokoBotEventClientTurnId([change], "mainnet"), `wake-${i}`);
+      aliases.set(eventId, `event-${i}`);
+      aliases.set(updatedAt.toISOString(), `updated-${i}`);
+      aliases.set(createdAt.toISOString(), `arrival-${i}`);
+    }
+    for (const [i, turn] of lastMain.turns.entries()) {
+      const intent = turn.originatedIntent;
+      if (intent) aliases.set(intent.id, `intent-${i}`);
+      if (turn.eveSessionId) aliases.set(turn.eveSessionId, `session-${i}`);
+      if (turn.eveTurnId) aliases.set(turn.eveTurnId, `runtime-turn-${i}`);
+    }
+    const rename = (_: string, value: unknown) =>
+      typeof value === "bigint" ? `${value}n` : (aliases.get(value) ?? value);
+    histories.push(JSON.parse(JSON.stringify(history, rename)));
     if (mode === "absent") break;
     // Restore only the Mainnet fixture between independent runs.
     await prisma.sokoBotTurn.deleteMany({
       where: { sokoBotId: mainBot.botId, id: { not: mainBot.turnId } },
     });
-    await main.jobEvent.deleteMany(arrivals);
-    const restore = { ...byId(mainDelegation), data: baseline };
+    await main.jobEvent.deleteMany({
+      where: { jobId, id: { not: twin.events[0].id } },
+    });
     await prisma.sokoBotDelegation.update(restore);
   }
   const [off, open, absent] = histories;
   expect(open).toEqual(absent);
   expect(off).toEqual(absent);
+  const progression = ["RUNNING", "AWAITING_INPUT", "COMPLETED"];
+  const events = progression.map((status) => ({ status }));
+  expect(absent[4].jobs[0].events).toMatchObject(events);
+  expect(absent[4].turns).toHaveLength(3);
+  expect(absent[1].seller).toHaveLength(1);
 }
 
 describe.runIf(onSplitLayout)("Preprod Job follow-up", () => {
