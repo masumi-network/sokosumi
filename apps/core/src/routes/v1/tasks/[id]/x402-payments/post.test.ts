@@ -66,6 +66,19 @@ const {
 }));
 /** Whether this test's deployment has Preprod on. */
 const preprod = vi.hoisted(() => ({ on: false, disabledByMasumi: false }));
+/** Simulates a deployment where viem's signature helpers fail to load. */
+const viemSetup = vi.hoisted(() => ({ broken: false }));
+
+vi.mock("viem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("viem")>();
+  return {
+    ...actual,
+    get verifyTypedData() {
+      if (viemSetup.broken) throw new Error("viem failed to load");
+      return actual.verifyTypedData;
+    },
+  };
+});
 
 vi.mock("@sentry/node", () => ({
   captureException: captureExceptionMock,
@@ -578,6 +591,7 @@ describe("POST /{id}/x402-payments", () => {
     waitUntilCapturedPromises.length = 0;
     preprod.on = false;
     preprod.disabledByMasumi = false;
+    viemSetup.broken = false;
 
     tx = createTxMock();
     prismaTransactionMock.mockImplementation(
@@ -3366,6 +3380,24 @@ describe("POST /{id}/x402-payments", () => {
           tags: { error_type: "task_x402_payment_signature_invalid" },
         }),
       );
+    });
+
+    it("answers a verifier that cannot load with a 500, not an invalid signature", async () => {
+      viemSetup.broken = true;
+      payX402Mock.mockResolvedValue(ok(signedNodePayment()));
+      const app = createApp(COWORKER_AGENT_CONTEXT);
+
+      const response = await postPayment(app, validBody());
+
+      expect(response.status).toBe(500);
+      expect(captureMessageMock).not.toHaveBeenCalledWith(
+        expect.stringContaining("failed EIP-712 verification"),
+        expect.anything(),
+      );
+      // Still never VERIFIED and never refunded: the node did sign.
+      expect(outerPaymentUpdateManyMock).not.toHaveBeenCalled();
+      expect(tx.taskX402Payment.updateMany).not.toHaveBeenCalled();
+      expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
     });
 
     it("holds PENDING when a matching transfer was signed under the wrong token domain", async () => {
