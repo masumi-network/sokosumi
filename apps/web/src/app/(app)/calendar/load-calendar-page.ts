@@ -41,7 +41,8 @@ import {
   calendarTypesQuery,
 } from "./calendar-types";
 
-const CALENDAR_PAGE_SIZE = 100;
+/** Core's calendar maximum: each page re-reads every layer, so most views take one. */
+const CALENDAR_PAGE_SIZE = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -187,30 +188,10 @@ export async function readWorkspaceCalendarPage(
   session: Session | null,
 ): Promise<LoadedWorkspaceCalendarPage | null> {
   const activeOrganizationId = session?.session?.activeOrganizationId ?? null;
-  const [catalog, project, newsletterEnabled, connections] = await Promise.all([
-    loadCalendarPageContext(activeOrganizationId),
-    routeProjectId
-      ? projectService.getProjectById(routeProjectId)
-      : Promise.resolve(null),
-    isNewsletterEnabled(),
-    types
-      ? Promise.resolve([] as CalendarConnection[])
-      : coreClient
-          .getWorkspaceCalendarConnections()
-          .then((result) => result.data)
-          .catch((error: unknown) => {
-            unstable_rethrow(error);
-            return [] as CalendarConnection[];
-          }),
-  ]);
-  if (routeProjectId && !project) return null;
-  const { sources, people, canViewAs, coworkerOptions } = catalog;
-  const selectedProjectId = routeProjectId ?? requested.projectId ?? null;
-  const availableTypes = availableCalendarTypes(newsletterEnabled, {
-    projectId: selectedProjectId,
-  });
-  // Every layer is read, so switching one on in the rail is instant.
-  const selectedTypes: readonly CalendarType[] = types ?? availableTypes;
+  const catalogRead = loadCalendarPageContext(activeOrganizationId);
+  const projectRead = routeProjectId
+    ? projectService.getProjectById(routeProjectId)
+    : Promise.resolve(null);
   const calendarTimezone = isValidTimezone(timezone) ? timezone : "UTC";
   const todayKey = Temporal.Now.plainDateISO(calendarTimezone).toString();
   const view = parseCalendarView(requested.view) ?? defaultView ?? null;
@@ -227,26 +208,87 @@ export async function readWorkspaceCalendarPage(
     throw new Error("Calendar range could not be placed in its zone");
   // Core allows at most 90 days from now; the grid's trailing days past that are cut.
   const horizon = new Date(Date.now() + HORIZON_DAYS * DAY_MS);
-  const typesQuery = calendarTypesQuery(selectedTypes);
   // Day and Week draw every run; the others fold a schedule's day to one entry.
   const collapse =
     view === null || view === "week" || view === "day"
       ? undefined
       : ("day" as const);
-  const calendarQuery = {
-    from,
-    to: to > horizon ? horizon : to,
-    types: typesQuery,
-    timeZone: calendarTimezone,
-    limit: CALENDAR_PAGE_SIZE,
-    collapse,
-    viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
-  };
+  // The entries need only the Project and the layers, so they are read beside
+  // the sources and the team, not after them; `viewAs` alone waits for
+  // whether the viewer may use it.
+  const entriesRead = Promise.all([
+    projectRead,
+    isNewsletterEnabled(),
+    requested.viewAs ? catalogRead.then((catalog) => catalog.canViewAs) : false,
+  ]).then(async ([project, newsletterEnabled, canViewAs]) => {
+    if (routeProjectId && !project) return null;
+    const availableTypes = availableCalendarTypes(newsletterEnabled, {
+      projectId: routeProjectId ?? requested.projectId ?? null,
+    });
+    // Every layer is read, so switching one on in the rail is instant.
+    const selectedTypes: readonly CalendarType[] = types ?? availableTypes;
+    const typesQuery = calendarTypesQuery(selectedTypes);
+    const calendarQuery = {
+      from,
+      to: to > horizon ? horizon : to,
+      types: typesQuery,
+      timeZone: calendarTimezone,
+      limit: CALENDAR_PAGE_SIZE,
+      collapse,
+      viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
+    };
+    const load = (cursor?: string) => {
+      const query = { ...calendarQuery, ...(cursor && { cursor }) };
+      return project
+        ? projectService.getProjectCalendar(project.id, query)
+        : taskService.getWorkspaceCalendar({
+            ...query,
+            projectId: requested.projectId,
+          });
+    };
+    const firstPage = await load();
+    const everyItem = await collectCursorPages(
+      firstPage.items,
+      firstPage.pagination?.nextCursor,
+      async (cursor) => {
+        const page = await load(cursor);
+        return { items: page.items, nextCursor: page.pagination?.nextCursor };
+      },
+    );
+    return {
+      newsletterEnabled,
+      selectedTypes,
+      typesQuery,
+      viewAs: calendarQuery.viewAs,
+      items: collapse
+        ? stitchCollapsed(everyItem, calendarTimezone)
+        : everyItem,
+    };
+  });
+  const [catalog, project, connections, entries, allProjectOptions] =
+    await Promise.all([
+      catalogRead,
+      projectRead,
+      types
+        ? Promise.resolve([] as CalendarConnection[])
+        : coreClient
+            .getWorkspaceCalendarConnections()
+            .then((result) => result.data)
+            .catch((error: unknown) => {
+              unstable_rethrow(error);
+              return [] as CalendarConnection[];
+            }),
+      entriesRead,
+      routeProjectId ? [] : getProjectFilterOptions(requested.projectId),
+    ]);
+  if (!entries) return null;
+  const { sources, people, canViewAs, coworkerOptions } = catalog;
+  const { newsletterEnabled, selectedTypes, typesQuery, items } = entries;
   const horizonDay = dayKeyOf(horizon, calendarTimezone);
   const freeTimeRange =
     !project &&
     !requested.projectId &&
-    !calendarQuery.viewAs &&
+    !entries.viewAs &&
     selectedTypes.includes("meetings") &&
     selectedTypes.includes("leave")
       ? {
@@ -254,30 +296,6 @@ export async function readWorkspaceCalendarPage(
           toDay: range.toDay < horizonDay ? range.toDay : horizonDay,
         }
       : null;
-  const load = (cursor?: string) => {
-    const query = { ...calendarQuery, ...(cursor && { cursor }) };
-    return project
-      ? projectService.getProjectCalendar(project.id, query)
-      : taskService.getWorkspaceCalendar({
-          ...query,
-          projectId: requested.projectId,
-        });
-  };
-  const [firstPage, allProjectOptions] = await Promise.all([
-    load(),
-    project ? [] : getProjectFilterOptions(requested.projectId),
-  ]);
-  const everyItem = await collectCursorPages(
-    firstPage.items,
-    firstPage.pagination?.nextCursor,
-    async (cursor) => {
-      const page = await load(cursor);
-      return { items: page.items, nextCursor: page.pagination?.nextCursor };
-    },
-  );
-  const items = collapse
-    ? stitchCollapsed(everyItem, calendarTimezone)
-    : everyItem;
   const calendarKey = [
     project?.id ?? requested.projectId ?? "all",
     initialDate,

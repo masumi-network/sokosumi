@@ -185,7 +185,7 @@ describe("loadWorkspaceCalendarPage", () => {
         "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
       from: new Date("2026-11-30T00:00:00Z"),
       to: new Date("2026-12-07T00:00:00Z"),
-      limit: 100,
+      limit: 1000,
     });
     expect(query.collapse).toBeUndefined();
     expect(page.view).toBe("week");
@@ -196,6 +196,24 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(page.projectOptions.map((option) => option.id)).toEqual([
       "project-1",
     ]);
+  });
+
+  it("reads the entries beside the sources and the team, not after them", async () => {
+    let releaseSources: () => void = () => undefined;
+    const sources = await getWorkspaceCalendarSourcesMock();
+    getWorkspaceCalendarSourcesMock.mockReturnValue(
+      new Promise((resolve) => {
+        releaseSources = () => resolve(sources);
+      }),
+    );
+    const page = loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    await vi.waitFor(() =>
+      expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1),
+    );
+    releaseSources();
+    expect((await page).items).toHaveLength(1);
   });
 
   it("folds runs per day for the Month and stitches a day Core split across pages", async () => {

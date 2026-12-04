@@ -135,11 +135,11 @@ const workspaceCalendarQueryObjectSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(LIMITS.MAX_PAGINATION_LIMIT)
+    .max(LIMITS.CALENDAR_MAX_PAGE_LIMIT)
     .default(LIMITS.DEFAULT_PAGINATION_LIMIT)
     .openapi({
       param: { name: "limit", in: "query" },
-      description: `Number of items to return (max ${LIMITS.MAX_PAGINATION_LIMIT})`,
+      description: `Number of items to return (max ${LIMITS.CALENDAR_MAX_PAGE_LIMIT})`,
       example: LIMITS.DEFAULT_PAGINATION_LIMIT,
     }),
 });
