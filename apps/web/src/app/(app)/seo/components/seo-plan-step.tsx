@@ -67,6 +67,33 @@ export function SeoPlanStep({
       (part) => part.segment.trim(),
     ).every((sentence) => leadSentences.has(sentence));
   const { canEdit } = model.data.availableActions;
+  // The reach the worker measured for the step: its pages, of the site's where it counted them, and the search figures.
+  const compact = (value: number) =>
+    format.number(value, { notation: "compact" });
+  const scope = step.scope
+    ? [
+        step.scope.sitePages
+          ? ui("planMessage.scope.pagesOf", {
+              pages: step.scope.pages,
+              sitePages: step.scope.sitePages,
+            })
+          : ui("planMessage.scope.pages", { pages: step.scope.pages }),
+        step.scope.impressions === undefined
+          ? null
+          : ui("planMessage.scope.impressions", {
+              count: step.scope.impressions,
+              value: compact(step.scope.impressions),
+            }),
+        step.scope.clicks === undefined
+          ? null
+          : ui("planMessage.scope.clicks", {
+              count: step.scope.clicks,
+              value: compact(step.scope.clicks),
+            }),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
   async function toggleDismissed() {
     return step.review.kind === "action"
       ? model.setActionDismissed(step.review.action, !step.dismissed)
@@ -94,6 +121,14 @@ export function SeoPlanStep({
                   worst issue the step fixes is the check's own, and shows beside the rating, named apart. */}
               {step.priority ? (
                 <SeoPriority priority={step.priority} labelled />
+              ) : null}
+              {scope ? (
+                <span
+                  className="tabular-nums"
+                  data-testid="seo-plan-step-scope"
+                >
+                  {scope}
+                </span>
               ) : null}
               {step.kind ? (
                 <span>{ui(`planMessage.kinds.${step.kind}`)}</span>

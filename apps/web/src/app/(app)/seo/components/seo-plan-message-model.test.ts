@@ -81,6 +81,26 @@ it("shows no written plan for a report without one, or without its summary", () 
   ).toBeNull();
 });
 
+it("reads a plan with a thesis and no summary, and shows a repeated fact once", () => {
+  const message = seoPlanMessage(
+    { actions: [] },
+    report({
+      summary: undefined,
+      thesis: "One price first, then the guides.",
+      insights: [
+        { fact: "2 prices on 1 page", source: "crawl" },
+        { fact: "2 prices on 1 page", source: "search_console" },
+      ],
+    }),
+    none,
+  );
+  expect(message).toMatchObject({
+    summary: "",
+    thesis: "One price first, then the guides.",
+    insights: [{ fact: "2 prices on 1 page", source: "crawl" }],
+  });
+});
+
 it("gives a step the actions of its own report only, and keeps a step whose action is gone", () => {
   const own = action("1");
   const other = action("1", { observationId: "another-report" });
@@ -380,12 +400,7 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     }),
     (row) => (row.id === "r" ? "critical" : null),
   );
-  // The worst issue first, then the plan's own order.
-  expect(message?.remaining.map((row) => row.action.id)).toEqual([
-    "r",
-    "c1",
-    "c2",
-  ]);
+  expect(message?.remaining.map((row) => row.id)).toEqual(["c1", "c2", "r"]);
   expect(message?.remaining.length).toBe(3);
   expect(message?.dismissedSteps.map((row) => row.review)).toEqual([
     {
@@ -402,6 +417,20 @@ it("keeps for the fold of remaining recommendations the waiting actions no step 
     none,
   );
   expect(kept?.remaining).toEqual([]);
+});
+
+it("leads with the thesis alone and keeps the summary and strategy whole for the fold, without the text the thesis says", () => {
+  expect(
+    seoPlanLead(
+      "The audit found two prices. The page also lacks a title.",
+      "Fix the price first.",
+      "Fix the price first.",
+    ),
+  ).toEqual({
+    lead: "Fix the price first.",
+    summaryRest: "The audit found two prices. The page also lacks a title.",
+    directionRest: "",
+  });
 });
 
 it("leads with the evidence and the direction, one sentence each, and keeps the rest for the fold", () => {
@@ -521,7 +550,7 @@ it("promotes no fix whose only findings the owner dismissed, also when the write
     action: "Add a favicon",
     actions: [fix],
   });
-  expect(restored?.remaining.map((row) => row.action.id)).toEqual(["orphan"]);
+  expect(restored?.remaining.map((row) => row.id)).toEqual(["orphan"]);
   // A fix with a Task stays on its step: the plan shows the work in progress.
   const started = {
     ...fix,

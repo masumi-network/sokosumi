@@ -16064,7 +16064,7 @@
         "purpose": "See which searches led to clicks and which showed your pages without a click."
       },
       "planMessage": {
-        "title": "Plan for this check",
+        "title": "Strategy",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
         "reasoning": "Reasoning",
@@ -16087,8 +16087,29 @@
           "offsite": "Off-site",
           "measure": "Measurement"
         },
-        "moreSteps": "{count, plural, one {# more step} other {# more steps}}",
-        "moreStepsLabel": "More steps of the plan",
+        "insights": "What the plan stands on",
+        "sources": {
+          "search_console": "Search Console",
+          "analytics": "Analytics",
+          "crawl": "Page check",
+          "keywords": "Keyword data",
+          "competitors": "Competitors",
+          "backlinks": "Backlinks"
+        },
+        "notInPlan": "Not in this plan:",
+        "levers": {
+          "foundations": "Foundations",
+          "content": "Content",
+          "internal_links": "Internal links",
+          "authority": "Authority",
+          "measurement": "Measurement"
+        },
+        "scope": {
+          "pages": "{pages, plural, one {# page} other {# pages}}",
+          "pagesOf": "{pages, number} of {sitePages, plural, one {# page} other {# pages}}",
+          "impressions": "{count, plural, one {{value} impression} other {{value} impressions}}",
+          "clicks": "{count, plural, one {{value} click} other {{value} clicks}}"
+        },
         "priorityName": "Plan priority",
         "priority": {
           "high": "High",
@@ -16102,7 +16123,7 @@
           "low": "Do this once the higher steps are done.",
           "uncertain": "The evidence did not settle where this step ranks."
         },
-        "remaining": "{count, plural, one {# more recommendation from this check} other {# more recommendations from this check}}",
+        "remaining": "{count, plural, one {# more recommendation from this check is on Actions} other {# more recommendations from this check are on Actions}}",
         "discuss": "Discuss this plan",
         "discussDraft": "Let’s discuss the plan that starts with “{step}”."
       },

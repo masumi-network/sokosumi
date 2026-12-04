@@ -112,12 +112,12 @@ export function SeoActionWorklist({
   const ordered = [...actions, ...evidence].sort((a, b) => order(a) - order(b));
   const { counts, filters, rows: rowsFor } = seoActionWorklist(ordered, bucket);
   const [expanded, setExpanded] = useState(false);
-  const [led, setLed] = useState(false);
+  const [led, setLed] = useState<false | "strategy" | "list">(false);
   const { shownStrategy, setShownStrategy } = model;
   if (shownStrategy && !led) {
     setFilter("all");
     setExpanded(true);
-    setLed(true);
+    setLed(shownStrategy);
   }
   const filterLine = useRef<HTMLFieldSetElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -139,7 +139,7 @@ export function SeoActionWorklist({
     root,
     filterLine,
     list,
-    shownStrategy && led,
+    led ? shownStrategy : false,
     () => setShownStrategy(false),
     {
       key: restoreFocusKey,
@@ -240,7 +240,8 @@ export function SeoActionWorklist({
                 action={action}
                 model={model}
                 startOpen={
-                  ordered.length === 1 || (led && action === firstStrategy)
+                  ordered.length === 1 ||
+                  (led === "strategy" && action === firstStrategy)
                 }
               />
             ) : (

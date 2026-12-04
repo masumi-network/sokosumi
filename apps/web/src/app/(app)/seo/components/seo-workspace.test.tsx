@@ -9986,9 +9986,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     }),
   );
   renderWorkspace(workspace);
-  const card = within(
-    await screen.findByRole("region", { name: "Plan for this check" }),
-  );
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
   // The plan leads with two sentences: the evidence, then the direction it points.
   expect(
     card.getByText(
@@ -10002,13 +10000,13 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ).toBeNull();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
-  // The action no step names is no step: it waits under the plan, in the fold of remaining recommendations.
-  expect(screen.getAllByText("Shorten the page title")).toHaveLength(1);
+  // The action no step names is no step: it waits on the Actions tab, and the plan counts it in one row.
+  expect(screen.queryByText("Shorten the page title")).toBeNull();
   expect(
     within(screen.getByTestId("seo-plan-remaining")).getByText(
-      "Shorten the page title",
+      "1 more recommendation from this check is on Actions",
     ),
-  ).not.toBeVisible();
+  ).toBeVisible();
   // The search figures and the chart sit above the plan, outside it.
   const search = screen.getByRole("region", { name: "Search performance" });
   expect(
@@ -10145,9 +10143,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(await screen.findByRole("option", { name: /2025/ }));
   const block = await screen.findByRole("region", { name: "Recommended plan" });
   expect(block).toBeVisible();
-  expect(
-    screen.queryByRole("region", { name: "Plan for this check" }),
-  ).toBeNull();
+  expect(screen.queryByRole("region", { name: "Strategy" })).toBeNull();
   // The earlier report's written plan has its reasoning in the fold and one way to discuss it, as an unsent draft.
   await user.click(within(block).getByText("Why this plan?"));
   expect(
@@ -10168,30 +10164,21 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
-  // The action no step names is one press away, under the plan: its row opens the action on its tab.
+  // The action no step names is one press away, under the plan: the row leads to the Actions tab that lists it.
   const remaining = await screen.findByTestId("seo-plan-remaining");
-  expect(
-    within(remaining).getByText("1 more recommendation from this check"),
-  ).toBeVisible();
   await user.click(
-    within(remaining).getByText("1 more recommendation from this check"),
+    within(remaining).getByRole("button", {
+      name: "1 more recommendation from this check is on Actions",
+    }),
   );
-  await user.click(
-    within(remaining).getByRole("button", { name: /Shorten the page title/ }),
-  );
-  // The row opens the action in its dialog on the Actions tab; the open dialog hides the rest from the tree.
-  expect(
-    within(await screen.findByRole("dialog")).getByText(
-      "Shorten the page title",
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     ),
-  ).toBeVisible();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
-    "aria-selected",
-    "true",
   );
-  // The way back to the plan keeps the fold's rows for the next visit.
+  expect(await screen.findByText("Shorten the page title")).toBeVisible();
+  // The way back to the plan keeps the row for the next visit.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Agent" })).toHaveAttribute(
@@ -10215,9 +10202,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     metric.previous = { from: "2025-12-29", to: "2025-12-31", value: 1 };
   }
   renderWorkspace(workspace);
-  expect(
-    await screen.findByRole("region", { name: "Plan for this check" }),
-  ).toBeVisible();
+  expect(await screen.findByRole("region", { name: "Strategy" })).toBeVisible();
   expect(
     within(
       screen.getByRole("region", { name: "Search performance" }),
@@ -10289,7 +10274,7 @@ it.each([true, false])(
     );
     renderWorkspace(workspace);
     const card = within(
-      await screen.findByRole("region", { name: "Plan for this check" }),
+      await screen.findByRole("region", { name: "Strategy" }),
     );
     await user.click(card.getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: /2025/ }));
@@ -10372,7 +10357,7 @@ describe("an earlier report whose written plan has no supported action left", ()
     );
     renderWorkspace(workspace);
     const card = within(
-      await screen.findByRole("region", { name: "Plan for this check" }),
+      await screen.findByRole("region", { name: "Strategy" }),
     );
     await user.click(card.getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: /2025/ }));
@@ -10397,6 +10382,23 @@ describe("an earlier report whose written plan has no supported action left", ()
       "Your question",
     );
     expect(question).toHaveDisplayValue("Discuss this plan");
+  });
+
+  it("reads a plan with a thesis and no summary like one with a summary", async () => {
+    const { user, block } = await openEarlier((earlier) => {
+      earlier.auditPlanAudience = "task";
+      earlier.auditPlan = {
+        ...earlier.auditPlan!,
+        summary: undefined,
+        thesis: "Fix the price first, then widen the content.",
+      };
+    });
+    expect(
+      block.getByText("Fix the price first, then widen the content."),
+    ).toBeVisible();
+    expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("shows a computed alternative that repeats the written one once", async () => {
@@ -10424,7 +10426,7 @@ describe("an earlier report whose written plan has no supported action left", ()
   });
 });
 
-it("shows the first three steps and the rest on request, rates a step only where the worker did, and dismisses a step as a plan step", async () => {
+it("shows the brief and every step in one list, rates a step only where the worker did, and dismisses a step as a plan step", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
@@ -10439,8 +10441,17 @@ it("shows the first three steps and the rest on request, rates a step only where
   });
   audit.auditPlan = {
     summary: "The audit found two prices on the home page.",
+    thesis: "One price first, then the guides.",
+    insights: [{ fact: "2 prices on the home page", source: "crawl" }],
+    levers: [
+      { lever: "content", status: "in_plan", why: "The guide." },
+      { lever: "authority", status: "not_now", why: "Fix the page first." },
+    ],
     steps: [
-      step("Give the page one price", "high"),
+      {
+        ...step("Give the page one price", "high"),
+        scope: { pages: 14, sitePages: 38, impressions: 6200 },
+      },
       step("Read the next audit"),
       step("Write a guide", "uncertain"),
       step("Fourth step"),
@@ -10472,9 +10483,21 @@ it("shows the first three steps and the rest on request, rates a step only where
     ),
   );
   renderWorkspace(workspace);
-  const card = within(
-    await screen.findByRole("region", { name: "Plan for this check" }),
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
+  // The thesis leads; the facts it stands on sit under it; only a lever left out of the plan shows, with its reason.
+  expect(card.getByText("One price first, then the guides.")).toBeVisible();
+  expect(
+    within(
+      card.getByRole("list", { name: "What the plan stands on" }),
+    ).getByText("2 prices on the home page"),
+  ).toBeVisible();
+  const leftOut = within(
+    screen.getByRole("list", { name: "Not in this plan:" }),
   );
+  expect(leftOut.getByText("Authority")).toBeVisible();
+  expect(leftOut.getByText("Fix the page first.")).toBeVisible();
+  expect(leftOut.queryByText("Content")).toBeNull();
+  // Every step is in the one list, in the plan's order and numbering.
   const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
@@ -10482,7 +10505,12 @@ it("shows the first three steps and the rest on request, rates a step only where
     "Give the page one price",
     "Read the next audit",
     "Write a guide",
+    "Fourth step",
+    "Fifth step",
   ]);
+  expect(steps.getByTestId("seo-plan-step-scope")).toHaveTextContent(
+    "14 of 38 pages · 6.2K impressions",
+  );
   // The worker's rating shows where it gave one, named as the plan's; an unrated step shows none, and never reads as low.
   expect(steps.getByText("Plan priority: High")).toBeVisible();
   expect(steps.getByText("Plan priority: Uncertain")).toBeVisible();
@@ -10493,16 +10521,6 @@ it("shows the first three steps and the rest on request, rates a step only where
     ).queryByText(/priority/),
   ).toBeNull();
   expect(screen.queryByText(/Plan priority: Low/)).toBeNull();
-  // The rest of the steps wait one fold away, in the plan's order and numbering.
-  const more = card.getByText("2 more steps").closest("details")!;
-  expect(more.open).toBe(false);
-  await user.click(within(more).getByText("2 more steps"));
-  const rest = within(
-    card.getByRole("list", { name: "More steps of the plan" }),
-  );
-  expect(
-    rest.getAllByRole("heading").map((heading) => heading.textContent),
-  ).toEqual(["Fourth step", "Fifth step"]);
   // A step without an action is dismissed as a plan step, with the view the plan was read in.
   const second = steps.getByText("Read the next audit").closest("details")!;
   await user.click(within(second).getByText("Read the next audit"));
@@ -10641,7 +10659,7 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   expect(screen.queryByTestId("seo-dismissed-findings")).toBeNull();
 });
 
-it("lists every waiting recommendation of the selected check under the plan, without a cap, and follows a report switch", async () => {
+it("counts every waiting recommendation of the selected check under the plan, leads to the Actions tab with the focus, and follows a report switch", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
@@ -10718,6 +10736,8 @@ it("lists every waiting recommendation of the selected check under the plan, wit
   workspace.reviewDismissals = [
     { kind: "plan_step", observationId: audit.id, targetId: "1" },
   ];
+  // The keyword strategy has its own group on the Actions tab: the plan's count does not lead there.
+  workspace.strategy = seoTestStrategy();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -10727,49 +10747,56 @@ it("lists every waiting recommendation of the selected check under the plan, wit
     ),
   );
   renderWorkspace(workspace);
-  await screen.findByRole("region", { name: "Plan for this check" });
-  const fold = within(await screen.findByTestId("seo-plan-remaining"));
-  const summary = fold.getByText("48 more recommendations from this check");
-  expect(summary).toBeVisible();
-  // Closed, the rows are in the fold only: the plan's steps stay the first thing on the page.
-  expect(fold.getAllByRole("button")).toHaveLength(48);
-  expect(fold.queryByText("Recommendation linked")).toBeNull();
-  expect(fold.queryByText("Recommendation gone")).toBeNull();
-  expect(fold.queryByText("Recommendation e1")).toBeNull();
-  expect(fold.getByText("Recommendation c1")).not.toBeVisible();
-  await user.click(summary);
-  const rows = fold.getAllByRole("button");
-  expect(rows).toHaveLength(48);
-  expect(within(rows[0]!).getByText("Recommendation c1")).toBeVisible();
-  expect(within(rows.at(-1)!).getByText("Recommendation r45")).toBeVisible();
-  // The last row opens its own action on the Actions tab, as the first one does.
-  await user.click(rows.at(-1)!);
-  expect(
-    within(await screen.findByRole("dialog")).getByText("Recommendation r45"),
-  ).toBeVisible();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  // An earlier check shows its plan block, as before: no row of the newer check's fold stays behind.
-  await user.click(screen.getByRole("tab", { name: "Agent" }));
-  await screen.findByRole("region", { name: "Plan for this check" });
-  const plan = within(
-    screen.getByRole("region", { name: "Plan for this check" }),
+  await screen.findByRole("region", { name: "Strategy" });
+  // The count leaves out the step's own action, the dismissed one and the earlier check's, and takes back the two
+  // the dismissed compound step stood on.
+  const row = within(await screen.findByTestId("seo-plan-remaining")).getByRole(
+    "button",
+    { name: "48 more recommendations from this check are on Actions" },
   );
+  expect(row).toBeVisible();
+  expect(screen.queryByText("Recommendation c1")).toBeNull();
+  await user.click(row);
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  expect(await screen.findByText("Recommendation c1")).toBeVisible();
+  // A keyboard reader lands in the list, not on the page body the pressed row left with the Agent tab.
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("tabpanel", { name: "Actions" })
+        .contains(document.activeElement),
+    ).toBe(true),
+  );
+  expect(document.activeElement?.closest("[data-strategy-row]")).toBeNull();
+  expect(
+    screen
+      .getByRole("tabpanel", { name: "Actions" })
+      .querySelector('[data-strategy-row] [aria-expanded="true"]'),
+  ).toBeNull();
+  // An earlier check shows its plan block, as before: no row of the newer check stays behind.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  await screen.findByRole("region", { name: "Strategy" });
+  const plan = within(screen.getByRole("region", { name: "Strategy" }));
   await user.click(plan.getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2025/ }));
   expect(
     await screen.findByRole("region", { name: "Recommended plan" }),
   ).toBeVisible();
   expect(screen.queryByTestId("seo-plan-remaining")).toBeNull();
-  // Back on the newer check, its fold is whole again.
+  // Back on the newer check, its count is whole again.
   const block = screen.getByRole("region", { name: "Recommended plan" });
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
-  const again = within(await screen.findByTestId("seo-plan-remaining"));
   expect(
-    again.getByText("48 more recommendations from this check"),
+    within(await screen.findByTestId("seo-plan-remaining")).getByText(
+      "48 more recommendations from this check are on Actions",
+    ),
   ).toBeVisible();
-  expect(again.getAllByRole("button")).toHaveLength(48);
 });
 
 it("dismisses a finding an action fixes from the action's dialog, and leaves the action alone", async () => {
@@ -10915,13 +10942,11 @@ it("keeps long audit text available on demand and background refresh below the s
     }),
   );
   renderWorkspace(workspace, "?tab=agent");
-  const card = within(
-    await screen.findByRole("region", { name: "Plan for this check" }),
-  );
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
   const summaryDetails = card.getByText("Reasoning").closest("details")!;
   expect(summaryDetails.open).toBe(false);
   expect(summaryDetails).toHaveTextContent("Fix both.");
-  const heading = card.getByRole("heading", { name: "Plan for this check" });
+  const heading = card.getByRole("heading", { name: "Strategy" });
   expect(heading.nextElementSibling).toHaveTextContent(
     "The audit found two prices on the home page.",
   );
@@ -11122,9 +11147,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     ),
   );
   renderWorkspace(workspace);
-  const card = within(
-    await screen.findByRole("region", { name: "Plan for this check" }),
-  );
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
   // The audit's read names its window; the three dates stay apart: window end Nov 27, audit Nov 28.
   const search = screen.getByRole("region", { name: "Search performance" });
   expect(
