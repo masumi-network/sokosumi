@@ -68,4 +68,38 @@ describe("useSeoAskButtonToastOffset", () => {
     ).toBe("76px");
     expect(hasMarker()).toBe(true);
   });
+
+  it("keeps --toast-bottom-offset and the root marker while another button still shows", () => {
+    const { rerender, unmount } = render(
+      <>
+        <Activity mode="visible">
+          <ToastOffsetProbe />
+        </Activity>
+        <Activity mode="visible">
+          <ToastOffsetProbe />
+        </Activity>
+      </>,
+    );
+
+    rerender(
+      <>
+        <Activity mode="hidden">
+          <ToastOffsetProbe />
+        </Activity>
+        <Activity mode="visible">
+          <ToastOffsetProbe />
+        </Activity>
+      </>,
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
+    ).toBe("76px");
+    expect(hasMarker()).toBe(true);
+
+    unmount();
+    expect(
+      document.documentElement.style.getPropertyValue("--toast-bottom-offset"),
+    ).toBe("");
+    expect(hasMarker()).toBe(false);
+  });
 });

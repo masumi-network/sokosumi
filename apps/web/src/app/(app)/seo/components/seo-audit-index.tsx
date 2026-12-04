@@ -52,6 +52,12 @@ import { useSeoAuditList } from "./use-seo-audit-list";
 
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
+/** Enlarged text: a long label wraps inside the card instead of running past it. */
+const AUDIT_WRAP_CLASS = "h-auto max-w-full whitespace-normal";
+const AUDIT_BADGE_CLASS = cn(
+  AUDIT_WRAP_CLASS,
+  "min-h-5 shrink py-0.5 leading-tight",
+);
 /** The dot before a meta part: as wide as the old gap, dot and gap, so the line reads as before. */
 const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center select-none";
 /** A meta part shrinks with the column and its words break before the clip can cut them. */
@@ -263,6 +269,7 @@ export function SeoAuditIndex({
                         <Button
                           variant="outline"
                           size="sm"
+                          className={cn(AUDIT_WRAP_CLASS, "min-h-8")}
                           aria-label={t("audits.restoreLabel", {
                             name: audit.name,
                           })}
@@ -367,13 +374,16 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
   // Waits for the reader: a still badge, not the pulse of work.
   if (state === "attention")
     return (
-      <StatusBadge tone="warning">{t("setup.checkAttentionBadge")}</StatusBadge>
+      <StatusBadge tone="warning" className={AUDIT_BADGE_CLASS}>
+        {t("setup.checkAttentionBadge")}
+      </StatusBadge>
     );
   if (state === "queued" || state === "running") {
     return (
       <StatusBadge
         tone={state === "queued" ? "neutral" : "working"}
         live={state === "running"}
+        className={AUDIT_BADGE_CLASS}
       >
         {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
       </StatusBadge>
@@ -381,14 +391,17 @@ function SeoAuditCheckStatus({ audit }: { audit: SeoAuditSummary }) {
   }
   if (state === "failed" || state === "late") {
     return (
-      <StatusBadge tone={state === "failed" ? "danger" : "warning"}>
+      <StatusBadge
+        tone={state === "failed" ? "danger" : "warning"}
+        className={AUDIT_BADGE_CLASS}
+      >
         {t(state === "failed" ? "audits.checkFailed" : "audits.checkLate")}
       </StatusBadge>
     );
   }
   if (!check) return null;
   return (
-    <p className="text-sm">
+    <p className={cn("text-sm", AUDIT_META_TEXT_CLASS)}>
       {t("audits.lastCheck", { kind: t(`analysis.${check.kind}`) })}{" "}
       <SeoDate value={check.updatedAt} />
     </p>
