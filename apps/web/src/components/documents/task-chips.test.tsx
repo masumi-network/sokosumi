@@ -56,13 +56,6 @@ const chip: TaskChip = {
   due: "Due 12 Dec",
 };
 
-/** The chip's words as read, one space between its parts. */
-const chipText = (v: EditorView) =>
-  [...(v.dom.querySelector(".cm-task-chip")?.children ?? [])]
-    .map((c) => c.textContent)
-    .filter(Boolean)
-    .join(" ");
-
 let view: EditorView | null = null;
 afterEach(() => {
   view?.destroy();
@@ -112,7 +105,9 @@ describe("taskChips", () => {
     };
     const v = mount("See [launch page](/tasks/SOK-1) today", source);
     await vi.waitFor(() =>
-      expect(chipText(v)).toBe("Running · Bo · Due 12 Dec"),
+      expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
+        "Running · Bo · Due 12 Dec",
+      ),
     );
     const el = v.dom.querySelector<HTMLAnchorElement>(".cm-task-chip")!;
     expect(el.getAttribute("href")).toBe("/tasks/SOK-1");
@@ -143,21 +138,13 @@ describe("taskChips", () => {
     await vi.waitFor(() =>
       expect(v.dom.querySelector(".cm-task-chip")).not.toBeNull(),
     );
-    // The name may truncate; the status sits in its own span that never does.
-    const parts = [
-      ...v.dom.querySelectorAll(".cm-task-chip > span:not([aria-hidden])"),
-    ].map((s) => [s.textContent, s.className]);
-    // Never wider than the line it sits on, whatever the screen.
-    expect(v.dom.querySelector(".cm-task-chip")?.className).toContain(
-      "max-w-[min(100%,20rem)]",
+    expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
+      "Write the launch page · Running · Bo · Due 12 Dec",
     );
-    // A long name or owner truncates; status and due date stay whole.
-    expect(parts).toEqual([
-      ["Write the launch page ·", "min-w-0 truncate"],
-      ["Running", "shrink-0 whitespace-nowrap"],
-      ["· Bo", "min-w-0 truncate"],
-      ["· Due 12 Dec", "shrink-0 whitespace-nowrap"],
-    ]);
+    // Inline text that wraps with its line: no box that could outgrow it.
+    expect(v.dom.querySelector(".cm-task-chip")?.className).not.toMatch(
+      /flex|nowrap|truncate|max-w/,
+    );
     expect(v.dom.textContent).not.toContain("/tasks/SOK-1");
   });
 

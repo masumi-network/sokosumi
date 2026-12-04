@@ -138,31 +138,18 @@ export class TaskChipWidget extends WidgetType {
       .join(" · ");
     const a = document.createElement("a");
     a.href = chip.href;
+    // Inline text, not a box: a long name or owner wraps with the line like
+    // the words around it, so the chip never widens the page or hides its
+    // status. The border repeats on each line it spans.
     a.className =
-      "cm-task-chip mx-1 inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 rounded-md border border-border bg-background px-2 align-baseline text-sm leading-6 text-foreground no-underline hover:bg-quinary";
+      "cm-task-chip mx-1 box-decoration-clone rounded-md border border-border bg-background px-2 py-0.5 text-sm text-foreground no-underline hover:bg-quinary";
     a.contentEditable = "false";
     a.setAttribute("aria-label", `${chip.name}: ${state}`);
     a.title = chip.name;
     const dot = document.createElement("span");
     dot.setAttribute("aria-hidden", "true");
-    dot.className = `size-2 shrink-0 rounded-full ${getTaskStatusDotColorClass(chip.status)}`;
-    a.append(dot);
-    // Names give way; status and due date, the point of the chip, never do.
-    const parts: [string | undefined, boolean][] = [
-      [this.named ? `${chip.name} ·` : undefined, true],
-      [chip.statusLabel, false],
-      [chip.owner && `· ${chip.owner}`, true],
-      [chip.due && `· ${chip.due}`, false],
-    ];
-    for (const [text, shrinks] of parts) {
-      if (!text) continue;
-      const part = document.createElement("span");
-      part.className = shrinks
-        ? "min-w-0 truncate"
-        : "shrink-0 whitespace-nowrap";
-      part.textContent = text;
-      a.append(part);
-    }
+    dot.className = `mr-1.5 inline-block size-2 rounded-full align-middle ${getTaskStatusDotColorClass(chip.status)}`;
+    a.append(dot, this.named ? `${chip.name} · ${state}` : state);
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {
       // Cmd, Ctrl, Shift or middle click keep the browser's own tab handling.
