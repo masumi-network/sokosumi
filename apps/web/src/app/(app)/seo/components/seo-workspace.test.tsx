@@ -10639,7 +10639,7 @@ it("dismisses a finding from its row, names each of its devices to Core, and kee
   expect(screen.queryByTestId("seo-dismissed-findings")).toBeNull();
 });
 
-it("counts every waiting fix of the selected check under the plan, leads to the Actions tab, and follows a report switch", async () => {
+it("counts every waiting recommendation of the selected check under the plan, leads to the Actions tab with the focus, and follows a report switch", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
@@ -10742,6 +10742,14 @@ it("counts every waiting fix of the selected check under the plan, leads to the 
     ),
   );
   expect(await screen.findByText("Recommendation c1")).toBeVisible();
+  // A keyboard reader lands in the list, not on the page body the pressed row left with the Agent tab.
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("tabpanel", { name: "Actions" })
+        .contains(document.activeElement),
+    ).toBe(true),
+  );
   // An earlier check shows its plan block, as before: no row of the newer check stays behind.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
   await screen.findByRole("region", { name: "Strategy" });

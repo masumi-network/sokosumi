@@ -18,9 +18,11 @@ export function useSeoWorklistFocus(
   // A focus that left with its control goes to All, or to the first row when the filter line left too.
   useEffect(() => {
     if (focusStrategy) {
-      const target = list.current?.querySelector<HTMLButtonElement>(
-        "[data-strategy-row] button",
-      );
+      // A check without strategy rows: the jump lands on the first row of the list.
+      const target =
+        list.current?.querySelector<HTMLButtonElement>(
+          "[data-strategy-row] button",
+        ) ?? list.current?.querySelector<HTMLElement>("button, summary");
       target?.scrollIntoView?.({ block: "nearest" });
       target?.focus({ preventScroll: true });
       onFocusHandled();
