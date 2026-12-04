@@ -367,7 +367,7 @@
           "binds": ["fixture-result-job-on-both-done", "0"]
         },
         {
-          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -466,7 +466,7 @@
           ]
         }
       ],
-      "digest": "9b0e4fdbf6aa4436529fd2ba0d769efb505d44a14e872ad953d97400aae63553"
+      "digest": "cdd82a90923a7259c32eeb0f124d9067053d68de514fe2297becf8c5ff497ecb"
     },
     "message": {
       "outcome": {
@@ -566,7 +566,7 @@
           "binds": ["fixture-result-job-on-both-done", "0"]
         },
         {
-          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -633,7 +633,7 @@
           ]
         }
       ],
-      "digest": "ded30b22dc85b21127a89dee343b162b16121dde31ba7b3faadd41752e53da89"
+      "digest": "2ccbb7d4f4fae0d101ccc0201def9be5f6a166e46ce8ff8d5c42a512ad082d51"
     },
     "turn-results": {
       "outcome": {
@@ -707,7 +707,7 @@
           "binds": ["fixture-result-job-elsewhere-done", "0"]
         },
         {
-          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -778,7 +778,7 @@
           ]
         }
       ],
-      "digest": "398646ca25b6e42c99e065b226ad8be610be66da5f7758502a111af3629e3c50"
+      "digest": "eb2941eac3f8b577fe42eb1de7df5aa119f1eefb100b3b2998536f465c6fd012"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -852,7 +852,7 @@
           "binds": ["fixture-result-job-elsewhere-done", "0"]
         },
         {
-          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -938,7 +938,7 @@
           ]
         }
       ],
-      "digest": "7f41901e62263cca7b2ebcca20c4cb7bdb4e70586b3c535b00dca8c411dc99b1"
+      "digest": "7cbd121d9ef7eb58c3dff5c2a8bf049321d3cb18bde556f081fc403d7b58e8ce"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -1012,7 +1012,7 @@
           "binds": ["fixture-result-job-elsewhere-done", "0"]
         },
         {
-          "text": "SELECT \"public\".\"member\".\"id\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"public\".\"member\".\"id\", \"public\".\"member\".\"role\" FROM \"public\".\"member\" WHERE ((\"public\".\"member\".\"userId\" = $1 AND \"public\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1083,7 +1083,7 @@
           ]
         }
       ],
-      "digest": "398646ca25b6e42c99e065b226ad8be610be66da5f7758502a111af3629e3c50"
+      "digest": "eb2941eac3f8b577fe42eb1de7df5aa119f1eefb100b3b2998536f465c6fd012"
     }
   },
   "split": {
@@ -1248,7 +1248,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"role\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1325,7 +1325,7 @@
           ]
         }
       ],
-      "digest": "0cb4733b754e634a16fa1f7b8eb4c597d42588afaab1299a7e4d2707fd108291"
+      "digest": "aa1d1ef2ac560360228e2977b633efcb49db385a331ecfa9eb90bd31478e8fcf"
     },
     "message": {
       "outcome": {
@@ -1360,7 +1360,7 @@
           ]
         },
         {
-          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"role\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1416,7 +1416,7 @@
           ]
         }
       ],
-      "digest": "dcfafa72a7921e5caa7449b0a1c5976354ab18544b24a069a409df225a05611a"
+      "digest": "fde9c59eaf7a436ced65de4461cce63aa8fe0a8053477e00d0df88e461a24fc2"
     },
     "turn-results": {
       "outcome": {
@@ -1425,7 +1425,7 @@
       },
       "statements": [
         {
-          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"role\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1485,7 +1485,7 @@
           ]
         }
       ],
-      "digest": "185e5110f3be0bf40a74111af5e93cfd44eb6d063c24112013083ceda8731c64"
+      "digest": "38d57b0016722bcef627eed61f0829d8e971f00d6cd5a77ae60a512371678bb5"
     },
     "turn-results-by-id": {
       "outcome": {
@@ -1494,7 +1494,7 @@
       },
       "statements": [
         {
-          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"role\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1569,7 +1569,7 @@
           ]
         }
       ],
-      "digest": "aa573a867ba99dfbebc254e1848cc0137fa80c27ce200c3f0af3055ab9926c27"
+      "digest": "871103fbfc54d9d204d64ee91a34e066607a5039aed566998fc3fe27e640bb0e"
     },
     "turn-results-mainnet": {
       "outcome": {
@@ -1578,7 +1578,7 @@
       },
       "statements": [
         {
-          "text": "SELECT \"shared\".\"member\".\"id\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
+          "text": "SELECT \"shared\".\"member\".\"id\", \"shared\".\"member\".\"role\" FROM \"shared\".\"member\" WHERE ((\"shared\".\"member\".\"userId\" = $1 AND \"shared\".\"member\".\"organizationId\" = $2) AND 1=1) LIMIT $3 OFFSET $4",
           "binds": [
             "fixture:result-network:owner",
             "fixture:result-network",
@@ -1638,7 +1638,7 @@
           ]
         }
       ],
-      "digest": "185e5110f3be0bf40a74111af5e93cfd44eb6d063c24112013083ceda8731c64"
+      "digest": "38d57b0016722bcef627eed61f0829d8e971f00d6cd5a77ae60a512371678bb5"
     }
   }
 }
