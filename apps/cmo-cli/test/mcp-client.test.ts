@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { discoverOAuthMetadata } from "../src/auth/oauth.js";
 import {
   CmoMcpClient,
   McpAuthError,
@@ -164,5 +165,64 @@ describe("CmoMcpClient", () => {
     await expect(client.callTool("cuso_get_status")).rejects.toBeInstanceOf(
       McpToolError,
     );
+  });
+});
+
+describe("discoverOAuthMetadata", () => {
+  it("resolves RFC 9728 path-scoped PRM and RFC 8414 path-inserted AS metadata", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "https://api.sokosumi.com/mcp/cmo") {
+        return new Response("Unauthorized", {
+          status: 401,
+          headers: {
+            "WWW-Authenticate":
+              'Bearer resource_metadata="https://api.sokosumi.com/.well-known/oauth-protected-resource/mcp/cmo", scope="cmo:mcp"',
+          },
+        });
+      }
+      if (
+        url ===
+        "https://api.sokosumi.com/.well-known/oauth-protected-resource/mcp/cmo"
+      ) {
+        return new Response(
+          JSON.stringify({
+            resource: "https://api.sokosumi.com/mcp/cmo",
+            authorization_servers: ["https://api.sokosumi.com/auth/cmo"],
+            scopes_supported: ["cmo:mcp", "offline_access"],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (
+        url ===
+        "https://api.sokosumi.com/.well-known/oauth-authorization-server/auth/cmo"
+      ) {
+        return new Response(
+          JSON.stringify({
+            issuer: "https://api.sokosumi.com/auth/cmo",
+            authorization_endpoint:
+              "https://api.sokosumi.com/auth/oauth2/authorize",
+            token_endpoint: "https://api.sokosumi.com/auth/oauth2/token",
+            registration_endpoint:
+              "https://api.sokosumi.com/auth/cmo/oauth2/register",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const meta = await discoverOAuthMetadata(
+      "https://api.sokosumi.com/mcp/cmo",
+      fetchMock as unknown as typeof fetch,
+    );
+
+    expect(meta).toEqual({
+      resource: "https://api.sokosumi.com/mcp/cmo",
+      authorizationEndpoint: "https://api.sokosumi.com/auth/oauth2/authorize",
+      tokenEndpoint: "https://api.sokosumi.com/auth/oauth2/token",
+      registrationEndpoint: "https://api.sokosumi.com/auth/cmo/oauth2/register",
+      scope: "cmo:mcp offline_access",
+    });
   });
 });

@@ -46,15 +46,20 @@ export async function discoverOAuthMetadata(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<OAuthDiscoveryResult> {
   const base = mcpUrl.replace(/\/+$/, "");
-  const origin = new URL(base).origin;
+  const parsedBase = new URL(base);
+  const origin = parsedBase.origin;
+  const basePath = parsedBase.pathname.replace(/\/+$/, "");
 
-  // Step 1: Discover protected resource metadata (RFC 9728) via well-known or 401 challenge
-  let resourceMetadataUrl = `${origin}/.well-known/oauth-protected-resource`;
+  // Step 1: Discover protected resource metadata (RFC 9728) via 401 challenge or path-scoped well-known
+  const prCandidates: string[] = [];
   let fallbackScope = "cmo:mcp";
 
   const probe = await fetchImpl(base, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
@@ -68,26 +73,44 @@ export async function discoverOAuthMetadata(
       probe.headers.get("www-authenticate"),
     );
     if (challenge.resourceMetadataUrl) {
-      resourceMetadataUrl = challenge.resourceMetadataUrl;
+      prCandidates.push(challenge.resourceMetadataUrl);
     }
     if (challenge.scope) {
       fallbackScope = challenge.scope;
     }
   }
 
-  const prRes = await fetchImpl(resourceMetadataUrl, {
-    headers: { Accept: "application/json" },
-  });
-  if (!prRes.ok) {
-    throw new Error(
-      `Could not read CMO OAuth resource metadata at ${resourceMetadataUrl} (${prRes.status}).`,
+  if (basePath && basePath !== "/") {
+    prCandidates.push(
+      `${origin}/.well-known/oauth-protected-resource${basePath}`,
     );
   }
-  const prJson = (await prRes.json()) as {
+  prCandidates.push(`${origin}/.well-known/oauth-protected-resource`);
+
+  interface ProtectedResourceMeta {
     resource?: string;
     authorization_servers?: string[];
     scopes_supported?: string[];
-  };
+  }
+
+  let prJson: ProtectedResourceMeta | null = null;
+  let lastPrError = "";
+  for (const candidate of [...new Set(prCandidates)]) {
+    const prRes = await fetchImpl(candidate, {
+      headers: { Accept: "application/json" },
+    }).catch(() => null);
+    if (prRes?.ok) {
+      prJson = (await prRes.json()) as ProtectedResourceMeta;
+      break;
+    }
+    lastPrError = `${candidate} (${prRes ? prRes.status : "network error"})`;
+  }
+
+  if (!prJson) {
+    throw new Error(
+      `Could not read CMO OAuth resource metadata at ${lastPrError}.`,
+    );
+  }
 
   const authServer = prJson.authorization_servers?.[0];
   if (!authServer) {
@@ -96,10 +119,19 @@ export async function discoverOAuthMetadata(
     );
   }
 
-  const asOrigin = authServer.replace(/\/+$/, "");
+  // Step 2: RFC 8414 Section 3 path-inserted metadata discovery for issuers with a path (e.g. /auth/cmo)
+  const asClean = authServer.replace(/\/+$/, "");
+  const parsedAs = new URL(asClean);
+  const asPath = parsedAs.pathname.replace(/\/+$/, "");
   const asCandidates = [
-    `${asOrigin}/.well-known/oauth-authorization-server`,
-    `${asOrigin}/.well-known/openid-configuration`,
+    ...(asPath && asPath !== "/"
+      ? [
+          `${parsedAs.origin}/.well-known/oauth-authorization-server${asPath}`,
+          `${parsedAs.origin}/.well-known/openid-configuration${asPath}`,
+        ]
+      : []),
+    `${asClean}/.well-known/oauth-authorization-server`,
+    `${asClean}/.well-known/openid-configuration`,
   ];
 
   interface OAuthAuthorizationServerMeta {
@@ -110,7 +142,7 @@ export async function discoverOAuthMetadata(
 
   let asMeta: OAuthAuthorizationServerMeta | null = null;
 
-  for (const candidate of asCandidates) {
+  for (const candidate of [...new Set(asCandidates)]) {
     const res = await fetchImpl(candidate, {
       headers: { Accept: "application/json" },
     }).catch(() => null);
@@ -123,7 +155,7 @@ export async function discoverOAuthMetadata(
 
   if (!asMeta?.authorization_endpoint || !asMeta?.token_endpoint) {
     throw new Error(
-      `Authorization server ${asOrigin} did not return OAuth endpoints.`,
+      `Authorization server ${asClean} did not return OAuth endpoints.`,
     );
   }
 
