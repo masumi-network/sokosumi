@@ -250,6 +250,10 @@ body:has(.cookie-panel) .ob-hire {
   --ob-col: 820px;
 }
 
+.ob-main > .ob-plan {
+  --ob-col: 920px;
+}
+
 .ob-main > .ob-checkout {
   --ob-col: 920px;
 }

@@ -739,6 +739,26 @@ export function PlanReview({
           facts={goalFacts(strategy)}
         />
 
+        <StrategyDeck
+          overview={overview}
+          strategy={strategy}
+          goal={goal}
+          onAsk={
+            locked
+              ? undefined
+              : (text, label) => send(label ?? text, () => onRequest(text))
+          }
+          onOpenEntry={setOpen}
+          onOpenFull={
+            full
+              ? undefined
+              : () => {
+                  setFull(true);
+                  fullHead.current?.scrollIntoView({ behavior: "smooth" });
+                }
+          }
+        />
+
         {fitted.length > 0 && !writing ? (
           <div className="card ob-changed">
             <h2>Less than Cuso planned</h2>
@@ -897,26 +917,6 @@ export function PlanReview({
             ) : null}
           </>
         )}
-
-        <StrategyDeck
-          overview={overview}
-          strategy={strategy}
-          goal={goal}
-          onAsk={
-            locked
-              ? undefined
-              : (text, label) => send(label ?? text, () => onRequest(text))
-          }
-          onOpenEntry={setOpen}
-          onOpenFull={
-            full
-              ? undefined
-              : () => {
-                  setFull(true);
-                  fullHead.current?.scrollIntoView({ behavior: "smooth" });
-                }
-          }
-        />
 
         <div className="ob-fullplan" data-open={full}>
           <h2 ref={fullHead} className="ob-fullplan-head">

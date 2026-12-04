@@ -217,15 +217,22 @@ export function StrategyDeck({
 
   const gtmModel = overview.brandBrain?.gtmModel;
   const gtmLabel = gtmModel ? GTM_LABELS[gtmModel] : null;
+  const displayGoal =
+    (strategy.idea?.sentence && strategy.idea.sentence !== goal
+      ? strategy.idea.sentence
+      : null) ||
+    (strategy.summary && strategy.summary !== goal ? strategy.summary : null) ||
+    goal ||
+    outcomeLine(strategy) ||
+    strategy.summary;
   const thesisText =
-    strategy.why && strategy.why !== goal
+    strategy.why && strategy.why !== displayGoal && strategy.why !== goal
       ? strategy.why
-      : strategy.idea?.sentence && strategy.idea.sentence !== goal
-        ? strategy.idea.sentence
-        : strategy.summary !== goal
-          ? strategy.summary
-          : null;
-  const displayGoal = goal || outcomeLine(strategy) || strategy.summary;
+      : strategy.summary &&
+          strategy.summary !== displayGoal &&
+          strategy.summary !== goal
+        ? strategy.summary
+        : null;
 
   return (
     <section className="ob-deck" aria-label="Strategy deck">
