@@ -2,10 +2,13 @@ import { z } from "@hono/zod-openapi";
 import {
   SEO_AUDIT_PLAN_LIMITS as limits,
   type SeoAuditPlan,
+  seoAuditPlanInsightSchema,
   seoAuditPlanKinds,
+  seoAuditPlanLeverSchema,
   seoAuditPlanMonth,
   seoAuditPlanPriority,
   seoAuditPlanSchema,
+  seoAuditPlanScopeSchema,
 } from "@/schemas/seo-audit-plan.schema";
 import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import { reportObject } from "./project-seo-public-report";
@@ -30,6 +33,7 @@ const workerStep = z.object({
   ideas: part(z.array(words(limits.phrase)).max(limits.ideas)),
   wording: part(words(limits.wording)),
   window: part(seoAuditPlanMonth),
+  scope: part(seoAuditPlanScopeSchema),
   /** One link is one action: the page's action that cites one of these findings of the page. */
   links: part(
     z
@@ -45,6 +49,9 @@ const workerStep = z.object({
 const workerPlan = workerStep.extend({
   summary: part(words(limits.summary)),
   strategy: part(words(limits.strategy)),
+  thesis: part(words(limits.thesis)),
+  insights: part(z.array(z.unknown())),
+  levers: part(z.array(z.unknown())),
   nextSteps: part(z.array(z.unknown())),
   alternative: part(
     z.object({ option: words(limits.option), whyNot: words(limits.option) }),
@@ -52,6 +59,18 @@ const workerPlan = workerStep.extend({
   revisit: part(words(limits.revisit)),
   source: part(z.string().max(limits.source)),
 });
+/** The readable rows of a list, up to `max`: one unreadable row leaves out only itself. */
+const readable = <T extends z.ZodType>(
+  rows: unknown[] | undefined,
+  schema: T,
+  max: number,
+) =>
+  (rows ?? [])
+    .flatMap((row) => {
+      const parsed = schema.safeParse(row);
+      return parsed.success ? [parsed.data as z.infer<T>] : [];
+    })
+    .slice(0, max);
 const defined = <T extends Record<string, unknown>>(row: T) =>
   Object.fromEntries(
     Object.entries(row).filter(
@@ -114,6 +133,9 @@ export function readAuditPlan(
     nextSteps,
     summary,
     strategy,
+    thesis,
+    insights,
+    levers,
     alternative,
     revisit,
     source,
@@ -134,8 +156,21 @@ export function readAuditPlan(
     if (!parsed.success || steps.length === limits.steps) break;
     steps.push(step(parsed.data));
   }
+  const named = new Set<string>();
   const plan = seoAuditPlanSchema.safeParse({
-    ...defined({ summary, strategy, alternative, revisit, source }),
+    ...defined({
+      summary,
+      strategy,
+      thesis,
+      insights: readable(insights, seoAuditPlanInsightSchema, limits.insights),
+      // A lever named twice keeps its first row.
+      levers: readable(levers, seoAuditPlanLeverSchema, Infinity)
+        .filter((row) => !named.has(row.lever) && named.add(row.lever))
+        .slice(0, limits.levers),
+      alternative,
+      revisit,
+      source,
+    }),
     steps,
   });
   return plan.success ? plan.data : undefined;

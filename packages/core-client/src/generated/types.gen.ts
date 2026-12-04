@@ -14213,6 +14213,16 @@ export type ProjectSeoObservation = {
 export type SeoAuditPlan = {
     summary?: string;
     strategy?: string;
+    thesis?: string;
+    insights?: Array<{
+        fact: string;
+        source: 'search_console' | 'analytics' | 'crawl' | 'keywords' | 'competitors' | 'backlinks';
+    }>;
+    levers?: Array<{
+        lever: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
+        status: 'in_plan' | 'not_now';
+        why: string;
+    }>;
     steps: Array<{
         pageUrl?: string;
         kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
@@ -14225,6 +14235,12 @@ export type SeoAuditPlan = {
         ideas?: Array<string>;
         wording?: string;
         window?: string;
+        scope?: {
+            pages: number;
+            sitePages?: number;
+            impressions?: number;
+            clicks?: number;
+        };
         actionIds: Array<string>;
     }>;
     alternative?: {
