@@ -8,6 +8,7 @@ import type { MouseEvent } from "react";
  * the sidebar, rail and header into `main`. A native `#` jump would push a
  * history entry Next.js cannot restore, so it focuses the target instead.
  * `main` takes focus only for this jump, so a click inside it never does.
+ * Focused, it covers the whole header row, so no control shows half hidden.
  */
 export function SkipToContentLink({ targetId }: { targetId: string }) {
   const t = useTranslations("App.Header");
@@ -27,7 +28,7 @@ export function SkipToContentLink({ targetId }: { targetId: string }) {
     <a
       href={`#${targetId}`}
       onClick={skip}
-      className="bg-background text-foreground border-border sr-only rounded-md border text-sm font-medium shadow-lg focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2"
+      className="bg-background text-foreground border-border sr-only text-sm font-medium focus:not-sr-only focus:fixed focus:inset-x-0 focus:top-0 focus:z-[60] focus:flex focus:h-[calc(4rem+env(safe-area-inset-top))] focus:items-center focus:border-b focus:px-4 focus:pt-[env(safe-area-inset-top)] focus:-outline-offset-4"
     >
       {t("skipToContent")}
     </a>
