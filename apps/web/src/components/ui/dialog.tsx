@@ -50,10 +50,18 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  // Radix returns focus on close only to a `DialogTrigger`. Most dialogs here
+  // open from code (a button handler, a route, the New Task wizard), so focus
+  // fell to <body>. Without a trigger, remember what had focus when the dialog
+  // opened and return there, unless the caller already moved focus itself.
+  const openerRef = React.useRef<HTMLElement | null>(null)
+
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -63,6 +71,30 @@ function DialogContent({
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-97 data-[state=open]:zoom-in-97 ease-out-strong data-[state=closed]:duration-150 motion-reduce:animate-none fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
           className
         )}
+        onOpenAutoFocus={(event) => {
+          const active = document.activeElement
+          // A Radix trigger points `aria-controls` at the content.
+          const content = event.currentTarget as HTMLElement
+          const hasTrigger = Boolean(
+            content.id &&
+              document.querySelector(`[aria-controls="${CSS.escape(content.id)}"]`)
+          )
+          openerRef.current =
+            !hasTrigger &&
+            active instanceof HTMLElement &&
+            active !== document.body
+              ? active
+              : null
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          const opener = openerRef.current
+          openerRef.current = null
+          if (event.defaultPrevented || !opener?.isConnected) return
+          event.preventDefault()
+          opener.focus()
+        }}
         {...props}
       >
         {children}

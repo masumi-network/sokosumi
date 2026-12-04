@@ -56,6 +56,7 @@ import { SidebarSearchButton } from "./sidebar/components/sidebar-search-button.
 import SidebarDeferredAccount, {
   SidebarAccountChipFallback,
 } from "./sidebar-deferred-account";
+import { SkipToContentLink } from "./skip-to-content-link.client";
 import {
   RailWorkspaceCell,
   SidebarAccountRow,
@@ -200,6 +201,7 @@ export default async function AuthenticatedAppFrame({
                             userId={session.user.id}
                             campaigns={loadBadgeCampaigns()}
                           >
+                            <SkipToContentLink targetId="app-main" />
                             <SidebarWorkspaceRow
                               actions={
                                 <>
@@ -279,6 +281,7 @@ export default async function AuthenticatedAppFrame({
                                     APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
                                   )}
                                   data-app-main
+                                  id="app-main"
                                 >
                                   <EmergencyDialog />
                                   <div
