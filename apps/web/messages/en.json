@@ -14655,7 +14655,8 @@
           "events": "{count, number} occurrences of {event} in organic landing sessions.",
           "attribution": "Other changes can affect this count. Compare the same page and goal across comparable periods.",
           "weekdayMix": "These periods include different numbers of some weekdays. Check the pattern by weekday before acting."
-        }
+        },
+        "compactSaved": "Brief: {objective}"
       },
       "manageStatistics": "Google connections",
       "syncStatistics": "Sync statistics",
@@ -15644,7 +15645,7 @@
         "fullAuditCreditsPerRun": "Approximately {credits, plural, =1 {# credit} other {# credits}} per run",
         "htmlService": "This check service supports HTML page checks. Search data and full audits are unavailable here.",
         "queued": "Check requested",
-        "publicLinkScope": "The audit automatically follows internal links on the approved public site and samples up to {limit} target URLs. No upload is needed. With Search Console connected, Google inspections cover only the approved property.",
+        "publicLinkScope": "Samples up to {limit} internal links per site. No upload needed. With Search Console connected, inspections cover only the approved property.",
         "customSitemap": "Public sitemap URL (optional)",
         "customSitemapHelp": "Use a public XML sitemap on the selected site.",
         "importSitemap": "Import a sitemap XML file (optional)",
@@ -15680,17 +15681,29 @@
         "fullAuditsPrice": "{count, plural, =1 {# full audit} other {# full audits}} · approximately {credits, plural, =1 {# credit} other {# credits}}",
         "focus": {
           "label": "Focus pages",
-          "help": "Each focus page gets its own full audit. You pay what each audit uses, at least {credits} credits each. Page checks are free.",
+          "count": "{count} of {max}",
+          "creditEach": "{credits}+ credits each",
           "choose": "Choose focus pages",
+          "selectedCount": "{count, plural, =1 {# focus page selected} other {# focus pages selected}}",
+          "change": "Change",
           "search": "Search pages",
           "empty": "No page found.",
-          "limit": "Up to {count} focus pages",
+          "fullAuditTag": "Full audit",
+          "addCreditsTag": "+{credits} credits",
+          "uncheckedFree": "Unchecked hosts get free additional checks",
+          "selectedCounter": "{count} / {max} selected",
           "remove": "Remove {page}",
-          "checked": "+ {count, plural, =1 {# page in the free page check} other {# pages in the free page check}}",
+          "additionalLabel": "Additional checks",
+          "additionalCount": "{count, plural, =1 {# page (free)} other {# pages (free)}}",
           "status": "Focus pages: {pages}",
           "show": "Show",
           "hide": "Hide"
-        }
+        },
+        "searchConsoleOn": "Search Console on",
+        "searchConsoleOff": "Search Console off",
+        "approxCredits": "~{credits, plural, =1 {# credit} other {# credits}}",
+        "fullAuditsSummary": "{count, plural, =1 {# full audit} other {# full audits}}",
+        "additionalChecksFree": "{count, plural, =1 {# additional check free} other {# additional checks free}}"
       },
       "statistics": {
         "title": "Google connections",

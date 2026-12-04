@@ -145,7 +145,7 @@ function showDialog(
   return screen.getByRole("dialog");
 }
 function optionsOf(dialog: HTMLElement) {
-  return within(dialog).getByRole("button", { name: "Change options" });
+  return within(dialog).getByRole("button", { name: /^Change options/ });
 }
 async function selectCountry(
   user: ReturnType<typeof userEvent.setup>,
@@ -182,21 +182,19 @@ describe("SEO check defaults", () => {
         messages.App.Seo.analysis.publicLinkScope.replaceAll("{limit}", "10"),
       ),
     ).toBeVisible();
-    expect(
-      within(dialog).getByText("1 full audit · approximately 750 credits"),
-    ).toBeVisible();
-    // The line says the pages: no device and no typed keyword are defaults, and the market sits under the fold.
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("1 full audit")).toBeVisible();
+    // The line says the pages: no device and no typed keyword are defaults, and the market sits on the options button.
     expect(summary).toHaveTextContent(/^All pages/);
     expect(summary).not.toHaveTextContent("Mobile");
     // No Google account is connected here, so no line says who sees its data.
     expect(
       within(dialog).queryByText(messages.App.Seo.analysis.googleShared),
     ).toBeNull();
-    // Under the fold: the sitemap, the market, and one choice for the Google data. No check type, device or keyword.
-    const options = within(dialog).getByRole("button", {
-      name: "Change options",
-    });
+    // Clickable options button shows live market and opens sitemap, market, and Google data fields.
+    const options = optionsOf(dialog);
     expect(options).toHaveAttribute("aria-expanded", "false");
+    expect(options).toHaveTextContent("Germany · German");
     await user.click(options);
     expect(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
@@ -232,7 +230,7 @@ describe("SEO check defaults", () => {
   it("starts with a public sitemap and only the public page hints reviewed from a local XML file", async () => {
     const user = userEvent.setup();
     const dialog = within(showDialog(workspace()));
-    await user.click(dialog.getByRole("button", { name: "Change options" }));
+    await user.click(dialog.getByRole("button", { name: /^Change options/ }));
     const base = "https://example.com/";
     const sitemapUrl = base + "public-map.xml";
     await user.type(
@@ -532,9 +530,8 @@ describe("full-audit price terms", () => {
   it("shows one price estimate and sends no price terms from the browser", async () => {
     const user = userEvent.setup(),
       dialog = showDialog(workspace());
-    expect(
-      within(dialog).getByText("1 full audit · approximately 750 credits"),
-    ).toBeVisible();
+    expect(within(dialog).getByText("~750 credits")).toBeVisible();
+    expect(within(dialog).getByText("1 full audit")).toBeVisible();
     expect(dialog).not.toHaveTextContent(
       /api costs|there is no maximum|for example, usd/i,
     );
@@ -668,6 +665,62 @@ describe("SEO check closed fields", () => {
       within(dialog).getByRole("button", { name: "Run full audit" }),
     ).toBeDisabled();
   });
+
+  it("updates the clickable options button and Search Console visibility note when Google data is toggled", async () => {
+    const user = userEvent.setup();
+    const dialog = showDialog(workspace(), false, undefined, (model) => (
+      <SeoAnalysisDialog
+        model={{
+          ...model,
+          googleConnected: true,
+          brief: {
+            ...model.brief,
+            data: {
+              revision: 0,
+              updatedAt: null,
+              objective: null,
+              outcome: null,
+              audience: null,
+              constraints: null,
+              pages: [],
+              followUps: [],
+              priorities: [],
+            },
+            error: false,
+            retrying: false,
+          },
+        }}
+      />
+    ));
+    const options = optionsOf(dialog);
+    expect(options).toHaveTextContent("Germany · German · Search Console on");
+    expect(
+      within(dialog).getByRole("button", { name: "Add brief" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toHaveLength(1);
+    await user.click(options);
+    // Moving the note under the checkbox avoids duplicating it while options are expanded.
+    expect(
+      within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toHaveLength(1);
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: messages.App.Seo.analysis.includeGoogle,
+      }),
+    );
+    expect(options).toHaveTextContent("Germany · German · Search Console off");
+    expect(
+      within(dialog).queryByText(messages.App.Seo.analysis.googleShared, {
+        exact: false,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("SEO check market selection", () => {
@@ -744,20 +797,25 @@ describe("SEO check market selection", () => {
     expect(
       dialog.queryByText(messages.App.Seo.analysis.fullNeedsOneHost),
     ).toBeNull();
-    // The default focus is the first page that stands alone; the other site goes to the free page check.
-    expect(dialog.getByText("+ 1 page in the free page check")).toBeVisible();
+    // The default focus is the first page that stands alone; the other site goes to additional checks.
+    expect(dialog.getByText("Additional checks")).toBeVisible();
+    expect(dialog.getByText(/1 page \(free\)/)).toBeVisible();
+    expect(dialog.getByText("~750 credits")).toBeVisible();
     expect(
-      dialog.getByText("1 full audit · approximately 750 credits"),
+      dialog.getByText("1 full audit · 1 additional check free"),
     ).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /^Remove / })).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Show" }));
+    expect(dialog.getByText(otherPage.url)).toBeVisible();
     await user.click(dialog.getByRole("button", { name: /Focus pages/ }));
     await user.click(await screen.findByRole("option", { name: "Blog" }));
     expect(
       dialog.getByRole("heading", { name: "Run 2 full audits" }),
     ).toBeVisible();
-    expect(
-      dialog.getByText("2 full audits · approximately 1,500 credits"),
-    ).toBeVisible();
-    expect(dialog.queryByText(/in the free page check/)).toBeNull();
+    expect(dialog.getByText("~1,500 credits")).toBeVisible();
+    expect(dialog.getByText("2 full audits")).toBeVisible();
+    expect(dialog.queryByText("Additional checks")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Remove Blog" })).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Run 2 full audits" }));
     await waitFor(() => expect(mutate).toHaveBeenCalledOnce());
     expect(mutate.mock.calls[0][0].command.body).toMatchObject({
@@ -898,10 +956,8 @@ describe("SEO check market selection", () => {
     data.scope.pageIds.push("page-de");
     const user = userEvent.setup();
     const dialog = within(showDialog(data));
-    // The name holds the label and the visible text.
-    await user.click(
-      dialog.getByRole("button", { name: "Focus pages Choose focus pages" }),
-    );
+    // The name holds the label and the currently selected focus page text.
+    await user.click(dialog.getByRole("button", { name: "Focus pages Home" }));
     expect(
       await screen.findByRole("combobox", { name: "Search pages" }),
     ).toBeVisible();

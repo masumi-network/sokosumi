@@ -8,7 +8,11 @@ import { SeoActions } from "./seo-actions";
 import { SeoAnalysisDialog } from "./seo-analysis-dialog";
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { selectedBriefPages } from "./seo-brief-model";
-import { SeoBriefSummary } from "./seo-brief-summary";
+import {
+  SeoBriefControl,
+  SeoBriefDetails,
+  SeoBriefSummary,
+} from "./seo-brief-summary";
 import { seoTestWorkspace } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -478,4 +482,47 @@ it("offers Add brief only once a read says there is none", async () => {
     screen.getByRole("button", { name: messages.App.Seo.brief.add }),
   );
   expect(edit).toHaveBeenCalledTimes(1);
+});
+
+it("renders compact brief control and details across loading, retry, saved, and read-only states", async () => {
+  const reload = vi.fn();
+  const edit = vi.fn();
+  const renderCompact = (read: BriefRead, canEdit = true) => {
+    const m = {
+      data: {
+        ...data,
+        availableActions: { ...data.availableActions, canEdit },
+      },
+      brief: { ...read, reload },
+    } as unknown as SeoWorkspaceModel;
+    return (
+      <>
+        <SeoBriefControl model={m} edit={edit} />
+        <SeoBriefDetails model={m} />
+      </>
+    );
+  };
+  const { rerender } = render(
+    renderCompact({ data: undefined, error: false }),
+    {
+      wrapper,
+    },
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    messages.App.Seo.brief.loading,
+  );
+  rerender(renderCompact({ data: undefined, error: true }));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    messages.App.Seo.brief.readFailed,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
+  );
+  expect(reload).toHaveBeenCalledTimes(1);
+  rerender(renderCompact({ data: fixture, error: false }));
+  await userEvent.click(screen.getByRole("button", { name: "Brief: Sales" }));
+  expect(edit).toHaveBeenCalledTimes(1);
+  rerender(renderCompact({ data: fixture, error: false }, false));
+  expect(screen.queryByRole("button", { name: "Brief: Sales" })).toBeNull();
+  expect(screen.getByText("Brief: Sales")).toBeVisible();
 });

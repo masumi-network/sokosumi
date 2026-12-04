@@ -14655,7 +14655,8 @@
           "events": "{event} wurde in organischen Einstiegssitzungen {count, number} Mal erfasst.",
           "attribution": "Weitere Änderungen können diese Zahl beeinflussen. Vergleiche dieselbe Seite und dasselbe Ziel in vergleichbaren Zeiträumen.",
           "weekdayMix": "Einige Wochentage kommen in diesen Zeiträumen unterschiedlich oft vor. Prüfe das Muster nach Wochentag, bevor du etwas änderst."
-        }
+        },
+        "compactSaved": "Briefing: {objective}"
       },
       "manageStatistics": "Google-Verbindungen",
       "syncStatistics": "Statistiken synchronisieren",
@@ -15644,7 +15645,7 @@
         "fullAuditCreditsPerRun": "Etwa {credits, plural, =1 {# Credit} other {# Credits}} pro Durchlauf",
         "htmlService": "Dieser Prüfdienst unterstützt HTML-Seitenprüfungen. Suchdaten und vollständige Audits sind hier nicht verfügbar.",
         "queued": "Prüfung angefragt",
-        "publicLinkScope": "Das Audit folgt automatisch internen Links auf der freigegebenen öffentlichen Website und prüft eine Stichprobe von bis zu {limit} Ziel-URLs. Ein Upload ist nicht erforderlich. Bei verbundener Search Console beschränken sich Google-Prüfungen auf die freigegebene Property.",
+        "publicLinkScope": "Prüft bis zu {limit} interne Links pro Website. Kein Upload erforderlich. Bei verbundener Search Console beschränken sich Prüfungen auf die freigegebene Property.",
         "customSitemap": "Öffentliche Sitemap-URL (optional)",
         "customSitemapHelp": "Verwende eine öffentliche XML-Sitemap der ausgewählten Website.",
         "importSitemap": "XML-Sitemap importieren (optional)",
@@ -15680,17 +15681,29 @@
         "fullAuditsPrice": "{count, plural, =1 {# vollständiges Audit} other {# vollständige Audits}} · etwa {credits, plural, =1 {# Credit} other {# Credits}}",
         "focus": {
           "label": "Fokusseiten",
-          "help": "Jede Fokusseite erhält ein eigenes vollständiges Audit. Du zahlst, was jedes Audit verbraucht, mindestens {credits} Credits pro Audit. Seitenprüfungen sind kostenlos.",
+          "count": "{count} von {max}",
+          "creditEach": "Ab {credits} Credits pro Audit",
           "choose": "Fokusseiten wählen",
+          "selectedCount": "{count, plural, =1 {# Fokusseite gewählt} other {# Fokusseiten gewählt}}",
+          "change": "Ändern",
           "search": "Seiten suchen",
           "empty": "Keine Seite gefunden.",
-          "limit": "Bis zu {count} Fokusseiten",
+          "fullAuditTag": "Vollständiges Audit",
+          "addCreditsTag": "+{credits} Credits",
+          "uncheckedFree": "Nicht gewählte Hosts erhalten kostenlose zusätzliche Prüfungen",
+          "selectedCounter": "{count} / {max} gewählt",
           "remove": "{page} entfernen",
-          "checked": "+ {count, plural, =1 {# Seite in der kostenlosen Seitenprüfung} other {# Seiten in der kostenlosen Seitenprüfung}}",
+          "additionalLabel": "Zusätzliche Prüfungen",
+          "additionalCount": "{count, plural, =1 {# Seite (kostenlos)} other {# Seiten (kostenlos)}}",
           "status": "Fokusseiten: {pages}",
           "show": "Anzeigen",
           "hide": "Ausblenden"
-        }
+        },
+        "searchConsoleOn": "Search Console aktiv",
+        "searchConsoleOff": "Search Console aus",
+        "approxCredits": "~{credits, plural, =1 {# Credit} other {# Credits}}",
+        "fullAuditsSummary": "{count, plural, =1 {# vollständiges Audit} other {# vollständige Audits}}",
+        "additionalChecksFree": "{count, plural, =1 {# zusätzliche Prüfung kostenlos} other {# zusätzliche Prüfungen kostenlos}}"
       },
       "statistics": {
         "title": "Google-Verbindungen",
