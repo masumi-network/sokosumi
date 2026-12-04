@@ -341,7 +341,10 @@ export async function requireSeoTaskReactivation(
       humanOneOff:
         !task.scheduleId &&
         !task.creatorSokoBotId &&
-        analysis.kind !== "crawl_next",
+        analysis.kind !== "crawl_next" &&
+        // An automated runner, such as a CMO rankings check, has neither on its Task.
+        (analysis.request as { automated?: unknown } | null)?.automated !==
+          true,
       ignoreTaskId: taskId,
     },
   );

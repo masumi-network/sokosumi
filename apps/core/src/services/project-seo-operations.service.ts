@@ -372,6 +372,8 @@ export async function requestProjectSeoAnalysisInTransaction(
       fullAuditBillingContext: fullAuditBillingContext(task),
     }),
     ...(options.batch && { batch: { ...options.batch } }),
+    // A reopen of the Task reads this to wait for an open check, as this first dispatch did.
+    ...(actor.automated && { automated: true }),
   };
   const result = await tx.projectSeoAnalysis.update({
     where: { id: analysis.id },
