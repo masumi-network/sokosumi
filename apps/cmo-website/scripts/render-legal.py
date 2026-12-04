@@ -130,7 +130,7 @@ def page(name: str) -> str:
   </main>
 {footer}
   <script src="/home.js" defer></script>
-  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" defer></script>
+  <script src="/cookie-consent.js" data-analytics="G-82QM6MPVWK" data-gtm="GTM-PH85H6XS" defer></script>
 </body>
 </html>
 '''
