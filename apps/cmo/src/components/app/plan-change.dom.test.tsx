@@ -1,18 +1,28 @@
 // @vitest-environment happy-dom
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { nextDynamicLoaded } from "@sokosumi/lazy-chunk/next-dynamic-test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { cmoBilling, cmoOverview, cmoPlans } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
+import { preloadViewsInTurn } from "./view-chunks";
 
 /**
  * Settings after a plan change (ADR 0068): Core has written Polar's answer
  * when the change returns, and the upgrade's credits follow with Polar's paid
  * order, so the card shows both without a reload.
  */
+
+// The app's pages load on their own chunks; here they are in before the first
+// render, and warm, so a page shows in the same pass.
+vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+beforeAll(async () => {
+  await nextDynamicLoaded();
+  await preloadViewsInTurn();
+});
 
 let container: HTMLDivElement;
 let root: Root;

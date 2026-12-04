@@ -268,17 +268,14 @@ it("shows the full live creation card inside This month and updates empty upcomi
   );
   const monthCard = container.querySelector(".today-month");
   expect(monthCard).not.toBeNull();
-  expect(monthCard?.textContent).toContain(
+  const planning = monthCard?.querySelector(".month-status[role='status']");
+  expect(planning?.textContent).toContain(
     "Planning your month, topic by topic",
   );
-  expect(monthCard?.textContent).toContain("At least 196 posts");
-  expect(monthCard?.textContent).toContain("Plan");
-  expect(monthCard?.textContent).toContain("Write");
-  expect(monthCard?.textContent).toContain("Visuals");
-  expect(monthCard?.textContent).toContain("Schedule");
-  const planBar = monthCard?.querySelector('[role="progressbar"]');
-  expect(planBar).not.toBeNull();
-  expect(planBar?.hasAttribute("aria-valuenow")).toBe(false);
+  expect(planning?.textContent).toContain("at least 196 posts");
+  // One line says it: no stage steps and no second bar.
+  expect(monthCard?.querySelector(".live-gen-stages")).toBeNull();
+  expect(monthCard?.querySelector('[role="progressbar"]')).toBeNull();
   expect(monthCard?.querySelector(".month")).toBeNull();
 
   const weekStates = [...container.querySelectorAll(".week-day")].map(
@@ -294,7 +291,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
     "Being planned",
   ]);
 
-  // 2. Writing / media / scheduling stages show determinate progress, stepper, and MonthBar once entries exist.
+  // 2. Writing / media / scheduling stages show the month bar and one status line.
   const stages = [
     {
       name: "writing",
@@ -307,8 +304,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 4,
       },
       title: "Writing your posts",
-      count: "0 of 10 ready",
-      hasVisuals: true,
     },
     {
       name: "media",
@@ -321,8 +316,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 4,
       },
       title: "Making visuals and videos",
-      count: "4 of 10 ready",
-      hasVisuals: true,
     },
     {
       name: "scheduling",
@@ -335,8 +328,6 @@ it("shows the full live creation card inside This month and updates empty upcomi
         needPictures: 0,
       },
       title: "Scheduling your posts",
-      count: "6 of 10 ready",
-      hasVisuals: false,
     },
   ];
   for (const stageCase of stages) {
@@ -344,6 +335,9 @@ it("shows the full live creation card inside This month and updates empty upcomi
       ...cmoStrategy.calendar[0]!,
       id: `p-${stageCase.name}`,
       date: "2026-11-11",
+      // Written, its video still being made.
+      channel: "instagram",
+      format: "talking_video",
     };
     const runningOverview = cmoOverview({
       ...approved,
@@ -367,17 +361,15 @@ it("shows the full live creation card inside This month and updates empty upcomi
       ),
     );
     const liveCard = container.querySelector(".today-month");
-    expect(liveCard?.textContent).toContain(stageCase.title);
-    expect(liveCard?.textContent).toContain(stageCase.count);
-    expect(
-      liveCard
-        ?.querySelector('[role="progressbar"]')
-        ?.getAttribute("aria-valuenow"),
-    ).toBeTruthy();
-    expect(liveCard?.textContent?.includes("Visuals")).toBe(
-      stageCase.hasVisuals,
+    expect(liveCard?.querySelector(".month-status")?.textContent).toContain(
+      stageCase.title,
     );
-    expect(liveCard?.querySelector(".month")).not.toBeNull();
+    expect(liveCard?.querySelector('[role="progressbar"]')).toBeNull();
+    // While the month is made, the bar counts the posts ready, not out.
+    expect(liveCard?.querySelector(".month-lead")?.textContent).toMatch(
+      /^\d+of 1 post ready$/,
+    );
+    expect(liveCard?.querySelector(".month-planned-live")).not.toBeNull();
 
     const emptyWeekLabels = [...container.querySelectorAll(".week-day")]
       .filter((day) => day.hasAttribute("data-empty"))

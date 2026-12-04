@@ -9,7 +9,7 @@ import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
-import { dayIn, monthEntries, monthProgress, waitingByNetwork } from "./today";
+import { dayIn, monthMade, waitingByNetwork } from "./today";
 import { type TrendPlatform, trendPlatformLabel } from "./trends";
 import type { View } from "./views";
 
@@ -103,7 +103,7 @@ function calendarTitle(overview: CmoOverview): string {
   // The examples are not the month: say what is being planned.
   const planning = planningLine(overview.production);
   if (planning) return planning;
-  const total = monthProgress(monthEntries(overview)).total;
+  const { total } = monthMade(overview);
   if (total > 0) return `${count(total, "post", "posts")} this month.`;
   if (strategyApproved(overview)) return "Your month is being made.";
   return overview.strategy

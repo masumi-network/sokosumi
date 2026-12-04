@@ -19,7 +19,7 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
 import { pageLead } from "../../lib/page-lead";
 import {
-  liveMonthGeneration,
+  monthStatus,
   productionShare,
   productionSteps,
   stoppedNote,
@@ -35,7 +35,7 @@ import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
 import { LocalStamp } from "../local-day";
-import { MonthProgressWidget } from "../month-progress-status";
+import { MonthProgressStrip } from "../month-progress-status";
 import { StatusText } from "../status";
 import { type StartTopUp, skipOffer, TopUpButton, topUpOffer } from "../top-up";
 import { BrandMenu } from "./brand-menu";
@@ -522,7 +522,7 @@ export function CmoApp({
   const outOfCredits =
     strategyApproved(overview) && overview.billing.availableCredits <= 0;
   const pause = strategyApproved(overview) ? cmoPause(overview) : null;
-  const liveProgress = liveMonthGeneration(overview);
+  const month = monthStatus(overview);
 
   return (
     <div className="app">
@@ -553,12 +553,8 @@ export function CmoApp({
             </button>
           ) : null}
         </header>
-        {liveProgress && view !== "today" && view !== "calendar" ? (
-          <MonthProgressWidget
-            progress={liveProgress}
-            view={view}
-            onOpen={go}
-          />
+        {month && view !== "today" ? (
+          <MonthProgressStrip status={month} view={view} onOpen={go} />
         ) : null}
         {pause ? (
           <PausedBanner

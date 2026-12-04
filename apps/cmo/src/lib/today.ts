@@ -6,7 +6,7 @@ import {
   pieceMade,
   waitsForNetwork,
 } from "./calendar";
-import { monthGivenUp, retryWhen } from "./production";
+import { monthGivenUp, monthStatus, retryWhen } from "./production";
 import { isAd, strategyApproved } from "./strategy";
 import type { View } from "./views";
 
@@ -49,6 +49,11 @@ export function monthEntries(
     );
 }
 
+/** The ids of the posts whose picture or video is made. */
+export function mediaEntryIds(overview: CmoOverview): ReadonlySet<string> {
+  return new Set(overview.media.map((item) => item.entryId));
+}
+
 /**
  * The month's posts as they go out, and how many of them are made: the one
  * count Today, the Calendar, the chat and Cuso's pill all say.
@@ -61,7 +66,7 @@ export function monthMade(
   total: number;
 } {
   const posts = monthEntries(overview, now).filter((entry) => !isAd(entry));
-  const media = new Set(overview.media.map((item) => item.entryId));
+  const media = mediaEntryIds(overview);
   return {
     ready: posts.filter((entry) => pieceMade(entry, media.has(entry.id)))
       .length,
@@ -213,18 +218,31 @@ export interface MonthProgress {
   total: number;
 }
 
-export function monthProgress(month: Entry[]): MonthProgress {
+/**
+ * A written post still waiting for its picture or video counts as still to
+ * make, so "Written" never runs ahead of the posts that are ready.
+ */
+export function monthProgress(
+  month: Entry[],
+  media: ReadonlySet<string>,
+): MonthProgress {
   // Ads are launched by the owner and never go out as posts.
   const entries = month.filter((entry) => !isAd(entry));
   const count = (status: Entry["status"]) =>
     entries.filter((entry) => entry.status === status && !didNotGoOut(entry))
       .length;
+  const drafts = entries.filter(
+    (entry) => entry.status === "draft" && !didNotGoOut(entry),
+  );
+  const written = drafts.filter((entry) =>
+    pieceMade(entry, media.has(entry.id)),
+  ).length;
   return {
     out: count("published"),
     scheduled: count("scheduled"),
-    written: count("draft"),
+    written,
     notSent: entries.filter(didNotGoOut).length,
-    planned: count("idea"),
+    planned: count("idea") + drafts.length - written,
     total: entries.length,
   };
 }
@@ -253,8 +271,11 @@ export function greeting(timeZone: string, now: Date = new Date()): string {
  * once the month is made: a month that stopped half made says so.
  */
 export function todayLine(overview: CmoOverview, needs: number): string {
-  if (needs === 1) return "One thing needs you. The rest is on me.";
-  if (needs > 1) return `${needs} things need you. The rest is on me.`;
+  if (needs > 0) {
+    const asks =
+      needs === 1 ? "One thing needs you." : `${needs} things need you.`;
+    return `${asks} ${monthNote(overview) ?? "The rest is on me."}`;
+  }
   if (overview.botStatus === "RUNNING") {
     return `I'm on it: ${overview.activity?.step ?? "working"}.`;
   }
@@ -278,4 +299,23 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
   return "Nothing needs you. Everything goes out on its day.";
+}
+
+/** The month while it is not made, said beside what needs the owner. */
+function monthNote(overview: CmoOverview): string | null {
+  // Only a month the card and the strip show: never past the paused banners.
+  if (!monthStatus(overview)) return null;
+  const { state } = overview.production;
+  const { ready, total } = monthMade(overview);
+  if (state === "planning") return "I'm still planning your month.";
+  if (state === "running" || state === "starting") {
+    return `I'm still making your month: ${ready} of ${total} ready.`;
+  }
+  if (state === "stuck") {
+    return monthGivenUp(overview.production)
+      ? "I couldn't finish this month's posts."
+      : `Your month is paused at ${ready} of ${total}.`;
+  }
+  if (state === "blocked") return "Your month hasn't started yet.";
+  return null;
 }

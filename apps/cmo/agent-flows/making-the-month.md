@@ -11,6 +11,6 @@
 4. Schedules each post on its connected network. A piece for a network that isn't connected is made all the same (words, picture or video) and waits finished; it is scheduled once the owner connects the account. From cmo-v5 on the month holds every network CMO offers, so most owners have such pieces.
 5. Jev reads the month against the writing skills and the brand voice; chunked rewrite runs (up to 12 pieces per batch, running sequentially until the queue empties, on `strongModel` at `medium` effort when `strongPostWriter` is enabled) fix what misses, including a piece whose words argue another piece's claim, before Jev's second read. The review records how many pictures took each kind of print.
 
-**The owner should see:** a collapsible live generation progress panel across app pages while the month is being planned or made (with Cuso's active working pose in the sidebar), one progress card in chat, then a full Calendar where every made piece opens; nothing goes out that isn't on it.
+**The owner should see:** the month's progress on every page while it is being planned or made, and as paused (why, and when it runs again) when it stops: one status line in Today's month card, a slim strip on top of every other page, Cuso's active working pose in the sidebar, one progress card in chat, then a full Calendar where every made piece opens; nothing goes out that isn't on it.
 
 **Missing today:** a way for the owner to turn the old-print look off, or to pick the prints.

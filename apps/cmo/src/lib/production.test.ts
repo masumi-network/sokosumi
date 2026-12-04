@@ -1,3 +1,4 @@
+import type { CmoOverview } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
 import {
   liveMonthGeneration,
   monthGivenUp,
+  monthStatus,
   planningLine,
   productionShare,
   productionSteps,
@@ -142,7 +144,6 @@ describe("liveMonthGeneration", () => {
     expect(live).toMatchObject({
       stage: "planning",
       title: "Planning your month, topic by topic",
-      pill: "Planning your month",
       percent: null,
       hasVisuals: true,
     });
@@ -192,7 +193,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(writing)).toMatchObject({
       stage: "writing",
       title: "Writing your posts",
-      pill: "Writing posts (8 of 20)",
       countLabel: "4 of 20 ready",
       hasVisuals: true,
     });
@@ -212,7 +212,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(visuals)).toMatchObject({
       stage: "media",
       title: "Making visuals and videos",
-      pill: "Making visuals (6 of 10)",
       countLabel: "14 of 20 ready",
       hasVisuals: true,
     });
@@ -233,7 +232,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(awaitingSchedule)).toMatchObject({
       stage: "scheduling",
       title: "Scheduling your posts",
-      pill: "Scheduling posts (0 of 1)",
       countLabel: "0 of 1 ready",
       percent: 50,
       hasVisuals: false,
@@ -257,7 +255,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(exhaustedImagePlusScheduling)).toMatchObject({
       stage: "scheduling",
       title: "Scheduling your posts",
-      pill: "Scheduling posts (0 of 2)",
       detail:
         "0 of 2 ready · 1 without picture. Posts are being scheduled on your connected accounts.",
       countLabel: "0 of 2 ready",
@@ -282,7 +279,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(oneAbandonedOnePendingImage)).toMatchObject({
       stage: "media",
       title: "Making visuals and videos",
-      pill: "Making visuals (0 of 1)",
       detail:
         "Words 3 of 3 · Pictures 0 of 1 · 1 without picture. Posts appear on Calendar as each visual finishes.",
       countLabel: "0 of 3 ready",
@@ -306,7 +302,6 @@ describe("liveMonthGeneration", () => {
     expect(liveMonthGeneration(writingWithOnlyAbandonedImage)).toMatchObject({
       stage: "writing",
       title: "Writing your posts",
-      pill: "Writing posts (1 of 2)",
       detail:
         "Words 1 of 2 · 1 without picture. Posts appear on Calendar as they are ready.",
       countLabel: "0 of 2 ready",
@@ -347,6 +342,84 @@ describe("liveMonthGeneration", () => {
           production: { ...production, state: "running" },
         }),
       ),
+    ).toBeNull();
+  });
+});
+
+describe("monthStatus", () => {
+  const approved = cmoStrategyVersion(new Date("2026-11-01T09:00:00Z"));
+  const made = { ...production, ready: 4, written: 10, pictured: 2 };
+  const at = (patch: Partial<CmoOverview["production"]>) =>
+    cmoOverview({
+      ...approved,
+      timeZone: "UTC",
+      production: { ...made, ...patch },
+    });
+  const soon = new Date(Date.now() + 60_000).toISOString();
+
+  it("is the live month while Core makes it", () => {
+    expect(monthStatus(at({ state: "running" }))).toMatchObject({
+      stage: "media",
+      countLabel: "4 of 10 ready",
+    });
+  });
+
+  it("keeps a month that stopped on our side on screen, with when it runs again", () => {
+    expect(
+      monthStatus(at({ state: "stuck", writerFailed: true, retryAt: soon })),
+    ).toEqual({
+      stage: "paused",
+      title: "Month paused",
+      countLabel: expect.stringMatching(
+        /^tries again (tomorrow )?at \d\d:\d\d$/,
+      ),
+      detail: expect.stringMatching(
+        /^Something on our side stopped him\. We're fixing it, and he tries again (tomorrow )?at \d\d:\d\d\.$/,
+      ),
+      percent: productionShare(made),
+    });
+  });
+
+  it("says a run that made nothing new is tried again", () => {
+    expect(monthStatus(at({ state: "stuck", retryAt: soon }))).toMatchObject({
+      stage: "paused",
+      detail: expect.stringMatching(
+        /^His last try made nothing new, so he tries the rest again (tomorrow )?at \d\d:\d\d\.$/,
+      ),
+    });
+  });
+
+  it("says a month Core gave up on is with our team, never when it runs again", () => {
+    expect(
+      monthStatus(at({ state: "stuck", writerFailed: true, retryAt: null })),
+    ).toMatchObject({
+      stage: "paused",
+      title: "Month stopped",
+      countLabel: "our team has been told",
+      detail:
+        "He couldn't finish this month's posts. Our team has been told, and he won't try again on his own.",
+    });
+  });
+
+  it("says a month that could not start keeps trying", () => {
+    expect(monthStatus(at({ state: "blocked" }))).toMatchObject({
+      stage: "paused",
+      title: "Month not started yet",
+      countLabel: "trying every ten minutes",
+      detail:
+        "He couldn't start your month yet. He keeps trying every ten minutes.",
+    });
+  });
+
+  it("is nothing once the month is made, or while Cuso is paused or out of credits", () => {
+    expect(monthStatus(at({ state: "ready" }))).toBeNull();
+    const stuck = at({ state: "stuck", retryAt: soon });
+    expect(monthStatus({ ...stuck, subscriptionActive: false })).toBeNull();
+    expect(
+      monthStatus({
+        ...stuck,
+        billing: { ...stuck.billing, availableCredits: 0 },
+      }),
     ).toBeNull();
   });
 });

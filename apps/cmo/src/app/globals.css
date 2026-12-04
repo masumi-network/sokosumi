@@ -4826,16 +4826,6 @@ button.cal-card:hover {
   border: 0;
 }
 
-.today-live {
-  display: grid;
-  gap: 14px;
-}
-
-.today-live > .month {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
 .today-week {
   flex: 1 0 auto;
   grid-template-rows: auto minmax(200px, 1fr);
@@ -4863,18 +4853,6 @@ button.cal-card:hover {
   .today-month {
     gap: 8px;
     padding: 14px 20px;
-  }
-
-  .today-live {
-    gap: 10px;
-  }
-
-  .today-live > .month {
-    padding-top: 10px;
-  }
-
-  .today-live .live-gen-body {
-    gap: 8px;
   }
 
   .today-month .month {
@@ -6180,33 +6158,7 @@ body:has(.app) > .cookie-panel {
   }
 }
 
-/* ── Live ongoing month-generation status (Launch success page + app widget) ── */
-/* Docked top-right so the pill and expanded card never cover bottom CTAs, the composer, or the tab bar. */
-.live-gen-wrap {
-  position: fixed;
-  top: 16px;
-  right: 24px;
-  z-index: 5;
-  max-width: calc(100vw - 32px);
-}
-
-@media (min-width: 861px) {
-  /* Keep page leads, asides, and status banners clear of the collapsed top-right pill (bottom edge 48px). */
-  .main:has(> .live-gen-wrap) > .scroll {
-    padding-top: 68px;
-  }
-
-  .main:has(> .live-gen-wrap) > .banner {
-    padding-right: 288px;
-  }
-}
-
-/* Step back while a modal sheet, dialog, or brand menu is open. */
-.app:has(.sheet-scrim, [role="dialog"], .brand-menu) .live-gen-wrap {
-  display: none;
-}
-
-.live-gen,
+/* ── Live ongoing month-generation status (Launch success page, Today, the strip) ── */
 .live-gen-inline {
   display: grid;
   gap: 10px;
@@ -6217,11 +6169,6 @@ body:has(.app) > .cookie-panel {
   background: var(--card);
   color: var(--foreground);
   text-align: left;
-}
-
-.live-gen {
-  width: 320px;
-  max-width: calc(100vw - 32px);
 }
 
 .live-gen-body {
@@ -6258,12 +6205,6 @@ body:has(.app) > .cookie-panel {
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--ok);
-}
-
-.live-gen-toggle {
-  flex: none;
-  width: 32px;
-  padding: 0;
 }
 
 .live-gen-count,
@@ -6353,7 +6294,6 @@ body:has(.app) > .cookie-panel {
   background: var(--foreground);
 }
 
-.live-gen .uprogress,
 .live-gen-inline .uprogress,
 .live-gen-body .uprogress {
   width: 100%;
@@ -6364,13 +6304,14 @@ body:has(.app) > .cookie-panel {
   margin: 0;
 }
 
-.live-gen-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
+  /* It grows in with the rest of the bar, then pulses while Core makes it. */
+  .month-part.month-planned-live {
+    animation:
+      month-grow 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both 200ms,
+      month-making 1.2s ease-in-out 800ms infinite alternate;
+  }
+
   .live-gen-bar::after {
     animation: live-gen-run 1.6s ease-in-out infinite;
   }
@@ -6391,6 +6332,12 @@ body:has(.app) > .cookie-panel {
   }
 }
 
+@keyframes month-making {
+  to {
+    opacity: 0.45;
+  }
+}
+
 @keyframes live-gen-pulse {
   from {
     transform: scale(0.5);
@@ -6401,25 +6348,62 @@ body:has(.app) > .cookie-panel {
   }
 }
 
-@media (max-width: 860px) {
-  /* Sit in flex flow directly under .phonebar so the pill never intercepts BrandMenu. */
-  .live-gen-wrap {
-    position: relative;
-    top: auto;
-    right: auto;
-    flex: none;
-    display: flex;
-    justify-content: flex-end;
-    max-width: none;
-    padding: 8px var(--page-x);
-    border-bottom: 1px solid var(--border);
-    background: var(--background);
-  }
+/* The month while it is not made yet, on top of every page but Today. */
+.month-strip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px var(--page-pad);
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
 
-  .live-gen {
-    width: 100%;
-    max-width: 360px;
-  }
+.month-strip-text {
+  min-width: 0;
+}
+
+.month-strip .uprogress,
+.month-strip .live-gen-bar {
+  flex: 1 1 96px;
+  max-width: 240px;
+  margin-top: 0;
+}
+
+.month-strip .button {
+  margin-left: auto;
+}
+
+/* Today's month card says the same in one line under its bar. */
+.month-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.month + .month-status {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.month-status .live-gen-dot {
+  margin-top: 6px;
+}
+
+/* Stopped: a still, neutral dot and a muted bar. */
+[data-paused] > .live-gen-dot {
+  background: var(--surface);
+  animation: none;
+}
+
+.month-strip[data-paused] .uprogress > span {
+  background: var(--muted);
 }
 
 /* ── What's working (Trend Radar) ── */
