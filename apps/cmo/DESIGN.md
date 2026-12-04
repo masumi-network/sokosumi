@@ -6,9 +6,9 @@ name: CMO.XYZ
 description: "An AI agent that automates a business's marketing, end to end, in one system."
 typography:
   h1:
-    fontFamily: PP Mori
+    fontFamily: Dela Gothic One
   body-md:
-    fontFamily: PP Mori
+    fontFamily: Inter
 ---
 
 ## Overview
@@ -82,7 +82,7 @@ Layout and application specs will cover the website, the app, and the print flie
 
 ## Typography
 
-The brand typeface is **PP Mori** (Regular and SemiBold, the cuts the marketing site ships; Inter stood in from 2026-11-05 to 2026-11-15). Sizes, weights and tracking are the type scale in [`design-system.md`](design-system.md).
+Display headlines and plan numbers use **Dela Gothic One** (`--font-display`, weight 400); body and UI copy use **Inter** (`--font-sans`), matching the CMO.XYZ landing site. Sizes, weights and tracking are the type scale in [`design-system.md`](design-system.md).
 
 ## Do's and Don'ts
 
