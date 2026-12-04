@@ -25,8 +25,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { cn } from "@/lib/utils";
 import {
-  initialSeoAnalysisMarket,
+  seoAnalysisOptionsStorageKey,
   seoDefaultMarket,
+  seoFreeAnalysisMarket,
 } from "./seo-analysis-market-model";
 import {
   type SeoAnalysisLimits,
@@ -57,7 +58,10 @@ import {
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
-import { useSeoAnalysisMarket } from "./use-seo-analysis-market";
+import {
+  useSeoAnalysisMarket,
+  useSeoIncludeGoogle,
+} from "./use-seo-analysis-market";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const OPTIONS_ID = "seo-analysis-options";
@@ -82,8 +86,12 @@ export function SeoAnalysisDialog({
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
   const [keepSetupSelection, setKeepSetupSelection] = useState(true);
-  // The Google data of a full audit is in unless the reader takes it out.
-  const [includeGoogle, setIncludeGoogle] = useState(true);
+  // The Google data of a full audit is in unless the reader takes it out; choices are remembered per SEO project.
+  const optionsKey = seoAnalysisOptionsStorageKey(
+    model.viewerKey,
+    form.workspace,
+  );
+  const [includeGoogle, setIncludeGoogle] = useSeoIncludeGoogle(optionsKey);
   const full = form.kind === "audit_full";
   const oneOffFull = full && !monitor;
   const light = form.light;
@@ -109,20 +117,14 @@ export function SeoAnalysisDialog({
   // Google data of a full audit, and the end of a schedule.
   const hasOptions = wantsMarket || Boolean(sitemapSeed) || monitor;
   const defaultMarket = seoDefaultMarket(form.workspace);
-  const [freeMarket] = useState(() => {
-    const saved = initialSeoAnalysisMarket(
-      form.workspace.keywords,
-      defaultMarket,
-    );
-    return SEO_COUNTRIES.some((country) => country === saved.countryCode) &&
-      /^[a-z]{2}$/.test(saved.languageCode)
-      ? saved
-      : defaultMarket;
-  });
+  const [freeMarket] = useState(() =>
+    seoFreeAnalysisMarket(form.workspace.keywords, defaultMarket),
+  );
   const market = useSeoAnalysisMarket(
     form.workspace.keywords,
     undefined,
     defaultMarket,
+    optionsKey,
   );
   const limits: SeoAnalysisLimits = form.usesPaidData
     ? { kind: "requests", count: form.providerCallsFor(market.keywords) }
@@ -708,9 +710,8 @@ export function SeoAnalysisDialog({
           <SeoAnalysisPrice
             monitor={monitor}
             oneOffFull={oneOffFull}
-            auditsCount={form.focusPlan?.audits.length ?? 0}
-            credits={form.focusPlan?.credits ?? 0}
-            additionalChecksCount={form.focusPlan?.pageCheckPages.length ?? 0}
+            focusPlan={form.focusPlan}
+            pages={form.workspace.pages}
             fallbackPrice={price}
           />
         </DialogFooter>

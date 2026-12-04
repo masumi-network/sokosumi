@@ -15690,6 +15690,9 @@
           "empty": "No page found.",
           "fullAuditTag": "Full audit",
           "addCreditsTag": "+{credits} credits",
+          "removeCreditsTag": "−{credits} credits",
+          "limitTag": "Max {max}",
+          "shortcutHint": "1–{max} or Enter to toggle",
           "uncheckedFree": "Unchecked hosts get free additional checks",
           "selectedCounter": "{count} / {max} selected",
           "remove": "Remove {page}",
@@ -15703,7 +15706,15 @@
         "searchConsoleOff": "Search Console off",
         "approxCredits": "~{credits, plural, =1 {# credit} other {# credits}}",
         "fullAuditsSummary": "{count, plural, =1 {# full audit} other {# full audits}}",
-        "additionalChecksFree": "{count, plural, =1 {# additional check free} other {# additional checks free}}"
+        "additionalChecksFree": "{count, plural, =1 {# additional check free} other {# additional checks free}}",
+        "costBreakdown": {
+          "trigger": "Compare cost",
+          "title": "Cost breakdown",
+          "auditRow": "{pages, plural, =1 {# page} other {# pages}}",
+          "additionalRow": "{count, plural, =1 {Additional check (# page)} other {Additional checks (# pages)}}",
+          "freeTag": "Free",
+          "footer": "Each focus page starts one full audit (~{credits} credits, up to {max}). Other selected pages on the same host are included."
+        }
       },
       "statistics": {
         "title": "Google connections",

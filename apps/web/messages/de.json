@@ -15690,6 +15690,9 @@
           "empty": "Keine Seite gefunden.",
           "fullAuditTag": "Vollständiges Audit",
           "addCreditsTag": "+{credits} Credits",
+          "removeCreditsTag": "−{credits} Credits",
+          "limitTag": "Max. {max}",
+          "shortcutHint": "1–{max} oder Enter zum Umschalten",
           "uncheckedFree": "Nicht gewählte Hosts erhalten kostenlose zusätzliche Prüfungen",
           "selectedCounter": "{count} / {max} gewählt",
           "remove": "{page} entfernen",
@@ -15703,7 +15706,15 @@
         "searchConsoleOff": "Search Console aus",
         "approxCredits": "~{credits, plural, =1 {# Credit} other {# Credits}}",
         "fullAuditsSummary": "{count, plural, =1 {# vollständiges Audit} other {# vollständige Audits}}",
-        "additionalChecksFree": "{count, plural, =1 {# zusätzliche Prüfung kostenlos} other {# zusätzliche Prüfungen kostenlos}}"
+        "additionalChecksFree": "{count, plural, =1 {# zusätzliche Prüfung kostenlos} other {# zusätzliche Prüfungen kostenlos}}",
+        "costBreakdown": {
+          "trigger": "Kosten vergleichen",
+          "title": "Kostenübersicht",
+          "auditRow": "{pages, plural, =1 {# Seite} other {# Seiten}}",
+          "additionalRow": "{count, plural, =1 {Zusätzliche Prüfung (# Seite)} other {Zusätzliche Prüfungen (# Seiten)}}",
+          "freeTag": "Kostenlos",
+          "footer": "Jede Fokusseite startet ein vollständiges Audit (~{credits} Credits, max. {max}). Weitere gewählte Seiten desselben Hosts sind enthalten."
+        }
       },
       "statistics": {
         "title": "Google-Verbindungen",

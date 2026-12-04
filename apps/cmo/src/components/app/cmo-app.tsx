@@ -91,17 +91,18 @@ import {
 export interface CmoAppActions
   extends AdActions,
     Omit<SeoActions, "connectSearchConsole"> {
-  loadState: () => Promise<{
+  /** The overview, messages and what Cuso made in the chat, in one call. */
+  loadApp: () => Promise<{
     overview: CmoOverview | null;
     messages: CusoMessage[];
+    work: ChatWork[];
   }>;
-  /** What Cuso made, or is making, in the chat, as it stands now. */
-  loadChatWork: () => Promise<ChatWork[]>;
   /** The full words of a file Cuso wrote or of work he handed on. */
   loadChatWorkText: (id: string) => Promise<string | null>;
   /** All the rows of a table Cuso made or filled. */
   loadChatWorkTable: (id: string) => Promise<ChatTable | null>;
-  sendMessage: (content: string) => Promise<void>;
+  /** The message as Core stored it, or null when it handed nothing back. */
+  sendMessage: (content: string) => Promise<CusoMessage | null>;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
@@ -214,6 +215,9 @@ export function OutOfCreditsBanner({ topUp }: { topUp: StartTopUp | null }) {
     </div>
   );
 }
+
+/** How long Cuso's working row waits for him after a send, then gives up. */
+const REPLY_WAIT_MS = 60_000;
 
 const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
 const LINK = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/;
@@ -369,25 +373,53 @@ export function CmoApp({
   // A connection redirect lands on /?step=connect; show the page's own address.
   useCmoAppInitialUrl(initialView);
 
+  // The owner's message from the press of Send until Core has it.
+  const [pending, setPending] = useState<CusoMessage | null>(null);
+  // When the owner's last message went in, until Cuso is seen working or
+  // answering: his working row shows from the send, not from the next read.
+  const [awaitingReply, setAwaitingReply] = useState<string | null>(null);
+  // Server actions run one at a time: a read must never queue behind another
+  // read, or a send behind both.
+  const reading = useRef(false);
+  const sendingNow = useRef(false);
+
   const refresh = useCallback(async () => {
-    // On its own: the chat still shows when one of the two reads fails.
-    const [state, made] = await Promise.all([
-      actions.loadState().catch(() => null),
-      actions.loadChatWork().catch(() => null),
-    ]);
-    if (made) setWork(made);
-    if (!state?.overview) return;
-    setOverview(state.overview);
-    setMessages(state.messages);
+    if (reading.current || sendingNow.current) return;
+    reading.current = true;
+    try {
+      const state = await actions.loadApp().catch(() => null);
+      if (!state?.overview) return;
+      const next = state.overview;
+      setOverview(next);
+      setMessages(state.messages);
+      setWork(state.work);
+      setAwaitingReply((since) =>
+        since &&
+        (next.botStatus === "RUNNING" ||
+          Date.now() - Date.parse(since) > REPLY_WAIT_MS ||
+          state.messages.some(
+            (message) => message.fromCuso && message.createdAt > since,
+          ))
+          ? null
+          : since,
+      );
+    } finally {
+      reading.current = false;
+    }
   }, [actions]);
 
   useCmoAppPoll(refresh);
 
-  const thread = buildThread(overview, messages, work);
+  const thread = buildThread(
+    overview,
+    pending ? [...messages, pending] : messages,
+    work,
+  );
   const threadLength = thread.length;
   // What Cuso is doing sits under the thread, so it scrolls into view too.
-  const working =
-    overview.botStatus === "RUNNING" ? (overview.activity?.step ?? "") : null;
+  const cusoWorking =
+    overview.botStatus === "RUNNING" || awaitingReply !== null;
+  const working = cusoWorking ? (overview.activity?.step ?? "") : null;
   useScrollIntoViewWhen(end, view === "chat" && threadLength > 0, {
     block: "end",
     resetKey: `${threadLength}:${working === null ? "idle" : `busy:${working}`}`,
@@ -451,19 +483,39 @@ export function CmoApp({
   function send(event: React.FormEvent) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content) return;
+    // Enter waits for the last message like the disabled Send button does.
+    if (!content || sendingNow.current) return;
     setDraft("");
     setSendFailed(false);
+    const sentAt = new Date().toISOString();
+    setPending({
+      id: `sending-${sentAt}`,
+      fromCuso: false,
+      author: name || email,
+      content,
+      createdAt: sentAt,
+      sending: true,
+    });
+    sendingNow.current = true;
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
-        await actions.sendMessage(content);
+        const stored = await actions.sendMessage(content);
+        if (stored) {
+          setMessages((current) =>
+            current.some((message) => message.id === stored.id)
+              ? current
+              : [...current, stored],
+          );
+        }
+        setAwaitingReply(stored?.createdAt ?? sentAt);
       } catch {
         setDraft(content);
         setSendFailed(true);
-        return;
+      } finally {
+        sendingNow.current = false;
+        setPending(null);
       }
-      await refresh();
     });
   }
 
@@ -585,7 +637,7 @@ export function CmoApp({
                     loadTable={actions.loadChatWorkTable}
                   />
                 ))}
-                {overview.botStatus === "RUNNING" ? (
+                {cusoWorking ? (
                   <CusoSays>
                     <Working activity={overview.activity} />
                   </CusoSays>
@@ -923,6 +975,11 @@ function ThreadEntry({
           <div className="mbody">
             <MessageMeta author={item.message.author || name} at={item.at} />
             <p className="txt">{item.message.content}</p>
+            {item.message.sending ? (
+              <p className="note msg-sending" role="status">
+                Sending…
+              </p>
+            ) : null}
           </div>
         </div>
       );

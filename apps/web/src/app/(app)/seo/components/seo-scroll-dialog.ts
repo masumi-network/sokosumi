@@ -25,6 +25,9 @@ export const SEO_SCROLL_DIALOG_BODY_CLASS =
 export const SEO_SCROLL_DIALOG_FOOTER_CLASS =
   "-mx-6 -mb-6 border-t px-6 pt-4 pb-6";
 
+/** Keeps popovers inside the dialog so touch scroll works while the dialog locks body scroll. */
+export const SEO_DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
+
 /**
  * Brings the focused field into the body's view. Radix moves focus from the dialog's last control to its first
  * without scrolling, so the first field stayed above the scrolled body. Native Tab already scrolls; this is a no-op

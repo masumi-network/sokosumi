@@ -51,11 +51,10 @@ function stubActions(): CmoAppActions {
   const noopDraft = async () => ({ overview: null, error: null });
   const noopCompetitor = async () => ({ competitors: null, error: null });
   return {
-    loadState: async () => ({ overview: null, messages: [] }),
-    loadChatWork: async () => [],
+    loadApp: async () => ({ overview: null, messages: [], work: [] }),
     loadChatWorkText: noop,
     loadChatWorkTable: async () => null,
-    sendMessage: async () => {},
+    sendMessage: async () => null,
     loadPieceText: noop,
     loadSeo: async () => null,
     searchKeywords: async () => ({ search: null, error: null }),

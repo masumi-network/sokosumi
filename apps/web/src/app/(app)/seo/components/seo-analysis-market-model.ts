@@ -2,6 +2,7 @@ import type {
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import { z } from "zod";
 import { formLines, SEO_COUNTRIES, seoScopePage } from "./seo-form-model";
 import { seoKeywordOwn } from "./seo-keyword-rows-model";
 
@@ -82,15 +83,110 @@ export function seoDefaultMarket(
 export function initialSeoAnalysisMarket(
   keywords: readonly SeoAnalysisSavedKeyword[],
   fallback: SeoMarket = { countryCode: "", languageCode: "" },
+  saved?: Partial<SeoMarket>,
 ): SeoAnalysisMarketState {
   // Only the reader's own keywords: the keywords a check tracks from the start never fill a check
   // by themselves, or every check would grow with the last one.
   const first = keywords.find(seoKeywordOwn);
   return {
-    countryCode: first?.countryCode ?? fallback.countryCode,
-    languageCode: first?.languageCode ?? fallback.languageCode,
+    countryCode:
+      saved?.countryCode ?? first?.countryCode ?? fallback.countryCode,
+    languageCode:
+      saved?.languageCode ?? first?.languageCode ?? fallback.languageCode,
     drafts: new Map(),
   };
+}
+
+const SEO_LANGUAGE_CODE = /^[a-z]{2}$/;
+const countrySchema = z.enum(SEO_COUNTRIES);
+const languageSchema = z.string().regex(SEO_LANGUAGE_CODE);
+
+export interface SeoAnalysisSavedOptions {
+  countryCode?: (typeof SEO_COUNTRIES)[number];
+  languageCode?: string;
+  includeGoogle?: boolean;
+}
+
+export function seoAnalysisOptionsStorageKey(
+  viewerKey: string,
+  workspace: Pick<ProjectSeoWorkspace, "projectId" | "auditId">,
+) {
+  return JSON.stringify([
+    "seo-analysis-options",
+    viewerKey,
+    workspace.projectId,
+    workspace.auditId,
+  ]);
+}
+
+export function seoFreeAnalysisMarket(
+  keywords: readonly SeoAnalysisSavedKeyword[],
+  fallback: SeoMarket,
+): SeoMarket {
+  const saved = initialSeoAnalysisMarket(keywords, fallback);
+  return SEO_COUNTRIES.some((country) => country === saved.countryCode) &&
+    SEO_LANGUAGE_CODE.test(saved.languageCode)
+    ? saved
+    : fallback;
+}
+
+export function readSeoAnalysisOptions(
+  key: string,
+): SeoAnalysisSavedOptions | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const record = parsed as Record<string, unknown>;
+    const result: SeoAnalysisSavedOptions = {};
+    const country = countrySchema.safeParse(record.countryCode);
+    if (country.success) result.countryCode = country.data;
+    const language = languageSchema.safeParse(record.languageCode);
+    if (language.success) result.languageCode = language.data;
+    if (typeof record.includeGoogle === "boolean") {
+      result.includeGoogle = record.includeGoogle;
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveSeoAnalysisOptions(
+  key: string,
+  patch: Partial<{
+    countryCode: string;
+    languageCode: string;
+    includeGoogle: boolean;
+  }>,
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const current = readSeoAnalysisOptions(key) ?? {};
+    const next: SeoAnalysisSavedOptions = { ...current };
+    let changed = false;
+    if (patch.countryCode !== undefined || patch.languageCode !== undefined) {
+      const country = countrySchema.safeParse(patch.countryCode);
+      const language = languageSchema.safeParse(patch.languageCode);
+      if (country.success && language.success) {
+        next.countryCode = country.data;
+        next.languageCode = language.data;
+        changed = true;
+      }
+    }
+    if (typeof patch.includeGoogle === "boolean") {
+      next.includeGoogle = patch.includeGoogle;
+      changed = true;
+    }
+    if (!changed) return;
+    window.localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // The dialog still works in memory when browser storage is unavailable.
+  }
 }
 
 /**

@@ -85,11 +85,10 @@ function render(overview: CmoOverview, actions: Partial<CmoAppActions>) {
         initialView="settings"
         plans={cmoPlans}
         actions={{
-          loadState: async () => ({ overview, messages: [] }),
-          loadChatWork: async () => [],
+          loadApp: async () => ({ overview, messages: [], work: [] }),
           loadChatWorkText: async () => null,
           loadChatWorkTable: async () => null,
-          sendMessage: async () => {},
+          sendMessage: async () => null,
           skipSubscription: async () => ({ error: null }),
           loadSeo: async () => null,
           searchKeywords: async () => ({ search: null, error: null }),
@@ -160,7 +159,7 @@ it("shows the upgraded plan at once and its credits once Polar's order lands", a
   // What Core holds: the tier once the change returns, the credits later.
   let core = subscribed({});
   await render(core, {
-    loadState: async () => ({ overview: core, messages: [] }),
+    loadApp: async () => ({ overview: core, messages: [], work: [] }),
     changePlan: async () => {
       core = subscribed({ tier: "growth" });
       return { change: "upgrade", error: null };
@@ -184,7 +183,7 @@ it("shows the upgraded plan at once and its credits once Polar's order lands", a
 it("shows a scheduled downgrade as soon as the change returns", async () => {
   let core = subscribed({ tier: "growth" });
   await render(core, {
-    loadState: async () => ({ overview: core, messages: [] }),
+    loadApp: async () => ({ overview: core, messages: [], work: [] }),
     changePlan: async () => {
       core = subscribed({ tier: "growth", pendingTier: "starter" });
       return { change: "downgrade", error: null };

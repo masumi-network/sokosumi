@@ -244,6 +244,7 @@ beforeEach(() => {
 afterEach(() => {
   // Unmount before the client and the fetch stub go: a mounted query refetches on clear, through the real fetch.
   cleanup();
+  localStorage.clear();
   sessionStorage.clear();
   for (const client of clients.splice(0)) client.clear();
   vi.unstubAllGlobals();
