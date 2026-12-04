@@ -686,6 +686,7 @@ export class CmoHarness {
       "/posts": "drafts",
       "/drafts": "drafts",
       "/channels": "channels",
+      "/accounts": "channels",
       "/billing": "billing",
       "/reports": "reports",
     };
@@ -750,7 +751,7 @@ export class CmoHarness {
       };
     }
 
-    if (cmd === "/history") {
+    if (cmd === "/history" || cmd === "/chat") {
       const projectId = await this.ensureActiveProjectId(callbacks);
       const parsedLimit = Number.parseInt(rest, 10);
       const limit =

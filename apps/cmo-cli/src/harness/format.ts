@@ -144,33 +144,120 @@ export function formatStatusSummary(section: string, data: unknown): string {
   if (section === "brand_brain") {
     const brain = asRecord(obj.brandBrain) ?? obj;
     const lines: string[] = [];
+    const name = str(brain.businessName) || str(obj.businessName);
+    if (name) lines.push(`Brand:       ${name}`);
+    if (str(obj.websiteUrl)) lines.push(`Website:     ${str(obj.websiteUrl)}`);
+    const summary = str(brain.summary);
+    if (summary) lines.push(`Summary:     ${clip(summary, 280)}`);
+
     const fields: ReadonlyArray<[string, string]> = [
-      ["businessName", "Brand"],
       ["tagline", "Tagline"],
       ["positioning", "Positioning"],
       ["valueProposition", "Value Prop"],
       ["tone", "Tone"],
-      ["voice", "Voice"],
       ["targetAudience", "Audience"],
       ["icp", "ICP"],
     ];
     for (const [key, label] of fields) {
       const val = str(brain[key]);
-      if (val) lines.push(`${(label + ":").padEnd(13)} ${clip(val, 220)}`);
+      if (val) lines.push(`${(label + ":").padEnd(13)}${clip(val, 220)}`);
     }
+
+    const voiceObj = asRecord(brain.voice);
+    if (voiceObj) {
+      if (str(voiceObj.tone)) {
+        lines.push(`Voice:       ${clip(str(voiceObj.tone), 220)}`);
+      }
+      const dos = asArray(voiceObj.do).map(str).filter(Boolean);
+      if (dos.length > 0) {
+        lines.push("", "Voice · Do:");
+        for (const item of dos.slice(0, 5))
+          lines.push(`  + ${clip(item, 120)}`);
+      }
+      const donts = asArray(voiceObj.dont).map(str).filter(Boolean);
+      if (donts.length > 0) {
+        lines.push("", "Voice · Don't:");
+        for (const item of donts.slice(0, 5))
+          lines.push(`  - ${clip(item, 120)}`);
+      }
+    } else if (str(brain.voice)) {
+      lines.push(`Voice:       ${clip(str(brain.voice), 220)}`);
+    }
+
+    const audience = asArray(brain.audience).map(str).filter(Boolean);
+    if (audience.length > 0) {
+      lines.push("", "Audience:");
+      for (const item of audience.slice(0, 6)) {
+        lines.push(`  • ${clip(item, 120)}`);
+      }
+    }
+
+    const products = asArray(brain.products).map(str).filter(Boolean);
+    if (products.length > 0) {
+      lines.push("", "Products:");
+      for (const item of products.slice(0, 6)) {
+        lines.push(`  • ${clip(item, 120)}`);
+      }
+    }
+
+    const offers = asArray(brain.offers);
+    if (offers.length > 0) {
+      lines.push("", "Offers:");
+      for (const offer of offers.slice(0, 5)) {
+        const rec = asRecord(offer);
+        const offerName = str(rec?.name) || str(rec?.title) || str(offer);
+        const what = str(rec?.what) || str(rec?.description);
+        if (offerName) {
+          lines.push(`  • ${offerName}${what ? ` — ${clip(what, 110)}` : ""}`);
+        }
+      }
+    }
+
     const pillars = asArray(brain.contentPillars ?? brain.pillars);
     if (pillars.length > 0) {
       lines.push("", "Pillars:");
       for (const p of pillars.slice(0, 8)) {
         const rec = asRecord(p);
-        const name = str(rec?.name) || str(rec?.title) || str(p);
+        const pName = str(rec?.name) || str(rec?.title) || str(p);
         const desc = str(rec?.description);
-        if (name) {
-          lines.push(`  • ${name}${desc ? ` — ${clip(desc, 100)}` : ""}`);
+        if (pName) {
+          lines.push(`  • ${pName}${desc ? ` — ${clip(desc, 100)}` : ""}`);
         }
       }
     }
     if (lines.length > 0) return lines.join("\n");
+  }
+
+  if (section === "billing") {
+    const billing = asRecord(obj.billing);
+    if (billing) {
+      const lines: string[] = [];
+      if (str(obj.businessName))
+        lines.push(`Brand:    ${str(obj.businessName)}`);
+      const active =
+        obj.subscriptionActive === true
+          ? "Active"
+          : billing.hasTesterCredits === true
+            ? "Tester credits"
+            : "Inactive";
+      const tier = str(billing.tier);
+      const interval = str(billing.interval);
+      lines.push(
+        `Plan:     ${tier ? `${tier}${interval ? ` (${interval})` : ""} · ${active}` : active}`,
+      );
+      if (typeof billing.availableCredits === "number") {
+        lines.push(
+          `Credits:  ${Math.round(billing.availableCredits).toLocaleString("en-US")} available`,
+        );
+      }
+      if (str(billing.periodEnd)) {
+        lines.push(`Renews:   ${str(billing.periodEnd).slice(0, 10)}`);
+      }
+      if (str(obj.nextAction)) {
+        lines.push("", `Next: ${str(obj.nextAction)}`);
+      }
+      return lines.join("\n");
+    }
   }
 
   if (section === "strategy") {
@@ -267,9 +354,38 @@ export function formatSeoSummary(data: unknown): string {
   const obj = asRecord(data);
   if (!obj) return formatJsonCompact(data, 48);
   const lines: string[] = [];
-  if (obj.score !== undefined) lines.push(`SEO Score: ${String(obj.score)}`);
-  if (str(obj.summary)) lines.push(clip(str(obj.summary), 260));
-  const issues = asArray(obj.issues ?? obj.findings ?? obj.suggestions);
+  if (str(obj.websiteUrl)) lines.push(`Website:  ${str(obj.websiteUrl)}`);
+  const audit = asRecord(obj.audit);
+  const latest = asRecord(audit?.latest);
+
+  if (obj.score !== undefined) {
+    lines.push(`Score:    ${String(obj.score)}`);
+  } else if (latest) {
+    const checked = typeof latest.checked === "number" ? latest.checked : null;
+    const passed = typeof latest.passed === "number" ? latest.passed : null;
+    const failed =
+      typeof latest.failedChecks === "number" ? latest.failedChecks : null;
+    const observed = str(latest.observedAt).slice(0, 10);
+    const parts: string[] = [];
+    if (passed !== null && checked !== null) {
+      parts.push(`${passed}/${checked} passed`);
+    }
+    if (failed !== null) parts.push(`${failed} failed`);
+    if (observed) parts.push(`audited ${observed}`);
+    if (parts.length > 0) lines.push(`Audit:    ${parts.join(" · ")}`);
+  }
+
+  if (str(audit?.status)) {
+    lines.push(`Schedule: ${str(audit?.status)}`);
+  }
+  if (typeof obj.keywordSearchesLeft === "number") {
+    lines.push(`Keywords: ${obj.keywordSearchesLeft} searches left`);
+  }
+  if (str(obj.summary)) lines.push("", clip(str(obj.summary), 260));
+
+  const issues = asArray(
+    latest?.issues ?? obj.issues ?? obj.findings ?? obj.suggestions,
+  );
   if (issues.length > 0) {
     lines.push("", `Findings (${issues.length}):`);
     for (const item of issues.slice(0, 10)) {
@@ -280,9 +396,15 @@ export function formatSeoSummary(data: unknown): string {
         str(rec?.message) ||
         str(rec?.suggestion) ||
         str(item);
+      const detail = str(rec?.detail);
       if (title) {
-        lines.push(`  • ${sev ? `[${sev}] ` : ""}${clip(title, 110)}`);
+        lines.push(
+          `  • ${sev ? `[${sev}] ` : ""}${clip(title, 96)}${detail ? ` — ${clip(detail, 80)}` : ""}`,
+        );
       }
+    }
+    if (issues.length > 10) {
+      lines.push(`  ... (${issues.length - 10} more)`);
     }
   }
   return lines.length > 0 ? lines.join("\n") : formatJsonCompact(obj, 48);
@@ -329,8 +451,9 @@ export function formatTrendsSummary(data: unknown): string {
 }
 
 export function formatChatHistory(messages: ChatHistoryMessage[]): string {
-  if (messages.length === 0) return "No chat history with Cuso yet.";
-  return messages
+  const visible = messages.filter((msg) => msg.content.trim().length > 0);
+  if (visible.length === 0) return "No chat history with Cuso yet.";
+  return visible
     .map((msg) => {
       const who = msg.senderRole === "cuso" ? "Cuso" : msg.senderName || "You";
       const time = msg.createdAt

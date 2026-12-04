@@ -173,6 +173,11 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
     const [sub, ...rest] = parsed.positionals;
     const subLower = sub!.toLowerCase();
 
+    if (subLower === "help") {
+      io.stdout(cliUsage());
+      return 0;
+    }
+
     if (subLower === "login") {
       const cusos = parsed.token
         ? await harness.loginWithToken(parsed.token)
@@ -231,11 +236,13 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
       posts: "/posts",
       drafts: "/posts",
       channels: "/channels",
+      accounts: "/channels",
       billing: "/billing",
       seo: "/seo",
       competitors: "/competitors",
       trends: "/trends",
       history: "/history",
+      chat: "/history",
       cusos: "/cusos",
       projects: "/cusos",
       use: "/use",
