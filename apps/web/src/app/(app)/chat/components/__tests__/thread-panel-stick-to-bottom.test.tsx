@@ -26,6 +26,11 @@ vi.mock("next-intl", () => ({
   },
 }));
 
+// Saving a thread as a document has its own test with the providers it needs.
+vi.mock("../thread-save-document-button", () => ({
+  ThreadSaveDocumentButton: () => null,
+}));
+
 vi.mock("../room-file-drop-zone", () => ({
   RoomFileDropZone: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>

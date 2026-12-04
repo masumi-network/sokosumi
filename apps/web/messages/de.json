@@ -10784,7 +10784,11 @@
         "newReplyCount": "{count, plural, one {# neue Antwort} other {# neue Antworten}}",
         "mute": "Thread stummschalten",
         "unmute": "Stummschaltung aufheben",
-        "muted": "Stummgeschaltet"
+        "muted": "Stummgeschaltet",
+        "saveDocument": "Als Dokument speichern",
+        "saveDocumentFailed": "Der Thread konnte nicht als Dokument gespeichert werden. Versuche es noch einmal.",
+        "documentOpenThread": "Thread im Chat öffnen",
+        "documentFallbackTitle": "Chat-Thread"
       },
       "loadOlder": "Ältere Nachrichten laden",
       "jumpToLatest": "Zu den neuesten Nachrichten",

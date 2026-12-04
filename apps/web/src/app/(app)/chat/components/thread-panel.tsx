@@ -48,6 +48,7 @@ import {
 } from "./room-session-composer";
 import { RoomStatusRow } from "./room-status-row";
 import { ThreadMuteButton } from "./thread-mute-button";
+import { ThreadSaveDocumentButton } from "./thread-save-document-button";
 
 function buildThreadTranscriptRows(
   parentMessage: ChatRoomMessage,
@@ -362,6 +363,15 @@ export function ThreadPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {replies.length > 0 ? (
+              <ThreadSaveDocumentButton
+                roomId={roomId}
+                parentMessage={parentMessage}
+                usersById={usersById}
+                coworkersById={coworkersById}
+                sokoBotsById={sokoBotsById}
+              />
+            ) : null}
             <ThreadMuteButton
               roomId={roomId}
               parentMessageId={parentMessage.id}
