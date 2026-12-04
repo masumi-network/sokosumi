@@ -484,14 +484,16 @@ const BEARER_STATUS: Record<string, number> = {
  * The fixed list's statements for each of the admin's keys and the token,
  * recorded with the fix round of ticket 21 on origin/main's middleware
  * (d8da3ca70) and on the change: equal on both layouts and deployments.
+ * The cursor page refactor updates the empty Tasks and Rooms budgets and
+ * the Notifications budget, with the same responses across headers.
  */
 const BEARER_PATH_READS: Record<string, number> = {
   "/v1/users/me": 6,
   "/v1/users/{id}/workspaces": 11,
   "/v1/users/{id}/organizations": 7,
-  "/v1/tasks": 28,
-  "/v1/chats/rooms": 15,
-  "/v1/notifications": 10,
+  "/v1/tasks": 7,
+  "/v1/chats/rooms": 6,
+  "/v1/notifications": 8,
   "/auth/get-session": 0,
   "/auth/organization/list": 0,
   "/v1/agents": 15,
