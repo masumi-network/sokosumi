@@ -36,6 +36,7 @@
         <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
       </a>
       <div class="nav-actions">
+        <a class="nav-login" href="/cli" data-cta="nav_cli">CLI</a>
         <a class="nav-login" href="/pricing" aria-current="page">Pricing</a>
         <a class="nav-login" href="https://app.cmo.xyz/login" data-cta="nav_login">Log in</a>
       </div>
@@ -60,6 +61,10 @@
         <p class="pr-lead">
           A head of marketing, for the price of a tool. Drop your website, review your full strategy and example posts first, and only subscribe if you love what Cuso builds.
         </p>
+        <div class="pr-ref-banner" data-ref-banner hidden>
+          <span class="pr-ref-banner__pill">1 month free</span>
+          <span class="pr-ref-banner__text" data-ref-copy>Invited by a friend — your first month is $0. Auto-renews monthly, cancel anytime.</span>
+        </div>
         <div class="pr-toggle-wrap">
           <div class="pr-toggle" role="group" aria-label="Billing interval">
             <button class="pr-toggle__btn" type="button" data-billing-btn="yearly" aria-pressed="true">
@@ -67,7 +72,8 @@
               <span class="pr-toggle__badge">2 months free</span>
             </button>
             <button class="pr-toggle__btn" type="button" data-billing-btn="monthly" aria-pressed="false">
-              Monthly
+              <span>Monthly</span>
+              <span class="pr-toggle__badge" data-monthly-vip-badge hidden>1st month $0</span>
             </button>
           </div>
         </div>
@@ -472,15 +478,18 @@
           <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
         </span>
         <div>
-          <h2 class="display">Get early access to CMO.XYZ</h2>
-          <p class="closing-sub">We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
-          <div class="waitlist-wrap">
+          <h2 class="display" data-closing-title>Get early access to CMO.XYZ</h2>
+          <p class="closing-sub" data-closing-sub>We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
+          <div class="waitlist-wrap" data-closing-waitlist>
             <form class="closing-form" data-waitlist data-endpoint="/api/waitlist" novalidate>
               <label class="sr-only" for="pricing-closing-email">Work email</label>
               <input class="cmo-input" id="pricing-closing-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" data-error="pricing-waitlist-msg" required />
               <button class="cmo-btn" type="submit">Join the waitlist</button>
             </form>
             <p id="pricing-waitlist-msg" class="waitlist-msg" data-waitlist-msg role="status" aria-live="polite"></p>
+          </div>
+          <div class="pr-closing-ref" data-closing-ref hidden>
+            <a class="cmo-btn" href="https://app.cmo.xyz/signup" data-closing-ref-cta data-cta="pricing_closing_ref">Claim 1 month free →</a>
           </div>
         </div>
       </div>
@@ -495,6 +504,7 @@
           <img class="brand__dark" src="/assets/logo/cmo-xyz-dela-white.svg" alt="CMO.XYZ" width="820" height="106" />
         </a>
         <nav class="footer__links" aria-label="Footer">
+          <a href="/cli">CLI</a>
           <a href="/pricing">Pricing</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
