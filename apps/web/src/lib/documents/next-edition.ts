@@ -15,7 +15,7 @@ export function nextEditionTitle(title: string, today: Date): string {
     : `${title.trim()} ${day}`;
 }
 
-const indentOf = (line: string) => /^ */.exec(line)![0].length;
+const indentOf = (line: string) => line.length - line.replace(/^ +/, "").length;
 
 /**
  * The next edition's text: each ticked to-do's own line stays behind in this
