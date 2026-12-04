@@ -379,6 +379,7 @@
       currentKey = key;
       idx = order.indexOf(key);
       tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
+      img.dataset.pose = s.pose;
       img.src = poseSrc(s.pose);
       syncVideoPose(s.pose);
       who.textContent = s.name;

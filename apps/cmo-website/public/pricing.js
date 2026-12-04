@@ -61,8 +61,10 @@
   }
 
   const refBanner = document.querySelector("[data-ref-banner]");
+  const refPill = document.querySelector("[data-ref-pill]");
   const refCopy = document.querySelector("[data-ref-copy]");
   const monthlyVipBadge = document.querySelector("[data-monthly-vip-badge]");
+  const yearlyBadge = document.querySelector("[data-yearly-badge]");
   const closingTitle = document.querySelector("[data-closing-title]");
   const closingSub = document.querySelector("[data-closing-sub]");
   const closingWaitlist = document.querySelector("[data-closing-waitlist]");
@@ -72,10 +74,11 @@
   if (refCode) {
     if (refBanner) refBanner.hidden = false;
     if (monthlyVipBadge) monthlyVipBadge.hidden = false;
+    if (yearlyBadge) yearlyBadge.textContent = "2 + 1 months free";
     if (closingTitle) closingTitle.textContent = "Your friend gave you 1 month free";
     if (closingSub) {
       closingSub.textContent =
-        "Skip the waitlist and start with $0 for your first month. Auto-renews monthly, cancel any time.";
+        "Skip the waitlist and start with $0 for your first month (or 2 + 1 months free on yearly). Cancel any time.";
     }
     if (closingWaitlist) closingWaitlist.hidden = true;
     if (closingRefWrap) closingRefWrap.hidden = false;
@@ -86,17 +89,20 @@
 
   function applyBilling(cycle) {
     const isYearly = cycle === "yearly";
-    const isRefMonthly = Boolean(refCode && !isYearly);
+    const isRefActive = Boolean(refCode);
 
     buttons.forEach((btn) => {
       const active = btn.dataset.billingBtn === cycle;
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
 
+    if (refCode && refPill) {
+      refPill.textContent = isYearly ? "2 + 1 months free" : "1 month free";
+    }
     if (refCode && refCopy) {
       refCopy.textContent = isYearly
-        ? "Your free first month applies to Monthly plans. Yearly saves 2 months every year."
-        : "Invited by a friend — your first month is $0. Auto-renews monthly, cancel anytime.";
+        ? "First month $0, then 2 months free on yearly · Auto-renews, cancel anytime."
+        : "First month $0 · Auto-renews monthly, cancel anytime.";
     }
 
     cards.forEach((card) => {
@@ -112,9 +118,9 @@
       const yearlyTotal = card.dataset.yearlyTotal || "";
       const yearlySave = card.dataset.yearlySave || "";
 
-      unitEl.classList.toggle("pr-card__unit--vip", isRefMonthly);
+      unitEl.classList.toggle("pr-card__unit--vip", isRefActive);
 
-      if (isRefMonthly) {
+      if (isRefActive) {
         priceEl.textContent = "$0";
         unitEl.textContent = "first month";
         if (strikeEl) {
@@ -123,11 +129,15 @@
         }
         noteEl.textContent = "";
         const strong = document.createElement("strong");
-        strong.textContent = `Then ${monthly}/mo`;
+        strong.textContent = isYearly
+          ? `Then ${yearlyTotal}/yr (${yearlyEquiv}/mo)`
+          : `Then ${monthly}/mo`;
         noteEl.append(
           strong,
           document.createElement("br"),
-          "Auto-renews monthly · Cancel anytime",
+          isYearly
+            ? "2 + 1 months free · Auto-renews, cancel anytime"
+            : "Auto-renews monthly · Cancel anytime",
         );
       } else if (isYearly) {
         priceEl.textContent = yearlyEquiv;
@@ -139,12 +149,7 @@
         noteEl.textContent = "";
         const strong = document.createElement("strong");
         strong.textContent = `Billed ${yearlyTotal}/yr`;
-        noteEl.append(
-          strong,
-          refCode
-            ? ` · Save ${yearlySave} · Cancel anytime`
-            : ` · Save ${yearlySave}`,
-        );
+        noteEl.append(strong, ` · Save ${yearlySave}`);
       } else {
         priceEl.textContent = monthly;
         unitEl.textContent = "/mo";
@@ -158,7 +163,7 @@
       if (ctaEl && refCode && signupUrl) {
         ctaEl.setAttribute("href", signupUrl);
         ctaEl.textContent = isYearly
-          ? "Start with 2 months free →"
+          ? "Claim 2 + 1 months free →"
           : "Claim 1 month free →";
       }
     });

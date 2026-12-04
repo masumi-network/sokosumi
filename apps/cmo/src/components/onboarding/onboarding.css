@@ -22,6 +22,12 @@ body:has(.ob) .site-header {
   line-height: 1.125rem;
 }
 
+.ob-brand {
+  display: flex;
+  justify-content: center;
+  padding: 20px 24px 12px;
+}
+
 /* Thin-line clean surfaces across every onboarding page until the dashboard. */
 .ob .card {
   border: 1px solid var(--border);
@@ -1898,7 +1904,7 @@ body:has(.cookie-panel) .ob-hire {
   color: var(--primary-foreground);
 }
 
-/* VIP coupon banner above the billing toggle: unmistakable price cut. */
+/* Lightweight VIP/referral offer note above the billing toggle (no outer capsule). */
 .ob-vip-banner {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1906,10 +1912,7 @@ body:has(.cookie-panel) .ob-hire {
   justify-content: center;
   gap: 8px;
   margin: 0;
-  padding: 8px 14px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
+  padding: 0;
   color: var(--foreground);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1917,13 +1920,18 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-vip-badge {
-  padding: 2px 10px;
+  padding: 2px 9px;
   border-radius: var(--radius-pill);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 0.75rem;
   font-weight: 700;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.ob-vip-note {
+  color: var(--muted);
 }
 
 .ob-plan-strike {
@@ -2116,11 +2124,39 @@ body:has(.cookie-panel) .ob-hire {
   font-weight: 600;
 }
 
+.ob-plan-desc {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
 .ob-plan-includes {
   display: grid;
   gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
+}
+
+.ob-plan-features {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-plan-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  color: var(--muted);
+}
+
+.ob-plan-feature > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--foreground);
 }
 
 .ob-plan-posts {
@@ -2382,6 +2418,7 @@ body:has(.cookie-panel) .ob-hire {
   }
 
   .ob-lead .cuso-avatar,
+  .ob-lead .ob-subscribe-cuso,
   .ob-scene .cuso-video-stage,
   .ob-hire-cuso {
     zoom: 0.8;
@@ -2473,10 +2510,6 @@ body:has(.cookie-panel) .ob-hire {
 
   /* Under 768px every plan card stacks in one column and Start stays on screen
      while scrolling the plans, clear of the home indicator. */
-  .ob-vip-banner {
-    border-radius: var(--radius-card);
-  }
-
   .ob-checkout > .ob-plan-options {
     grid-template-columns: 1fr;
   }

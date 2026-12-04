@@ -1,7 +1,5 @@
 import Image from "next/image";
 
-import { KanjiLogo } from "@/components/masumi-logos";
-
 import AuthAside from "./auth-aside";
 
 export const AUTH_BACKGROUND_IMAGES = [
@@ -64,7 +62,13 @@ export default function AuthBackground() {
         />
         <AuthAside />
         <div className="pointer-events-none absolute top-10 right-10 z-10 xl:top-12 xl:right-12">
-          <KanjiLogo className="h-9 fill-on-media" />
+          <Image
+            src="/images/kanji/sokosumi-logo-kanji-black.svg"
+            alt="Sokosumi Kanji"
+            width={1920}
+            height={3991}
+            className="h-9 w-auto invert"
+          />
         </div>
       </div>
     </aside>

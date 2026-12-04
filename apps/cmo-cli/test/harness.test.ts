@@ -224,4 +224,136 @@ describe("CmoHarness & CLI runner", () => {
     expect(out.pop()).toContain("Brand:    Acme AI");
     expect(err).toEqual([]);
   });
+
+  it("opens browser registration with prompt=create and completes terminal OAuth on `cmo register` and `/register <url>`", async () => {
+    const openedUrls: string[] = [];
+    const registerArgs: Array<Record<string, unknown>> = [];
+
+    const fetchMock = vi.fn(async (rawUrl: string, init?: RequestInit) => {
+      const url = String(rawUrl);
+      if (url === "https://mcp.cmo.xyz/.well-known/oauth-protected-resource") {
+        return new Response(
+          JSON.stringify({
+            resource: "https://mcp.cmo.xyz",
+            authorization_servers: ["https://api.sokosumi.com/auth/cmo"],
+            scopes_supported: ["cmo:mcp", "offline_access"],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (
+        url ===
+        "https://api.sokosumi.com/.well-known/oauth-authorization-server/auth/cmo"
+      ) {
+        return new Response(
+          JSON.stringify({
+            authorization_endpoint:
+              "https://api.sokosumi.com/auth/cmo/oauth2/authorize",
+            token_endpoint: "https://api.sokosumi.com/auth/cmo/oauth2/token",
+            registration_endpoint:
+              "https://api.sokosumi.com/auth/cmo/oauth2/register",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "https://api.sokosumi.com/auth/cmo/oauth2/register") {
+        return new Response(JSON.stringify({ client_id: "dyn-cli-1" }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "https://api.sokosumi.com/auth/cmo/oauth2/token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "oauth-tok-registered",
+            refresh_token: "oauth-refresh-1",
+            expires_in: 3600,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "https://mcp.cmo.xyz") {
+        const authHeader = new Headers(init?.headers).get("Authorization");
+        if (!authHeader) {
+          return new Response("Unauthorized", {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.cmo.xyz/.well-known/oauth-protected-resource", scope="cmo:mcp"',
+            },
+          });
+        }
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          id: number;
+          params?: { name?: string; arguments?: Record<string, unknown> };
+        };
+        if (body.params?.name === "cuso_list") {
+          return mcpOk(body.id, { cusos: [] });
+        }
+        if (body.params?.name === "cuso_register") {
+          registerArgs.push(body.params.arguments ?? {});
+          return mcpOk(body.id, {
+            projectId: PROJECT_ID,
+            businessName: "Acme",
+            status: "started",
+          });
+        }
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const simulateBrowserCallback = (authUrlStr: string) => {
+      openedUrls.push(authUrlStr);
+      const parsed = new URL(authUrlStr);
+      const redirectUri = parsed.searchParams.get("redirect_uri")!;
+      const state = parsed.searchParams.get("state")!;
+      void globalThis.fetch(`${redirectUri}?code=code-123&state=${state}`);
+    };
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runCmoCli({
+      argv: ["register", "--mcp-url", "https://mcp.cmo.xyz"],
+      io: {
+        stdout: (s) => out.push(s),
+        stderr: (s) => err.push(s),
+        isTTY: false,
+      },
+      cwd: workDir,
+      configStore: { configPath },
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      openUrl: simulateBrowserCallback,
+    });
+
+    expect(code).toBe(0);
+    expect(openedUrls).toHaveLength(1);
+    const authUrl = new URL(openedUrls[0]!);
+    expect(authUrl.origin + authUrl.pathname).toBe(
+      "https://api.sokosumi.com/auth/cmo/oauth2/authorize",
+    );
+    expect(authUrl.searchParams.get("prompt")).toBe("create");
+    expect(authUrl.searchParams.get("scope")).toBe("cmo:mcp offline_access");
+    expect(out.join("\n")).toContain("Account connected to CMO.XYZ!");
+
+    // Signed-out `/register <website> [name]` registers via OAuth first, then calls cuso_register
+    const freshConfigPath = join(workDir, "fresh-config.json");
+    const harness = await CmoHarness.create({
+      mcpUrl: "https://mcp.cmo.xyz",
+      cwd: workDir,
+      configStore: { configPath: freshConfigPath },
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const res = await harness.executeInput(
+      "/register https://acme.example Acme",
+      {
+        openUrl: simulateBrowserCallback,
+      },
+    );
+    expect(openedUrls).toHaveLength(2);
+    expect(new URL(openedUrls[1]!).searchParams.get("prompt")).toBe("create");
+    expect(res.toolName).toBe("cuso_register");
+    expect(registerArgs).toEqual([
+      { websiteUrl: "https://acme.example", businessName: "Acme" },
+    ]);
+  });
 });

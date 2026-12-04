@@ -90,7 +90,9 @@ export function SubscriptionCard({
   // Polar changes the plan only of a running subscription that is not
   // cancelled; the portal fixes the payment or undoes the cancel first.
   const changeable =
-    manage && billing.status === "active" && !billing.cancelAtPeriodEnd;
+    manage &&
+    (billing.status === "active" || billing.status === "trialing") &&
+    !billing.cancelAtPeriodEnd;
   const current = plans.find(
     (plan) => plan.interval === interval && plan.tier === tier,
   );
