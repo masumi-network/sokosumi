@@ -25,11 +25,13 @@ import { guardedUrl, type Move, rehearse } from "./runner.js";
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 const split = ["mainnet", "preprod", "public", "shared"];
 
-// Slowest case alone: 3.4 s on PostgreSQL 17, 3.1 s on 18 (move, reversal and
-// a second check on a fully migrated database). Three times that.
+// Slowest case in a full run of the file with two workers: 1.8 s on PostgreSQL
+// 17, 1.9 s on 18 (a move and its reversal on a fully migrated database).
+// Three times that is 6 s; the limit is the 15 s runner.postgres.test.ts gives
+// its equal cases, because CI's runner is slower than the machine measured on.
 describe.skipIf(!databaseUrl)(
   "the way back after a committed move",
-  { timeout: 12_000 },
+  { timeout: 15_000 },
   () => {
     const prefix = `wayback_${randomBytes(5).toString("hex")}`;
     const template = `${prefix}_seed`;
@@ -183,7 +185,9 @@ describe.skipIf(!databaseUrl)(
         },
         true,
       );
-    });
+      // Copies and re-owns a fully migrated database: seconds here, and CI
+      // allows a hook ten.
+    }, 60_000);
 
     afterEach(async () => {
       for (const db of sessions) await close(db);
@@ -485,6 +489,15 @@ describe.skipIf(!databaseUrl)(
         "extension_dropped",
         "DROP EXTENSION unaccent",
         /extension public\.unaccent \| FAIL/,
+        { superuser: true },
+      ],
+      [
+        // Fixture a's change after COMMIT: the moved indexes and columns name
+        // the members, the record does not.
+        "extension_members",
+        `ALTER OPERATOR CLASS public.gin_trgm_ops USING gin RENAME TO zz_ops;
+         ALTER TYPE public.vector RENAME TO zz_vector`,
+        /index public\.contact_search\.contact_search_document_trgm_idx \| FAIL/,
         { superuser: true },
       ],
       [

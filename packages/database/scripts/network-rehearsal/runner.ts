@@ -738,13 +738,15 @@ export async function rehearse(
         await setTimeout(10);
       // Before the snapshot: a session still connected may hold a write that
       // lands after it. One that ended before this statement is in the
-      // snapshot. A session whose type this role cannot see counts.
+      // snapshot. A role that is not a superuser cannot read another role's
+      // backend type: such a session counts when it has a login role, and
+      // does not when it has none (an autovacuum worker).
       const {
         rows: [{ others }],
       } = await db.query<{ others: number }>(
         `SELECT count(*)::int AS others FROM pg_catalog.pg_stat_activity
          WHERE datname = pg_catalog.current_database() AND pid <> pg_catalog.pg_backend_pid()
-           AND coalesce(backend_type, 'client backend') = 'client backend'`,
+           AND (backend_type = 'client backend' OR (backend_type IS NULL AND usesysid IS NOT NULL))`,
       );
       gates.push({
         wayBack: true,
