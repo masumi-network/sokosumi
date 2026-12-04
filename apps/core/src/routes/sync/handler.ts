@@ -82,6 +82,17 @@ export interface SyncRequestOptions {
   idleRunsAlert?: number;
   /** A feature flag: while it is off, an authenticated tick returns before the lock, so it writes nothing. */
   enabled?: () => boolean;
+  /**
+   * A second step of the same invocation, under its own lock. It starts after
+   * the first step has released its lock and sent its run event, and has its
+   * own deadline, run event and monitor. While `enabled` is false, or while
+   * another run holds its lock, it does not run and writes nothing.
+   */
+  next?: {
+    lockKey: string;
+    enabled: () => boolean;
+    operation: SyncOperation;
+  };
   /** Never here: a variable or a spread that carries a Network is not these options. */
   network?: never;
 }
@@ -170,14 +181,15 @@ function runBackgroundSync(
     path,
     errorDetail,
     idleRunsAlert,
+    timeoutMs = getSyncTimeoutMs(),
   }: {
     path: string;
     errorDetail: NonNullable<SyncRequestOptions["errorDetail"]>;
     idleRunsAlert?: number;
+    timeoutMs?: number;
   },
 ): Promise<void> {
   return (async () => {
-    const timeoutMs = getSyncTimeoutMs();
     const deadlineMs = Date.now() + timeoutMs;
     const monitor = startCronMonitor({
       path,
@@ -300,6 +312,51 @@ function runBackgroundSync(
 }
 
 /**
+ * The invocation's second step (`SyncRequestOptions.next`): its own lock and
+ * run, in the time the invocation has left.
+ */
+async function runNextStep(
+  step: NonNullable<SyncRequestOptions["next"]>,
+  run: {
+    path: string;
+    errorDetail: NonNullable<SyncRequestOptions["errorDetail"]>;
+    deadlineMs: number;
+  },
+): Promise<void> {
+  const timeoutMs = run.deadlineMs - Date.now();
+  if (timeoutMs < MIN_SYNC_TIMEOUT_MS) return;
+  let lock: AcquiredSyncLock;
+  try {
+    lock = await syncLockService.acquireLock(step.lockKey);
+  } catch (error) {
+    if (error instanceof Error && error.message === "LOCK_IS_LOCKED") {
+      cronStillRunning(run.path, step.lockKey);
+      await flushCronMonitor();
+      return;
+    }
+    emitCoreError(
+      { operation: CRON_SYNC_OPERATION, sync: { lockKey: step.lockKey } },
+      {
+        message: "Could not take the lock of a scheduled sync's second step",
+        why: "The database write that takes the lock failed",
+        fix: "Nothing to do now: the next run tries again. If it fails every run, check the database.",
+        cause: error,
+      },
+    );
+    return;
+  }
+  await runAsBackgroundWork(
+    () =>
+      runBackgroundSync(lock, step.operation, {
+        path: run.path,
+        errorDetail: run.errorDetail,
+        timeoutMs,
+      }),
+    { syncRunId: randomUUID() },
+  );
+}
+
+/**
  * A cron that works on a Network declares it as `network`; its operation gets
  * that Network's scope as `context.scope`. Without the option the handler
  * hands it no scope.
@@ -325,6 +382,7 @@ export async function handleSyncRequest(
     idleRunsAlert,
     network,
     enabled,
+    next,
   }: SyncRequestOptions | NetworkSyncRequestOptions = {},
 ): Promise<Response> {
   const unauthorized = authenticateCronSecret(c);
@@ -423,16 +481,24 @@ export async function handleSyncRequest(
   // request's event is still live (`recordCoreError` in shared code). Every
   // event the run sends, its services' included, carries `syncRunId`, which
   // ties them to this run when runs overlap.
+  const path = c.req.path;
+  const deadlineMs = Date.now() + getSyncTimeoutMs();
   const backgroundPromise = runAsBackgroundWork(
     () =>
       runBackgroundSync(acquiredLock, run, {
-        path: c.req.path,
+        path,
         errorDetail,
         ...(idleRunsAlert ? { idleRunsAlert } : {}),
       }),
     { syncRunId: randomUUID() },
   );
-  waitUntil(backgroundPromise);
+  waitUntil(
+    next?.enabled()
+      ? backgroundPromise.finally(() =>
+          runNextStep(next, { path, errorDetail, deadlineMs }),
+        )
+      : backgroundPromise,
+  );
 
   return new Response(JSON.stringify({ message: "Syncing started" }), {
     status: 200,

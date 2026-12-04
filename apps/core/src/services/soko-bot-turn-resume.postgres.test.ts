@@ -211,12 +211,16 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     });
   }
 
-  function tick(...sokoBotIds: string[]) {
-    return cron.syncActiveTurns({
+  /** Mainnet's step, then Preprod's while Preprod is on, as the cron runs them. */
+  async function tick(...sokoBotIds: string[]) {
+    const input = {
       abortSignal: new AbortController().signal,
       shouldContinue: () => true,
       sokoBotIds,
-    });
+    };
+    const mainnet = await cron.syncActiveTurns(input);
+    if (!flag.on) return mainnet;
+    return { ...mainnet, preprod: await cron.syncPreprodTurns(input) };
   }
 
   function loadTurn(id: string) {
@@ -566,7 +570,10 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     expect(await response.json()).toMatchObject({ kind: state.kind });
     const result = await tick(scan.bot.id);
     await Promise.all(background.splice(0));
-    expect(result.claimed).toBe(0);
+    expect(result).toMatchObject({
+      claimed: 0,
+      ...(flag.on ? { preprod: { claimed: 0 } } : {}),
+    });
     for (const { turn, userId } of [callback, scan]) {
       const saved = await loadTurn(turn.id);
       if (state.status === 409) {
@@ -620,6 +627,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       await expect(tick(scan.bot.id)).resolves.toMatchObject({
         claimed: 0,
         reconciled: 0,
+        preprod: { claimed: 0, reconciled: 0 },
       });
       expect(reconcile).not.toHaveBeenCalled();
       expect(await loadTurn(callback.turn.id)).toMatchObject({

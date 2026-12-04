@@ -306,6 +306,55 @@ describe("SokoBotTurnsSyncService", () => {
     });
   });
 
+  it("rethrows a Mainnet claim error without draining that tick's earlier claims", async () => {
+    turnFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(
+        ["turn_a", "turn_b"].map((id) => ({
+          id,
+          reconcilerHeartbeatAt: staleHeartbeat,
+          network: "mainnet",
+        })),
+      );
+    turnUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockRejectedValueOnce(new Error("claim failed"));
+
+    await expect(
+      sokoBotTurnsSyncService.syncActiveTurns({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+      }),
+    ).rejects.toThrow("claim failed");
+    expect(reconcileTurnMock).not.toHaveBeenCalled();
+  });
+
+  it("returns only after a recovered start's drain has ended", async () => {
+    turnFindManyMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "turn_abandoned" }]);
+    const gate = Promise.withResolvers<void>();
+    reconcileTurnMock.mockImplementation(() => gate.promise);
+    let returned = false;
+
+    const pending = sokoBotTurnsSyncService
+      .syncActiveTurns({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+      })
+      .then(() => {
+        returned = true;
+      });
+    await vi.waitFor(() => expect(reconcileTurnMock).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(returned).toBe(false);
+    gate.resolve();
+    await pending;
+  });
+
   it("records an interrupted resume without terminally settling the turn", async () => {
     const warnings = expectCoreLog(
       "warn",

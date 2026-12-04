@@ -1,13 +1,13 @@
 /**
- * `GET /sync/soko-bot-turns` on a real PostgreSQL, on both layouts. One tick
- * runs Mainnet's selections, claims and drains first, with Mainnet's full
- * batch, and then Preprod's pass with Preprod's share and its own counts and
- * error boundary. With Preprod off the tick is the recorded Mainnet tick.
+ * `GET /sync/soko-bot-turns` on a real PostgreSQL, on both layouts. A tick's
+ * first step is the recorded Mainnet tick, under Mainnet's lock. While
+ * Preprod is on, a second step follows once that lock is released: Preprod's
+ * turns, under Preprod's lock, with Preprod's share, its own run event and
+ * its own error boundary.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/routes/sync/soko-bot-turns/get.postgres.test.ts
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Prisma } from "@sokosumi/database";
 import { Hono } from "hono";
 import { v7 as uuidv7 } from "uuid";
@@ -30,7 +30,7 @@ import prisma from "@/lib/db/prisma";
 import mountGetSokoBotTurnsSync from "@/routes/sync/soko-bot-turns/get";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
-  type SokoBotTurnsSyncCounts,
+  type SokoBotTurnsSyncResult,
   sokoBotTurnsSyncService,
 } from "@/services/soko-bot-turns-sync.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
@@ -44,8 +44,11 @@ import {
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 
+const MAINNET_LOCK_KEY = "soko-bot-turns-sync";
+const PREPROD_LOCK_KEY = "preprod:soko-bot-turns-sync";
 const LOCK_KEYS = [
-  "soko-bot-turns-sync",
+  MAINNET_LOCK_KEY,
+  PREPROD_LOCK_KEY,
   "preprod:soko-bot-foreign-decisions-sync",
 ];
 const CONTROL_KEYS = [
@@ -58,8 +61,9 @@ const MAINNET_BATCH = 20;
 const PREPROD_SHARE = 5;
 const UNCLAIMED = "stale-initial";
 const BASELINE = new URL("./turns-mainnet.base.json", import.meta.url);
-const PASS_WARNING =
-  "Could not finish the Preprod pass of the Soko Bot turns sync";
+const STEP_WARNING =
+  "Could not finish the Preprod step of the Soko Bot turns sync";
+const NO_COUNTS = { claimed: 0, reconciled: 0, expired: 0, interrupted: 0 };
 
 type Network = "mainnet" | "preprod";
 /** One kind per selection of a pass, in the pass's order. */
@@ -81,11 +85,15 @@ const state = vi.hoisted(() => {
   };
 });
 
-const background = vi.hoisted(() => [] as Promise<unknown>[]);
+/** Each request's own background work, so two ticks can overlap. */
+const background = await vi.hoisted(async () => {
+  const { AsyncLocalStorage: Store } = await import("node:async_hooks");
+  return new Store<Promise<unknown>[]>();
+});
 vi.mock("@vercel/functions", async (original) => ({
   ...(await original<typeof import("@vercel/functions")>()),
   waitUntil: vi.fn((work: Promise<unknown>) => {
-    background.push(work);
+    background.getStore()?.push(work);
   }),
 }));
 
@@ -141,8 +149,8 @@ const enabled =
   Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 
 const inspectStatements = networkStatementInspector();
-/** Set while Preprod's pass runs, so a test can tell its reads from others. */
-const inPreprodPass = new AsyncLocalStorage<true>();
+/** Set while Preprod's step runs, so a test can tell its reads from others. */
+const inPreprodStep = new AsyncLocalStorage<true>();
 
 let cleanups: Array<() => Promise<unknown>> = [];
 
@@ -217,10 +225,16 @@ async function seedTurns(
   owner: Owner,
   kind: Kind,
   count: number,
-  options: { olderBy?: number; generation?: number } = {},
+  options: {
+    olderBy?: number;
+    generation?: number | null;
+    /** The first turn's heartbeat, lease end and creation time. */
+    at?: number;
+  } = {},
 ) {
   const future = new Date(Date.now() + 3_600_000);
-  const base = Date.parse("2021-01-01T00:00:00Z") - (options.olderBy ?? 0);
+  const base =
+    options.at ?? Date.parse("2021-01-01T00:00:00Z") - (options.olderBy ?? 0);
   const rows = Array.from({ length: count }, (_, index) => {
     const id = uuidv7();
     const at = new Date(base + index * 1_000);
@@ -228,7 +242,11 @@ async function seedTurns(
       id,
       network: owner.network,
       preprodGeneration:
-        owner.network === "preprod" ? (options.generation ?? GENERATION) : null,
+        owner.network !== "preprod"
+          ? null
+          : options.generation === undefined
+            ? GENERATION
+            : options.generation,
       sokoBotId: owner.botId,
       workspaceId: owner.workspaceId,
       requestedByUserId: owner.userId,
@@ -304,17 +322,28 @@ function recordControlPlane() {
   return seen;
 }
 
-/** Runs `onEnter` before Preprod's pass starts, and marks the pass's work. */
-function observePreprodPass(onEnter?: () => Promise<void>) {
-  const pass = sokoBotTurnsSyncService.syncPreprodTurns.bind(
+/** Runs `onEnter` before Preprod's step starts, and marks the step's work. */
+function observePreprodStep(onEnter?: () => Promise<void>) {
+  const step = sokoBotTurnsSyncService.syncPreprodTurns.bind(
     sokoBotTurnsSyncService,
   );
   vi.spyOn(sokoBotTurnsSyncService, "syncPreprodTurns").mockImplementation(
     async (...args) => {
       await onEnter?.();
-      return inPreprodPass.run(true, () => pass(...args));
+      return inPreprodStep.run(true, () => step(...args));
     },
   );
+}
+
+/** How many of these seeded turns are still as seeded. */
+function untouched(turns: Record<Kind, string[]>) {
+  return prisma.sokoBotTurn.count({
+    where: {
+      id: { in: Object.values(turns).flat() },
+      leaseToken: UNCLAIMED,
+      status: { in: ["RUNNING", "CANCEL_REQUESTED", "STARTING"] },
+    },
+  });
 }
 
 async function claimedOf(ids: readonly string[]) {
@@ -338,41 +367,63 @@ async function unclaim(ids: readonly string[]) {
   });
 }
 
-/** The cron's own run, as its request and its log event report it. */
-async function runTick() {
+interface StepRun {
+  outcome: string;
+  result: SokoBotTurnsSyncResult;
+}
+
+/** The run events of one step's lock sent since event `from`, in order. */
+function runsOf(lockKey: string, from: number): StepRun[] {
+  return coreLogEvents()
+    .slice(from)
+    .filter(
+      (entry) =>
+        entry.operation === "cron_sync" &&
+        (entry.sync as { lockKey?: string }).lockKey === lockKey,
+    )
+    .map((entry) => ({
+      outcome: (entry.sync as { outcome: string }).outcome,
+      result: entry.result as SokoBotTurnsSyncResult,
+    }));
+}
+
+/** One request to the cron. Its background work goes on after the response. */
+async function startTick() {
   const sync = new Hono();
   mountGetSokoBotTurnsSync(sync);
   const app = new Hono().route("/sync", sync);
-  background.length = 0;
-  const response = await app.request("http://localhost/sync/soko-bot-turns", {
-    headers: { Authorization: `Bearer ${getEnv().CRON_SECRET}` },
-  });
-  for (let next = 0; next < background.length; next += 1) {
-    await background[next];
-  }
-  const event = coreLogEvents().findLast(
-    (entry) =>
-      entry.operation === "cron_sync" &&
-      (entry.sync as { lockKey?: string } | undefined)?.lockKey ===
-        LOCK_KEYS[0],
-  ) as
-    | {
-        sync: { outcome: string };
-        result?: SokoBotTurnsSyncCounts & { preprod?: SokoBotTurnsSyncCounts };
-      }
-    | undefined;
-  expect(response.status).toBe(200);
-  const result = event?.result;
+  const work: Promise<unknown>[] = [];
+  const from = coreLogEvents().length;
+  const response = await background.run(work, () =>
+    app.request("http://localhost/sync/soko-bot-turns", {
+      headers: { Authorization: `Bearer ${getEnv().CRON_SECRET}` },
+    }),
+  );
   return {
-    outcome: event?.sync.outcome,
-    mainnet: {
-      claimed: result?.claimed,
-      reconciled: result?.reconciled,
-      expired: result?.expired,
-      interrupted: result?.interrupted,
+    from,
+    status: response.status,
+    async settled() {
+      for (let next = 0; next < work.length; next += 1) await work[next];
     },
-    preprod: result?.preprod,
   };
+}
+
+/** One whole tick: each step's run, as its own run event reports it. */
+async function runTick() {
+  const tick = await startTick();
+  expect(tick.status).toBe(200);
+  await tick.settled();
+  const [mainnet, ...moreMainnet] = runsOf(MAINNET_LOCK_KEY, tick.from);
+  const [preprod, ...morePreprod] = runsOf(PREPROD_LOCK_KEY, tick.from);
+  expect([...moreMainnet, ...morePreprod]).toEqual([]);
+  return { mainnet, preprod };
+}
+
+function lockOf(key: string) {
+  return prisma.lock.findUnique({
+    where: { key },
+    select: { isLocked: true, lockedBy: true },
+  });
 }
 
 /** Generated ids and clock readings differ per run; their positions do not. */
@@ -479,16 +530,56 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
           withoutRecordedFields(value, sqlFieldsFor("turns-mainnet")),
       },
     );
-    if (preprod) {
-      const untouched = await prisma.sokoBotTurn.count({
-        where: {
-          id: { in: Object.values(preprod).flat() },
-          leaseToken: UNCLAIMED,
-          status: { in: ["RUNNING", "CANCEL_REQUESTED", "STARTING"] },
-        },
-      });
-      expect(untouched).toBe(KINDS.length);
-    }
+    if (preprod) expect(await untouched(preprod)).toBe(KINDS.length);
+  }, 30_000);
+
+  it("runs Mainnet's step with its recorded result keys, and no Preprod step or lock, while Preprod is off", async () => {
+    const preprod = onSplitLayout
+      ? await seedEachKind(await createOwner("preprod"), 1, { olderBy: 1e9 })
+      : undefined;
+    if (preprod) await setPreprodControl("open");
+    await seedEachKind(await createOwner("mainnet"), 2);
+    recordControlPlane();
+
+    const tick = await runTick();
+
+    expect(tick.mainnet?.outcome).toBe("completed");
+    expect(tick.mainnet?.result).toMatchObject({
+      claimed: 2,
+      reconciled: 2,
+      expired: 4,
+      interrupted: 0,
+    });
+    expect(Object.keys(tick.mainnet?.result ?? {})).toEqual([
+      "claimed",
+      "reconciled",
+      "expired",
+      "interrupted",
+      "deliveriesPublished",
+      "effectsPublished",
+    ]);
+    expect(tick.preprod).toBeUndefined();
+    expect(await lockOf(PREPROD_LOCK_KEY)).toBeNull();
+    if (preprod) expect(await untouched(preprod)).toBe(KINDS.length);
+  }, 30_000);
+
+  it("claims a Mainnet turn whose heartbeat is past the stale limit, and leaves a fresher one", async () => {
+    const owner = await createOwner("mainnet");
+    const [past] = await seedTurns(owner, "stale", 1, {
+      at: Date.now() - 50_000,
+    });
+    const [fresh] = await seedTurns(owner, "stale", 1, {
+      at: Date.now() - 40_000,
+    });
+    recordControlPlane();
+
+    await sokoBotTurnsSyncService.syncActiveTurns({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => true,
+      sokoBotIds: [owner.botId],
+    });
+
+    expect(await claimedOf([past!, fresh!])).toEqual([past]);
   }, 30_000);
 
   describe.runIf(onSplitLayout)("with Preprod on", () => {
@@ -496,43 +587,29 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       state.on = true;
     });
 
-    it("runs Mainnet's part of the tick as recorded while Preprod is open", async () => {
+    it("runs the recorded Mainnet tick while Preprod is open, and leaves the same bot's Preprod turns alone", async () => {
       await setPreprodControl("open");
-      // Scoped to the Mainnet owner's bot, as the recorded tick is: Preprod's
-      // pass runs its selections and finds nothing.
-      let beforePreprod: number | undefined;
-      const { result, handedOn, claimed, sql } = await recordMainnetTick(
-        await createOwner("mainnet"),
-        (recorder) =>
-          observePreprodPass(async () => {
-            beforePreprod = recorder.texts.length;
-          }),
-      );
-
-      const { preprod, ...mainnet } = result;
-      expect(preprod).toEqual({
-        claimed: 0,
-        reconciled: 0,
-        expired: 0,
-        interrupted: 0,
+      const owner = await createOwner("mainnet");
+      // Older than Mainnet's, so a selection over both Networks takes them.
+      const preprod = await seedEachKind({ ...owner, network: "preprod" }, 1, {
+        olderBy: 1e9,
       });
-      expect(sql.length).toBeGreaterThan(beforePreprod!);
+
+      const { result, handedOn, claimed, sql } = await recordMainnetTick(owner);
+
+      const observed = stable({ handedOn, claimed, result, sql });
       expectRecordedParity(
-        stable({
-          handedOn,
-          claimed,
-          result: mainnet,
-          sql: sql.slice(0, beforePreprod),
-        }),
-        JSON.parse(readFileSync(BASELINE, "utf8")).split,
+        observed,
+        baselineValue(BASELINE, observed, ["split"]),
         {
           business: (value) =>
             withoutRecordedFields(value, sqlFieldsFor("turns-mainnet")),
         },
       );
+      expect(await untouched(preprod)).toBe(KINDS.length);
     }, 30_000);
 
-    it("completes Mainnet's full batch before Preprod's first selection, then gives each Preprod selection its share", async () => {
+    it("starts Preprod's step after Mainnet's step has released its lock and sent its run event, then gives each Preprod selection its share", async () => {
       await setPreprodControl("open");
       const preprod = await seedEachKind(
         await createOwner("preprod"),
@@ -548,26 +625,33 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
           KINDS.map((kind) => [kind, ids[kind].slice(0, count)]),
         );
       const seen = recordControlPlane();
-      let atPreprodPass: unknown;
-      observePreprodPass(async () => {
-        atPreprodPass = {
+      const mainnetCounts = {
+        claimed: MAINNET_BATCH,
+        reconciled: MAINNET_BATCH,
+        expired: 2 * MAINNET_BATCH,
+        interrupted: 0,
+      };
+      const from = coreLogEvents().length;
+      let atPreprodStep: unknown;
+      observePreprodStep(async () => {
+        atPreprodStep = {
+          mainnetLock: (await lockOf(MAINNET_LOCK_KEY))?.isLocked,
+          mainnetRuns: runsOf(MAINNET_LOCK_KEY, from),
           handedOn: structuredClone(seen),
           claimed: await claimedOf(mainnet.stale),
         };
       });
-      let atFirstPreprodClaim: string[] | undefined;
-      state.claim = async (turn) => {
-        if (turn.network === "preprod")
-          atFirstPreprodClaim ??= await claimedOf(mainnet.stale);
-      };
 
       const tick = await runTick();
 
-      // Committed rows, read on another connection than the claim's.
-      expect(atFirstPreprodClaim).toEqual(
-        mainnet.stale.slice(0, MAINNET_BATCH),
-      );
-      expect(atPreprodPass).toEqual({
+      expect(atPreprodStep).toEqual({
+        mainnetLock: false,
+        mainnetRuns: [
+          {
+            outcome: "completed",
+            result: expect.objectContaining(mainnetCounts),
+          },
+        ],
         handedOn: firstOf(mainnet, MAINNET_BATCH),
         claimed: mainnet.stale.slice(0, MAINNET_BATCH),
       });
@@ -580,24 +664,87 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       expect(await claimedOf(preprod.stale)).toEqual(
         preprod.stale.slice(0, PREPROD_SHARE),
       );
-      expect(tick).toEqual({
+      expect(tick.mainnet?.result).toMatchObject(mainnetCounts);
+      expect(tick.mainnet?.result).not.toHaveProperty("preprod");
+      expect(tick.preprod).toEqual({
         outcome: "completed",
-        mainnet: {
-          claimed: MAINNET_BATCH,
-          reconciled: MAINNET_BATCH,
-          expired: 2 * MAINNET_BATCH,
-          interrupted: 0,
-        },
-        preprod: {
+        result: {
           claimed: PREPROD_SHARE,
           reconciled: PREPROD_SHARE,
           expired: 2 * PREPROD_SHARE,
           interrupted: 0,
         },
       });
+      expect((await lockOf(PREPROD_LOCK_KEY))?.isLocked).toBe(false);
     }, 60_000);
 
-    it("keeps the tick's outcome and Mainnet's counts when Preprod's control read throws", async () => {
+    it("answers the next tick and claims Mainnet's turn while a Preprod drain is held; the Preprod step that finds Preprod's lock held writes nothing", async () => {
+      await setPreprodControl("open");
+      const preprodOwner = await createOwner("preprod");
+      const mainnetOwner = await createOwner("mainnet");
+      const [heldTurn] = await seedTurns(preprodOwner, "stale", 1);
+      const [firstMainnet] = await seedTurns(mainnetOwner, "stale", 1);
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const reconciled: string[] = [];
+      vi.spyOn(sokoBotControlPlane, "reconcileTurn").mockImplementation(
+        async (id) => {
+          reconciled.push(id);
+          if (id !== heldTurn) return;
+          entered.resolve();
+          await release.promise;
+        },
+      );
+      const leaseOf = async (id: string) =>
+        (await prisma.sokoBotTurn.findUniqueOrThrow({ where: { id } }))
+          .leaseToken;
+
+      const first = await startTick();
+      try {
+        expect(first.status).toBe(200);
+        await entered.promise;
+        // Mainnet's run is complete while Preprod's step is still running.
+        expect(runsOf(MAINNET_LOCK_KEY, first.from)).toEqual([
+          {
+            outcome: "completed",
+            result: expect.objectContaining({ claimed: 1, reconciled: 1 }),
+          },
+        ]);
+        const heldLease = await leaseOf(heldTurn!);
+        const heldLock = await lockOf(PREPROD_LOCK_KEY);
+        expect(heldLock?.isLocked).toBe(true);
+        const [nextMainnet] = await seedTurns(mainnetOwner, "stale", 1);
+        const [nextPreprod] = await seedTurns(preprodOwner, "stale", 1);
+
+        const second = await startTick();
+        await second.settled();
+
+        expect(second.status).toBe(200);
+        expect(runsOf(MAINNET_LOCK_KEY, second.from)).toEqual([
+          {
+            outcome: "completed",
+            result: expect.objectContaining({ claimed: 1, reconciled: 1 }),
+          },
+        ]);
+        expect(reconciled).toEqual([firstMainnet, heldTurn, nextMainnet]);
+        expect(await claimedOf([nextMainnet!])).toEqual([nextMainnet]);
+        expect(runsOf(PREPROD_LOCK_KEY, first.from)).toEqual([]);
+        expect(await claimedOf([nextPreprod!])).toEqual([]);
+        expect(await leaseOf(heldTurn!)).toBe(heldLease);
+        expect(await lockOf(PREPROD_LOCK_KEY)).toEqual(heldLock);
+      } finally {
+        release.resolve();
+        await first.settled();
+      }
+      expect(runsOf(PREPROD_LOCK_KEY, first.from)).toEqual([
+        {
+          outcome: "completed",
+          result: { ...NO_COUNTS, claimed: 1, reconciled: 1 },
+        },
+      ]);
+    }, 45_000);
+
+    it("keeps the Preprod step's run completed, with a warning and no claim, when Preprod's control read throws", async () => {
       await setPreprodControl("open");
       const preprod = await seedTurns(
         await createOwner("preprod"),
@@ -609,61 +756,63 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       );
       const mainnet = await seedTurns(await createOwner("mainnet"), "stale", 2);
       recordControlPlane();
-      observePreprodPass();
+      observePreprodStep();
       const clean = await runTick();
-      expect(clean.preprod).toMatchObject({ claimed: 2, reconciled: 2 });
+      expect(clean.preprod?.result).toMatchObject({
+        claimed: 2,
+        reconciled: 2,
+      });
       await unclaim([...mainnet, ...preprod]);
 
       state.control = () => {
-        if (inPreprodPass.getStore()) throw new Error("injected control error");
+        if (inPreprodStep.getStore()) throw new Error("injected control error");
       };
-      expectCoreLog("warn", PASS_WARNING, 1);
+      expectCoreLog("warn", STEP_WARNING, 1);
       const tick = await runTick();
 
       expect(tick).toEqual({
-        outcome: clean.outcome,
         mainnet: clean.mainnet,
-        preprod: { claimed: 0, reconciled: 0, expired: 0, interrupted: 0 },
+        preprod: { outcome: "completed", result: NO_COUNTS },
       });
       expect(await claimedOf(preprod)).toEqual([]);
     }, 30_000);
 
-    it("keeps the tick's outcome and Mainnet's counts when any Preprod selection throws", async () => {
+    it("keeps the Preprod step's run completed, with a warning, when any Preprod selection throws", async () => {
       await setPreprodControl("open");
       const preprod = await seedEachKind(await createOwner("preprod"), 2, {
         olderBy: 1e9,
       });
       const mainnet = await seedEachKind(await createOwner("mainnet"), 2);
       recordControlPlane();
-      observePreprodPass();
+      observePreprodStep();
       let selections = 0;
       let failing = 0;
       const findMany = prisma.sokoBotTurn.findMany.bind(prisma.sokoBotTurn);
       vi.spyOn(prisma.sokoBotTurn, "findMany").mockImplementation(((
         args: Prisma.SokoBotTurnFindManyArgs,
       ) => {
-        selections += inPreprodPass.getStore() ? 1 : 0;
-        return inPreprodPass.getStore() && selections === failing
+        selections += inPreprodStep.getStore() ? 1 : 0;
+        return inPreprodStep.getStore() && selections === failing
           ? Promise.reject(new Error("injected selection error"))
           : findMany(args);
       }) as typeof prisma.sokoBotTurn.findMany);
 
       const clean = await runTick();
       const count = selections;
-      expect(clean.outcome).toBe("completed");
-      expect(clean.preprod).toMatchObject({ claimed: 2, expired: 4 });
-      // Every selection of the pass is failed once, however many there are.
+      expect(clean.mainnet?.outcome).toBe("completed");
+      expect(clean.preprod?.result).toMatchObject({ claimed: 2, expired: 4 });
+      // Every selection of the step is failed once, however many there are.
       expect(count).toBeGreaterThanOrEqual(KINDS.length);
-      expectCoreLog("warn", PASS_WARNING, count);
+      expectCoreLog("warn", STEP_WARNING, count);
 
       for (failing = 1; failing <= count; failing += 1) {
         await unclaim([...mainnet.stale, ...preprod.stale]);
         selections = 0;
         const tick = await runTick();
         expect(
-          { outcome: tick.outcome, mainnet: tick.mainnet },
+          { mainnet: tick.mainnet, preprod: tick.preprod?.outcome },
           `Preprod selection ${failing}`,
-        ).toEqual({ outcome: clean.outcome, mainnet: clean.mainnet });
+        ).toEqual({ mainnet: clean.mainnet, preprod: "completed" });
       }
     }, 60_000);
 
@@ -680,7 +829,10 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       const mainnet = await seedTurns(await createOwner("mainnet"), "stale", 2);
       const seen = recordControlPlane();
       const clean = await runTick();
-      expect(clean.preprod).toMatchObject({ claimed: 2, reconciled: 2 });
+      expect(clean.preprod?.result).toMatchObject({
+        claimed: 2,
+        reconciled: 2,
+      });
       await unclaim([...mainnet, ...preprod]);
       seen.stale.length = 0;
 
@@ -690,19 +842,21 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
         preprodClaims += 1;
         if (preprodClaims === 2) throw new Error("injected claim error");
       };
-      expectCoreLog("warn", PASS_WARNING, 1);
+      expectCoreLog("warn", STEP_WARNING, 1);
       const tick = await runTick();
 
       expect(tick).toEqual({
-        outcome: clean.outcome,
         mainnet: clean.mainnet,
-        preprod: { claimed: 1, reconciled: 1, expired: 0, interrupted: 0 },
+        preprod: {
+          outcome: "completed",
+          result: { ...NO_COUNTS, claimed: 1, reconciled: 1 },
+        },
       });
       expect(seen.stale).toEqual([...mainnet, preprod[0]]);
       expect(await claimedOf(preprod)).toEqual([preprod[0]]);
     }, 30_000);
 
-    it("keeps the tick's outcome and Mainnet's counts when a Preprod drain throws", async () => {
+    it("counts a Preprod drain that throws as interrupted, in the Preprod step's own run", async () => {
       await setPreprodControl("open");
       const preprod = await seedTurns(
         await createOwner("preprod"),
@@ -726,9 +880,11 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       const tick = await runTick();
 
       expect(tick).toEqual({
-        outcome: clean.outcome,
         mainnet: clean.mainnet,
-        preprod: { claimed: 2, reconciled: 1, expired: 0, interrupted: 1 },
+        preprod: {
+          outcome: "completed",
+          result: { claimed: 2, reconciled: 1, expired: 0, interrupted: 1 },
+        },
       });
     }, 30_000);
 
@@ -740,10 +896,13 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
       const thisGeneration = await seedTurns(owner, "stale", PREPROD_SHARE, {
         olderBy: 2e9,
       });
-      const otherGeneration = await seedTurns(owner, "stale", 2, {
-        olderBy: 1e9,
-        generation: GENERATION - 1,
-      });
+      const otherGeneration = [
+        ...(await seedTurns(owner, "stale", 2, {
+          olderBy: 1e9,
+          generation: GENERATION - 1,
+        })),
+        ...(await seedTurns(owner, "stale", 1, { generation: null })),
+      ];
       const mainnet = await seedTurns(await createOwner("mainnet"), "stale", 2);
       const reconciled: string[] = [];
       vi.spyOn(sokoBotControlPlane, "reconcileTurn").mockImplementation(
@@ -754,11 +913,8 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
 
       const tick = await runTick();
 
-      expect(tick).toEqual({
-        outcome: "completed",
-        mainnet: { claimed: 2, reconciled: 2, expired: 0, interrupted: 0 },
-        preprod: { claimed: 0, reconciled: 0, expired: 0, interrupted: 0 },
-      });
+      expect(tick.mainnet?.result).toMatchObject({ claimed: 2, reconciled: 2 });
+      expect(tick.preprod).toEqual({ outcome: "completed", result: NO_COUNTS });
       expect(reconciled).toEqual(mainnet);
       const rows = await prisma.sokoBotTurn.findMany({
         where: { id: { in: [...otherGeneration, ...thisGeneration] } },
@@ -776,6 +932,71 @@ describe.runIf(enabled)("GET /sync/soko-bot-turns on two Networks", () => {
           leaseToken: UNCLAIMED,
         });
       }
+    }, 30_000);
+
+    it("leaves Preprod's turns alone while Preprod's control cannot be read", async () => {
+      await setPreprodControl("paused");
+      await prisma.syncMetadata.update({
+        where: { key: PREPROD_GENERATION_KEY },
+        data: { cursorId: "not a count" },
+      });
+      const owner = await createOwner("preprod");
+      const turns = [
+        ...(await seedTurns(owner, "stale", 1, { generation: GENERATION - 1 })),
+        ...(await seedTurns(owner, "stale", 1, { generation: null })),
+      ];
+      expectCoreLog(
+        "error",
+        "Could not read the Preprod pause and generation",
+        1,
+      );
+
+      const counts = await sokoBotTurnsSyncService.syncPreprodTurns({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+        sokoBotIds: [owner.botId],
+      });
+
+      expect(counts).toEqual(NO_COUNTS);
+      expect(
+        await prisma.sokoBotTurn.count({
+          where: {
+            id: { in: turns },
+            status: "RUNNING",
+            leaseToken: UNCLAIMED,
+          },
+        }),
+      ).toBe(turns.length);
+    }, 30_000);
+
+    it("takes only the named bots' Preprod turns, and none once asked to stop", async () => {
+      await setPreprodControl("open");
+      const named = await createOwner("preprod");
+      const [namedTurn] = await seedTurns(named, "stale", 1);
+      const [otherTurn] = await seedTurns(
+        await createOwner("preprod"),
+        "stale",
+        1,
+      );
+      recordControlPlane();
+      const input = {
+        abortSignal: new AbortController().signal,
+        sokoBotIds: [named.botId],
+      };
+
+      const stopped = await sokoBotTurnsSyncService.syncPreprodTurns({
+        ...input,
+        shouldContinue: () => false,
+      });
+      expect(stopped).toEqual(NO_COUNTS);
+      expect(await claimedOf([namedTurn!, otherTurn!])).toEqual([]);
+
+      const counts = await sokoBotTurnsSyncService.syncPreprodTurns({
+        ...input,
+        shouldContinue: () => true,
+      });
+      expect(counts).toEqual({ ...NO_COUNTS, claimed: 1, reconciled: 1 });
+      expect(await claimedOf([namedTurn!, otherTurn!])).toEqual([namedTurn]);
     }, 30_000);
   });
 });

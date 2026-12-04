@@ -6,7 +6,6 @@ import { readPreprodControl } from "@/helpers/preprod-control";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
-import { isPreprodOn } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   DetachedNetworkRefusal,
@@ -22,10 +21,10 @@ import {
 } from "@/services/soko-bot-control-plane.service";
 
 const BATCH_SIZE = 20;
-/** Preprod's share of each selection, taken after Mainnet's full batch. */
+/** Preprod's share of each selection, in Preprod's own step. */
 const PREPROD_BATCH_SIZE = 5;
 
-/** One Network's part of a tick: which turns, and how many per selection. */
+/** One Network's step of a tick: which turns, and how many per selection. */
 interface TurnsPass {
   networks: Prisma.SokoBotTurnWhereInput;
   batchSize: number;
@@ -40,8 +39,8 @@ const MAINNET_PASS: TurnsPass = {
 };
 
 /**
- * The turns of Preprod's pass, or none while Preprod's control cannot be read.
- * Temporary refusals must never fill the bounded queues ahead of Mainnet.
+ * The turns of Preprod's step, or none while Preprod's control cannot be read.
+ * Temporary refusals must never fill its bounded queues.
  */
 async function eligiblePreprodTurnNetworks(): Promise<Prisma.SokoBotTurnWhereInput | null> {
   const control = await readPreprodControl();
@@ -70,16 +69,15 @@ export interface SokoBotTurnsSyncInput {
   sokoBotIds?: readonly string[];
 }
 
-export interface SokoBotTurnsSyncCounts {
+export interface SokoBotTurnsSyncResult {
   claimed: number;
   reconciled: number;
   expired: number;
   interrupted: number;
 }
 
-/** Mainnet's counts; Preprod's pass, when it ran, keeps its own. */
-export interface SokoBotTurnsSyncResult extends SokoBotTurnsSyncCounts {
-  preprod?: SokoBotTurnsSyncCounts;
+function botScope(input: SokoBotTurnsSyncInput): Prisma.SokoBotTurnWhereInput {
+  return input.sokoBotIds ? { sokoBotId: { in: [...input.sokoBotIds] } } : {};
 }
 
 /**
@@ -109,6 +107,7 @@ function logInterrupted(
 }
 
 export class SokoBotTurnsSyncService {
+  /** Mainnet's turns. Preprod's are `syncPreprodTurns`, a step of its own. */
   async syncActiveTurns(
     input: SokoBotTurnsSyncInput,
   ): Promise<SokoBotTurnsSyncResult> {
@@ -121,31 +120,25 @@ export class SokoBotTurnsSyncService {
     if (!getEnv().SOKO_BOT_ENABLED) return result;
     if (!input.shouldContinue()) return result;
 
-    const scope = input.sokoBotIds
-      ? { sokoBotId: { in: [...input.sokoBotIds] } }
-      : {};
-    // Mainnet's selections, claims and drains complete before Preprod's
-    // first selection.
-    await this.syncPass(scope, MAINNET_PASS, input, result);
-    if (!isPreprodOn() || !input.shouldContinue()) return result;
-    return { ...result, preprod: await this.syncPreprodTurns(scope, input) };
+    await this.syncPass(botScope(input), MAINNET_PASS, input, result);
+    return result;
   }
 
   /**
-   * Preprod's pass of a tick, after Mainnet's. It has its own counts and its
-   * own error boundary: the tick's outcome and Mainnet's counts do not depend
-   * on it.
+   * Preprod's turns, for a caller that has checked Preprod is on. Its counts
+   * are its own, and so is its error boundary: what it claimed before an
+   * error stays counted, and the next run tries the rest again.
    */
   async syncPreprodTurns(
-    scope: Prisma.SokoBotTurnWhereInput,
     input: SokoBotTurnsSyncInput,
-  ): Promise<SokoBotTurnsSyncCounts> {
+  ): Promise<SokoBotTurnsSyncResult> {
     const counts = { claimed: 0, reconciled: 0, expired: 0, interrupted: 0 };
+    if (!getEnv().SOKO_BOT_ENABLED) return counts;
     try {
       const networks = await eligiblePreprodTurnNetworks();
       if (networks && input.shouldContinue()) {
         await this.syncPass(
-          scope,
+          botScope(input),
           {
             networks,
             batchSize: PREPROD_BATCH_SIZE,
@@ -164,9 +157,9 @@ export class SokoBotTurnsSyncService {
         log,
         {
           message:
-            "Could not finish the Preprod pass of the Soko Bot turns sync",
+            "Could not finish the Preprod step of the Soko Bot turns sync",
           why: "Selecting or claiming Preprod turns threw",
-          fix: "Mainnet's pass of this tick was already complete. The next soko-bot-turns sync runs the Preprod pass again.",
+          fix: "Mainnet's step does not depend on this one. The next soko-bot-turns sync runs the Preprod step again.",
         },
         // Only safe fields: turn work can echo its prompt.
         { failure: messageSafeErrorFields(error) },
@@ -180,7 +173,7 @@ export class SokoBotTurnsSyncService {
     scope: Prisma.SokoBotTurnWhereInput,
     pass: TurnsPass,
     input: SokoBotTurnsSyncInput,
-    result: SokoBotTurnsSyncCounts,
+    result: SokoBotTurnsSyncResult,
   ): Promise<void> {
     const { networks, batchSize } = pass;
     const now = await databaseNow();
@@ -366,7 +359,7 @@ export class SokoBotTurnsSyncService {
   private async drainClaims(
     claimed: TurnLeaseClaim[],
     abortSignal: AbortSignal,
-    result: SokoBotTurnsSyncCounts,
+    result: SokoBotTurnsSyncResult,
   ): Promise<void> {
     result.claimed += claimed.length;
 

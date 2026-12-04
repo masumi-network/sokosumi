@@ -1,8 +1,8 @@
 import { type Context, Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { NetworkScope } from "@/lib/db/network-scope";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 const {
   acquireLock,
@@ -18,7 +18,7 @@ const {
   flush: vi.fn(async () => true),
   networkPrisma: vi.fn(),
   pending: [] as Promise<unknown>[],
-  releaseLock: vi.fn(async () => true),
+  releaseLock: vi.fn(async (..._args: unknown[]) => true),
   sharedTransaction: vi.fn(),
 }));
 
@@ -393,3 +393,154 @@ export function _noScopeWithoutTheNetworkOption(c: Context) {
   const widened: SyncRequestOptions = { network: "mainnet" };
   void [widenedWrong, widened];
 }
+
+describe("a cron's second step", () => {
+  let order: string[];
+  const second = vi.fn<(context: SyncRunContext) => Promise<void>>();
+  const next = { lockKey: "next-key", enabled: () => true, operation: second };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    order = [];
+    acquireLock.mockImplementation(async (key: string) => {
+      order.push(`acquire ${key}`);
+      return { key, ownerToken: `owner of ${key}` };
+    });
+    releaseLock.mockImplementation(async (key) => {
+      order.push(`release ${key}`);
+      return true;
+    });
+    second.mockImplementation(async () => {
+      order.push("second");
+    });
+  });
+
+  /** Each step's run outcomes, from its own run event. */
+  const outcomes = (lockKey: string) =>
+    coreLogEvents()
+      .map((event) => event.sync as { lockKey?: string; outcome?: string })
+      .filter((sync) => sync?.lockKey === lockKey && sync.outcome)
+      .map((sync) => sync.outcome);
+
+  it("starts after the first step has released its lock and sent its run event, under its own lock", async () => {
+    let firstRunsAtSecond: unknown;
+    second.mockImplementation(async () => {
+      order.push("second");
+      firstRunsAtSecond = outcomes("lock-key");
+    });
+
+    const response = await run(async () => void order.push("first"), { next });
+
+    expect(response.status).toBe(200);
+    expect(order).toEqual([
+      "acquire lock-key",
+      "first",
+      "release lock-key",
+      "acquire next-key",
+      "second",
+      "release next-key",
+    ]);
+    expect(firstRunsAtSecond).toEqual(["completed"]);
+    expect(outcomes("next-key")).toEqual(["completed"]);
+    expect(finished()).toEqual(["ok"]);
+    expect(finished("next-key")).toEqual(["ok"]);
+  });
+
+  it("does not run, and takes no lock, while it is not enabled", async () => {
+    await run(async () => undefined, {
+      next: { ...next, enabled: () => false },
+    });
+
+    expect(order).toEqual(["acquire lock-key", "release lock-key"]);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("does not run when the first step's lock is held", async () => {
+    acquireLock.mockRejectedValue(new Error("LOCK_IS_LOCKED"));
+
+    const response = await run(async () => undefined, { next });
+
+    expect(response.status).toBe(409);
+    expect(acquireLock).toHaveBeenCalledExactlyOnceWith("lock-key");
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("does not run while another run holds its lock, and tells its monitor the cron is alive", async () => {
+    acquireLock.mockImplementation(async (key: string) => {
+      if (key === "next-key") throw new Error("LOCK_IS_LOCKED");
+      return { key, ownerToken: "owner" };
+    });
+
+    const response = await run(async () => undefined, { next });
+
+    expect(response.status).toBe(200);
+    expect(second).not.toHaveBeenCalled();
+    expect(order).toEqual(["release lock-key"]);
+    expect(outcomes("lock-key")).toEqual(["completed"]);
+    expect(outcomes("next-key")).toEqual([]);
+    expect(finished("next-key")).toEqual(["ok"]);
+  });
+
+  it("keeps the first step's run completed when the second step throws", async () => {
+    expectCoreLog("error", "A scheduled sync failed");
+    second.mockRejectedValue(new Error("boom"));
+
+    await run(async () => undefined, { next });
+
+    expect(outcomes("lock-key")).toEqual(["completed"]);
+    expect(outcomes("next-key")).toEqual(["failed"]);
+    expect(finished()).toEqual(["ok"]);
+    expect(finished("next-key")).toEqual(["error"]);
+    expect(order.at(-1)).toBe("release next-key");
+  });
+
+  it("is asked to stop when the invocation's time is up, with the first step's run completed", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    expectCoreLog(
+      "warn",
+      "A scheduled sync reached its deadline and was asked to stop",
+    );
+    let signal: AbortSignal | undefined;
+    second.mockImplementation(async ({ abortSignal }) => {
+      signal = abortSignal;
+      await new Promise((resolve) =>
+        abortSignal.addEventListener("abort", resolve),
+      );
+    });
+    const app = new Hono();
+    app.get(PATH, (c) =>
+      handleSyncRequest(
+        c,
+        "lock-key",
+        // The first step uses 100 of the invocation's 290 seconds.
+        async () => void vi.setSystemTime(Date.now() + 100_000),
+        { next },
+      ),
+    );
+
+    await app.request(`http://localhost${PATH}`, {
+      headers: { Authorization: "Bearer secret" },
+    });
+    await vi.advanceTimersByTimeAsync(189_999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    await Promise.all(pending.splice(0));
+
+    expect(outcomes("lock-key")).toEqual(["completed"]);
+    expect(outcomes("next-key")).toEqual(["cancelled"]);
+  });
+
+  it("does not start with less than a second of the invocation left", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+
+    await run(async () => void vi.setSystemTime(Date.now() + 289_500), {
+      next,
+    });
+
+    expect(order).toEqual(["acquire lock-key", "release lock-key"]);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
