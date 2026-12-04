@@ -43,6 +43,14 @@ body:has(.ob) .site-header {
   border-color: var(--control-line-strong);
 }
 
+/* Composite inputs (EUR 200 a month) draw one outer border on their wrapper. */
+.ob .sc-budget-form .sc-budget-input input,
+.ob .sc-budget-form .sc-budget-input input:hover {
+  border: 0;
+  border-radius: 0;
+  background: var(--clear);
+}
+
 .ob [role="alert"] {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -505,6 +513,17 @@ body:has(.cookie-panel) .ob-hire {
 .ob-bar > .button {
   flex: 1;
   max-width: 320px;
+}
+
+/* Screens with a sticky action bar dock flush onto the footer hairline so
+   whitespace sits below the footer divider rather than trapped between lines. */
+.ob-main:has(.ob-bar) {
+  padding-bottom: 0;
+}
+
+.ob-main:has(.ob-bar) + .ob-foot {
+  padding-top: 36px;
+  padding-bottom: 56px;
 }
 
 @media (prefers-reduced-motion: reduce) {
