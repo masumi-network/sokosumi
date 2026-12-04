@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { type Prisma, SokoBotTurnStatus } from "@sokosumi/database";
-import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEnv } from "@/config/env";
 import { readPreprodControl } from "@/helpers/preprod-control";
@@ -26,9 +25,7 @@ import {
 const BATCH_SIZE = 20;
 export const PREPROD_TURN_BATCH_SIZE = 5;
 export const PREPROD_TURN_LOCK_TIMEOUT_MS = 250;
-const PREPROD_TURN_LOCK_TIMEOUT_SQL = PrismaRaw.raw(
-  `'${PREPROD_TURN_LOCK_TIMEOUT_MS}ms'`,
-);
+const PREPROD_TURN_LOCK_TIMEOUT = `${PREPROD_TURN_LOCK_TIMEOUT_MS}ms`;
 
 /** Temporary refusals must never fill the bounded queues ahead of Mainnet. */
 async function eligiblePreprodTurnNetworks(): Promise<Prisma.SokoBotTurnWhereInput | null> {
@@ -53,7 +50,7 @@ function findTurns<T extends Prisma.SokoBotTurnFindManyArgs>(
 ): Promise<Array<Prisma.SokoBotTurnGetPayload<T>>> {
   if (!preprod) return prisma.sokoBotTurn.findMany(args);
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SET LOCAL lock_timeout = ${PREPROD_TURN_LOCK_TIMEOUT_SQL}`;
+    await tx.$queryRaw`SELECT set_config('lock_timeout', ${PREPROD_TURN_LOCK_TIMEOUT}, true)`;
     const rows = await tx.sokoBotTurn.findMany(args);
     if (rows.length > 0) {
       const ids = rows.map((row) => (row as { id: string }).id);
@@ -338,7 +335,7 @@ export class SokoBotTurnsSyncService {
       const updated = await prisma
         .$transaction(async (tx) => {
           if (preprod) {
-            await tx.$executeRaw`SET LOCAL lock_timeout = ${PREPROD_TURN_LOCK_TIMEOUT_SQL}`;
+            await tx.$queryRaw`SELECT set_config('lock_timeout', ${PREPROD_TURN_LOCK_TIMEOUT}, true)`;
           }
           await tx.$queryRaw`
           SELECT "id" FROM ${sharedTable("soko_bot_turn")} WHERE "id" = ${turn.id}::uuid
