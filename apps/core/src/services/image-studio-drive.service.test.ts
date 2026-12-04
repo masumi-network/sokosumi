@@ -1,4 +1,5 @@
 import { PrismaRaw } from "@sokosumi/database/client";
+import { BlobError, BlobServiceNotAvailable } from "@vercel/blob";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   activate: vi.fn(),
   put: vi.fn(),
+  get: vi.fn(),
   nudge: vi.fn(),
   taskFindMany: vi.fn(),
   taskUpdate: vi.fn(),
@@ -34,14 +36,20 @@ vi.mock("@/services/file-catalog.service", () => ({
 vi.mock("@/lib/files/in-process-indexer", () => ({
   nudgeFileIndexing: mocks.nudge,
 }));
-vi.mock("@vercel/blob", () => ({
+vi.mock("@vercel/blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/blob")>()),
   put: mocks.put,
+  get: mocks.get,
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
     ...actual,
-    getEnv: () => ({ ...actual.getEnv(), BLOB_READ_WRITE_TOKEN: "t" }),
+    getEnv: () => ({
+      ...actual.getEnv(),
+      BLOB_READ_WRITE_TOKEN: "t",
+      IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "private-studio-token",
+    }),
   };
 });
 
@@ -140,6 +148,85 @@ describe("publishStudioAssetToFiles", () => {
     mocks.activate.mockResolvedValue({ resourceId: "file-9" });
     mocks.put.mockResolvedValue({ url: "https://blob/x.png" });
   });
+
+  it.each([undefined, "read 503", "upload 503", "disturbed stream"] as const)(
+    "streams the committed Studio object to Drive after %s",
+    async (failure) => {
+      const bytes = new Uint8Array([1, 2, 3]);
+      function openStream() {
+        return new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        });
+      }
+      const studioBlobPathname = "projects/project-1/image-studio/job-1-abcdef";
+      if (failure === "read 503") {
+        mocks.get.mockRejectedValueOnce(
+          new BlobError("Failed to fetch blob: 503 Service Unavailable"),
+        );
+      } else if (failure) {
+        mocks.get.mockResolvedValueOnce({
+          statusCode: 200,
+          stream: openStream(),
+        });
+        mocks.put.mockImplementationOnce(
+          async (_path, body: ReadableStream<Uint8Array>) => {
+            await new Response(body).arrayBuffer();
+            throw failure === "upload 503"
+              ? new BlobServiceNotAvailable()
+              : new TypeError(
+                  "Response body object should not be disturbed or locked",
+                );
+          },
+        );
+      }
+      const stream = openStream();
+      mocks.get.mockResolvedValueOnce({ statusCode: 200, stream });
+      mocks.put.mockImplementationOnce(
+        async (_path, body: ReadableStream<Uint8Array>) => {
+          expect(body).toBe(stream);
+          expect(
+            new Uint8Array(await new Response(body).arrayBuffer()),
+          ).toEqual(bytes);
+          return { url: "https://blob/x.png" };
+        },
+      );
+
+      await publishStudioAssetToFiles({
+        ...INPUT,
+        studioBlobPathname,
+        sizeBytes: bytes.byteLength,
+        contentType: "image/png",
+      });
+
+      expect(mocks.get).toHaveBeenCalledWith(
+        studioBlobPathname,
+        expect.objectContaining({
+          access: "private",
+          token: "private-studio-token",
+        }),
+      );
+      expect(mocks.get).toHaveBeenCalledTimes(failure ? 2 : 1);
+      expect(mocks.put).toHaveBeenCalledTimes(
+        failure && failure !== "read 503" ? 2 : 1,
+      );
+      expect(mocks.put).toHaveBeenLastCalledWith(
+        "drive/organizations/org-1/Content Studio/a-purple-robot-logo-00000001.png",
+        stream,
+        expect.objectContaining({ access: "public", addRandomSuffix: false }),
+      );
+      expect(mocks.reserve).toHaveBeenCalledWith(
+        expect.objectContaining({ sizeBytes: 3 }),
+      );
+      expect(mocks.activate).toHaveBeenCalledWith(
+        expect.objectContaining({ sizeBytes: 3 }),
+      );
+      expect(mocks.reserve).toHaveBeenCalledTimes(1);
+      expect(mocks.activate).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("saves a new image in the Content Studio folder, not a Task", async () => {
     await publishStudioAssetToFiles({

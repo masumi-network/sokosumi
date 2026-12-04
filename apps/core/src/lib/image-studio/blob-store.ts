@@ -1,10 +1,19 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  rename as renameFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import {
+  del,
   get,
   type PutBlobResult,
   type PutCommandOptions,
   put,
+  rename,
 } from "@vercel/blob";
 import { getEnv } from "@/config/env";
 import { serviceUnavailable } from "@/helpers/error";
@@ -72,16 +81,40 @@ function localPath(pathname: string): string {
 /** `put` to the studio's store: Vercel Blob, or the local eval directory. */
 export async function studioPut(
   pathname: string,
-  body: Buffer | Uint8Array,
+  body: Uint8Array | ReadableStream<Uint8Array>,
   options: PutCommandOptions,
 ): Promise<Pick<PutBlobResult, "pathname">> {
   if (options.token !== LOCAL_STUDIO_TOKEN)
-    return put(pathname, body as Buffer, options);
+    return put(pathname, body as Buffer | ReadableStream<Uint8Array>, options);
   const file = localPath(pathname);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, body);
+  await writeFile(file, body, { signal: options.abortSignal });
   await writeFile(`${file}.type`, options.contentType ?? "");
   return { pathname };
+}
+
+/** Promote a private staging object without reading its bytes back into Core. */
+export async function studioRename(
+  from: string,
+  to: string,
+  options: Parameters<typeof rename>[2],
+): Promise<Pick<PutBlobResult, "pathname">> {
+  if (options.token !== LOCAL_STUDIO_TOKEN) return rename(from, to, options);
+  const source = localPath(from);
+  const target = localPath(to);
+  await renameFile(source, target);
+  await renameFile(`${source}.type`, `${target}.type`);
+  return { pathname: to };
+}
+
+export async function studioDelete(
+  pathname: string,
+  options: Parameters<typeof del>[1],
+): Promise<void> {
+  if (options?.token !== LOCAL_STUDIO_TOKEN) return del(pathname, options);
+  const file = localPath(pathname);
+  await rm(file, { force: true });
+  await rm(`${file}.type`, { force: true });
 }
 
 /** `get` from the studio's store; the local directory answers whole objects. */
@@ -91,14 +124,15 @@ export async function studioGet(
 ): ReturnType<typeof get> {
   if (options.token !== LOCAL_STUDIO_TOKEN) return get(pathname, options);
   const file = localPath(pathname);
-  const bytes = await readFile(file).catch(() => null);
-  if (!bytes) return null;
+  const handle = await open(file).catch(() => null);
+  if (!handle) return null;
   const contentType = await readFile(`${file}.type`, "utf8").catch(() => "");
+  const { size } = await handle.stat();
   return {
     statusCode: 200,
-    stream: new Blob([bytes]).stream(),
+    stream: handle.readableWebStream({ autoClose: true }),
     headers: new Headers({ "content-type": contentType }),
-    blob: { size: bytes.length, contentType, pathname },
+    blob: { size, contentType, pathname },
   } as unknown as Awaited<ReturnType<typeof get>>;
 }
 
