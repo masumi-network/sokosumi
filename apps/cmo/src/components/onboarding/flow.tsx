@@ -17,7 +17,6 @@ import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
-import { Logo } from "../logo";
 import { StartOver } from "../start-over";
 import { skipOffer, topUpOffer } from "../top-up";
 import { type AnswerInput, type OnboardingActions } from "./actions";
@@ -209,9 +208,6 @@ export function OnboardingFlow({
 
   return (
     <div className="ob">
-      <div className="ob-brand">
-        <Logo lockup="stacked" className="ob-logo" />
-      </div>
       <main className="ob-main" key={step}>
         {step === "site" ? (
           <SiteStep

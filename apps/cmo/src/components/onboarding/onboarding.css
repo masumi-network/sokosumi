@@ -22,12 +22,6 @@ body:has(.ob) .site-header {
   line-height: 1.125rem;
 }
 
-.ob-brand {
-  display: flex;
-  justify-content: center;
-  padding: 20px 24px 12px;
-}
-
 /* Thin-line clean surfaces across every onboarding page until the dashboard. */
 .ob .card {
   border: 1px solid var(--border);
