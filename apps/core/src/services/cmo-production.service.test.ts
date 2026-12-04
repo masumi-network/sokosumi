@@ -1476,7 +1476,7 @@ describe("advanceCmoProduction", () => {
     );
     const status = await advanceCmoProduction(cuso([post({})]), NOW);
     expect(startTurn).not.toHaveBeenCalled();
-    expect(status.state).not.toBe("running");
+    expect(status.state).toBe("blocked");
     turnCount.mockResolvedValue(0);
     productionLock.free = false;
     await advanceCmoProduction(cuso([post({})]), NOW);
@@ -1595,22 +1595,13 @@ describe("advanceCmoProduction", () => {
 
   it("does not start a production or month-review run while a foreground CHAT turn is active", async () => {
     turnCount.mockImplementation(
-      async (args: {
-        where: {
-          OR?: Array<{ source?: string; parentTurnId?: null }>;
-          source?: string;
-          parentTurnId?: null;
-        };
-      }) =>
-        args.where.OR?.some(
-          (clause) => clause.source === "CHAT" && clause.parentTurnId === null,
-        ) ||
-        (args.where.source === "CHAT" && args.where.parentTurnId === null)
+      async (args: { where: { source?: string; parentTurnId?: null } }) =>
+        args.where.source === "CHAT" && args.where.parentTurnId === null
           ? 1
           : 0,
     );
     const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW);
-    expect(pendingStatus.state).toBe("running");
+    expect(pendingStatus.state).toBe("blocked");
     expect(startTurn).not.toHaveBeenCalled();
 
     const readyStatus = await advanceCmoProduction(
@@ -1622,6 +1613,61 @@ describe("advanceCmoProduction", () => {
     expect(startTurn).not.toHaveBeenCalled();
   });
 
+  describe("a stopped month while a turn is active", () => {
+    const stalledRuns = [
+      { clientTurnId: `${RUN}:1:1`, status: "COMPLETED", createdAt: NOW },
+    ];
+    const stalledPosts = () => [
+      post({ draft: "Done." }),
+      post({ id: "img", format: "image", draft: "Words" }),
+    ];
+    const activeTurns = (
+      isActive: (where: Record<string, unknown>) => boolean,
+    ) =>
+      turnCount.mockImplementation(
+        async (args: { where: Record<string, unknown> }) =>
+          isActive(args.where) ? 1 : 0,
+      );
+    const readStalled = () =>
+      readCmoProduction(cuso(stalledPosts(), stalledRuns), {
+        connected: new Set(),
+        subscribed: true,
+        now: NOW,
+      });
+
+    it("stays stuck with its retry time while the owner chats, and still holds back a run", async () => {
+      pgClock.now = NOW;
+      activeTurns((where) => where.source === "CHAT");
+      const read = await readStalled();
+      expect(read.status.state).toBe("stuck");
+      expect(read.status.retryAt).toBe(hoursAgo(-3).toISOString());
+      expect(read.working).toBe(true);
+      await advanceCmoProduction(cuso(stalledPosts(), stalledRuns), NOW);
+      expect(startTurn).not.toHaveBeenCalled();
+    });
+
+    it("holds back a due restart while the owner chats", async () => {
+      const due = hoursAgo(-3);
+      pgClock.now = due;
+      activeTurns((where) => where.source === "CHAT");
+      const read = await readStalled();
+      expect(read.status.state).toBe("starting");
+      expect(read.working).toBe(true);
+      await advanceCmoProduction(cuso(stalledPosts(), stalledRuns), due);
+      expect(startTurn).not.toHaveBeenCalled();
+    });
+
+    it("reads running while a watch follow-up works", async () => {
+      pgClock.now = NOW;
+      activeTurns((where) =>
+        JSON.stringify(where).includes(`"startsWith":"watch:"`),
+      );
+      const read = await readStalled();
+      expect(read.status.state).toBe("running");
+      expect(read.working).toBe(true);
+    });
+  });
+
   it("re-checks active foreground CHAT turns under the advisory lock in onlyOnce", async () => {
     turnCount.mockImplementation(
       async (args: { where: { source?: string; parentTurnId?: null } }) =>
@@ -1630,7 +1676,7 @@ describe("advanceCmoProduction", () => {
           : 0,
     );
     const status = await advanceCmoProduction(cuso([post({})]), NOW);
-    expect(status.state).not.toBe("running");
+    expect(status.state).toBe("blocked");
     expect(startTurn).not.toHaveBeenCalled();
   });
 
