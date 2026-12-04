@@ -570,92 +570,88 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         })
       : null;
 
-    const { data, pagination } = await readCursorPage(
-      c.var.networkScope,
-      queryParams,
-      {
-        read:
-          search?.read ?? ((take, cursor) => readTaskIds(where, take, cursor)),
-        count: search?.count ?? (() => prisma.task.count({ where })),
-        mapPage: async (page, scope) => {
-          if (!page.length) return [];
-          const jobScope = requestJobScope(scope);
-          const taskIds = page.map(({ id }) => id);
-          const [
-            pageTasks,
-            commentCounts,
-            jobsByTaskId,
-            unansweredMentions,
-            resultMatches,
-          ] = await Promise.all([
-            hydrateCursorPage(taskIds, (ids) =>
-              prisma.task.findMany({
-                where: { AND: [where, { id: { in: ids } }] },
-                include: {
-                  ...taskListInclude,
-                  ...taskTagSuggestionsForViewer(
-                    authContext,
-                    c.var.workspaceContext?.workspaceId,
-                  ),
-                },
-              }),
-            ),
-            prisma.taskEvent.groupBy({
-              by: ["taskId"],
-              where: { taskId: { in: taskIds }, comment: { not: null } },
-              _count: { _all: true },
-            }),
-            jobScope ? countTaskJobs(jobScope, taskIds) : null,
-            // One indexed read for the page, so the list include stays the same for
-            // every kind of caller.
-            mentionViewerId
-              ? prisma.taskEventMention.findMany({
-                  where: {
-                    userId: mentionViewerId,
-                    answeredAt: null,
-                    taskId: { in: taskIds },
-                  },
-                  select: { taskId: true },
-                  distinct: ["taskId"],
-                })
-              : null,
-            search?.readResultMatches(taskIds),
-          ]);
-          const commentsByTaskId = new Map(
-            commentCounts.map(({ taskId, _count }) => [taskId, _count._all]),
-          );
-          const unansweredTaskIds =
-            unansweredMentions &&
-            new Set(unansweredMentions.map(({ taskId }) => taskId));
-          const mappedTasks = pageTasks.map((task) => {
-            const { openSubtasks, ...item } = mapTaskListItem(
-              {
-                ...task,
-                _count: {
-                  events: commentsByTaskId.get(task.id) ?? 0,
-                  jobs: jobsByTaskId?.get(task.id) ?? 0,
-                },
+    const { data, pagination } = await readCursorPage(queryParams, {
+      read:
+        search?.read ?? ((take, cursor) => readTaskIds(where, take, cursor)),
+      count: search?.count ?? (() => prisma.task.count({ where })),
+      mapPage: async (page) => {
+        if (!page.length) return [];
+        const jobScope = requestJobScope(c.var.networkScope);
+        const taskIds = page.map(({ id }) => id);
+        const [
+          pageTasks,
+          commentCounts,
+          jobsByTaskId,
+          unansweredMentions,
+          resultMatches,
+        ] = await Promise.all([
+          hydrateCursorPage(taskIds, (ids) =>
+            prisma.task.findMany({
+              where: { AND: [where, { id: { in: ids } }] },
+              include: {
+                ...taskListInclude,
+                ...taskTagSuggestionsForViewer(
+                  authContext,
+                  c.var.workspaceContext?.workspaceId,
+                ),
               },
-              authContext,
-            );
-            return {
-              ...item,
-              ...(includeDescription === "false" ? { description: null } : {}),
-              // Sub-task names go to people only: a coworker or a Soko Bot can
-              // read a Task without being able to read each of its sub-tasks.
-              ...(mentionViewerId ? { openSubtasks } : {}),
-              ...(unansweredTaskIds
-                ? { hasUnansweredMention: unansweredTaskIds.has(task.id) }
-                : {}),
-              ...(resultMatches?.has(task.id)
-                ? { resultMatch: resultMatches.get(task.id) }
-                : {}),
-            };
-          });
-          return taskListSchema.parse(mappedTasks);
-        },
+            }),
+          ),
+          prisma.taskEvent.groupBy({
+            by: ["taskId"],
+            where: { taskId: { in: taskIds }, comment: { not: null } },
+            _count: { _all: true },
+          }),
+          jobScope ? countTaskJobs(jobScope, taskIds) : null,
+          // One indexed read for the page, so the list include stays the same for
+          // every kind of caller.
+          mentionViewerId
+            ? prisma.taskEventMention.findMany({
+                where: {
+                  userId: mentionViewerId,
+                  answeredAt: null,
+                  taskId: { in: taskIds },
+                },
+                select: { taskId: true },
+                distinct: ["taskId"],
+              })
+            : null,
+          search?.readResultMatches(taskIds),
+        ]);
+        const commentsByTaskId = new Map(
+          commentCounts.map(({ taskId, _count }) => [taskId, _count._all]),
+        );
+        const unansweredTaskIds =
+          unansweredMentions &&
+          new Set(unansweredMentions.map(({ taskId }) => taskId));
+        const mappedTasks = pageTasks.map((task) => {
+          const { openSubtasks, ...item } = mapTaskListItem(
+            {
+              ...task,
+              _count: {
+                events: commentsByTaskId.get(task.id) ?? 0,
+                jobs: jobsByTaskId?.get(task.id) ?? 0,
+              },
+            },
+            authContext,
+          );
+          return {
+            ...item,
+            ...(includeDescription === "false" ? { description: null } : {}),
+            // Sub-task names go to people only: a coworker or a Soko Bot can
+            // read a Task without being able to read each of its sub-tasks.
+            ...(mentionViewerId ? { openSubtasks } : {}),
+            ...(unansweredTaskIds
+              ? { hasUnansweredMention: unansweredTaskIds.has(task.id) }
+              : {}),
+            ...(resultMatches?.has(task.id)
+              ? { resultMatch: resultMatches.get(task.id) }
+              : {}),
+          };
+        });
+        return taskListSchema.parse(mappedTasks);
       },
-    );
+    });
 
     return ok(c, data, pagination);
   });

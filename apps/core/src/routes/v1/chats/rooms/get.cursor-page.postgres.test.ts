@@ -94,7 +94,10 @@ describe.runIf(enabled)("GET /v1/chats/rooms on PostgreSQL", () => {
         },
       },
     });
-    expectCursorPageSql(statements, "chat_room", 17, secondRoomId);
+    expectCursorPageSql(statements, "chat_room", 17, {
+      retained: firstRoomId,
+      lookahead: secondRoomId,
+    });
 
     const next = await app.request(
       `http://localhost/?limit=1&cursor=${firstRoomId}`,

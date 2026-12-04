@@ -207,24 +207,25 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw badRequest("Invalid pagination cursor");
     }
 
-    const { data, pagination } = await readCursorPage(
-      c.var.networkScope,
-      queryParams,
-      {
-        read: (take) =>
-          prisma.notification.findMany({
-            where,
-            take,
-            ...(cursorNotification
-              ? { cursor: { id: cursorNotification.id }, skip: 1 }
-              : {}),
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          }),
-        count: () => prisma.notification.count({ where }),
-        mapPage: (rows) =>
-          notificationListSchema.parse(rows.map(mapNotificationToItem)),
-      },
-    );
+    const { data, pagination } = await readCursorPage(queryParams, {
+      readWithTotal: (take) =>
+        prisma.$transaction(
+          [
+            prisma.notification.findMany({
+              where,
+              take,
+              ...(cursorNotification
+                ? { cursor: { id: cursorNotification.id }, skip: 1 }
+                : {}),
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            }),
+            prisma.notification.count({ where }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        ),
+      mapPage: (rows) =>
+        notificationListSchema.parse(rows.map(mapNotificationToItem)),
+    });
 
     return ok(c, data, pagination);
   });

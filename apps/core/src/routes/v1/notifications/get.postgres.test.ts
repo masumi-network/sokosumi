@@ -348,7 +348,10 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
         pagination: { cursor: null, limit: 1, total: 1, nextCursor: null },
       },
     });
-    expectCursorPageSql(statements, "notification", 11);
+    expectCursorPageSql(statements, "notification", 14);
+    expect(statements.map(({ text }) => text)).toContain(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+    );
   });
 
   it("keeps the untagged create and duplicate on the same row and statement budget", async () => {
@@ -431,6 +434,17 @@ describe.skipIf(!enabled)("GET /v1/notifications network", () => {
       }
 
       await call(""); // Warm the session reader before counting.
+      expect((await call("?limit=1")).body).toMatchObject({
+        data: [{ id: "task-notification" }],
+        meta: {
+          pagination: {
+            cursor: null,
+            limit: 1,
+            total: 2,
+            nextCursor: "task-notification",
+          },
+        },
+      });
       expect({
         list: await call(""),
         paged: await call(`?limit=1&cursor=${taskRowId}`),

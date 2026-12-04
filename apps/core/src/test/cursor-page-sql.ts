@@ -19,7 +19,7 @@ export function expectCursorPageSql(
   statements: Awaited<ReturnType<typeof recorded>>["statements"],
   table: string,
   statementCount: number,
-  lookaheadId?: string,
+  pageIds?: { retained: string; lookahead: string },
 ) {
   expect(statements).toHaveLength(statementCount);
 
@@ -43,20 +43,22 @@ export function expectCursorPageSql(
       /^\s*SELECT\s+COUNT\(\*\)/i.test(text) && fromTable.test(text),
   );
   expect(totals).toHaveLength(1);
-  expect(
-    statements
-      .slice(0, pageIndex + 1)
-      .filter(
-        (statement) =>
-          !totals.includes(statement) && displayAggregate.test(statement.text),
-      ),
-  ).toEqual([]);
-
-  if (lookaheadId) {
-    expect(
-      JSON.stringify(
-        statements.slice(pageIndex + 1).map(({ values }) => values),
-      ),
-    ).not.toContain(lookaheadId);
+  const extras = statements.filter(
+    (statement) =>
+      !totals.includes(statement) && displayAggregate.test(statement.text),
+  );
+  if (!pageIds) {
+    expect(extras).toEqual([]);
+    return;
   }
+  for (const statement of extras) {
+    expect(statements.indexOf(statement), statement.text).toBeGreaterThan(
+      pageIndex,
+    );
+    expect(statement.values.flat(), statement.text).toContain(pageIds.retained);
+  }
+
+  expect(
+    JSON.stringify(statements.slice(pageIndex + 1).map(({ values }) => values)),
+  ).not.toContain(pageIds.lookahead);
 }

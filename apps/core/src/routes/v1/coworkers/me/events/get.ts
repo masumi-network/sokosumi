@@ -97,23 +97,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     };
 
-    const { data, pagination } = await readCursorPage(
-      c.var.networkScope,
-      queryParams,
-      {
-        read: (take, cursor) => {
-          if (!cursor)
-            return prisma.taskEvent.findMany({
-              where,
-              take,
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              select: { id: true },
-            });
+    function selectEvents(take: number, cursor: string | undefined) {
+      if (!cursor)
+        return prisma.taskEvent.findMany({
+          where,
+          take,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
 
-          const eventTable = sharedTable("taskEvent");
-          // Prisma skips the first eligible row at or after the anchor, even when
-          // the anchor's Task has moved out of the Coworker's assigned work.
-          return prisma.$queryRaw<{ id: string }[]>`
+      const eventTable = sharedTable("taskEvent");
+      // Prisma skips the first eligible row at or after the anchor, even when
+      // the anchor's Task has moved out of the Coworker's assigned work.
+      return prisma.$queryRaw<{ id: string }[]>`
           SELECT e.id
           FROM ${eventTable} e
           JOIN ${sharedTable("task")} t ON t.id = e."taskId"
@@ -127,30 +123,37 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ORDER BY e."createdAt" ASC, e.id ASC
           LIMIT ${take} OFFSET 1
         `;
-        },
-        count: () =>
-          queryParams.includeTotal === "false"
-            ? null
-            : prisma.taskEvent.count({ where }),
-        mapPage: async (page) => {
-          const events = await hydrateCursorPage(
-            page.map(({ id }) => id),
-            (ids) =>
-              prisma.taskEvent.findMany({
-                where: { ...where, id: { in: ids } },
-                include: taskEventReadInclude(taskEventApiInclude),
-              }),
-          );
-          return z
-            .array(taskEventSchema)
-            .parse(
-              (await withTaskEventTransactions(prisma, events)).map((event) =>
-                mapTaskEvent(event, { onBehalfOfOwner: true }),
-              ),
-            );
-        },
+    }
+
+    const { data, pagination } = await readCursorPage(queryParams, {
+      readWithTotal: async (take, cursor) => {
+        const selection = selectEvents(take, cursor);
+        if (queryParams.includeTotal === "false") {
+          return [await selection, null] as const;
+        }
+        return prisma.$transaction(
+          [selection, prisma.taskEvent.count({ where })],
+          { isolationLevel: "RepeatableRead" },
+        );
       },
-    );
+      mapPage: async (page) => {
+        const events = await hydrateCursorPage(
+          page.map(({ id }) => id),
+          (ids) =>
+            prisma.taskEvent.findMany({
+              where: { ...where, id: { in: ids } },
+              include: taskEventReadInclude(taskEventApiInclude),
+            }),
+        );
+        return z
+          .array(taskEventSchema)
+          .parse(
+            (await withTaskEventTransactions(prisma, events)).map((event) =>
+              mapTaskEvent(event, { onBehalfOfOwner: true }),
+            ),
+          );
+      },
+    });
     return ok(c, data, pagination);
   });
 }

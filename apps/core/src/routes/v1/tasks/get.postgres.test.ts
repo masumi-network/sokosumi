@@ -486,7 +486,10 @@ describe.skipIf(!enabled)("GET /tasks for Home's My day", () => {
         pagination: { cursor: null, limit: 1, total: 6, nextCursor: first.id },
       },
     });
-    expectCursorPageSql(statements, "task", 27, later.id);
+    expectCursorPageSql(statements, "task", 27, {
+      retained: first.id,
+      lookahead: later.id,
+    });
   });
 
   it("names a parent's first three open sub-tasks in sub-task order", async () => {

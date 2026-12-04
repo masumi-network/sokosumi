@@ -1,5 +1,4 @@
 import { LIMITS } from "@/config/constants";
-import type { NetworkScope } from "@/lib/db/network-scope";
 
 export interface CursorPaginationParams {
   cursor: string | undefined;
@@ -50,12 +49,18 @@ export function createPaginationMeta<
   };
 }
 
-interface CursorPageRead<Row, Data, Total> {
-  read: (take: number, cursor: string | undefined) => PromiseLike<Row[]>;
-  count: () => PromiseLike<Total> | Total;
-  mapPage: (rows: Row[], scope: NetworkScope) => PromiseLike<Data> | Data;
+type PageRead<Result> = (
+  take: number,
+  cursor: string | undefined,
+) => PromiseLike<Result>;
+
+type CursorPageRead<Row, Data, Total> = {
+  mapPage: (rows: Row[]) => PromiseLike<Data> | Data;
   encodeNextCursor?: (row: Row) => string;
-}
+} & (
+  | { read: PageRead<Row[]>; count: () => PromiseLike<Total> }
+  | { readWithTotal: PageRead<readonly [Row[], Total]> }
+);
 
 /**
  * Select ordered rows without display relations or counts. Only the retained
@@ -66,23 +71,30 @@ export async function readCursorPage<
   Data,
   Total extends number | null,
 >(
-  scope: NetworkScope,
   query: { cursor?: string; limit?: number },
-  { read, count, mapPage, encodeNextCursor }: CursorPageRead<Row, Data, Total>,
+  options: CursorPageRead<Row, Data, Total>,
 ) {
   const { cursor, take } = parseCursorPagination(query);
-  const selection = read(take + 1, cursor);
-  const [{ rows, hasMore, data }, total] = await Promise.all([
-    Promise.resolve(selection).then(async (selected) => {
-      const rows = selected.slice(0, take);
-      return {
-        rows,
-        hasMore: selected.length > take,
-        data: await mapPage(rows, scope),
-      };
-    }),
-    count(),
-  ]);
+  async function project(selected: Row[]) {
+    const rows = selected.slice(0, take);
+    return {
+      rows,
+      hasMore: selected.length > take,
+      data: await options.mapPage(rows),
+    };
+  }
+  const [{ rows, hasMore, data }, total] =
+    "readWithTotal" in options
+      ? await options
+          .readWithTotal(take + 1, cursor)
+          .then(
+            async ([selected, count]) =>
+              [await project(selected), count] as const,
+          )
+      : await Promise.all([
+          Promise.resolve(options.read(take + 1, cursor)).then(project),
+          options.count(),
+        ]);
   return {
     data,
     pagination: createPaginationMeta(
@@ -91,7 +103,7 @@ export async function readCursorPage<
       take,
       hasMore,
       cursor,
-      encodeNextCursor,
+      options.encodeNextCursor,
     ),
   };
 }

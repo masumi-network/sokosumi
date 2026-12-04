@@ -405,6 +405,10 @@ describe.runIf(enabled)("Task event readers", () => {
   });
 
   it("pages Coworker events before reading their projections", async () => {
+    const first = await world.prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: "reader-task", status: "CREATED" },
+      select: { id: true },
+    });
     const lookahead = await world.prisma.taskEvent.findFirstOrThrow({
       where: { taskId: "reader-task", comment: "mainnet" },
       select: { id: true },
@@ -414,22 +418,42 @@ describe.runIf(enabled)("Task event readers", () => {
     await request();
     const { body, statements } = await recordCursorPage(request);
     expect(body).toMatchObject({
-      data: [expect.objectContaining({ id: expect.any(String) })],
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
       meta: {
         pagination: {
           cursor: null,
           limit: 1,
           total: onSplitLayout ? 13 : 8,
-          nextCursor: expect.any(String),
+          nextCursor: first.id,
         },
       },
     });
-    expectCursorPageSql(
-      statements,
-      "taskEvent",
-      onSplitLayout ? 13 : 14,
-      lookahead.id,
+    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+      retained: first.id,
+      lookahead: lookahead.id,
+    });
+    expect(statements.map(({ text }) => text)).toContain(
+      "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
     );
+
+    const poll = await recordCursorPage(() =>
+      world.request(
+        "/coworkers/me/events?limit=1&includeTotal=false",
+        world.coworkerToken,
+      ),
+    );
+    expect(poll.body).toMatchObject({
+      data: [{ id: first.id, taskId: "reader-task", status: "CREATED" }],
+      meta: {
+        pagination: {
+          cursor: null,
+          limit: 1,
+          total: null,
+          nextCursor: first.id,
+        },
+      },
+    });
+    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
   });
 
   it.each([

@@ -138,45 +138,41 @@ export default function mount(app: OpenAPIHonoWithAuth) {
             ...membershipVisibleActiveRoomWhere(organizationId),
           };
 
-    const { data, pagination } = await readCursorPage(
-      c.var.networkScope,
-      queryParams,
-      {
-        read: async (take, cursor) => {
-          const [rows] = await Promise.all([
-            prisma.chatRoom.findMany({
-              where,
-              take,
-              ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-              select: { id: true },
-              // Message writes advance the stored timestamp used by both pagination
-              // and room read responses.
-              // `id` breaks ties so the cursor walk is a total order; `updatedAt`
-              // alone is not unique and would drop or repeat rows across pages.
-              orderBy: [
-                { updatedAt: "desc" },
-                { createdAt: "desc" },
-                { id: "desc" },
-              ],
-            }),
-            organizationMembership,
-          ]);
-          return rows;
-        },
-        count: () => prisma.chatRoom.count({ where }),
-        mapPage: async (page) => {
-          const rooms = await hydrateCursorPage(
-            page.map(({ id }) => id),
-            (ids) =>
-              prisma.chatRoom.findMany({
-                where: { AND: [where, { id: { in: ids } }] },
-                include: chatRoomInclude,
-              }),
-          );
-          return mapSidebarRooms(rooms, userId, organizationId);
-        },
+    const { data, pagination } = await readCursorPage(queryParams, {
+      read: async (take, cursor) => {
+        const [rows] = await Promise.all([
+          prisma.chatRoom.findMany({
+            where,
+            take,
+            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+            select: { id: true },
+            // Message writes advance the stored timestamp used by both pagination
+            // and room read responses.
+            // `id` breaks ties so the cursor walk is a total order; `updatedAt`
+            // alone is not unique and would drop or repeat rows across pages.
+            orderBy: [
+              { updatedAt: "desc" },
+              { createdAt: "desc" },
+              { id: "desc" },
+            ],
+          }),
+          organizationMembership,
+        ]);
+        return rows;
       },
-    );
+      count: () => prisma.chatRoom.count({ where }),
+      mapPage: async (page) => {
+        const rooms = await hydrateCursorPage(
+          page.map(({ id }) => id),
+          (ids) =>
+            prisma.chatRoom.findMany({
+              where: { AND: [where, { id: { in: ids } }] },
+              include: chatRoomInclude,
+            }),
+        );
+        return mapSidebarRooms(rooms, userId, organizationId);
+      },
+    });
 
     return ok(c, data, pagination);
   });

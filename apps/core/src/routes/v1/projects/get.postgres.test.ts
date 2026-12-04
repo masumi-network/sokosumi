@@ -173,12 +173,10 @@ describe.skipIf(!enabled)(
         data: firstBody.data,
         meta: { pagination: firstBody.meta.pagination },
       });
-      expectCursorPageSql(
-        statements,
-        "project",
-        onSplitLayout ? 6 : 5,
-        newerId,
-      );
+      expectCursorPageSql(statements, "project", onSplitLayout ? 6 : 5, {
+        retained: olderId,
+        lookahead: newerId,
+      });
       const aggregateProjectIds = statements.flatMap(({ text, values }) =>
         [
           ...text.matchAll(

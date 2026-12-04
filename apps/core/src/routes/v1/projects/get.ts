@@ -120,101 +120,96 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     // unpinned and nothing Hidden, rather than the bound user's as its own.
     const readerUserId =
       c.var.authContext.actor === "user" ? c.var.authContext.userId : null;
-    const { data, pagination } = await readCursorPage(
-      c.var.networkScope,
-      queryParams,
-      {
-        read: (take, cursor) =>
-          prisma.$queryRaw<ProjectActivityRow[]>(
-            projectActivityPageQuery({
-              workspaceId,
-              cursor,
-              take,
-              visibility: activityVisibility,
-              jobScope,
-              search,
-              state,
-              readerUserId,
-              pinnedFirstUserId:
-                queryParams.pinnedFirst === "true" ? readerUserId : null,
-            }),
-          ),
-        // Prisma `contains` compiles to unescaped ILIKE, so `%` / `_` in `q`
-        // would inflate the total relative to the escaped ranked query.
-        // Raw for every page, not only a search: the open/hidden/closed predicate
-        // then lives once, in the clause the ranked query shares.
-        count: () =>
-          prisma
-            .$queryRaw<Array<{ count: bigint }>>(
-              projectCountQuery(workspaceId, { search, state, readerUserId }),
-            )
-            .then((result) => Number(result[0]?.count ?? 0n)),
-        encodeNextCursor: (row) =>
-          encodeProjectActivityCursor(workspaceId, row),
-        mapPage: async (page) => {
-          if (!page.length) return [];
-          const projectIds = page.map(({ id }) => id);
-          // Prisma groups relation counts in subqueries before joining the filtered Projects.
-          const projectId = { in: projectIds };
-          const projectListCountsInclude = createProjectListCountsInclude(
+    const { data, pagination } = await readCursorPage(queryParams, {
+      read: (take, cursor) =>
+        prisma.$queryRaw<ProjectActivityRow[]>(
+          projectActivityPageQuery({
             workspaceId,
-            {
-              taskWhere: { AND: [visibility.taskWhere, { projectId }] },
-              jobWhere: { AND: [visibility.jobWhere, { projectId }] },
-            },
-            legacyJobs,
-          );
-          const [rows, stars, cmoIds, jobsByProjectId] = await Promise.all([
-            prisma.project.findMany({
-              where: { workspaceId, id: { in: projectIds } },
-              include: projectListCountsInclude,
-            }),
-            // Bounded by the page, and served by the (userId, projectId) unique
-            // index, so this never grows with how much the reader has Pinned.
-            readerUserId
-              ? prisma.projectStar.findMany({
-                  where: {
-                    userId: readerUserId,
-                    projectId: { in: projectIds },
-                  },
-                  select: { projectId: true, starredAt: true },
-                })
-              : [],
-            cmoProjectIds(projectIds),
-            jobScope && !legacyJobs
-              ? countProjectJobs(
-                  jobScope,
-                  workspaceId,
-                  projectIds,
-                  activityVisibility.scopedJob,
-                )
-              : null,
-          ]);
-          const byId = new Map(rows.map((row) => [row.id, row]));
-          const starredAtByProjectId = new Map(
-            stars.map((star) => [star.projectId, star.starredAt]),
-          );
-          const projectsWithCounts = page.flatMap(({ id, lastActivityAt }) => {
-            const row = byId.get(id);
-            if (!row) return [];
+            cursor,
+            take,
+            visibility: activityVisibility,
+            jobScope,
+            search,
+            state,
+            readerUserId,
+            pinnedFirstUserId:
+              queryParams.pinnedFirst === "true" ? readerUserId : null,
+          }),
+        ),
+      // Prisma `contains` compiles to unescaped ILIKE, so `%` / `_` in `q`
+      // would inflate the total relative to the escaped ranked query.
+      // Raw for every page, not only a search: the open/hidden/closed predicate
+      // then lives once, in the clause the ranked query shares.
+      count: () =>
+        prisma
+          .$queryRaw<Array<{ count: bigint }>>(
+            projectCountQuery(workspaceId, { search, state, readerUserId }),
+          )
+          .then((result) => Number(result[0]?.count ?? 0n)),
+      encodeNextCursor: (row) => encodeProjectActivityCursor(workspaceId, row),
+      mapPage: async (page) => {
+        if (!page.length) return [];
+        const projectIds = page.map(({ id }) => id);
+        // Prisma groups relation counts in subqueries before joining the filtered Projects.
+        const projectId = { in: projectIds };
+        const projectListCountsInclude = createProjectListCountsInclude(
+          workspaceId,
+          {
+            taskWhere: { AND: [visibility.taskWhere, { projectId }] },
+            jobWhere: { AND: [visibility.jobWhere, { projectId }] },
+          },
+          legacyJobs,
+        );
+        const [rows, stars, cmoIds, jobsByProjectId] = await Promise.all([
+          prisma.project.findMany({
+            where: { workspaceId, id: { in: projectIds } },
+            include: projectListCountsInclude,
+          }),
+          // Bounded by the page, and served by the (userId, projectId) unique
+          // index, so this never grows with how much the reader has Pinned.
+          readerUserId
+            ? prisma.projectStar.findMany({
+                where: {
+                  userId: readerUserId,
+                  projectId: { in: projectIds },
+                },
+                select: { projectId: true, starredAt: true },
+              })
+            : [],
+          cmoProjectIds(projectIds),
+          jobScope && !legacyJobs
+            ? countProjectJobs(
+                jobScope,
+                workspaceId,
+                projectIds,
+                activityVisibility.scopedJob,
+              )
+            : null,
+        ]);
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const starredAtByProjectId = new Map(
+          stars.map((star) => [star.projectId, star.starredAt]),
+        );
+        const projectsWithCounts = page.flatMap(({ id, lastActivityAt }) => {
+          const row = byId.get(id);
+          if (!row) return [];
 
-            const { _count, ...project } = row;
-            return [
-              {
-                ...mapProjectForApi(project, { cmo: cmoIds.has(id) }),
-                taskCount: _count.tasks,
-                jobCount: legacyJobs
-                  ? _count.jobs
-                  : (jobsByProjectId?.get(id) ?? 0),
-                lastActivityAt,
-                starredAt: starredAtByProjectId.get(id) ?? null,
-              },
-            ];
-          });
-          return z.array(projectListItemSchema).parse(projectsWithCounts);
-        },
+          const { _count, ...project } = row;
+          return [
+            {
+              ...mapProjectForApi(project, { cmo: cmoIds.has(id) }),
+              taskCount: _count.tasks,
+              jobCount: legacyJobs
+                ? _count.jobs
+                : (jobsByProjectId?.get(id) ?? 0),
+              lastActivityAt,
+              starredAt: starredAtByProjectId.get(id) ?? null,
+            },
+          ];
+        });
+        return z.array(projectListItemSchema).parse(projectsWithCounts);
       },
-    );
+    });
 
     return ok(c, data, pagination);
   });
