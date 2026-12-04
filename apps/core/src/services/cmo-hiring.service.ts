@@ -899,6 +899,7 @@ export async function startCmoOnboarding(input: {
   let created: Cuso;
   let sharedRoomId: string | null = null;
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path cleans up the project and any room created before the import.
     const { createSharedSokoBot } = await import(
       "@/services/soko-bot-shared-create.service"
     );
@@ -1064,6 +1065,7 @@ export async function provisionPendingCmoProject(input: {
     });
     projectId = project.id;
 
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The failure path cleans up the project and any room created before the import.
     const { createSharedSokoBot } = await import(
       "@/services/soko-bot-shared-create.service"
     );

@@ -105,6 +105,7 @@ async function hasValidEip3009Signature(
   }
 
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: An unavailable verifier rejects the authorization.
     const { verifyTypedData } = await import("viem");
     return await verifyTypedData({
       address: charged.evmWalletAddress as Address,

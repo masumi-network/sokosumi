@@ -105,6 +105,7 @@ const recording = recordingBaseline() && !onSplitLayout;
 if (enabled) {
   try {
     await prepareCatalogDatabase();
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: Test setup releases its database and rethrows import failures.
     await import("@/test-fixtures/core-session");
   } catch (error) {
     await releaseCatalogDatabase();

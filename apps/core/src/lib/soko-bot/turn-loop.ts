@@ -373,6 +373,7 @@ async function settleNow(
   launchLeaseToken: string,
 ): Promise<void> {
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: Reconciliation logs the failure and the cron retries settling the turn.
     const { sokoBotControlPlane } = await import(
       "@/services/soko-bot-control-plane.service"
     );

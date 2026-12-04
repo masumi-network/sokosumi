@@ -1591,11 +1591,13 @@ async function keepCmoRhythmsWithRunner(cuso: Cuso): Promise<void> {
 async function keepCmoSeo(cuso: Cuso, now: Date): Promise<void> {
   if (!getSeoAnalysisExecution().enabled) return;
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
     const { keepCmoSeoAudit, verifyCmoSeoChanges } = await import(
       "@/services/cmo-seo-audit.service"
     );
     await keepCmoSeoAudit(cuso, now);
     await verifyCmoSeoChanges(cuso);
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
     const { startCmoSeoReport } = await import(
       "@/services/cmo-seo-report.service"
     );
@@ -1617,6 +1619,7 @@ async function keepCmoSeo(cuso: Cuso, now: Date): Promise<void> {
 async function pauseSeoAuditsOfEndedCusos(): Promise<void> {
   if (!getSeoAnalysisExecution().enabled) return;
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
     const { pauseCmoSeoAuditsWithoutCuso } = await import(
       "@/services/cmo-seo-audit.service"
     );
@@ -1637,6 +1640,7 @@ async function pauseSeoAuditsOfEndedCusos(): Promise<void> {
 /** A new Cuso's first competitor check rides on this sync too. */
 async function keepCmoCompetitors(cuso: Cuso, now: Date): Promise<void> {
   try {
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: This optional sync logs failures and retries on a later sync.
     const { keepCusoFirstCompetitorCheck } = await import(
       "@/services/cmo-competitors.service"
     );
