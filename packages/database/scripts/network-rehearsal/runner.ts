@@ -171,7 +171,6 @@ function compareMetrics(
       const actual = after.tables[target];
       const pass = equivalent(expected, actual);
       checks.push({
-        ...(reverse && destination(row) !== "public" && { wayBack: true }),
         name: `Rows and checksum ${target}`,
         pass,
         detail: !actual
@@ -197,7 +196,6 @@ function compareMetrics(
       const checksum = (value: typeof expected) =>
         value && "checksum" in value ? ` (checksum ${value.checksum})` : "";
       checks.push({
-        ...(reverse && { wayBack: true }),
         name,
         pass: equivalent(expected, actual),
         detail: `Count ${expected?.count ?? "missing"}${checksum(expected)} → ${actual?.count ?? "missing"}${checksum(actual)}.`,
@@ -281,9 +279,6 @@ async function timedMove(
     await sampler.connect();
     await sampler.query("SET search_path = pg_catalog");
     const {
-      rows: [{ pid: samplerPid }],
-    } = await sampler.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
-    const {
       rows: [row],
     } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     const sampled = sampleLocks(sampler, row.pid, abort.signal, locks).then(
@@ -300,7 +295,6 @@ async function timedMove(
       const error = await sampled;
       if (error) throw new RehearsalError(`Lock sampler: ${error}`);
     }
-    return samplerPid;
   } finally {
     await sampler.end();
   }
@@ -387,6 +381,7 @@ function renderReport(
   smokeEvidence: Map<string, TriggerProbeEvidence> | undefined,
   historyRan: boolean,
   reverse: boolean,
+  compared: string[],
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const pass = all.every(({ pass }) => pass);
@@ -402,7 +397,8 @@ function renderReport(
           // operator's decision.
           `## Way back: ${wayBackPassed(all) ? "PASS" : "FAIL"}\n`,
           checkTable(all.filter(({ wayBack }) => wayBack)),
-          `\n## Drift: ${drift.length} differences\n`,
+          `\n## Drift: ${drift.length} differences in what this check compares\n`,
+          `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table, sequence states, balances and states. NOT COMPARED: a property those rows do not hold (replica identity, column storage) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
           checkTable(drift),
           "",
         ]
@@ -571,6 +567,8 @@ export async function rehearse(
   let smokeEvidence: Map<string, TriggerProbeEvidence> | undefined;
   let membershipsBefore: Membership[] = [];
   let historyRan = false;
+  let committed = false;
+  let compared: string[] = [];
   const time = recordTiming(timings);
   if (mode === "dry-run") {
     try {
@@ -589,8 +587,8 @@ export async function rehearse(
 
   const reverse = mode === "rollback";
   if (!reverse) await mkdir(directory, { mode: 0o700 });
-  // A reversal may be asked for again (it refused, or its check could not be
-  // proven): each attempt keeps its own evidence.
+  // A reversal may be asked for again (it refused): each attempt keeps its
+  // own evidence.
   const earlier = reverse
     ? (await readdir(directory)).filter((name) =>
         /^rollback-report(\.\d+)?\.md$/.test(name),
@@ -698,63 +696,45 @@ export async function rehearse(
       throw new RehearsalError("Baseline evidence missing.");
     const baselineCatalog = beforeCatalog;
     const baselineMetrics = beforeMetrics;
+    compared = [...new Set(baselineCatalog.map(({ kind }) => kind))].sort();
 
     stage = reverse ? "Reverse move" : "Move schemas";
-    // A reversal that committed while its check could not be proven is not
-    // reversed again: asked again on the old layout, only the check runs.
-    let sampler: number | undefined;
-    if (
-      !reverse ||
-      (await userSchemas(db)).some((schema) =>
-        ["shared", "mainnet", "preprod"].includes(schema),
-      )
-    )
-      sampler = await timedMove(
-        db,
-        pgConfig,
-        time,
-        reverse ? "rollback" : "move",
-        locks,
-        log,
-        runMove,
-        runId,
-      );
+    await timedMove(
+      db,
+      pgConfig,
+      time,
+      reverse ? "rollback" : "move",
+      locks,
+      log,
+      async (...args) => {
+        const rows = await runMove(...args);
+        // The mover has committed. The way back's verdict is what the
+        // reversal read under its locks, and nothing read from here on can
+        // fail it: any later difference is drift.
+        committed = true;
+        const read = Object.entries(rows ?? {});
+        if (rows)
+          comparisons.push({
+            wayBack: true,
+            name: "Reversal committed",
+            pass: true,
+            detail: `${read.length} recorded tables read under its locks.`,
+          });
+        for (const [name, actual] of read) {
+          const target = qualified("public", name);
+          const expected = baselineMetrics.tables[target];
+          comparisons.push({
+            wayBack: true,
+            name: `Rows before COMMIT ${target}`,
+            pass: equivalent(expected, actual),
+            detail: `Rows ${expected?.count ?? "missing"} → ${actual.count}. Checksum ${expected?.checksum ?? "missing"} → ${actual.checksum}.`,
+          });
+        }
+        return rows;
+      },
+      runId,
+    );
     const phase = reverse ? "rollback" : "after";
-    if (reverse) {
-      stage = "Check for other client sessions";
-      // The server ends a backend some time after its client has gone. The
-      // sampler is this run's own session: give it five seconds to leave.
-      const deadline = performance.now() + 5_000;
-      while (
-        sampler &&
-        performance.now() < deadline &&
-        (
-          await db.query(
-            "SELECT FROM pg_catalog.pg_stat_activity WHERE pid = $1",
-            [sampler],
-          )
-        ).rowCount
-      )
-        await setTimeout(10);
-      // Before the snapshot: a session still connected may hold a write that
-      // lands after it. One that ended before this statement is in the
-      // snapshot. A role that is not a superuser cannot read another role's
-      // backend type: such a session counts when it has a login role, and
-      // does not when it has none (an autovacuum worker).
-      const {
-        rows: [{ others }],
-      } = await db.query<{ others: number }>(
-        `SELECT count(*)::int AS others FROM pg_catalog.pg_stat_activity
-         WHERE datname = pg_catalog.current_database() AND pid <> pg_catalog.pg_backend_pid()
-           AND (backend_type = 'client backend' OR (backend_type IS NULL AND usesysid IS NOT NULL))`,
-      );
-      gates.push({
-        wayBack: true,
-        name: "No other client session during the check",
-        pass: !others,
-        detail: `${others} other client sessions. Ask for the rollback again once they are gone: only this check runs.`,
-      });
-    }
     await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
@@ -784,27 +764,11 @@ export async function rehearse(
         const expected = baselineCatalog
           .filter(({ kind }) => kind === "schema")
           .map(({ schema }) => schema);
-        const found = new Set(after.map(objectKey));
-        const missing = baselineCatalog.filter(
-          (row) =>
-            !row.table &&
-            destination(row) !== "public" &&
-            !found.has(objectKey(row)),
-        );
-        gates.push(
-          {
-            wayBack: true,
-            name: "Schemas are the baseline's",
-            pass: equivalent(schemas, expected.toSorted()),
-            detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
-          },
-          {
-            wayBack: true,
-            name: "Every moved object is in public under its name",
-            pass: !missing.length,
-            detail: `Missing: ${missing.map(objectName).join(", ") || "none"}.`,
-          },
-        );
+        gates.push({
+          name: "Schemas are the baseline's",
+          pass: equivalent(schemas, expected.toSorted()),
+          detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
+        });
       }
       catalogChecks.push(
         ...compareInventory(
@@ -916,8 +880,8 @@ export async function rehearse(
     }
   } catch (error) {
     gates.push({
-      // A reversal that stopped has not shown the way back.
-      ...(reverse && { wayBack: true }),
+      // A reversal that did not commit has not shown the way back.
+      ...(reverse && !committed && { wayBack: true }),
       name: stage,
       pass: false,
       detail: safeError(error),
@@ -935,6 +899,7 @@ export async function rehearse(
     smokeEvidence,
     historyRan,
     reverse,
+    compared,
   );
   await writeFile(filename, report, { mode: 0o600 });
   const failures = [...catalogChecks, ...comparisons, ...gates].filter(
@@ -944,7 +909,7 @@ export async function rehearse(
     log(`FAIL ${failure.name} — ${failure.detail}`);
   if (reverse)
     log(
-      `Way back: ${wayBackPassed([...comparisons, ...gates]) ? "PASS" : "FAIL"}. Drift: ${failures.filter(({ wayBack }) => !wayBack).length} differences.`,
+      `Way back: ${wayBackPassed([...comparisons, ...gates]) ? "PASS" : "FAIL"}. Drift: ${failures.filter(({ wayBack }) => !wayBack).length} differences in what this check compares.`,
     );
   log(`${failures.length ? "FAIL" : "PASS"} — ${filename}`);
   return Number(failures.length > 0);

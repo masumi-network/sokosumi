@@ -33,7 +33,11 @@ export interface Summary {
   checksum: string;
 }
 
-export async function summarizeTable(db: Client, table: CatalogObject) {
+export async function summarizeTable(
+  db: Client,
+  table: Pick<CatalogObject, "schema" | "name">,
+  only = false,
+) {
   // One streaming aggregate and zero binds. Independent sums of the two
   // halves of MD5 preserve row multiplicity and ignore heap order.
   const {
@@ -42,7 +46,7 @@ export async function summarizeTable(db: Client, table: CatalogObject) {
     SELECT count(*)::text AS count,
       coalesce(sum(('x' || left(hash, 16))::bit(64)::bigint), 0)::text || ':' ||
       coalesce(sum(('x' || right(hash, 16))::bit(64)::bigint), 0)::text AS checksum
-    FROM (SELECT md5(row_to_json(t)::text) AS hash FROM ${qualified(table.schema, table.name)} t) hashes
+    FROM (SELECT md5(row_to_json(t)::text) AS hash FROM ${only ? "ONLY " : ""}${qualified(table.schema, table.name)} t) hashes
   `);
   return summary;
 }

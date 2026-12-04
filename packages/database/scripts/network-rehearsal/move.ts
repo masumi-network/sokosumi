@@ -25,8 +25,10 @@ import {
   linkTables,
   nonemptyPreprodGate,
   orphanGate,
+  type Summary,
   sokoBotCatchUpGate,
   sokoBotScheduleTagsGate,
+  summarizeTable,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
@@ -321,10 +323,10 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
 async function applyCrossingKeyDecision(): Promise<void> {}
 async function reverseCrossingKeyDecision(): Promise<void> {}
 
-async function transaction(
+async function transaction<T>(
   db: Client,
   dryRun: boolean,
-  run: () => Promise<void>,
+  run: () => Promise<T>,
 ) {
   await db.query("BEGIN");
   try {
@@ -332,11 +334,22 @@ async function transaction(
     await db.query("SET LOCAL statement_timeout = '5min'");
     await db.query("SET LOCAL standard_conforming_strings = on");
     await db.query("SET LOCAL row_security = off");
-    await run();
+    const result = await run();
     await db.query(dryRun ? "ROLLBACK" : "COMMIT");
+    return result;
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
+  }
+}
+
+// One step on one object, which its label names. The server's detail text is
+// never passed on: it can carry row values.
+async function named<T>(label: string, run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    throw new RehearsalError(`${label}: ${sqlState(error)}.`);
   }
 }
 
@@ -349,17 +362,22 @@ const IDENTITY = `
 SELECT d.classid::pg_catalog.regclass::text AS catalog, d.objid::text AS oid, n.nspname::text AS schema,
   coalesce(i.name, (SELECT pg_catalog.quote_ident(p.proname) FROM pg_catalog.pg_proc p
     WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND p.oid = d.objid), i.identity) AS name,
-  i.type, i.identity, pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS described,
-  EXISTS (SELECT FROM pg_catalog.pg_depend o WHERE o.classid = d.classid AND o.objid = d.objid
+  i.type, i.identity, coalesce(pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid),
+    d.classid::pg_catalog.regclass::text || ' ' || d.objid) AS described,
+  c.relname::text AS relation,
+  coalesce(c.relkind = 'S', false) AND EXISTS (SELECT FROM pg_catalog.pg_depend o
+    WHERE o.classid = d.classid AND o.objid = d.objid
     AND o.objsubid = 0 AND o.deptype IN ('a', 'i')) AS follows
 FROM pg_catalog.pg_namespace n
 JOIN pg_catalog.pg_depend d ON d.refclassid = 'pg_catalog.pg_namespace'::pg_catalog.regclass
   AND d.refobjid = n.oid
 CROSS JOIN LATERAL pg_catalog.pg_identify_object(d.classid, d.objid, d.objsubid) i
+LEFT JOIN pg_catalog.pg_class c ON d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+  AND c.oid = d.objid
 WHERE n.nspname = ANY($1::text[])
 UNION ALL
 SELECT 'pg_namespace', n.oid::text, n.nspname::text, n.nspname::text, 'schema',
-  pg_catalog.quote_ident(n.nspname), 'schema ' || n.nspname, false
+  pg_catalog.quote_ident(n.nspname), 'schema ' || n.nspname, NULL, false
 FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($1::text[])`;
 
 interface Identified {
@@ -370,7 +388,9 @@ interface Identified {
   type: string | null;
   identity: string | null;
   described: string | null;
-  /** An owned sequence: it moves with its table. */
+  /** A relation's name as pg_class holds it, unquoted. */
+  relation: string | null;
+  /** An owned sequence: it moves with its table. Nothing else follows. */
   follows: boolean;
 }
 type Role = "created" | "moved";
@@ -449,6 +469,7 @@ export async function recordedIdentity(db: Client, runId: string) {
   return objects;
 }
 
+/** A reversal returns the rows it read under its locks, per recorded table. */
 export async function move(
   db: Client,
   time: Time,
@@ -456,8 +477,10 @@ export async function move(
   log: (message: string) => void,
   runId: string,
 ) {
-  await transaction(db, mode === "dry-run", async () => {
-    await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
+  return transaction(db, mode === "dry-run", async () => {
+    await named("Rehearsal advisory lock (40, 45)", () =>
+      db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
+    );
     if (mode === "rollback") {
       // No precondition on anything else: drift elsewhere does not block
       // the way back.
@@ -469,11 +492,34 @@ export async function move(
       const recorded = await time("Check recorded identity", () =>
         recordedIdentity(db, runId),
       );
-      const statement = async (label: string, sql: string) => {
+      const statement = (label: string, sql: string) =>
+        named(label, () => db.query(sql));
+      // The row verdict is read here, under the locks: a recorded table that
+      // cannot be read rolls everything back. After COMMIT nothing can fail
+      // the way back. ONLY: the rows of the locked heap, not of a child that
+      // another session attached.
+      const rows: Record<string, Summary> = {};
+      await time("Read recorded rows", async () => {
+        for (const { role, type, schema, relation, described } of recorded) {
+          if (role === "moved" && type === "table" && relation)
+            rows[relation] = await named(`Read ${described}`, () =>
+              summarizeTable(db, { schema, name: relation }, true),
+            );
+        }
+      });
+      // No lock stops another session from creating an object in the three
+      // schemas after the identity check. A schema drop that fails goes back
+      // to here, and that check names what it finds.
+      await db.query("SAVEPOINT recorded");
+      const dropSchema = async (schema: string) => {
         try {
-          await db.query(sql);
+          await db.query(`DROP SCHEMA ${schema} RESTRICT`);
         } catch (error) {
-          throw new RehearsalError(`${label}: ${sqlState(error)}.`);
+          await db.query("ROLLBACK TO SAVEPOINT recorded");
+          await recordedIdentity(db, runId);
+          throw new RehearsalError(
+            `Drop schema ${schema}: ${sqlState(error)}.`,
+          );
         }
       };
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
@@ -482,26 +528,37 @@ export async function move(
           (row) => row.role === "created" && row.catalog !== "pg_namespace",
         );
         const tables = preprod.filter(({ type }) => type === "table");
-        for (const { identity } of tables) {
+        for (const { identity, described } of tables) {
           const {
             rows: [row],
-          } = await db.query<{ occupied: boolean }>(
+          } = await statement(
+            `Check that ${described} is empty`,
             `SELECT EXISTS (SELECT FROM ONLY ${identity}) AS occupied`,
           );
           if (row.occupied)
             throw new RehearsalError(`Rollback requires empty ${identity}.`);
         }
+        // The keys between Preprod tables go first, so that each table is
+        // dropped by a statement of its own.
+        const { rows: keys } = await db.query<{ key: string; child: string }>(
+          `SELECT pg_catalog.quote_ident(k.conname) AS key, k.conrelid::pg_catalog.regclass::text AS child
+           FROM pg_catalog.pg_constraint k
+           WHERE k.contype = 'f' AND k.conrelid = ANY($1::oid[]) AND k.confrelid = ANY($1::oid[])`,
+          [tables.map(({ oid }) => oid)],
+        );
+        for (const { key, child } of keys)
+          await statement(
+            `Drop key ${key} of table ${child}`,
+            `ALTER TABLE ${child} DROP CONSTRAINT ${key}`,
+          );
         for (const type of ["table", "function", "type"]) {
-          const names = preprod
-            .filter((row) => row.type === type)
-            .map(({ identity }) => identity);
-          if (names.length)
+          for (const row of preprod.filter((row) => row.type === type))
             await statement(
-              `Drop Preprod ${type}s`,
-              `DROP ${type.toUpperCase()} ${names.join(", ")} RESTRICT`,
+              `Drop ${row.described}`,
+              `DROP ${type.toUpperCase()} ${row.identity} RESTRICT`,
             );
         }
-        await statement("Drop preprod", "DROP SCHEMA preprod RESTRICT");
+        await dropSchema("preprod");
       });
       await time("Restore public objects", async () => {
         for (const row of recorded) {
@@ -513,12 +570,12 @@ export async function move(
               `ALTER ${row.type?.toUpperCase()} ${row.identity} SET SCHEMA public`,
             );
         }
-        await statement(
-          "Drop mainnet and shared",
-          "DROP SCHEMA mainnet, shared RESTRICT",
-        );
       });
-      return;
+      await time("Drop mainnet and shared", async () => {
+        await dropSchema("mainnet");
+        await dropSchema("shared");
+      });
+      return rows;
     }
     const schemas = await userSchemas(db);
     if (JSON.stringify(schemas) !== JSON.stringify(["public"])) {
@@ -686,5 +743,6 @@ export async function move(
       }
       await writeMarker(db, runId);
     });
+    return undefined;
   });
 }

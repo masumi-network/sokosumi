@@ -239,15 +239,16 @@ describe.skipIf(!databaseUrl)(
     const report = (database: string, name = "rollback-report.md") =>
       readFile(join(output, database, name), "utf8");
 
-    /** The product's mover with a hook before one of its stages. */
-    function before(stage: string, act: () => Promise<unknown>) {
-      const calls = { moves: 0 };
+    /** The product's mover with a hook before each named stage. */
+    function hooked(acts: Record<string, () => Promise<unknown>>) {
+      const calls = { moves: 0, stages: [] as string[] };
       const runMove: Move = (db, time, ...rest) => {
         calls.moves++;
         return move(
           db,
           async (name, run) => {
-            if (name === stage) await act();
+            calls.stages.push(name);
+            await acts[name]?.();
             return time(name, run);
           },
           ...rest,
@@ -255,6 +256,8 @@ describe.skipIf(!databaseUrl)(
       };
       return { runMove, calls };
     }
+    const before = (stage: string, act: () => Promise<unknown>) =>
+      hooked({ [stage]: act });
 
     /**
      * The untouched-data record: per table of the application its rows (count
@@ -426,13 +429,13 @@ describe.skipIf(!databaseUrl)(
       [
         "column",
         'ALTER TABLE mainnet."Job" ADD COLUMN zz integer',
-        /Rows and checksum "public"\."Job" \| FAIL/,
+        /Rows before COMMIT "public"\."Job" \| FAIL/,
         { wayBack: "FAIL", differs: ["tables"] },
       ],
       [
         "rows",
         'UPDATE mainnet."Transaction" SET amount = amount + 1',
-        /Rows and checksum "public"\."Transaction" \| FAIL/,
+        /Rows before COMMIT "public"\."Transaction" \| FAIL/,
         { wayBack: "FAIL", differs: ["tables", "balances"] },
       ],
       [
@@ -468,7 +471,7 @@ describe.skipIf(!databaseUrl)(
         // differently: the check cannot call those rows equal.
         "enum_label",
         "ALTER TYPE mainnet.\"JobType\" RENAME VALUE 'FREE' TO 'zz_free'",
-        /Rows and checksum "public"\."Job" \| FAIL/,
+        /Rows before COMMIT "public"\."Job" \| FAIL/,
         { wayBack: "FAIL", differs: ["tables"] },
       ],
       [
@@ -501,16 +504,31 @@ describe.skipIf(!databaseUrl)(
         { superuser: true },
       ],
       [
+        // Attached as a partition, a moved table still goes back by itself.
+        "partition",
+        `CREATE TABLE public.zz_parent (LIKE mainnet.task_event_charge) PARTITION BY LIST ("taskEventId");
+         ALTER TABLE public.zz_parent ATTACH PARTITION mainnet.task_event_charge DEFAULT`,
+        /partitioned table public\.zz_parent \| FAIL/,
+      ],
+      [
+        // The verdict is about the rows of the locked table itself: a child
+        // another session hung under it is a new table in public.
+        "inheritance_child",
+        `CREATE TABLE public.zz_child () INHERITS (mainnet."Job");
+         INSERT INTO public.zz_child SELECT * FROM ONLY mainnet."Job"`,
+        /table public\.zz_child \| FAIL/,
+        { differs: ["tables"] },
+      ],
+      [
         "public_acl",
         "GRANT CREATE ON SCHEMA public TO PUBLIC; ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
         /schema public \| FAIL/,
       ],
       [
-        // Read literally from the brief: the schema set is part of the way back.
+        // Read after COMMIT, so it is drift: nothing there fails the way back.
         "schema",
         "CREATE SCHEMA zz",
         /Schemas are the baseline's \| FAIL \| Expected public\. Found public, zz\./,
-        { wayBack: "FAIL" },
       ],
     ];
     it.each(carried)(
@@ -719,7 +737,7 @@ describe.skipIf(!databaseUrl)(
       [
         "preprod_dependent",
         'CREATE VIEW public.zz AS SELECT id FROM preprod."Job"',
-        /Drop Preprod tables: operation failed/,
+        /Drop table preprod\."Job": operation failed/,
       ],
     ];
     it.each(refused)(
@@ -781,37 +799,27 @@ describe.skipIf(!databaseUrl)(
     });
 
     // The reversal's data locks. A statement of another session that started
-    // after them waits for the reversal's COMMIT. Its session is still
-    // connected when the check runs, so the check cannot prove the rows; asked
-    // again once the session is gone, only the check runs.
-    const waiting: [name: string, sql: string, listed: RegExp | null][] = [
-      ["moved_table", "UPDATE mainnet.\"Job\" SET name = 'zz'", null],
+    // after them waits for the reversal's COMMIT, so the rows the reversal
+    // read are the rows it commits. The session may stay connected: nothing
+    // after COMMIT decides the way back.
+    const waiting: [name: string, sql: string][] = [
+      ["moved_table", "UPDATE mainnet.\"Job\" SET name = 'zz'"],
       [
         "preprod_table",
         'INSERT INTO preprod."AgentPricing"(id, "updatedAt", "pricingType") VALUES (\'zz\', now(), \'FREE\')',
-        null,
       ],
       // Not a read: a read of the view waits for its tables' locks anyway.
-      ["view", "COMMENT ON VIEW shared.task_visible_topic IS 'zz'", null],
+      ["view", "COMMENT ON VIEW shared.task_visible_topic IS 'zz'"],
       [
         "sequence",
         "SELECT nextval('shared.calendar_invalidation_revision_seq')",
-        /Sequence state "public"\."calendar_invalidation_revision_seq" \| FAIL/,
       ],
-      [
-        "owned_sequence",
-        "SELECT nextval('shared.table_change_sequence_seq')",
-        /Sequence state "public"\."table_change_sequence_seq" \| FAIL/,
-      ],
-      [
-        "ledger",
-        "UPDATE public._prisma_migrations SET logs = 'zz'",
-        /Rows and checksum "public"\."_prisma_migrations" \| FAIL/,
-      ],
+      ["owned_sequence", "SELECT nextval('shared.table_change_sequence_seq')"],
+      ["ledger", "UPDATE public._prisma_migrations SET logs = 'zz'"],
     ];
     it.each(waiting)(
-      "makes a statement on a locked %s wait, then checks again alone",
-      async (name, sql, listed) => {
+      "makes a statement on a locked %s wait for the reversal",
+      async (name, sql) => {
         const { database, source } = await moved(`wait_${name}`);
         const other = await session(database);
         let statement: Awaited<ReturnType<typeof queued>> | undefined;
@@ -821,25 +829,12 @@ describe.skipIf(!databaseUrl)(
             statement = await queued(other, sql);
           },
         );
-        expect(await execute("rollback", database, runMove)).toBe(1);
+        await execute("rollback", database, runMove);
         expect(statement?.waited).toBe(true);
         await statement?.done;
-        expect(await within(database, userSchemas)).toEqual(["public"]);
-        const first = await report(database);
-        expect(first).toContain("## Way back: FAIL");
-        expect(first).toMatch(
-          /No other client session during the check \| FAIL \| 1 other/,
-        );
-        await close(other);
-
-        expect(await execute("rollback", database, runMove)).toBe(
-          Number(listed !== null),
-        );
         expect(calls.moves).toBe(1);
-        const second = await report(database, "rollback-report.2.md");
-        expect(second).toContain("## Way back: PASS");
-        if (listed) expect(second).toMatch(listed);
-        else expect(second).toContain("## Drift: 0 differences");
+        expect(await within(database, userSchemas)).toEqual(["public"]);
+        expect(await report(database)).toContain("## Way back: PASS");
         const after = await record(database);
         expect(after.balances).toEqual(source.balances);
         // A queued write to the application's tables never landed.
@@ -847,6 +842,223 @@ describe.skipIf(!databaseUrl)(
           rows.filter(({ name }) => name !== "_prisma_migrations");
         expect(application(after.tables)).toEqual(application(source.tables));
       },
+    );
+
+    it("makes a schema rename wait for the reversal", async () => {
+      const { database, source } = await moved("schema_rename");
+      const other = await session(database);
+      let statement: Awaited<ReturnType<typeof queued>> | undefined;
+      const { runMove } = before("Remove empty Preprod", async () => {
+        statement = await queued(other, "ALTER SCHEMA shared RENAME TO zz");
+      });
+      await execute("rollback", database, runMove);
+      expect(statement?.waited).toBe(true);
+      await statement?.done;
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await record(database)).toEqual(source);
+    });
+
+    // A recorded table that is outside the three schemas at the first read of
+    // the lock set and back at the second holds no lock. Only the second read
+    // can see that: its identity is the recorded one.
+    it("refuses a recorded table that came back between the two reads of the lock set", async () => {
+      const { database } = await moved("between_reads");
+      await within(database, (db) =>
+        db.query('CREATE SCHEMA zz; ALTER TABLE mainnet."Job" SET SCHEMA zz'),
+      );
+      const holder = await session(database);
+      const other = await session(database);
+      let returned: Promise<unknown> | undefined;
+      const { runMove } = hooked({
+        "Lock split layout": async () => {
+          await holder.query(
+            'BEGIN; LOCK TABLE mainnet."Agent" IN ACCESS SHARE MODE',
+          );
+          // Once the reversal waits inside its lock loop, after its first read.
+          returned = (async () => {
+            while (
+              !(
+                await admin.query(
+                  `SELECT FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a USING (pid)
+                   WHERE NOT l.granted AND a.datname = $1`,
+                  [database],
+                )
+              ).rowCount
+            );
+            await other.query('ALTER TABLE zz."Job" SET SCHEMA mainnet');
+            await holder.query("COMMIT");
+          })();
+        },
+        // Without a lock this write lands after the rows were read.
+        "Remove empty Preprod": () =>
+          queued(other, "UPDATE mainnet.\"Job\" SET name = 'zz'"),
+      });
+      expect(await execute("rollback", database, runMove)).toBe(1);
+      await returned;
+      expect(await within(database, userSchemas)).toEqual([...split, "zz"]);
+      expect(await report(database)).toMatch(
+        /Reverse move \| FAIL \| .*mainnet\."Job"/,
+      );
+      expect(
+        (
+          await within(database, (db) =>
+            db.query(`SELECT FROM mainnet."Job" WHERE name = 'zz'`),
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
+
+    // The property: every run of the way back ends in exactly one of
+    // (A) committed, with a true row verdict for every recorded table, or
+    // (B) rolled back, nothing changed, with the object that caused it named.
+    // Before every stage of the reversal (the stages are read from a run of
+    // it, not listed here) another session creates relations in the three
+    // schemas, or removes read access on a moved or a Preprod table. The
+    // outcome is read from the database and the report's verdict rows.
+    const injections: [
+      name: string,
+      statements: [sql: string, named: string][],
+    ][] = [
+      [
+        "relations",
+        ["shared", "mainnet", "preprod"].map((schema) => [
+          `CREATE TABLE ${schema}.zz_late (id integer)`,
+          `${schema}.zz_late`,
+        ]),
+      ],
+      ...(["mainnet", "preprod"] as const).flatMap(
+        (schema): typeof injections => {
+          const table = `${schema}.${schema === "mainnet" ? '"Job"' : '"AgentPricing"'}`;
+          return [
+            [
+              `revoke_${schema}`,
+              [[`REVOKE SELECT ON ${table} FROM ${quote(owner)}`, table]],
+            ],
+            [
+              `force_${schema}`,
+              [
+                [
+                  `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY`,
+                  table,
+                ],
+                [
+                  `CREATE POLICY zz ON ${table} FOR SELECT USING (false)`,
+                  table,
+                ],
+              ],
+            ],
+          ];
+        },
+      ),
+    ];
+    // Slowest injection in a full run of the file with two workers: 18 s on
+    // PostgreSQL 17, 15.5 s on 18 (one move and one reversal per stage, at a
+    // machine load of 15). The limit is five times that.
+    it.each(injections)(
+      "ends every reversal in one of two outcomes: %s before each stage",
+      async (injection, statements) => {
+        const clean = await moved(`${injection}_stages`);
+        const discovery = hooked({});
+        await execute("rollback", clean.database, discovery.runMove);
+        expect(discovery.calls.stages.length).toBeGreaterThan(3);
+        const violations: string[] = [];
+        for (const [index, stage] of discovery.calls.stages.entries()) {
+          const cell = `${injection} before ${stage}`;
+          const { database, source } = await moved(`${injection}_${index}`);
+          const objects = await layout(database);
+          const {
+            rows: [targets],
+          } = await within(database, (db) =>
+            db.query<{ moved: string; preprod: string }>(
+              `SELECT 'mainnet."Job"'::regclass::oid::text AS moved,
+                 'preprod."AgentPricing"'::regclass::oid::text AS preprod`,
+            ),
+          );
+          // One session per statement: a statement that waits must not hold
+          // back the next one.
+          const ran: Awaited<ReturnType<typeof queued>>[] = [];
+          const { runMove } = before(stage, async () => {
+            for (const [sql] of statements)
+              ran.push(await queued(await session(database), sql));
+          });
+          const exit = await execute("rollback", database, runMove);
+          for (const { done } of ran) await done;
+          for (const db of sessions) await close(db);
+          const text = await report(database);
+          const wayBack = text.slice(
+            text.indexOf("## Way back"),
+            text.indexOf("## Drift"),
+          );
+          // The injection is undone, so that the owner can read the result.
+          await within(
+            database,
+            async (db) => {
+              for (const oid of Object.values(targets)) {
+                const {
+                  rows: [live],
+                } = await db.query<{ name: string }>(
+                  "SELECT oid::regclass::text AS name FROM pg_catalog.pg_class WHERE oid = $1",
+                  [oid],
+                );
+                if (live)
+                  await db.query(`GRANT SELECT ON ${live.name} TO ${quote(owner)};
+                    ALTER TABLE ${live.name} DISABLE ROW LEVEL SECURITY, NO FORCE ROW LEVEL SECURITY;
+                    DROP POLICY IF EXISTS zz ON ${live.name}`);
+              }
+              await db.query(
+                "DROP TABLE IF EXISTS shared.zz_late, mainnet.zz_late, preprod.zz_late",
+              );
+            },
+            true,
+          );
+          const schemas = await within(database, userSchemas);
+          const after = await record(database);
+          if (JSON.stringify(schemas) === JSON.stringify(["public"])) {
+            const verdicts = source.tables
+              .filter(({ name }) => name !== "_prisma_migrations")
+              .map((table) => {
+                const live = after.tables.find(
+                  ({ name }) => name === table.name,
+                );
+                const equal = JSON.stringify(live) === JSON.stringify(table);
+                const said = new RegExp(
+                  `"public"\\."${table.name}" \\| (PASS|FAIL)`,
+                ).exec(wayBack)?.[1];
+                if (said !== (equal ? "PASS" : "FAIL"))
+                  violations.push(
+                    `${cell}: committed; ${table.name} is ${equal ? "equal" : "different"}, the verdict says ${said}`,
+                  );
+                return equal;
+              });
+            if (
+              wayBack.startsWith("## Way back: PASS") !==
+              verdicts.every(Boolean)
+            )
+              violations.push(
+                `${cell}: committed; the heading is not the verdicts'`,
+              );
+          } else if (JSON.stringify(schemas) === JSON.stringify(split)) {
+            if (
+              exit !== 1 ||
+              !wayBack.startsWith("## Way back: FAIL") ||
+              JSON.stringify(await layout(database)) !==
+                JSON.stringify(objects) ||
+              JSON.stringify(after) !== JSON.stringify(source)
+            )
+              violations.push(`${cell}: rolled back, but something changed`);
+            const landed = statements.filter((_, at) => !ran[at]?.waited);
+            if (
+              !landed.length ||
+              landed.some(([, named]) => !wayBack.includes(named))
+            )
+              violations.push(
+                `${cell}: rolled back without naming ${landed.map(([, named]) => named).join(", ") || "an object"}`,
+              );
+          } else violations.push(`${cell}: schemas ${schemas.join(", ")}`);
+        }
+        expect(violations).toEqual([]);
+      },
+      90_000,
     );
   },
 );
