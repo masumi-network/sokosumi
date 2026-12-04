@@ -142,12 +142,24 @@ export function selectedSeoChatPlan(
       .filter((action) => linked.has(action.id))
       .flatMap((action) => action.findingIds),
   );
-  const { summary, strategy, alternative, revisit, steps } = report.auditPlan;
+  const {
+    summary,
+    strategy,
+    thesis,
+    insights,
+    levers,
+    alternative,
+    revisit,
+    steps,
+  } = report.auditPlan;
   return {
     observationId: report.id,
     observedAt: report.observedAt,
     summary,
     strategy,
+    thesis,
+    insights,
+    levers,
     alternative,
     revisit,
     steps: steps.map(({ action, priority, why, order, nextCheck }) => ({

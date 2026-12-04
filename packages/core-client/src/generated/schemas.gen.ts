@@ -56836,6 +56836,77 @@ export const SeoAuditPlanSchema = {
             minLength: 1,
             maxLength: 500
         },
+        thesis: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        insights: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    fact: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200,
+                        pattern: '\\d'
+                    },
+                    source: {
+                        type: 'string',
+                        enum: [
+                            'search_console',
+                            'analytics',
+                            'crawl',
+                            'keywords',
+                            'competitors',
+                            'backlinks'
+                        ]
+                    }
+                },
+                required: [
+                    'fact',
+                    'source'
+                ]
+            },
+            maxItems: 3
+        },
+        levers: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    lever: {
+                        type: 'string',
+                        enum: [
+                            'foundations',
+                            'content',
+                            'internal_links',
+                            'authority',
+                            'measurement'
+                        ]
+                    },
+                    status: {
+                        type: 'string',
+                        enum: [
+                            'in_plan',
+                            'not_now'
+                        ]
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200
+                    }
+                },
+                required: [
+                    'lever',
+                    'status',
+                    'why'
+                ]
+            },
+            maxItems: 5
+        },
         steps: {
             type: 'array',
             items: {
@@ -56912,6 +56983,30 @@ export const SeoAuditPlanSchema = {
                     window: {
                         type: 'string',
                         pattern: '^\\d{4}-(0[1-9]|1[0-2])$'
+                    },
+                    scope: {
+                        type: 'object',
+                        properties: {
+                            pages: {
+                                type: 'integer',
+                                minimum: 1
+                            },
+                            sitePages: {
+                                type: 'integer',
+                                minimum: 1
+                            },
+                            impressions: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            clicks: {
+                                type: 'integer',
+                                minimum: 0
+                            }
+                        },
+                        required: [
+                            'pages'
+                        ]
                     },
                     actionIds: {
                         type: 'array',

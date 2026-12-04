@@ -471,6 +471,11 @@ describe("native audit chat inference boundary", () => {
         coverage: { checked: 1, skipped: 0, failed: 0 },
         auditPlan: {
           strategy: title,
+          thesis: `${title} first.`,
+          insights: [{ fact: "2 prices on the home page", source: "crawl" }],
+          levers: [
+            { lever: "authority", status: "not_now", why: "Fix first." },
+          ],
           steps: [
             {
               action: title,
@@ -488,6 +493,9 @@ describe("native audit chat inference boundary", () => {
     };
     expect(selectedSeoChatPlan(workspace, reference)).toMatchObject({
       strategy: "Previous priority",
+      thesis: "Previous priority first.",
+      insights: [{ fact: "2 prices on the home page", source: "crawl" }],
+      levers: [{ lever: "authority", status: "not_now", why: "Fix first." }],
       steps: [{ why: "Check the original offer." }],
     });
     expect(

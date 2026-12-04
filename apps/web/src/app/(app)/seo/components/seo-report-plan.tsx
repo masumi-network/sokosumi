@@ -47,7 +47,9 @@ export function SeoReportPlan({
     (part) => part.segment.trim(),
   );
   // A summary the worker wrote stands above the plan; the lead row does not repeat one of its sentences as its reason.
-  const summaryText = report.auditPlan?.summary?.trim() ?? "";
+  // A plan with a thesis and no summary reads its thesis in the same place.
+  const summaryText =
+    report.auditPlan?.summary?.trim() || report.auditPlan?.thesis?.trim() || "";
   const summarySentences = new Set(
     Array.from(
       new Intl.Segmenter("en", { granularity: "sentence" }).segment(
@@ -69,7 +71,7 @@ export function SeoReportPlan({
   const written = report.auditPlan;
   const direction = written?.strategy?.trim();
   const reasoning = seoPlanReasoning(written ?? {});
-  const writtenFirst = written?.summary && written.steps?.[0]?.action;
+  const writtenFirst = summaryText && written?.steps?.[0]?.action;
   const writtenReasoning = (
     <>
       {direction && direction !== summaryText ? (
