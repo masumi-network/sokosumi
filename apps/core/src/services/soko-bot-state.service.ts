@@ -141,7 +141,7 @@ export async function getSokoBotState(
       take: 10,
     },
   } satisfies Prisma.SokoBotInclude;
-  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  // Schedules are Mainnet's: a bot's schedules are read in Mainnet's tables.
   const scope = createNetworkScope("mainnet");
   const bot = sharedTxAsNetworkDb(scope, scope.sharedDb)
     ? await prisma.sokoBot.findFirst({

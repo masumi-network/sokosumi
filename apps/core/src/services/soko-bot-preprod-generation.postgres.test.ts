@@ -119,6 +119,20 @@ async function customScheduleCount(sokoBotId: string) {
   return counts[0] + counts[1];
 }
 
+/** Every schedule row of a workspace in both Networks' tables, built-in rows included. */
+async function workspaceScheduleRows(workspaceId: string) {
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const rows = await Promise.all(
+    (["mainnet", "preprod"] as const).map((network) =>
+      createNetworkScope(network).networkDb.sokoBotSchedule.findMany({
+        where: { workspaceId },
+        orderBy: { id: "asc" },
+      }),
+    ),
+  );
+  return { mainnet: rows[0], preprod: rows[1] };
+}
+
 describe.skipIf(!enabled)(
   "Preprod generation and mention Network writers",
   () => {
@@ -1764,6 +1778,45 @@ describe.skipIf(!enabled)(
         ).rejects.toThrow("Capability is not available on Preprod");
         await expect(mentionsOf(fixture)).resolves.toEqual([]);
       });
+
+      // Schedules are Mainnet's: a Preprod turn creates, changes and deletes none.
+      it.each([
+        ["create_schedule", { cronExpression: "0 9 * * *" }],
+        ["update_schedule", { scheduleName: "Check in", enabled: false }],
+        ["delete_schedule", { scheduleName: "Check in" }],
+      ] as const)(
+        "refuses %s from a Preprod runtime turn and writes no schedule on either Network",
+        async (capability, input) => {
+          await writeControl("open", "3");
+          const fixture = await seed();
+          const turn = await seedRuntimeTurn(
+            fixture,
+            ["create_schedule", "update_schedule", "delete_schedule"],
+            "preprod",
+            3,
+          );
+          const before = await workspaceScheduleRows(fixture.workspaceId);
+          await expect(
+            runtime.executeTool({
+              sessionId: `session-${turn.id}`,
+              turnId: turn.id,
+              toolCallId: randomUUID(),
+              capability,
+              input: {
+                name: "Check in",
+                timezone: "UTC",
+                prompt: "Check in",
+                ...input,
+              },
+            }),
+          ).rejects.toThrow("Capability is not available on Preprod");
+          // Any row created, changed or removed, built-in or custom, fails here.
+          await expect(
+            workspaceScheduleRows(fixture.workspaceId),
+          ).resolves.toEqual(before);
+          expect(before).toEqual({ mainnet: [], preprod: [] });
+        },
+      );
 
       // 30-3: Preprod's tool list holds at execution, also for an approved
       // decision resumed in PROCESSING; the decision ends there.

@@ -1627,7 +1627,7 @@ export class SokoBotControlPlane {
     turnId: string,
     message: string,
   ): Promise<void> {
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: a turn's start binds its schedule run in Mainnet's tables, whatever the turn's Network.
     const scope = createNetworkScope("mainnet");
     await this.bindScheduleReservation(
       scope,
@@ -2279,7 +2279,7 @@ export class SokoBotControlPlane {
         },
       },
     } satisfies Prisma.SokoBotTurnInclude;
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: the turn list reads each turn's schedule run in Mainnet's tables.
     const scope = createNetworkScope("mainnet");
     const turns = sharedTxAsNetworkDb(scope, scope.sharedDb)
       ? await prisma.sokoBotTurn.findMany({
@@ -2344,7 +2344,7 @@ export class SokoBotControlPlane {
       toolCalls: { orderBy: { createdAt: "asc" } },
       contextSnapshot: { select: { packet: true } },
     } satisfies Prisma.SokoBotTurnInclude;
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: a turn's schedule run is read in Mainnet's tables.
     const scope = createNetworkScope("mainnet");
     const turn = sharedTxAsNetworkDb(scope, scope.sharedDb)
       ? await prisma.sokoBotTurn.findFirst({
@@ -5931,7 +5931,7 @@ export class SokoBotControlPlane {
     });
   }
 
-  // shortcut: the admin console and the Calendar read Mainnet's schedules until 30-5
+  // Schedules are Mainnet's: the admin console and the Calendar read Mainnet's schedule tables.
   private adminScheduleScope(): NetworkScope {
     return createNetworkScope("mainnet");
   }

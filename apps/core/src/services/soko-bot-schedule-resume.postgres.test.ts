@@ -649,10 +649,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         .mockImplementation((input) => service.startTurn(input));
       onTestFinished(() => start.mockRestore());
 
-      // Until 30-5 a turn's start binds its run in Mainnet's tables (cut a),
-      // and a Preprod tick claims the run in Preprod's: the bind finds no
-      // run, the start is refused, and the occurrence fails as any refused
-      // start does. 30-5 binds in Preprod's tables and admits it once.
+      // Schedule turns bind their runs in Mainnet's tables, whatever Network the turn names.
       const perTick = [];
       for (let index = 0; index < 4; index++)
         perTick.push(
@@ -811,8 +808,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
           claimed: 0,
         });
       }
-      // The admin console does not see a Preprod schedule yet (ticket 30-5):
-      // its retry finds no run, whatever the Preprod pause says.
+      // The admin console reads and retries Mainnet's schedules only.
       await expect(retry(controlPlane, admin, operationId)).rejects.toThrow(
         "Recoverable Soko Bot schedule run not found",
       );
@@ -1012,8 +1008,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       });
     onTestFinished(() => spy.mockRestore());
     if (onSplitLayout) {
-      // The admin console does not see a Preprod schedule yet (ticket 30-5):
-      // the bound replay finds its run superseded and changes nothing.
+      // The admin console reads and retries Mainnet's schedules only.
       await expect(retry(controlPlane, fixture, operationId)).rejects.toThrow(
         "Admin schedule retry was superseded by a later retry",
       );

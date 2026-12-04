@@ -276,7 +276,7 @@ export function withoutSkippedPieces<
   };
 }
 
-// shortcut: CMO, rhythms and evals read Mainnet's schedules until 30-5
+// Schedules are Mainnet's: CMO, rhythms and evals read Mainnet's schedule tables.
 function mainnetSchedules(): NetworkDb {
   const scope = createNetworkScope("mainnet");
   return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;

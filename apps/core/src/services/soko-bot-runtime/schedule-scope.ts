@@ -612,7 +612,7 @@ export async function requireScheduledRunMayEnd(
   if (!ends) return;
   const refusal =
     "A scheduled run doesn't delete or switch off schedules unless its owner authorized a stop rule that is now met. Report what you found and let the owner decide.";
-  // shortcut: a run is found in Mainnet's tables until 30-5 registers a Preprod cron
+  // Schedules are Mainnet's: only Mainnet's cron runs them, so a turn's run is found in Mainnet's tables.
   const runScope = createNetworkScope("mainnet");
   const net = sharedTxAsNetworkDb(runScope, tx);
   const run = net
@@ -752,7 +752,7 @@ export async function requireOwnScheduleScope(
     )
   )
     return;
-  // shortcut: a run is found in Mainnet's tables until 30-5 registers a Preprod cron
+  // Schedules are Mainnet's: only Mainnet's cron runs them, so a turn's run is found in Mainnet's tables.
   const runScope = createNetworkScope("mainnet");
   const net = sharedTxAsNetworkDb(runScope, tx);
   const run = net

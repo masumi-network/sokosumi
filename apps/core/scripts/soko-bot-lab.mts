@@ -29,7 +29,7 @@ import {
 import { createSokoBotSchedule } from "@/services/soko-bot-schedule.service";
 import { listSokoBotVersions } from "@/services/soko-bot-version.service";
 
-// shortcut: the lab cleans Mainnet's schedules until 30-5
+// Schedules are Mainnet's: the lab cleans Mainnet's schedule tables.
 const mainnet = createNetworkScope("mainnet");
 const mainnetSchedules =
   sharedTxAsNetworkDb(mainnet, mainnet.sharedDb) ?? mainnet.networkDb;
