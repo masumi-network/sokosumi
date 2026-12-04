@@ -1,5 +1,6 @@
 import type { Prisma, SokoBotScheduleRunStatus } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
+import { CronDate, type CronExpression } from "cron-parser";
 
 import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
@@ -10,8 +11,10 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import {
+  countEffectiveRuns,
   type EffectiveRun,
   iterateEffectiveRuns,
+  prepareScheduleCron,
 } from "@/lib/soko-bot/schedule-run-changes";
 import { sokoBotRunCalendarItemSchema } from "@/schemas/workspace-calendar.schema";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
@@ -110,7 +113,8 @@ async function readSchedulesOnSplit(
  *
  * A schedule may fire every minute, so each one is walked from the page's
  * cursor and only as far as one page can use; later pages continue the walk.
- * `total` therefore counts at most a page of runs per schedule.
+ * Large pages count the whole range separately from that walk. Smaller
+ * pages keep the historical total of at most `limit + 2` runs per schedule.
  */
 export const readSokoBot: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query, options } = ctx;
@@ -139,19 +143,31 @@ export const readSokoBot: CalendarReader = async (ctx) => {
   const horizon = new Date(now.getTime() + RUN_HORIZON_MS);
   const killSwitch = getEnv().SOKO_BOT_PROACTIVE_PAUSED;
   const byId = new Map(schedules.map((schedule) => [schedule.id, schedule]));
+  const largePage = query.limit > LIMITS.MAX_PAGINATION_LIMIT;
+  const scheduleId = { in: [...byId.keys()] };
+  const runs = (sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb)
+    .sokoBotScheduleRun;
   // A page holds at most `limit` entries after the cursor, plus every
   // schedule's entry at the cursor's own time.
-  const pastRuns = await (
-    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
-  ).sokoBotScheduleRun.findMany({
+  const take = query.limit + 1 + schedules.length;
+  const pastRuns = await runs.findMany({
     where: {
-      scheduleId: { in: [...byId.keys()] },
+      scheduleId,
       scheduledFor: { gte: from, lt: query.to },
     },
     orderBy: [{ scheduledFor: "asc" }, { scheduleId: "asc" }],
-    take: query.limit + 1 + schedules.length,
+    take,
     select: { scheduleId: true, scheduledFor: true, status: true },
   });
+  const pastTotal =
+    largePage && (from > query.from || pastRuns.length === take)
+      ? await runs.count({
+          where: {
+            scheduleId,
+            scheduledFor: { gte: query.from, lt: query.to },
+          },
+        })
+      : pastRuns.length;
 
   function entry(
     schedule: (typeof schedules)[number],
@@ -186,13 +202,21 @@ export const readSokoBot: CalendarReader = async (ctx) => {
 
   const running = killSwitch
     ? []
-    : schedules.filter(
-        (schedule) =>
-          schedule.enabled &&
-          schedule.nextRunAt < query.to &&
-          schedule.sokoBot.status !== "PAUSED" &&
-          !schedule.sokoBot.proactivePaused,
-      );
+    : schedules
+        .filter(
+          (schedule) =>
+            schedule.enabled &&
+            schedule.nextRunAt < query.to &&
+            schedule.sokoBot.status !== "PAUSED" &&
+            !schedule.sokoBot.proactivePaused,
+        )
+        .map((schedule) => ({
+          ...schedule,
+          expression:
+            largePage && !schedule.runOnce
+              ? prepareScheduleCron(schedule, query.from)
+              : undefined,
+        }));
   const upcoming = upcomingRuns(
     running,
     from,
@@ -201,16 +225,31 @@ export const readSokoBot: CalendarReader = async (ctx) => {
     // drops; one more than a page beyond them tells whether another page
     // follows.
     query.limit + 1,
+    query.from,
   ).map(({ schedule, run }) => entry(schedule, run, "upcoming"));
-  // The total counts each schedule's runs up to a page and two, as it always
-  // has: exact while no schedule has more. A page above the old maximum
-  // counts as far as one of the old maximum, so its cost stays bounded.
-  const countUpTo = Math.min(query.limit, LIMITS.MAX_PAGINATION_LIMIT) + 2;
-  const upcomingTotal = running.reduce(
-    (sum, schedule) =>
-      sum + runTimes(schedule, from, query.to, countUpTo).length,
-    0,
-  );
+  const upcomingTotal = running.reduce((sum, schedule) => {
+    if (schedule.expression === undefined) {
+      return (
+        sum +
+        runTimes(
+          schedule,
+          largePage ? query.from : from,
+          query.to,
+          query.limit + 2,
+        ).length
+      );
+    }
+    return (
+      sum +
+      countEffectiveRuns(
+        schedule.expression,
+        schedule.timezone,
+        schedule.runChanges,
+        runsAfter(schedule, query.from),
+        query.to,
+      )
+    );
+  }, 0);
   const past = pastRuns.flatMap((run) => {
     const schedule = byId.get(run.scheduleId);
     return schedule
@@ -226,7 +265,7 @@ export const readSokoBot: CalendarReader = async (ctx) => {
   });
   return {
     items: pageInMemory([...past, ...upcoming], ctx).items,
-    total: past.length + upcomingTotal,
+    total: pastTotal + upcomingTotal,
   };
 };
 
@@ -241,9 +280,10 @@ export function upcomingRuns<S extends RunTimesSchedule & { id: string }>(
   from: Date,
   to: Date,
   after: number,
+  rangeStart = from,
 ): { schedule: S; run: EffectiveRun }[] {
   const heads = schedules.flatMap((schedule) => {
-    const runs = iterateRunTimes(schedule, from, to);
+    const runs = iterateRunTimes(schedule, from, to, rangeStart);
     const first = runs.next();
     return first.done ? [] : [{ schedule, runs, run: first.value }];
   });
@@ -283,6 +323,7 @@ interface RunTimesSchedule {
   runOnce: boolean;
   nextRunAt: Date;
   runChanges: { originalAt: Date; scheduledAt: Date | null }[];
+  expression?: CronExpression | null;
 }
 
 /**
@@ -310,12 +351,38 @@ function* iterateRunTimes(
   schedule: RunTimesSchedule,
   from: Date,
   to: Date,
+  rangeStart = from,
 ): Generator<EffectiveRun, void, undefined> {
   const first = schedule.nextRunAt;
   if (schedule.runOnce) {
     if (first >= from && first < to) yield { at: first, originalAt: first };
     return;
   }
-  const after = new Date(Math.max(from.getTime(), first.getTime()) - 1);
-  yield* iterateEffectiveRuns(schedule, schedule.runChanges, after, to);
+  let after = runsAfter(schedule, from);
+  if (schedule.expression && from > rangeStart) {
+    const day = new CronDate(from, schedule.timezone);
+    if (day.isDstTransitionDay()) {
+      // Replaying the transition keeps a cursor inside a clock change from
+      // introducing a cron time that the first page's walk skipped.
+      day.setStartOfDay();
+      after = runsAfter(
+        schedule,
+        new Date(Math.max(rangeStart.getTime(), day.getTime())),
+      );
+    }
+  }
+  for (const run of iterateEffectiveRuns(
+    schedule,
+    schedule.runChanges,
+    after,
+    to,
+    undefined,
+    schedule.expression,
+  )) {
+    if (run.at >= from) yield run;
+  }
+}
+
+function runsAfter(schedule: RunTimesSchedule, from: Date): Date {
+  return new Date(Math.max(from.getTime(), schedule.nextRunAt.getTime()) - 1);
 }

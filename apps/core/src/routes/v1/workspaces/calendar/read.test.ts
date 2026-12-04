@@ -6,12 +6,14 @@ const {
   fetchEvents,
   scheduleFindMany,
   scheduleRunFindMany,
+  scheduleRunCount,
 } = vi.hoisted(() => ({
   integrationFindMany: vi.fn(),
   nativeFindMany: vi.fn(),
   fetchEvents: vi.fn(),
   scheduleFindMany: vi.fn(),
   scheduleRunFindMany: vi.fn(),
+  scheduleRunCount: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -29,7 +31,10 @@ vi.mock("@/lib/db/network-scope", async (load) => ({
   createNetworkScope: () => ({ sharedDb: {}, networkDb: {} }),
   sharedTxAsNetworkDb: () => ({
     sokoBotSchedule: { findMany: scheduleFindMany },
-    sokoBotScheduleRun: { findMany: scheduleRunFindMany },
+    sokoBotScheduleRun: {
+      findMany: scheduleRunFindMany,
+      count: scheduleRunCount,
+    },
   }),
 }));
 
@@ -70,6 +75,31 @@ function longestEvent(index: number) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+function schedule(index: number, cron: string) {
+  return {
+    id: `4444444${index}-4444-7444-8444-444444444444`,
+    name: `Schedule ${index}`,
+    enabled: true,
+    timezone: "UTC",
+    cronExpression: cron,
+    runOnce: false,
+    nextRunAt: FROM,
+    runChanges: [],
+    sokoBot: {
+      id: "55555555-5555-7555-8555-555555555555",
+      name: "Soko Bot",
+      userId: OWNER.id,
+      projectId: null,
+      versionId: null,
+      status: "ACTIVE",
+      proactivePaused: false,
+      project: null,
+      user: OWNER,
+      createdByUser: null,
+    },
+  };
+}
+
 /** One page, through the route's own query schema, as a client sends it. */
 function read(
   cursor?: string,
@@ -101,6 +131,7 @@ describe("readWorkspaceCalendar", () => {
     nativeFindMany.mockResolvedValue([]);
     scheduleFindMany.mockResolvedValue([]);
     scheduleRunFindMany.mockResolvedValue([]);
+    scheduleRunCount.mockResolvedValue(0);
   });
 
   it("keeps a page of the longest entries under Vercel's response limit and pages on", async () => {
@@ -198,28 +229,6 @@ describe("readWorkspaceCalendar", () => {
   });
 
   it("totals the Soko Bot runs that paging returns", async () => {
-    const schedule = (index: number, cron: string) => ({
-      id: `4444444${index}-4444-7444-8444-444444444444`,
-      name: `Daily ${index}`,
-      enabled: true,
-      timezone: "UTC",
-      cronExpression: cron,
-      runOnce: false,
-      nextRunAt: FROM,
-      runChanges: [],
-      sokoBot: {
-        id: "55555555-5555-7555-8555-555555555555",
-        name: "Soko Bot",
-        userId: OWNER.id,
-        projectId: null,
-        versionId: null,
-        status: "ACTIVE",
-        proactivePaused: false,
-        project: null,
-        user: OWNER,
-        createdByUser: null,
-      },
-    });
     scheduleFindMany.mockResolvedValue([
       schedule(1, "0 9 * * *"),
       schedule(2, "0 17 * * *"),
@@ -244,5 +253,47 @@ describe("readWorkspaceCalendar", () => {
     expect(seen).toHaveLength(28);
     expect(new Set(seen).size).toBe(28);
     expect(totals[0]).toBe(28);
+  });
+
+  it.each([101, 1000])("totals all 672 runs at limit %i", async (limit) => {
+    scheduleFindMany.mockResolvedValue([schedule(1, "*/15 * * * *")]);
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 8; page++) {
+      const { items, pagination } = await read(cursor, {
+        types: "sokoBot",
+        limit,
+      });
+      expect(pagination.total).toBe(672);
+      seen.push(...items.map((item) => item.id));
+      cursor = pagination.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+
+    expect(cursor).toBeUndefined();
+    expect(seen).toHaveLength(672);
+    expect(new Set(seen).size).toBe(672);
+  });
+
+  it("includes Soko Bot history beyond the large page read in the total", async () => {
+    const paused = { ...schedule(1, "*/15 * * * *"), enabled: false };
+    const runs = Array.from({ length: 104 }, (_, index) => ({
+      scheduleId: paused.id,
+      scheduledFor: new Date(FROM.getTime() + index * 60_000),
+      status: "COMPLETED",
+    }));
+    scheduleFindMany.mockResolvedValue([paused]);
+    scheduleRunFindMany.mockResolvedValue(runs.slice(0, 103));
+    scheduleRunCount.mockResolvedValue(runs.length);
+
+    const { items, pagination } = await read(undefined, {
+      types: "sokoBot",
+      limit: 101,
+    });
+
+    expect(items).toHaveLength(101);
+    expect(pagination.total).toBe(104);
+    expect(pagination.nextCursor).not.toBeNull();
   });
 });

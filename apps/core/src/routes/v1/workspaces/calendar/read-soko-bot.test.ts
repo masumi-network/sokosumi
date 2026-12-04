@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { prepareScheduleCron } from "@/lib/soko-bot/schedule-run-changes";
+
 import { runTimes, upcomingRuns } from "./read-soko-bot";
 
 const FROM = new Date("2026-06-01T00:00:00.000Z");
@@ -122,5 +124,25 @@ describe("upcomingRuns", () => {
         .map(({ schedule, run }) => key(schedule.id, run.at))
         .slice(0, limit + 1),
     ).toEqual(perSchedule.sort().slice(0, limit + 1));
+  });
+
+  it("keeps the same runs when a cursor falls inside a daylight saving transition", () => {
+    const from = new Date("2026-10-03T08:00:00Z");
+    const to = new Date("2026-10-03T18:00:00Z");
+    const cursor = new Date("2026-10-03T15:32:00Z");
+    const schedule = {
+      ...schedules[1]!,
+      timezone: "Australia/Lord_Howe",
+      nextRunAt: from,
+    };
+    const running = [
+      { ...schedule, expression: prepareScheduleCron(schedule, from) },
+    ];
+    const runs = upcomingRuns(running, from, to, 1000);
+    const resumed = upcomingRuns(running, cursor, to, 1000, from);
+
+    expect(resumed.map(({ run }) => run.at)).toEqual(
+      runs.map(({ run }) => run.at).filter((at) => at >= cursor),
+    );
   });
 });
