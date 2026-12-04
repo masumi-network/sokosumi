@@ -492,12 +492,39 @@ function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+let worldDatabase:
+  | Awaited<ReturnType<typeof copyPostgresTestDatabase>>
+  | undefined;
+
+afterAll(async () => {
+  (globalThis as { coreDatabase?: unknown }).coreDatabase = undefined;
+  await Promise.all(pools.splice(0).map((pool) => pool.end()));
+  await worldDatabase?.drop();
+}, 30_000);
+
+async function releaseWorldConnections() {
+  // Release every connection before recreating the database at the same URL.
+  // The route graph and its real Prisma clients stay loaded for this file.
+  for (const pool of pools) {
+    const clients = await Promise.all(
+      Array.from({ length: pool.totalCount }, () => pool.connect()),
+    );
+    for (const client of clients) client.release(true);
+  }
+}
+
 async function buildWorld(options: { preprodOn?: boolean } = {}) {
   const source = BASE_DATABASE_URL;
   if (!source) throw new Error("Job writes test requires PostgreSQL");
-  const database = await copyPostgresTestDatabase(source, "job_writes_test");
-  (globalThis as { coreDatabase?: unknown }).coreDatabase = undefined;
-  vi.resetModules();
+  if (worldDatabase) {
+    await releaseWorldConnections();
+    await worldDatabase.reset();
+  } else {
+    worldDatabase = await copyPostgresTestDatabase(source, "job_writes_test");
+    (globalThis as { coreDatabase?: unknown }).coreDatabase = undefined;
+    vi.resetModules();
+  }
+  const database = worldDatabase;
   vi.unstubAllEnvs();
   vi.stubEnv("DATABASE_URL", database.url);
   vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
@@ -508,7 +535,6 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
   vi.stubEnv("PREPROD_PAYMENT_API_KEY", "fixture-preprod-key");
   vi.stubEnv("NETWORK_PREPROD_ENABLED", options.preprodOn ? "true" : "false");
 
-  const poolsBefore = pools.length;
   const { default: shared } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
@@ -960,13 +986,7 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
     prepareOrganizationForDeletion,
     prepareTasksForUserDeletion,
     database,
-    drop: async () => {
-      (globalThis as { coreDatabase?: unknown }).coreDatabase = undefined;
-      await Promise.all(
-        pools.splice(poolsBefore).map((p) => p.end().catch(() => {})),
-      );
-      await database.drop();
-    },
+    release: releaseWorldConnections,
   };
 }
 
@@ -1838,7 +1858,7 @@ describe.runIf(enabled && !onSplitLayout)(
         );
       } finally {
         node.mockRestore();
-        await world.drop();
+        await world.release();
       }
     }, 30_000);
 
@@ -1880,7 +1900,7 @@ describe.runIf(enabled && !onSplitLayout)(
         );
       } finally {
         node.mockRestore();
-        await world.drop();
+        await world.release();
       }
     }, 30_000);
 
@@ -2176,7 +2196,7 @@ describe.runIf(enabled && !onSplitLayout)(
             422,
           );
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -2263,7 +2283,7 @@ describe.runIf(enabled && !onSplitLayout)(
       } finally {
         await locker.query("ROLLBACK").catch(() => {});
         await locker.end();
-        await world.drop();
+        await world.release();
       }
     });
 
@@ -2297,7 +2317,7 @@ describe.runIf(enabled && !onSplitLayout)(
         const after = await snapshotPublicTables(world.shared);
         expect(after).toEqual(before);
       } finally {
-        await world.drop();
+        await world.release();
       }
     });
 
@@ -2391,7 +2411,7 @@ describe.runIf(enabled && !onSplitLayout)(
         expect(jReal.updatedAt.getTime()).toBeGreaterThanOrEqual(startMs);
         expect(jReal.updatedAt.getTime()).toBeLessThanOrEqual(endMs);
       } finally {
-        await world.drop();
+        await world.release();
       }
     });
 
@@ -2468,7 +2488,7 @@ describe.runIf(enabled && !onSplitLayout)(
             finalJob,
           };
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -2772,7 +2792,7 @@ describe.runIf(enabled && !onSplitLayout)(
         } finally {
           queryGate.active = null;
           await sideDb.end();
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -2827,7 +2847,7 @@ describe.runIf(enabled && !onSplitLayout)(
           };
         } finally {
           queryGate.active = null;
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -2921,7 +2941,7 @@ describe.runIf(enabled && !onSplitLayout)(
             };
           }
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -3048,7 +3068,7 @@ describe.runIf(enabled && !onSplitLayout)(
             };
           }
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -3213,7 +3233,7 @@ describe.runIf(enabled && !onSplitLayout)(
             };
           }
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -3295,7 +3315,7 @@ describe.runIf(enabled && !onSplitLayout)(
             patchStatus: rPatch.status,
           };
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -3349,7 +3369,7 @@ describe.runIf(enabled && !onSplitLayout)(
             jobProjectIdAfter: jobAfterProjDel.projectId,
           };
         } finally {
-          await world.drop();
+          await world.release();
         }
       }
 
@@ -3373,7 +3393,7 @@ describe.runIf(enabled && onSplitLayout)(
     }, 60_000);
 
     afterAll(async () => {
-      if (world) await world.drop();
+      if (world) await world.release();
     }, 30_000);
 
     it("requests the refund on the Job's Network and only updates its purchase", async () => {
@@ -4317,7 +4337,7 @@ describe.runIf(enabled && onSplitLayout)(
       } finally {
         queryGate.active = null;
         await sideDb.end();
-        await splitWorld.drop();
+        await splitWorld.release();
       }
     });
 
@@ -4399,7 +4419,7 @@ describe.runIf(enabled && onSplitLayout)(
       } finally {
         await locker.query("ROLLBACK").catch(() => {});
         await locker.end();
-        await splitWorld.drop();
+        await splitWorld.release();
       }
     });
   },
@@ -4705,7 +4725,7 @@ describe.runIf(enabled)(
           }
         }
       } finally {
-        await bytesWorld.drop();
+        await bytesWorld.release();
       }
     });
 
@@ -4838,7 +4858,7 @@ describe.runIf(enabled)(
           }
         }
       } finally {
-        await creatorsWorld.drop();
+        await creatorsWorld.release();
       }
     });
   },
@@ -4886,7 +4906,7 @@ describe.runIf(enabled)(
           `${JSON.stringify(renameRaceTrace, null, 2)}\n`,
         );
       }
-      if (world) await world.drop();
+      if (world) await world.release();
     }, 30_000);
 
     for (const { target, holdMs, run, schedule } of cases) {

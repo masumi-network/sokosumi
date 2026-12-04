@@ -58,6 +58,19 @@ export async function copyPostgresTestDatabase(
   return {
     url: target.toString(),
     name,
+    /** Recreate the copy at the same URL, after the caller releases every connection. */
+    async reset() {
+      const admin = new Client({ connectionString: maintenanceUrl(source) });
+      await admin.connect();
+      try {
+        await admin.query(`DROP DATABASE "${name}"`);
+        await admin.query(
+          `CREATE DATABASE "${name}" TEMPLATE "${template.replace(/"/g, '""')}"`,
+        );
+      } finally {
+        await admin.end();
+      }
+    },
     async drop({ force = false } = {}) {
       const admin = new Client({ connectionString: maintenanceUrl(source) });
       await admin.connect();
