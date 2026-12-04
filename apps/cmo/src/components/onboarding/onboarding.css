@@ -530,17 +530,19 @@ body:has(.cookie-panel) .ob-hire {
 
 /* ── Type ── */
 .ob-display {
+  font-family: var(--font-display);
   font-size: clamp(2.25rem, 6vw, 4.5rem);
-  line-height: 1;
-  font-weight: 600;
+  line-height: 1.08;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
   text-wrap: balance;
 }
 
 .ob-h1 {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.12;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
 }
 
@@ -1850,12 +1852,16 @@ body:has(.cookie-panel) .ob-hire {
   max-width: 640px;
 }
 
-/* The plans side by side, so their prices compare at a glance. */
+/* The plans side by side in a grey tray, matching cmo.xyz/pricing. */
 .ob-checkout > .ob-plan-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 20px;
   margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 /* The month's networks as their marks, under the lead. */
@@ -1943,10 +1949,18 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-price-zero {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.05;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-plan-price .ob-value {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .ob-price-period {
@@ -2170,9 +2184,11 @@ body:has(.cookie-panel) .ob-hire {
 }
 
 .ob-plan-name {
+  font-family: var(--font-display);
   font-size: 1rem;
   line-height: 1.25rem;
-  font-weight: 600;
+  font-weight: 400;
+  letter-spacing: -0.02em;
 }
 
 /* Keep all three plan cards equal width on desktop. */
@@ -2531,9 +2547,10 @@ body:has(.cookie-panel) .ob-hire {
 /* The goal is the headline: short, two lines at most; the sentence under it. */
 /* The goal always reads in full: NMKR's ended "start their first Studi…" on a phone. */
 .ob-goal-headline {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.12;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
   overflow-wrap: break-word;
   text-wrap: balance;

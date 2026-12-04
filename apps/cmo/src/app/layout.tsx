@@ -1,7 +1,7 @@
 import "./globals.css";
 
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import { Dela_Gothic_One, Inter } from "next/font/google";
 import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 
@@ -26,20 +26,19 @@ export const metadata: Metadata = {
   },
 };
 
-// PP Mori, through --font-sans (design-system.md). Its two cuts cover every
-// weight in use, so the browser never fakes a bold.
-const mori = localFont({
-  src: [
-    {
-      path: "../../public/fonts/mori-regular.woff2",
-      weight: "300 500",
-    },
-    {
-      path: "../../public/fonts/mori-semibold.woff2",
-      weight: "600 800",
-    },
-  ],
-  variable: "--font-mori",
+// CMO.XYZ landing + app type system (design-system.md): Dela Gothic One for
+// display headlines and plan numbers, Inter for body and UI copy.
+const delaGothicOne = Dela_Gothic_One({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-dela",
+  display: "swap",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
 });
 
 interface RootLayoutProps {
@@ -61,7 +60,11 @@ export default async function RootLayout({ children }: RootLayoutProps) {
     .then(() => getAuth().api.getSession({ headers: requestHeaders }))
     .catch(() => null);
   return (
-    <html lang="en" className={mori.variable} data-theme={theme ?? undefined}>
+    <html
+      lang="en"
+      className={`${delaGothicOne.variable} ${inter.variable}`}
+      data-theme={theme ?? undefined}
+    >
       <body>
         <header className="site-header">
           <Logo />

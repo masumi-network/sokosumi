@@ -125,13 +125,19 @@ describe("colours", () => {
 const BRAND_FONT_SAMPLE = "components/onboarding/brand-look.tsx";
 
 describe("typeface", () => {
-  it("sets the face only through --font-sans (PP Mori)", () => {
+  it("sets faces only through --font-sans (Inter) and --font-display (Dela Gothic One)", () => {
     const stylesheet = FILES.find((file) => file.rel === STYLESHEET);
-    const literalFamilies = (stylesheet?.lines ?? [])
-      .map((line, index) => ({ line, index }))
-      .filter(({ line }) => !isComment(line) && /font-family\s*:/.test(line))
-      .filter(({ line }) => !/font-family\s*:\s*var\(--font-sans\)/.test(line))
-      .map(({ line, index }) => `${STYLESHEET}:${index + 1}: ${line.trim()}`);
+    const cssFiles = STYLED.filter((file) => file.rel.endsWith(".css"));
+    const literalFamilies = cssFiles.flatMap((file) =>
+      file.lines
+        .map((line, index) => ({ line, index }))
+        .filter(({ line }) => !isComment(line) && /font-family\s*:/.test(line))
+        .filter(
+          ({ line }) =>
+            !/font-family\s*:\s*var\(--font-(?:sans|display)\)/.test(line),
+        )
+        .map(({ line, index }) => `${file.rel}:${index + 1}: ${line.trim()}`),
+    );
 
     // One exception: the Brand Brain names the brand's own fonts in those
     // fonts. That is the brand's look shown as content, not the app's face.
@@ -140,7 +146,8 @@ describe("typeface", () => {
       /\bfontFamily\s*:/,
     );
 
-    expect(stylesheet?.text).toMatch(/--font-sans:\s*var\(--font-mori\)/);
+    expect(stylesheet?.text).toMatch(/--font-display:\s*var\(--font-dela\)/);
+    expect(stylesheet?.text).toMatch(/--font-sans:\s*var\(--font-inter\)/);
     expect([...literalFamilies, ...inSource]).toEqual([]);
   });
 });

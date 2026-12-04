@@ -8,23 +8,23 @@
 :root,
 .theme-scope {
   color-scheme: light dark;
-  --background: light-dark(#ffffff, #0c0c0c);
-  --surface: light-dark(#f5f5f5, #171717);
-  --card: light-dark(#ffffff, #0c0c0c);
-  --foreground: light-dark(#171717, #fafafa);
-  --muted: light-dark(#525252, #a3a3a3);
+  --background: light-dark(#ffffff, #08080a);
+  --surface: light-dark(#f5f5f5, #111114);
+  --card: light-dark(#ffffff, #0a0a0d);
+  --foreground: light-dark(#000000, #ffffff);
+  --muted: light-dark(rgb(0 0 0 / 0.6), rgb(255 255 255 / 0.68));
   /*
    * The outline on every box (the brand guide's thin line system): ink on a
    * light page, a quiet white on a dark one that turns strong on hover and on
    * the picked one.
    */
-  --line: light-dark(#0c0c0c, rgb(255 255 255 / 0.45));
-  --border: light-dark(#e5e5e5, #262626);
-  --control-line-strong: light-dark(#0c0c0c, rgb(255 255 255 / 0.7));
+  --line: light-dark(#000000, rgb(255 255 255 / 0.52));
+  --border: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.18));
+  --control-line-strong: light-dark(#000000, rgb(255 255 255 / 0.8));
   /* Anything you type in or tick: grey until you use it. */
   --field-line: light-dark(rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.5));
   /* Where you are (the open card, the current page): its shadow's colour. */
-  --here: light-dark(#0c0c0c, #fafafa);
+  --here: light-dark(#000000, #ffffff);
   /*
    * 1px on every box: cards, frames, inputs, buttons, chips and tags. 2px
    * only while typing, on the current tab and on keyboard focus.
@@ -34,7 +34,7 @@
   --iris: #ff51ff;
   --primary: light-dark(var(--iris), #d141d1);
   --primary-hover: var(--iris);
-  --primary-foreground: #0c0c0c;
+  --primary-foreground: #000000;
   --peach: #ffc8f0;
   /* Green and yellow are fills under a primary-foreground glyph. */
   --ok: #00d43b;
@@ -63,13 +63,13 @@
   --shadow: var(--offset) var(--offset) 0 var(--here);
   --shadow-button: var(--offset) var(--offset) 0 var(--iris);
   /* A strip: the black band that crosses a page. It inverts in dark. */
-  --strip: light-dark(#0c0c0c, #fafafa);
-  --strip-foreground: light-dark(#ffffff, #0c0c0c);
+  --strip: light-dark(#000000, #ffffff);
+  --strip-foreground: light-dark(#ffffff, #000000);
   /* Cuso's avatar circle stays light in both themes so his outline reads. */
   --stage: #f5f5f5;
   /* Animated Cuso sits open on a light canvas and on his light disc in dark mode. */
   --cuso-stage: light-dark(transparent, #f5f5f5);
-  /* Headings: PP Mori SemiBold, pulled tight. */
+  /* Headings: Dela Gothic One, pulled tight. */
   --tracking-heading: -0.03em;
   /* 6px on buttons, fields and cards; 4px on a checkbox. No pill shapes. */
   --radius: 6px;
@@ -79,7 +79,8 @@
   --space-3: 12px;
   --space-6: 24px;
   --cuso-picker-width: 640px;
-  --font-sans: var(--font-mori), system-ui, sans-serif;
+  --font-display: var(--font-dela), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
   --scrim: rgb(0 0 0 / 0.3);
   /* Channels' own marks keep their networks' colours. */
   /* Fully see-through, for fades and masks. */
@@ -226,9 +227,10 @@ body:has(.hero-logo) > .site-header {
 h1 {
   text-wrap: balance;
   margin: 0;
+  font-family: var(--font-display);
   font-size: clamp(2.25rem, 6vw, 4.5rem);
-  font-weight: 600;
-  line-height: 1;
+  font-weight: 400;
+  line-height: 1.08;
   letter-spacing: var(--tracking-heading);
   overflow-wrap: anywhere;
 }
@@ -373,9 +375,10 @@ body:has(.name-setup) > .site-header {
 }
 
 .name-setup-lead h1 {
+  font-family: var(--font-display);
   font-size: 2.25rem;
-  line-height: 2.375rem;
-  font-weight: 600;
+  line-height: 1.12;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
 }
 
@@ -2636,9 +2639,10 @@ video.draft-media {
 
 .page-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: clamp(2.25rem, 4vw, 2.75rem);
-  font-weight: 600;
-  line-height: 1.05;
+  font-weight: 400;
+  line-height: 1.12;
   letter-spacing: var(--tracking-heading);
   text-wrap: balance;
 }
@@ -5901,8 +5905,10 @@ button.week-more {
 
 .upgrade-notice h2 {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 400;
+  line-height: 1.15;
   letter-spacing: var(--tracking-heading);
 }
 
@@ -5968,9 +5974,10 @@ button.week-more {
 
 .share-dialog-lead h2 {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1.5rem;
-  line-height: 1.75rem;
-  font-weight: 600;
+  line-height: 1.15;
+  font-weight: 400;
   letter-spacing: var(--tracking-heading);
   text-wrap: balance;
 }
