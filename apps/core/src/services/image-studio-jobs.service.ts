@@ -23,7 +23,6 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
-import sharp from "sharp";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl } from "@/config/env";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
@@ -1176,6 +1175,7 @@ async function uploadReferenceBytes(
   onPaper = false,
 ): Promise<string> {
   if (onPaper && mimeType === "image/png") {
+    const { default: sharp } = await import("sharp");
     const background = await flattenSurfaceColor(bytes);
     return await uploadReference({
       bytes: await sharp(bytes).flatten({ background }).png().toBuffer(),
@@ -3850,6 +3850,7 @@ async function storeMedia(
 
   const isRender = isRealisticRender(job);
   if (isRender) {
+    const { default: sharp } = await import("sharp");
     try {
       if (sniffImageMimeFromBytes(downloaded.bytes) !== "image/png")
         throw new Error("Expected a PNG");

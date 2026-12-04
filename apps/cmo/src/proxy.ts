@@ -1,4 +1,8 @@
-import { listCmoCusos, redeemCmoVipInvite } from "@sokosumi/core-client";
+import {
+  claimCmoReferral,
+  listCmoCusos,
+  redeemCmoVipInvite,
+} from "@sokosumi/core-client";
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
@@ -7,7 +11,12 @@ import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
-import { parseVipToken, VIP_INVITE_COOKIE } from "./lib/vip-invite";
+import {
+  parseReferralCode,
+  parseVipToken,
+  REFERRAL_COOKIE,
+  VIP_INVITE_COOKIE,
+} from "./lib/vip-invite";
 
 /**
  * Renews Sokosumi access before a page renders. When renewal changes the
@@ -66,6 +75,39 @@ export async function proxy(request: NextRequest) {
           (status < 500 || status === 404 || status === 409)
         ) {
           response.cookies.delete(VIP_INVITE_COOKIE);
+        }
+      }
+    }
+    const referralCode = parseReferralCode(
+      request.cookies.get(REFERRAL_COOKIE)?.value,
+    );
+    if (signedIn && request.cookies.has(REFERRAL_COOKIE)) {
+      const clearReferralCookie = () => {
+        response.cookies.delete(REFERRAL_COOKIE);
+        if (/(^|\.)cmo\.xyz$/i.test(request.nextUrl.hostname)) {
+          response.cookies.set({
+            name: REFERRAL_COOKIE,
+            value: "",
+            path: "/",
+            domain: ".cmo.xyz",
+            maxAge: 0,
+          });
+        }
+      };
+      if (!referralCode) {
+        clearReferralCookie();
+      } else {
+        const claimed = await asSignedInPersonInPage(request.headers)
+          .then((person) =>
+            claimCmoReferral({ ...person, body: { code: referralCode } }),
+          )
+          .catch(() => undefined);
+        const status = claimed?.response?.status;
+        if (
+          status !== undefined &&
+          (status < 500 || status === 404 || status === 409)
+        ) {
+          clearReferralCookie();
         }
       }
     }

@@ -69,6 +69,8 @@ import mountGetCmoTrendWatchlistForProject from "./projects/[projectId]/trends/w
 import mountAddCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/post.js";
 import mountRevertCmoUpdateForProject from "./projects/[projectId]/updates/[id]/revert/post.js";
 import mountMarkCmoUpgradeSeenForProject from "./projects/[projectId]/upgrade-seen/post.js";
+import mountClaimCmoReferral from "./referral/claim/post.js";
+import mountGetCmoReferral from "./referral/get.js";
 import mountRedeemCmoVipInvite from "./vip-invites/redeem/post.js";
 
 /**
@@ -84,6 +86,8 @@ app.use("*", cmoClientCheck);
 mountListCmoCusos(app);
 mountStartCmoOnboarding(app);
 mountListCmoPlans(app);
+mountGetCmoReferral(app);
+mountClaimCmoReferral(app);
 mountRedeemCmoVipInvite(app);
 
 mountConnectCmoAdsForProject(app);

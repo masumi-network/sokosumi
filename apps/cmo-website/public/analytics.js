@@ -1,10 +1,20 @@
-// GA4 events for the landing page. gtag exists only after consent
-// (cookie-consent.js), so every event is a no-op without it.
+// GA4 + GTM events for the marketing site. gtag and dataLayer load only after
+// consent (cookie-consent.js); early events queue and flush only if granted.
 (() => {
   const APP = "app.cmo.xyz";
 
   function track(name, params) {
-    if (typeof window.gtag === "function") window.gtag("event", name, params);
+    if (typeof window.gtag === "function") {
+      window.gtag("event", name, params);
+      if (Array.isArray(window.dataLayer)) {
+        window.dataLayer.push({ event: name, ...(params || {}) });
+      }
+      return;
+    }
+    window.cmoAnalyticsQueue = window.cmoAnalyticsQueue || [];
+    if (window.cmoAnalyticsQueue.length < 50) {
+      window.cmoAnalyticsQueue.push([name, params]);
+    }
   }
 
   // What a link click means, or null for clicks GA's enhanced measurement already counts.
@@ -16,6 +26,12 @@
     if (url.hostname === APP && url.pathname === "/login") return ["login_start", { cta_location: location }];
     if (url.hostname === "cal.com") return ["schedule_call", { cta_location: location }];
     if (url.protocol === "mailto:") return ["contact_click", { cta_location: location }];
+    if (url.origin === "https://www.cmo.xyz" && url.pathname === "/waitlist") {
+      return ["waitlist_click", { cta_location: location }];
+    }
+    if (url.origin === "https://www.cmo.xyz" && url.pathname === "/pricing") {
+      return ["pricing_click", { cta_location: location }];
+    }
     if (url.hash && url.origin === "https://www.cmo.xyz" && url.pathname === "/") {
       return ["nav_click", { nav_target: url.hash.slice(1), cta_location: location }];
     }
@@ -23,6 +39,25 @@
   }
 
   function plans() {
+    const cards = [...document.querySelectorAll(".pr-card")];
+    if (cards.length) {
+      const activeBilling = document.querySelector?.('[data-billing-btn][aria-pressed="true"]');
+      const variant = activeBilling?.dataset?.billingBtn === "monthly" ? "month" : "year";
+      return cards.map((card, index) => {
+        const nameEl = card.querySelector(".pr-card__name");
+        const priceEl = card.querySelector("[data-plan-price]") || card.querySelector(".pr-card__price");
+        const name = (nameEl?.textContent || "").trim();
+        const priceText = (priceEl?.textContent || "").replace(/[^0-9.]/g, "");
+        return {
+          item_id: name.toLowerCase(),
+          item_name: name,
+          item_category: "plan",
+          item_variant: variant,
+          price: Number(priceText),
+          index,
+        };
+      });
+    }
     return [...document.querySelectorAll(".tier")].map((tier, index) => ({
       item_id: tier.querySelector(".tier__name").textContent.trim().toLowerCase(),
       item_name: tier.querySelector(".tier__name").textContent.trim(),
@@ -62,14 +97,17 @@
       const mapped = linkEvent(link.getAttribute("href"), cta);
       if (mapped) track(...mapped);
     });
-    for (const details of document.querySelectorAll(".faq details")) {
+    for (const details of document.querySelectorAll(".pr-faq-item, .faq details")) {
       details.addEventListener("toggle", () => {
         if (details.open) track("faq_open", { faq_question: details.querySelector("summary").textContent.trim() });
       });
     }
-    onceVisible(document.getElementById("pricing"), () =>
+    const pricingEl = document.getElementById("pricing") || document.querySelector?.(".pr-cards");
+    onceVisible(pricingEl, () =>
       track("view_item_list", { item_list_id: "plans", item_list_name: "Pricing", items: plans() }));
-    for (const id of ["month", "faq"]) onceVisible(document.getElementById(id), () => track("section_view", { section: id }));
+    for (const id of ["how-it-works", "day-in-life", "channels", "waitlist", "month", "faq"]) {
+      onceVisible(document.getElementById(id), () => track("section_view", { section: id }));
+    }
     trackScrollDepth();
   }
 

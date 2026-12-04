@@ -25,7 +25,6 @@ import {
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
-import sharp from "sharp";
 
 import { LIMITS } from "@/config/constants";
 import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
@@ -1670,6 +1669,7 @@ export async function logoForPicture(
   corner: StudioLogoPosition = "bottom-right",
 ): Promise<Uint8Array | null> {
   if (!style.logo || !style.darkLogo) return style.logo ?? style.darkLogo;
+  const { default: sharp } = await import("sharp");
   try {
     const { width = 0, height = 0 } = await sharp(picture).metadata();
     const area = {
@@ -2599,6 +2599,7 @@ async function checkAndBrand(
   let judged = await jobVerdict(job.id);
   if (judged && "rejected" in judged) return judged;
   const made = await readAssetBytes(asset.blobPathname);
+  const { default: sharp } = await import("sharp");
   const picture = screen
     ? asset.contentType === "image/png"
       ? await placeScreen(made, screen)

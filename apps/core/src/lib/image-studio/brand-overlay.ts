@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 import type {
   StudioAdPlacementRatio,
   StudioLogoPosition,
@@ -17,6 +15,7 @@ const LIGHT_LOGO_LUMA = 180;
 export async function flattenSurfaceColor(
   bytes: Uint8Array,
 ): Promise<"#111111" | "#ffffff"> {
+  const { default: sharp } = await import("sharp");
   try {
     const { hasAlpha } = await sharp(bytes, {
       limitInputPixels: MAX_IMAGE_PIXELS,
@@ -60,6 +59,7 @@ export async function renderStudioPng(
     logo?: { bytes: Uint8Array; position: StudioLogoPosition };
   },
 ): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
   const source = sharp(image, { limitInputPixels: MAX_IMAGE_PIXELS });
   const { autoOrient, pages } = await source.metadata();
   const { width: sourceWidth = 0, height: sourceHeight = 0 } = autoOrient ?? {};

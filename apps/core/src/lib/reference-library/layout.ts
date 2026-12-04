@@ -1,5 +1,4 @@
 import { gateway, generateText, Output } from "ai";
-import sharp from "sharp";
 import { z } from "zod";
 
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
@@ -42,6 +41,7 @@ function costOf(result: {
 
 async function jpeg(bytes: Uint8Array, px = 1024): Promise<Buffer> {
   const background = await flattenSurfaceColor(bytes);
+  const { default: sharp } = await import("sharp");
   return sharp(bytes)
     .rotate()
     .flatten({ background })
@@ -56,6 +56,7 @@ async function jpeg(bytes: Uint8Array, px = 1024): Promise<Buffer> {
  * survives; no texture, colour or lettering does.
  */
 export async function layoutBlockMap(bytes: Uint8Array): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
   const { width = 800, height = 1000 } = await sharp(bytes).metadata();
   const cols = 40;
   const rows = Math.max(1, Math.round((cols * height) / Math.max(1, width)));

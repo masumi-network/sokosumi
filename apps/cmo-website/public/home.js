@@ -241,7 +241,8 @@
       if (stage.classList.contains("is-static")) return;
       const vid = stage.querySelector("video");
       if (!vid) return;
-      vid.play().catch(() => {
+      vid.play().catch((err) => {
+        if (err && err.name === "AbortError") return;
         stage.classList.add("is-static");
       });
     };
@@ -506,12 +507,10 @@
       pills.forEach((p) => p.classList.toggle("is-active", p === pill));
       if (!pill) {
         detail.classList.remove("is-active");
-        detail.textContent = "";
         return;
       }
       const name = pill.dataset.platform || "";
       const desc = pill.dataset.desc || "";
-      detail.classList.add("is-active");
       detail.textContent = "";
       const strong = document.createElement("span");
       strong.className = "platform-detail__name";
@@ -523,6 +522,7 @@
       const copy = document.createElement("span");
       copy.textContent = desc;
       detail.append(strong, sep, copy);
+      detail.classList.add("is-active");
     }
 
     for (const pill of pills) {

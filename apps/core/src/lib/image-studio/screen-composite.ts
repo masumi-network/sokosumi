@@ -1,4 +1,4 @@
-import sharp, { type Sharp } from "sharp";
+import type { Sharp } from "sharp";
 
 /**
  * Where a brand's real screen goes in a styled picture, as shares of its
@@ -32,6 +32,7 @@ export async function placeScreen(
   picture: Uint8Array,
   screenshot: Uint8Array,
 ): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
   const { width = 0, height = 0 } = await sharp(picture).metadata();
   const shot = sharp(screenshot).rotate();
   const { width: shotWidth = 0, height: shotHeight = 0 } =
@@ -179,6 +180,7 @@ async function placePhone(
     .composite([{ input: mask, blend: "dest-in" }])
     .png()
     .toBuffer();
+  const { default: sharp } = await import("sharp");
   return sharp(picture)
     .composite([
       {

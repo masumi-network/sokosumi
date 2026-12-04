@@ -12,34 +12,46 @@
 
     cards.forEach((card) => {
       const priceEl = card.querySelector("[data-plan-price]");
+      const strikeEl = card.querySelector("[data-plan-strike]");
       const unitEl = card.querySelector("[data-plan-unit]");
       const noteEl = card.querySelector("[data-plan-note]");
       if (!priceEl || !unitEl || !noteEl) return;
 
+      const monthly = card.dataset.monthlyPrice || "";
+      const yearlyEquiv = card.dataset.yearlyEquiv || "";
+      const yearlyTotal = card.dataset.yearlyTotal || "";
+      const yearlySave = card.dataset.yearlySave || "";
+
+      unitEl.textContent = "/mo";
+
       if (isYearly) {
-        priceEl.textContent = card.dataset.yearlyTotal || "";
-        unitEl.textContent = "/yr";
-        const equiv = card.dataset.yearlyEquiv || "";
-        const save = card.dataset.yearlySave || "";
+        priceEl.textContent = yearlyEquiv;
+        if (strikeEl) {
+          strikeEl.textContent = monthly;
+          strikeEl.hidden = false;
+        }
         noteEl.textContent = "";
         const strong = document.createElement("strong");
-        strong.textContent = `${equiv}/mo`;
-        noteEl.append(strong, ` · Save ${save}/yr (2 months free)`);
+        strong.textContent = `Billed ${yearlyTotal}/yr`;
+        noteEl.append(strong, ` · Save ${yearlySave}`);
       } else {
-        priceEl.textContent = card.dataset.monthlyPrice || "";
-        unitEl.textContent = "/mo";
-        noteEl.textContent = `${card.dataset.yearlyTotal || ""}/yr if billed yearly`;
+        priceEl.textContent = monthly;
+        if (strikeEl) {
+          strikeEl.textContent = "";
+          strikeEl.hidden = true;
+        }
+        noteEl.textContent = `Billed monthly · Save ${yearlySave}/yr on yearly`;
       }
     });
   }
 
   const params = new URLSearchParams(window.location.search);
-  const initial = params.get("billing") === "yearly" ? "yearly" : "monthly";
+  const initial = params.get("billing") === "monthly" ? "monthly" : "yearly";
   applyBilling(initial);
 
   buttons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      const cycle = btn.dataset.billingBtn === "yearly" ? "yearly" : "monthly";
+      const cycle = btn.dataset.billingBtn === "monthly" ? "monthly" : "yearly";
       applyBilling(cycle);
     });
   });

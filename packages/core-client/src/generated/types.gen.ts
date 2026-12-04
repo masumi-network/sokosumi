@@ -17810,6 +17810,22 @@ export type CmoSubscriptionPlan = {
     currency: string;
 };
 
+export type CmoReferralSummary = {
+    referralCode: string;
+    shareUrl: string;
+    referralsCount: number;
+    rewardedCount: number;
+};
+
+export type ClaimCmoReferralResponse = {
+    claimed: true;
+    alreadyClaimed: boolean;
+};
+
+export type ClaimCmoReferralRequest = {
+    code: string;
+};
+
 export type RedeemCmoVipInviteResponse = {
     redeemed: true;
     alreadyClaimed: boolean;
@@ -100179,6 +100195,197 @@ export type ListCmoPlansResponses = {
 };
 
 export type ListCmoPlansResponse = ListCmoPlansResponses[keyof ListCmoPlansResponses];
+
+export type GetCmoReferralData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/cmo/referral';
+};
+
+export type GetCmoReferralErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Waitlist table not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoReferralError = GetCmoReferralErrors[keyof GetCmoReferralErrors];
+
+export type GetCmoReferralResponses = {
+    /**
+     * Referral summary
+     */
+    200: {
+        data: CmoReferralSummary;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoReferralResponse = GetCmoReferralResponses[keyof GetCmoReferralResponses];
+
+export type ClaimCmoReferralData = {
+    body?: ClaimCmoReferralRequest;
+    path?: never;
+    query?: never;
+    url: '/cmo/referral/claim';
+};
+
+export type ClaimCmoReferralErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Referral link not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cannot use own referral link
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ClaimCmoReferralError = ClaimCmoReferralErrors[keyof ClaimCmoReferralErrors];
+
+export type ClaimCmoReferralResponses = {
+    /**
+     * Referral claimed
+     */
+    200: {
+        data: ClaimCmoReferralResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ClaimCmoReferralResponse2 = ClaimCmoReferralResponses[keyof ClaimCmoReferralResponses];
 
 export type RedeemCmoVipInviteData = {
     body?: RedeemCmoVipInviteRequest;

@@ -53,7 +53,7 @@
     els.inviterHeading.textContent = `${inviterName} invited you`;
     els.inviterRole.textContent = role;
     els.inviteeName.textContent = firstName;
-    els.vipLead.textContent = `${inviterFirst} set aside a private seat for you on CMO.XYZ, including your first month completely free.`;
+    els.vipLead.textContent = `${inviterFirst} saved you a private seat with your first month free.`;
     els.vipReserved.textContent = `Reserved for ${firstName}`;
 
     if (typeof data.totalWaitlist === "number" && data.totalWaitlist >= 25) {

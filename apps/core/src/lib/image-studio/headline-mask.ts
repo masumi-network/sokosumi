@@ -1,5 +1,3 @@
-import sharp from "sharp";
-
 /**
  * Headline-area mask for fal-ai/ideogram/v3/edit.
  *
@@ -44,6 +42,7 @@ export interface HeadlineMask {
 export async function chooseHeadlineBand(
   source: Uint8Array,
 ): Promise<HeadlineBand> {
+  const { default: sharp } = await import("sharp");
   const { data, info } = await sharp(source)
     .rotate()
     .ensureAlpha()
@@ -104,6 +103,7 @@ export async function renderHeadlineMask(
   source: Uint8Array,
   band?: HeadlineBand,
 ): Promise<HeadlineMask> {
+  const { default: sharp } = await import("sharp");
   const image = sharp(source).rotate().ensureAlpha();
   const { width, height } = await image.metadata();
   if (!width || !height) {

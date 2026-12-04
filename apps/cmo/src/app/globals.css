@@ -5924,6 +5924,136 @@ button.week-more {
   padding-left: 1.1em;
 }
 
+/* In-app referral share button and dialog. */
+.side-share {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+
+.phonebar-share {
+  margin-left: auto;
+  flex: none;
+}
+
+.share-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 41;
+  display: grid;
+  gap: 16px;
+  width: min(460px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  transform: translate(-50%, -50%);
+}
+
+.share-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.share-dialog-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.share-dialog-lead {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.share-dialog-lead h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
+  text-wrap: balance;
+}
+
+.share-dialog-lead p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.share-dialog-status {
+  text-align: center;
+}
+
+.share-dialog-error {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.share-dialog-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share-dialog-link-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+.share-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.share-dialog-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.share-dialog-stats > div {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.share-dialog-stats dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.share-dialog-stats dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
 /* Analytics consent: slim bottom bar that reserves space instead of covering CTAs. */
 body:has(.cookie-panel) {
   --cookie-bar-h: calc(59px + env(safe-area-inset-bottom));

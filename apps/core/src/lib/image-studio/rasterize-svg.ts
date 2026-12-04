@@ -1,7 +1,7 @@
-import sharp from "sharp";
 import { LIMITS } from "@/config/constants";
 
 export async function rasterizeStudioSvg(source: Uint8Array) {
+  const { default: sharp } = await import("sharp");
   const png = await sharp(source, { limitInputPixels: 16_000_000 })
     .timeout({ seconds: 10 })
     .png()

@@ -4,6 +4,7 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import {
   CalendarDays,
   ChartLine,
+  Gift,
   House,
   type LucideIcon,
   MessageSquare,
@@ -51,6 +52,8 @@ interface SidebarProps {
   manyCusos?: boolean;
   /** Pins the time Cuso's "just filed" report counts from (previews, tests). */
   now?: Date;
+  /** Opens the in-app referral share dialog. */
+  onShare?: () => void;
 }
 
 /**
@@ -67,6 +70,7 @@ export function Sidebar({
   signOut,
   manyCusos = false,
   now,
+  onShare,
 }: SidebarProps) {
   const needs = needsYou(overview).length;
   const link = ([id, label]: Page) => (
@@ -144,6 +148,16 @@ export function Sidebar({
       </header>
       <div className="nav">
         <div className="nav-main">{MAIN.map(link)}</div>
+        {onShare ? (
+          <button
+            type="button"
+            className="button button-small side-share"
+            onClick={onShare}
+          >
+            <Gift size={14} aria-hidden="true" />
+            <span>Share, get 1 mo free</span>
+          </button>
+        ) : null}
       </div>
       <CusoStatus overview={overview} view={view} now={now} onOpen={onSelect} />
     </nav>

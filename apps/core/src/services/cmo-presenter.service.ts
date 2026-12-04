@@ -1,5 +1,4 @@
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
-import sharp from "sharp";
 
 import { unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -32,6 +31,7 @@ export async function setCmoPresenter(input: {
     throw unprocessableEntity("Choose a photo under 3 MB.");
   const cuso = await requireCuso(input);
   let jpeg: Buffer;
+  const { default: sharp } = await import("sharp");
   try {
     jpeg = await sharp(input.photo)
       .rotate()

@@ -1,6 +1,5 @@
 import { ProjectImageJobStatus } from "@sokosumi/database";
 import { socialPostPlanningSchema } from "@sokosumi/soko-bot";
-import sharp from "sharp";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import {
@@ -303,6 +302,7 @@ export async function readCmoPicturePreview(
   });
   if (!job?.asset) throw new CmoNotFoundError("No such picture");
   const bytes = await readAssetBytes(job.asset.blobPathname);
+  const { default: sharp } = await import("sharp");
   return sharp(bytes)
     .rotate()
     .resize(PREVIEW_PX, PREVIEW_PX, { fit: "inside", withoutEnlargement: true })

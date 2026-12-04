@@ -43,6 +43,7 @@ import {
   getCmoCompetitorsForProject,
   getCmoOverviewForProject,
   getCmoPicturesForProject,
+  getCmoReferral,
   getCmoSeoForProject,
   getCmoTrendPostForProject,
   getCmoTrendWatchlistForProject,
@@ -1828,6 +1829,24 @@ export async function refreshTrends(
     return {
       summary: null,
       error: describeTrendApiError("refresh", undefined, null),
+    };
+  }
+}
+
+/** Loads (or creates) the signed-in user's personal CMO share link and referral counts. */
+export async function loadReferral() {
+  try {
+    const core = await requireCore();
+    const { data } = await getCmoReferral(core);
+    if (data) return { referral: data.data, error: null };
+    return {
+      referral: null,
+      error: "Could not load your share link right now. Try again.",
+    };
+  } catch {
+    return {
+      referral: null,
+      error: "Could not load your share link right now. Try again.",
     };
   }
 }

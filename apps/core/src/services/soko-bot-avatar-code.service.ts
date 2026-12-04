@@ -6,7 +6,6 @@ import {
 } from "@sokosumi/soko-bot";
 import { put } from "@vercel/blob";
 import { HTTPException } from "hono/http-exception";
-import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
@@ -31,6 +30,7 @@ export async function renderAvatarCode(code: string): Promise<string> {
   if (!look) throw new Error(`Invalid avatar code: ${code}`);
   const token = getEnv().BLOB_READ_WRITE_TOKEN;
   if (!token) throw new Error("BLOB_READ_WRITE_TOKEN is not configured");
+  const { default: sharp } = await import("sharp");
   const image = await sharp(Buffer.from(buildAvatarSvg(look)))
     .resize(STILL_SIZE, STILL_SIZE)
     .webp({ quality: STILL_QUALITY })

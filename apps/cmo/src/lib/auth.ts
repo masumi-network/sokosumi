@@ -24,7 +24,12 @@ import { type CmoAuthConfig, readCmoAuthConfig } from "./auth-config";
 import { personName } from "./person-name";
 import { CMO_SIGN_IN_ERROR } from "./sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./signed-out";
-import { parseVipToken, vipInviteSetCookieHeader } from "./vip-invite";
+import {
+  parseReferralCode,
+  parseVipToken,
+  referralSetCookieHeader,
+  vipInviteSetCookieHeader,
+} from "./vip-invite";
 
 /**
  * The Better Auth generic OAuth provider id for Core. It names the callback
@@ -488,6 +493,15 @@ export async function sokosumiSignInRedirect(
     headers.append(
       "set-cookie",
       vipInviteSetCookieHeader(vipToken, request.url),
+    );
+  }
+  const referralCode = parseReferralCode(
+    new URL(request.url).searchParams.get("ref"),
+  );
+  if (referralCode) {
+    headers.append(
+      "set-cookie",
+      referralSetCookieHeader(referralCode, request.url),
     );
   }
   if (!(await auth.api.getSession({ headers: request.headers }))) {
