@@ -88,8 +88,8 @@ export function ConsentActions({
       <div className="space-y-2.5 pt-1">
         <Button
           type="button"
-          variant="outline"
-          className="h-11 w-full rounded-[6px] border border-neutral-950 bg-white font-semibold text-neutral-950 shadow-[3px_3px_0_#FF51FF] transition-[background-color,transform,box-shadow] duration-75 hover:bg-neutral-100 hover:text-neutral-950 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:shadow-none dark:border-white/55 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900 dark:hover:text-white"
+          variant="primary"
+          className="border-foreground h-11 w-full rounded-md border font-semibold shadow-none"
           onClick={handleAuthorize}
           loading={isAuthorizing}
           disabled={isDenying}
@@ -98,8 +98,8 @@ export function ConsentActions({
         </Button>
         <Button
           type="button"
-          variant="ghost"
-          className="h-10 w-full rounded-[6px] border border-neutral-300 bg-transparent font-medium text-neutral-700 hover:border-neutral-950 hover:bg-neutral-100 hover:text-neutral-950 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white"
+          variant="outline"
+          className="h-10 w-full rounded-md font-medium"
           onClick={handleDeny}
           loading={isDenying}
           disabled={isAuthorizing}

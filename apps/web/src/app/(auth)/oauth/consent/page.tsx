@@ -95,10 +95,10 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
   if (requestsCmoMcpOnly) {
     return (
       <div className="container mx-auto max-w-md py-6">
-        <Card className="rounded-[20px] border-[3px] border-neutral-950 bg-white shadow-none dark:border-neutral-100 dark:bg-neutral-950">
-          <CardHeader className="border-b border-neutral-200 pb-5 dark:border-neutral-800">
+        <Card className="border-foreground bg-card rounded-2xl border-2 shadow-none">
+          <CardHeader className="border-border border-b pb-5">
             <div className="flex items-start gap-4">
-              <div className="flex size-14 shrink-0 items-center justify-center rounded-full border-2 border-neutral-950 bg-[#F5F5F5] p-1.5">
+              <div className="border-foreground bg-muted flex size-14 shrink-0 items-center justify-center rounded-full border-2 p-1.5">
                 <Image
                   alt=""
                   className="size-11 object-contain"
@@ -109,7 +109,7 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
                 />
               </div>
               <div className="min-w-0 space-y-1">
-                <CardTitle className="text-xl font-semibold tracking-[-0.025em]">
+                <CardTitle className="text-xl font-semibold tracking-tight">
                   {t("cmoTitle")}
                 </CardTitle>
                 <CardDescription className="text-sm leading-snug">

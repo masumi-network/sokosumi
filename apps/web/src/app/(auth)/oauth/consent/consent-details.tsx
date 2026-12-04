@@ -39,13 +39,13 @@ export function ConsentDetails({
   if (cmoBranded) {
     return (
       <div className="space-y-3.5">
-        <div className="rounded-xl border border-neutral-200 bg-neutral-100/75 px-4 py-3 dark:border-neutral-800 dark:bg-neutral-900">
-          <p className="text-sm font-semibold text-foreground">{clientName}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+        <div className="border-border bg-muted rounded-xl border px-4 py-3">
+          <p className="text-foreground text-sm font-semibold">{clientName}</p>
+          <p className="text-muted-foreground mt-0.5 text-sm">
             {t("wantsCmoAccess")}
           </p>
           {host ? (
-            <div className="mt-2.5 flex items-center gap-1.5 border-t border-neutral-200/80 pt-2 text-xs text-muted-foreground dark:border-neutral-800">
+            <div className="border-border text-muted-foreground mt-2.5 flex items-center gap-1.5 border-t pt-2 text-xs">
               <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
               <p className="min-w-0 break-all">
                 {t("cmoRedirectHost", { host })}
@@ -55,30 +55,30 @@ export function ConsentDetails({
         </div>
 
         {unverified ? (
-          <div className="flex items-start gap-2.5 rounded-xl border border-neutral-950/15 bg-[#FFD300]/15 px-3.5 py-2.5 dark:border-[#FFD300]/30 dark:bg-[#FFD300]/10">
+          <div className="border-border bg-chart-3-quinary flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5">
             <span
               aria-hidden="true"
-              className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-neutral-950 bg-[#FFD300] text-xs font-bold leading-none text-neutral-950"
+              className="border-foreground bg-semantic-warning text-semantic-warning-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs leading-none font-bold"
             >
               !
             </span>
-            <p className="text-xs leading-relaxed text-foreground">
+            <p className="text-foreground text-xs leading-relaxed">
               {t("cmoUnverifiedNotice")}
             </p>
           </div>
         ) : null}
 
         {requestsCmoMcp || requestsOffline ? (
-          <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <div className="divide-border border-border divide-y rounded-xl border">
             {requestsCmoMcp ? (
               <div className="flex items-start gap-3 px-3.5 py-3">
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-neutral-950 bg-[#00D43B] text-neutral-950"
+                  className="border-foreground bg-semantic-success text-semantic-success-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border"
                 >
-                  <Check className="size-3 stroke-[2.75]" />
+                  <Check className="size-3 stroke-[2.5]" />
                 </span>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="text-muted-foreground text-xs leading-relaxed">
                   {t("cmoMcpAccessNotice")}
                 </p>
               </div>
@@ -87,11 +87,11 @@ export function ConsentDetails({
               <div className="flex items-start gap-3 px-3.5 py-3">
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-neutral-300 bg-neutral-100 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+                  className="border-control-border bg-muted text-muted-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border"
                 >
                   <Clock className="size-3" />
                 </span>
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="text-muted-foreground text-xs leading-relaxed">
                   {t("offlineAccessNotice")}
                 </p>
               </div>
