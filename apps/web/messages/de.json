@@ -16099,7 +16099,7 @@
           "low": "Erledige dies, sobald die wichtigeren Schritte erledigt sind.",
           "uncertain": "Die Belege haben nicht geklärt, wo dieser Schritt steht."
         },
-        "remaining": "{count, plural, one {# weitere Korrektur dieser Prüfung steht unter Aktionen} other {# weitere Korrekturen dieser Prüfung stehen unter Aktionen}}",
+        "remaining": "{count, plural, one {# weitere Empfehlung dieser Prüfung steht unter Aktionen} other {# weitere Empfehlungen dieser Prüfung stehen unter Aktionen}}",
         "discuss": "Diesen Plan besprechen",
         "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt."
       },

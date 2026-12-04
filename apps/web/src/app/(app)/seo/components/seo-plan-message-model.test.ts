@@ -81,6 +81,26 @@ it("shows no written plan for a report without one, or without its summary", () 
   ).toBeNull();
 });
 
+it("reads a plan with a thesis and no summary, and shows a repeated fact once", () => {
+  const message = seoPlanMessage(
+    { actions: [] },
+    report({
+      summary: undefined,
+      thesis: "One price first, then the guides.",
+      insights: [
+        { fact: "2 prices on 1 page", source: "crawl" },
+        { fact: "2 prices on 1 page", source: "search_console" },
+      ],
+    }),
+    none,
+  );
+  expect(message).toMatchObject({
+    summary: "",
+    thesis: "One price first, then the guides.",
+    insights: [{ fact: "2 prices on 1 page", source: "crawl" }],
+  });
+});
+
 it("gives a step the actions of its own report only, and keeps a step whose action is gone", () => {
   const own = action("1");
   const other = action("1", { observationId: "another-report" });

@@ -16099,7 +16099,7 @@
           "low": "Do this once the higher steps are done.",
           "uncertain": "The evidence did not settle where this step ranks."
         },
-        "remaining": "{count, plural, one {# more fix from this check is on Actions} other {# more fixes from this check are on Actions}}",
+        "remaining": "{count, plural, one {# more recommendation from this check is on Actions} other {# more recommendations from this check are on Actions}}",
         "discuss": "Discuss this plan",
         "discussDraft": "Let’s discuss the plan that starts with “{step}”."
       },

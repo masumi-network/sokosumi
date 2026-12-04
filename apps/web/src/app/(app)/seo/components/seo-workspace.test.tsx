@@ -10003,7 +10003,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.queryByText("Shorten the page title")).toBeNull();
   expect(
     within(screen.getByTestId("seo-plan-remaining")).getByText(
-      "1 more fix from this check is on Actions",
+      "1 more recommendation from this check is on Actions",
     ),
   ).toBeVisible();
   // The search figures and the chart sit above the plan, outside it.
@@ -10167,7 +10167,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   const remaining = await screen.findByTestId("seo-plan-remaining");
   await user.click(
     within(remaining).getByRole("button", {
-      name: "1 more fix from this check is on Actions",
+      name: "1 more recommendation from this check is on Actions",
     }),
   );
   await waitFor(() =>
@@ -10730,7 +10730,7 @@ it("counts every waiting fix of the selected check under the plan, leads to the 
   // the dismissed compound step stood on.
   const row = within(await screen.findByTestId("seo-plan-remaining")).getByRole(
     "button",
-    { name: "48 more fixes from this check are on Actions" },
+    { name: "48 more recommendations from this check are on Actions" },
   );
   expect(row).toBeVisible();
   expect(screen.queryByText("Recommendation c1")).toBeNull();
@@ -10758,7 +10758,7 @@ it("counts every waiting fix of the selected check under the plan, leads to the 
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "48 more fixes from this check are on Actions",
+      "48 more recommendations from this check are on Actions",
     ),
   ).toBeVisible();
 });

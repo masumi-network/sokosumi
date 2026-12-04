@@ -16099,7 +16099,7 @@
           "low": "Haz esto cuando terminen los pasos más importantes.",
           "uncertain": "La evidencia no dejó claro en qué lugar está este paso."
         },
-        "remaining": "{count, plural, one {# corrección más de esta comprobación está en Acciones} other {# correcciones más de esta comprobación están en Acciones}}",
+        "remaining": "{count, plural, one {# recomendación más de esta comprobación está en Acciones} other {# recomendaciones más de esta comprobación están en Acciones}}",
         "discuss": "Comentar este plan",
         "discussDraft": "Hablemos del plan que empieza con «{step}»."
       },

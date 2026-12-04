@@ -215,7 +215,7 @@ export function SeoPlanMessage({
               data-testid="seo-plan-remaining"
               className="-mx-2 [&>li>button]:border-0 [&>li>button]:px-2"
             >
-              <SeoActionsLinkRow model={model} onClick={open("actions")}>
+              <SeoActionsLinkRow model={model}>
                 {ui("planMessage.remaining", {
                   count: message.remaining.length,
                 })}
@@ -242,10 +242,13 @@ export function SeoPlanMessage({
             aria-label={ui("planMessage.more")}
             className="border-border flex flex-wrap gap-1 border-t pt-4"
           >
-            <Button size="sm" variant="ghost" onClick={open("actions")}>
-              {ui("tabs.actions")}
-              <ArrowRight aria-hidden />
-            </Button>
+            {/* The count row above leads to Actions already; one way there is enough. */}
+            {message.remaining.length > 0 ? null : (
+              <Button size="sm" variant="ghost" onClick={open("actions")}>
+                {ui("tabs.actions")}
+                <ArrowRight aria-hidden />
+              </Button>
+            )}
             {(["traffic", "rankings"] as const).map((tab) => (
               <Button key={tab} size="sm" variant="ghost" onClick={open(tab)}>
                 {ui(`tabs.${tab}`)}

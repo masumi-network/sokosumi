@@ -40,7 +40,7 @@ const DONE: ReadonlySet<Status> = new Set(["implemented", "verified"]);
  * holds the actions it names, and only those on its own page where it names a page: an older plan named the
  * actions of every page a finding touched under one step, and a guide's fix must not read as part of the home
  * page's. Such an action stays on the Actions tab unless the step for its own page names it too. Null for a
- * report without a written plan: a plan needs its summary to read as one text.
+ * report without a written plan: a plan needs its summary or its thesis to read as one text.
  */
 export function seoPlanMessage(
   workspace: Pick<ProjectSeoWorkspace, "actions" | "reviewDismissals">,
@@ -48,7 +48,12 @@ export function seoPlanMessage(
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null,
 ) {
   const plan = report?.auditPlan;
-  if (!report || !plan?.summary || !plan.steps?.length) return null;
+  if (
+    !report ||
+    !(plan?.summary || plan?.thesis?.trim()) ||
+    !plan.steps?.length
+  )
+    return null;
   const dismissed = seoReviewDismissals(workspace);
   const byId = new Map(
     workspace.actions
@@ -123,10 +128,14 @@ export function seoPlanMessage(
   // The writer explained the original first move. If its findings are dismissed, lead with the next active step's evidence.
   const leadSettled = settledSteps.has(0);
   return {
-    summary: leadSettled ? (visibleSteps[0]?.why ?? "") : plan.summary,
+    summary: leadSettled ? (visibleSteps[0]?.why ?? "") : (plan.summary ?? ""),
     strategy: leadSettled ? undefined : plan.strategy,
     thesis: leadSettled ? undefined : plan.thesis,
-    insights: plan.insights ?? [],
+    // A fact the worker repeats under a second source reads once.
+    insights: (plan.insights ?? []).filter(
+      (insight, index, all) =>
+        all.findIndex((other) => other.fact === insight.fact) === index,
+    ),
     /** The levers the worker weighed and left out for now, with its reason. */
     leftOut: (plan.levers ?? []).filter((lever) => lever.status === "not_now"),
     ...seoPlanReasoning(leadSettled ? {} : plan),
