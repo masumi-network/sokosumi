@@ -41,7 +41,8 @@ export function DriveCollectionChip({
     >
       <Button
         size="sm"
-        variant={active ? "secondary" : "outline"}
+        variant={active ? "secondary" : "ghost"}
+        className="h-8 text-xs"
         disabled={disabled}
         onClick={onOpen}
       >

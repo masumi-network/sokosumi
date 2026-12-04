@@ -51,7 +51,7 @@ export const DRIVE_HEADER_CONTROL_CLASS = "h-10 @xl:h-8";
  * against the page in both themes and reads as bare page with a border.
  */
 export const DRIVE_SURFACE_PANEL_CLASS =
-  "bg-card-background overflow-hidden rounded-2xl";
+  "bg-card-background overflow-hidden rounded-xl";
 
 /**
  * `fillsThePage` reserves the list's minimum height.
@@ -71,7 +71,7 @@ export function driveItemsPanelClass(
   const { fillsThePage = true } = options;
   return cn(
     DRIVE_SURFACE_PANEL_CLASS,
-    viewMode === "grid" ? "p-4 sm:p-5" : "p-2",
+    viewMode === "grid" ? "p-3" : "p-1.5",
     fillsThePage && PROJECTS_LIST_CARD_MIN_H_CLASS,
   );
 }
@@ -79,18 +79,18 @@ export function driveItemsPanelClass(
 export function driveItemsListClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
     ? DRIVE_ITEMS_GRID_CLASS
-    : "bg-background divide-border divide-y overflow-hidden rounded-xl border border-border";
+    : "bg-background divide-border divide-y overflow-hidden rounded-lg border border-border";
 }
 
 export function driveRecentsDayItemsClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
     ? DRIVE_ITEMS_GRID_CLASS
-    : "bg-background divide-border divide-y overflow-hidden rounded-xl border border-border";
+    : "bg-background divide-border divide-y overflow-hidden rounded-lg border border-border";
 }
 
 export function driveItemArticleClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "group bg-background relative flex items-center gap-3 rounded-xl border border-border p-4 hover:bg-card-background-hover transition-colors"
+    ? "group bg-background relative flex items-center gap-3 rounded-lg border border-border p-3.5 hover:bg-card-background-hover transition-colors"
     : cn(
         "group relative flex items-center gap-1 px-3 hover:bg-quinary transition-colors",
         DRIVE_LIST_ROW_LAYOUT_CLASS,
