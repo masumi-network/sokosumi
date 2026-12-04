@@ -280,4 +280,4 @@ Do **not** overload `VendorGrant` for human catalog availability. Global
 ## Related docs
 
 - [Vendor workspace grants](./vendor-workspace-grants-api.md) — task-side vendor access
-- [Core AGENTS.md](../../apps/core/AGENTS.md) — route patterns and auth
+- [Core route patterns](../agents/core-route-patterns.md) — route patterns; [Core handler actor menu](../../apps/core/AGENTS.md#handler-actor-menu-user-scoped-auth) — actor selection
