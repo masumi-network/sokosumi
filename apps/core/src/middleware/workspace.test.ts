@@ -129,7 +129,10 @@ describe("workspaceMiddleware", () => {
         id: "user_123",
       },
     });
-    memberFindUniqueMock.mockResolvedValue({ id: "member_123" });
+    memberFindUniqueMock.mockResolvedValue({
+      id: "member_123",
+      role: "member",
+    });
 
     const app = createApp(false);
     const response = await app.request("http://localhost/");
@@ -140,6 +143,7 @@ describe("workspaceMiddleware", () => {
         actor: "user",
         userId: "user_123",
         organizationId: "org_existing",
+        activeOrganizationMembership: { id: "member_123", role: "member" },
         role: "user",
         authenticationMethod: "session",
       },
@@ -251,7 +255,10 @@ describe("workspaceMiddleware", () => {
         id: "user_123",
       },
     });
-    memberFindUniqueMock.mockResolvedValue({ id: "member_123" });
+    memberFindUniqueMock.mockResolvedValue({
+      id: "member_123",
+      role: "member",
+    });
     resolveWorkspaceForContextMock.mockResolvedValueOnce({
       id: "workspace_created",
       userId: null,
@@ -267,6 +274,7 @@ describe("workspaceMiddleware", () => {
         actor: "user",
         userId: "user_123",
         organizationId: "org_existing",
+        activeOrganizationMembership: { id: "member_123", role: "member" },
         role: "user",
         authenticationMethod: "session",
       },
@@ -287,7 +295,10 @@ describe("workspaceMiddleware", () => {
         id: "user_123",
       },
     });
-    memberFindUniqueMock.mockResolvedValue({ id: "member_123" });
+    memberFindUniqueMock.mockResolvedValue({
+      id: "member_123",
+      role: "member",
+    });
     resolveWorkspaceForContextMock.mockRejectedValueOnce(
       new Error("workspace failed"),
     );
@@ -301,6 +312,7 @@ describe("workspaceMiddleware", () => {
         actor: "user",
         userId: "user_123",
         organizationId: "org_existing",
+        activeOrganizationMembership: { id: "member_123", role: "member" },
         role: "user",
         authenticationMethod: "session",
       },

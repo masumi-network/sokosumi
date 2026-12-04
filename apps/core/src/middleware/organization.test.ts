@@ -157,7 +157,7 @@ describe("organizationContextMiddleware", () => {
   });
 
   it("verifies current membership and ignores the header when organizationId is already set", async () => {
-    memberFindUniqueMock.mockResolvedValue({ id: "member_1" });
+    memberFindUniqueMock.mockResolvedValue({ id: "member_1", role: "admin" });
 
     const app = createUserApp("org_existing");
     const response = await app.request("http://localhost/", {
@@ -172,6 +172,7 @@ describe("organizationContextMiddleware", () => {
       userId: "user_123",
       organizationId: "org_existing",
       role: "user",
+      activeOrganizationMembership: { id: "member_1", role: "admin" },
     });
     expect(memberFindUniqueMock).toHaveBeenCalledWith({
       where: {
@@ -180,7 +181,7 @@ describe("organizationContextMiddleware", () => {
           organizationId: "org_existing",
         },
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     expect(memberFindFirstMock).not.toHaveBeenCalled();
   });

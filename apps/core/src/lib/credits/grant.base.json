@@ -5487,10 +5487,11 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" = $2 AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -5742,10 +5743,11 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" = $2 AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<repeated Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -5913,10 +5915,11 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" = $2 AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<doubled Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -6123,10 +6126,11 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" = $2 AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<doubled Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -6409,10 +6413,11 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" = $2 AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"public\".\"polar_subscription\".\"id\", \"public\".\"polar_subscription\".\"tier\" FROM \"public\".\"polar_subscription\" WHERE (\"public\".\"polar_subscription\".\"projectId\" = $1 AND \"public\".\"polar_subscription\".\"endedAt\" IS NULL AND \"public\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"public\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"public\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<unlucky Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -12995,10 +13000,11 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" = $2 AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -13238,10 +13244,11 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" = $2 AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<repeated Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -13404,10 +13411,11 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" = $2 AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<doubled Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -13602,10 +13610,11 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" = $2 AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<doubled Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
@@ -13883,10 +13892,11 @@
             ]
           },
           {
-            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" = $2 AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $3 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $4)) LIMIT $5 OFFSET $6",
+            "sql": "SELECT \"shared\".\"polar_subscription\".\"id\", \"shared\".\"polar_subscription\".\"tier\" FROM \"shared\".\"polar_subscription\" WHERE (\"shared\".\"polar_subscription\".\"projectId\" = $1 AND \"shared\".\"polar_subscription\".\"endedAt\" IS NULL AND \"shared\".\"polar_subscription\".\"status\" IN ($2,$3) AND (\"shared\".\"polar_subscription\".\"cancelAtPeriodEnd\" = $4 OR \"shared\".\"polar_subscription\".\"currentPeriodEnd\" > $5)) LIMIT $6 OFFSET $7",
             "values": [
               "<unlucky Tester Organization's Project>",
               "active",
+              "trialing",
               false,
               "<time>",
               "1",
