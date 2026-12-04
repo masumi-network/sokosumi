@@ -66,7 +66,7 @@ export const seoAuditPlanLevers = [
 /** One fact the plan stands on, with its number and what the number is out of ("14 of 38 pages ..."). */
 export const seoAuditPlanInsightSchema = z.object({
   // A bare number says nothing: the fact names what it counts.
-  fact: words(limits.fact).regex(/\d/).regex(/\p{L}/u),
+  fact: z.string().trim().min(1).max(limits.fact).regex(/\d/).regex(/\p{L}/u),
   source: z.enum(seoAuditPlanInsightSources),
 });
 
@@ -74,7 +74,7 @@ export const seoAuditPlanInsightSchema = z.object({
 export const seoAuditPlanLeverSchema = z.object({
   lever: z.enum(seoAuditPlanLevers),
   status: z.enum(["in_plan", "not_now"]),
-  why: words(limits.leverWhy),
+  why: z.string().trim().min(1).max(limits.leverWhy),
 });
 
 /** The audited pages a step touches, and their Search Console totals for the report window where known. */

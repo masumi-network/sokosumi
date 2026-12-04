@@ -115,12 +115,15 @@ describe("the SEO worker's audit plan", () => {
             { fact: "No number in this fact", source: "crawl" },
             { fact: "1", source: "crawl" },
             { fact: "2 of 3 rivals rank", source: "a rumour" },
+            // The same fact with spaces around it is the same fact.
+            { fact: " 1 of 1 pages has no title ", source: "crawl" },
           ],
           levers: [
             { lever: "foundations", status: "in_plan", why: "The title." },
             { lever: "authority", status: "not_now", why: "Fix first." },
             { lever: "authority", status: "in_plan", why: "Twice." },
             { lever: "speed", status: "not_now", why: "Unknown lever." },
+            { lever: "content", status: "in_plan", why: "   " },
           ],
           scope: { pages: 0 },
           nextSteps: [step({ scope: { pages: 1, sitePages: 1, clicks: 4 } })],

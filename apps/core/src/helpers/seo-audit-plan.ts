@@ -157,12 +157,16 @@ export function readAuditPlan(
     steps.push(step(parsed.data));
   }
   const named = new Set<string>();
+  const stated = new Set<string>();
   const plan = seoAuditPlanSchema.safeParse({
     ...defined({
       summary,
       strategy,
       thesis,
-      insights: readable(insights, seoAuditPlanInsightSchema, limits.insights),
+      // A fact stated twice keeps its first row.
+      insights: readable(insights, seoAuditPlanInsightSchema, Infinity)
+        .filter((row) => !stated.has(row.fact) && stated.add(row.fact))
+        .slice(0, limits.insights),
       // A lever named twice keeps its first row.
       levers: readable(levers, seoAuditPlanLeverSchema, Infinity)
         .filter((row) => !named.has(row.lever) && named.add(row.lever))
