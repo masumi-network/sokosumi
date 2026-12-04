@@ -77,7 +77,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
         if (!open && !model.pending) model.setDialog(null);
       }}
     >
-      <DialogContent className="max-h-dvh grid-cols-1 overflow-y-auto">
+      <DialogContent className="max-h-dvh grid-cols-1 overflow-y-auto [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

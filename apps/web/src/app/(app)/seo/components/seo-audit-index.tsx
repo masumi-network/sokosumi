@@ -55,10 +55,7 @@ const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 /** Enlarged text: a long label wraps inside the card instead of running past it. */
 const AUDIT_WRAP_CLASS =
   "h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]";
-const AUDIT_BADGE_CLASS = cn(
-  AUDIT_WRAP_CLASS,
-  "min-h-5 shrink py-0.5 leading-tight",
-);
+const AUDIT_BADGE_CLASS = cn(AUDIT_WRAP_CLASS, "min-h-5 shrink py-0.5");
 /** The dot before a meta part: as wide as the old gap, dot and gap, so the line reads as before. */
 const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center select-none";
 /** A meta part shrinks with the column and its words break before the clip can cut them. */
