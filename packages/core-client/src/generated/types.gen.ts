@@ -19720,6 +19720,42 @@ export type TaskWorkerContext = {
     workspaceId: string;
 };
 
+export type SeoTaskPlanHistory = {
+    version: 1;
+    taskId: string;
+    siteKey: string;
+    previousPlan: {
+        deliveredOn: Date;
+        source: 'search_console' | 'public';
+        thesis?: string;
+        levers?: Array<{
+            lever: 'foundations' | 'content' | 'internal_links' | 'authority' | 'measurement';
+            status: 'in_plan' | 'not_now';
+            why: string;
+        }>;
+        steps: Array<{
+            kind?: 'access' | 'fix' | 'content' | 'links' | 'offsite' | 'measure';
+            pageUrl?: string;
+            action: string;
+        }>;
+    } | null;
+    impactVerdicts: Array<{
+        id: string;
+        pageUrl: string;
+        changeSource: 'cuso_done' | 'audit_recheck';
+        changedOn: Date;
+        verdictOn: Date;
+        windowStart: Date | null;
+        windowEnd: Date | null;
+        outcome: 'effect detected' | 'no effect detected' | 'not measurable' | 'change not confirmed' | 'not crawled after change';
+        direction: 'up' | 'down' | null;
+        controlled: boolean;
+        reason?: string;
+        title?: string;
+        kind?: string;
+    }>;
+};
+
 export type SeoTaskIndexingReceipt = {
     version: 1;
     taskId: string;
@@ -118908,6 +118944,111 @@ export type PostTasksByIdSeoCorrectionsContextV1Responses = {
 };
 
 export type PostTasksByIdSeoCorrectionsContextV1Response = PostTasksByIdSeoCorrectionsContextV1Responses[keyof PostTasksByIdSeoCorrectionsContextV1Responses];
+
+export type PostTasksByIdSeoPlanHistoryContextV1Data = {
+    body: SeoTaskCorrectionsRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/tasks/{id}/seo-plan-history/context-v1';
+};
+
+export type PostTasksByIdSeoPlanHistoryContextV1Errors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostTasksByIdSeoPlanHistoryContextV1Error = PostTasksByIdSeoPlanHistoryContextV1Errors[keyof PostTasksByIdSeoPlanHistoryContextV1Errors];
+
+export type PostTasksByIdSeoPlanHistoryContextV1Responses = {
+    /**
+     * Prior plan and impact verdicts for the strategy plan
+     */
+    200: {
+        data: SeoTaskPlanHistory;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostTasksByIdSeoPlanHistoryContextV1Response = PostTasksByIdSeoPlanHistoryContextV1Responses[keyof PostTasksByIdSeoPlanHistoryContextV1Responses];
 
 export type PostTasksByIdSeoIndexingContextV1Data = {
     body: SeoTaskIndexingRequest;
