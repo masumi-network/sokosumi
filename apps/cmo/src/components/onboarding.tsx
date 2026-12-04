@@ -11,8 +11,7 @@ import { useFocusFirstInvalid } from "../hooks/effects/use-focus-first-invalid";
 import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
-import { cusoArt } from "./cuso";
-import { Logo } from "./logo";
+import { CusoVideo } from "./cuso";
 import { StepMarkers } from "./onboarding/step-markers";
 
 const subscribeNoop = () => () => {};
@@ -66,20 +65,7 @@ export function Onboarding({
   const websiteErrorId = errors.websiteUrl ? "ob-website-error" : undefined;
   return (
     <div className="ob">
-      <header className="ob-top">
-        <Logo />
-        <StepMarkers current={0} reached={0} />
-        {signOut ? (
-          <AccountMenu
-            label="Account"
-            signOut={signOut}
-            cusoPicker={cusoPicker}
-          />
-        ) : (
-          <span />
-        )}
-      </header>
-      <main className="ob-main">
+      <main className="ob-main ob-main-centered">
         {/* Remounts after each submit (useFocusFirstInvalid). */}
         <form
           key={state.attempt}
@@ -92,27 +78,25 @@ export function Onboarding({
           {testCopyOf ? (
             <input type="hidden" name="testCopyOf" value={testCopyOf} />
           ) : null}
-          <div className="ob-stage">
-            <img
-              className="ob-stage-art"
-              src={cusoArt("walking")}
-              alt={`${AGENT_NAME} walking`}
-              width={640}
-              height={640}
-            />
-            <span className="ob-tilt ob-tilt-a">Reads your site</span>
-            <span className="ob-tilt ob-tilt-b">Spots your competitors</span>
-            <span className="ob-tilt ob-tilt-c ob-tilt-ink">
-              Drafts your first posts
-            </span>
-          </div>
+          <CusoVideo
+            clip="idle"
+            fallback="walking"
+            alt={`${AGENT_NAME} waving hello`}
+            size={184}
+            className="ob-hire-cuso"
+          />
           <h1 className="ob-display">
             Give me your website. I'll show you a plan and the first posts.
           </h1>
-          <p className="muted">
+          <p className="muted ob-hire-lead">
             {AGENT_NAME} is your AI CMO. He reads your site, plans your month
             and runs it.
           </p>
+          <ul className="ob-hire-pills" aria-label={`What ${AGENT_NAME} does`}>
+            <li>Reads your site</li>
+            <li>Spots your competitors</li>
+            <li>Drafts your first posts</li>
+          </ul>
           {testCopyOf ? (
             <p className="muted">
               Test copy. He uses the accounts of the {AGENT_NAME} he copies, and
@@ -184,6 +168,18 @@ export function Onboarding({
           ) : null}
         </form>
       </main>
+      <footer className="ob-foot">
+        <StepMarkers current={0} reached={0} />
+        {signOut ? (
+          <div className="ob-foot-actions">
+            <AccountMenu
+              label="Account"
+              signOut={signOut}
+              cusoPicker={cusoPicker}
+            />
+          </div>
+        ) : null}
+      </footer>
     </div>
   );
 }

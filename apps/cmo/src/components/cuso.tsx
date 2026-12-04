@@ -40,6 +40,66 @@ export function CusoFace({ size }: { size: 26 | 36 | 48 }) {
   );
 }
 
+export type CusoClip =
+  | "idle"
+  | "backflip"
+  | "research"
+  | "idea"
+  | "watch"
+  | "point"
+  | "correct";
+
+interface CusoVideoProps {
+  clip: CusoClip;
+  fallback: CusoArt;
+  alt?: string;
+  size?: number;
+  className?: string;
+}
+
+/**
+ * Animated transparent Cuso video with a static SVG fallback under reduced
+ * motion. Zero client effects: native looping video + CSS reduced-motion swap.
+ */
+export function CusoVideo({
+  clip,
+  fallback,
+  alt = "",
+  size = 180,
+  className,
+}: CusoVideoProps) {
+  return (
+    <span
+      className={["cuso-video-stage", className].filter(Boolean).join(" ")}
+      style={{ width: size, height: size }}
+      role={alt ? "img" : undefined}
+      aria-label={alt || undefined}
+    >
+      <video
+        className="cuso-video"
+        autoPlay
+        muted
+        loop
+        playsInline
+        aria-hidden="true"
+      >
+        <source
+          src={`/cuso/anim/cuso-${clip}.mov`}
+          type='video/mp4; codecs="hvc1"'
+        />
+        <source src={`/cuso/anim/cuso-${clip}.webm`} type="video/webm" />
+      </video>
+      <img
+        className="cuso-video-fallback"
+        src={cusoArt(fallback)}
+        alt={alt}
+        width={size}
+        height={size}
+      />
+    </span>
+  );
+}
+
 interface CusoAvatarProps {
   pose: Pose;
   size?: 36 | 48 | 72 | 96 | 176;
