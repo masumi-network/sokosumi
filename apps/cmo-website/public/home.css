@@ -251,10 +251,10 @@ a { color: inherit; }
 
 .painter {
   position: absolute;
-  left: calc(100% + 10px);
-  top: -42px;
-  height: 152px;
-  width: 144px;
+  left: calc(100% + 8px);
+  top: -66px;
+  height: 208px;
+  width: 196px;
   z-index: 6;
   pointer-events: auto;
   cursor: pointer;
@@ -277,19 +277,20 @@ a { color: inherit; }
   height: 100%;
   object-fit: contain;
   opacity: 0;
-  transition: opacity .14s ease;
+  transition: opacity .18s ease;
   pointer-events: none;
 }
 .cuso-vid.is-active { opacity: 1; }
-[data-theme="dark"] .cuso-vid {
-  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, .9)) drop-shadow(0 6px 16px rgba(255, 81, 255, .22));
+[data-theme="dark"] .cuso-vid,
+[data-theme="dark"] .cuso-stage__vid {
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, .92)) drop-shadow(0 6px 16px rgba(255, 81, 255, .22));
 }
 .cuso-fallback {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  bottom: 14px;
   transform: translateX(-50%);
-  height: 118px;
+  height: 156px;
   width: auto;
   pointer-events: none;
 }
@@ -300,7 +301,7 @@ a { color: inherit; }
 .cuso-fan {
   position: absolute;
   left: 50%;
-  top: 20px;
+  top: 24px;
   width: 0;
   height: 0;
   pointer-events: none;
@@ -308,12 +309,12 @@ a { color: inherit; }
 }
 .cuso-fan__orb {
   position: absolute;
-  left: -16px;
-  top: -16px;
-  width: 32px;
-  height: 32px;
+  left: -18px;
+  top: -18px;
+  width: 36px;
+  height: 36px;
   opacity: 0;
-  transform: translate3d(0, 24px, 0) scale(.35);
+  transform: translate3d(0, 26px, 0) scale(.35);
   transition:
     transform .46s cubic-bezier(.34, 1.48, .64, 1),
     opacity .22s ease;
@@ -333,19 +334,19 @@ a { color: inherit; }
 }
 .cuso-fan.is-open .cuso-fan__orb { opacity: 1; }
 .cuso-fan.is-open .cuso-fan__orb--1 {
-  transform: translate3d(-60px, -6px, 0) scale(1) rotate(-7deg);
+  transform: translate3d(-74px, -8px, 0) scale(1) rotate(-7deg);
   transition-delay: 0ms;
 }
 .cuso-fan.is-open .cuso-fan__orb--2 {
-  transform: translate3d(-21px, -30px, 0) scale(1) rotate(-2.5deg);
+  transform: translate3d(-26px, -36px, 0) scale(1) rotate(-2.5deg);
   transition-delay: 55ms;
 }
 .cuso-fan.is-open .cuso-fan__orb--3 {
-  transform: translate3d(21px, -30px, 0) scale(1) rotate(2.5deg);
+  transform: translate3d(26px, -36px, 0) scale(1) rotate(2.5deg);
   transition-delay: 110ms;
 }
 .cuso-fan.is-open .cuso-fan__orb--4 {
-  transform: translate3d(60px, -6px, 0) scale(1) rotate(7deg);
+  transform: translate3d(74px, -8px, 0) scale(1) rotate(7deg);
   transition-delay: 165ms;
 }
 .cuso-fan.is-open .cuso-fan__inner {
@@ -366,79 +367,42 @@ a { color: inherit; }
   50% { transform: translateY(-4px); }
 }
 
-/* Subtle, clean, fun mascot animations for every other Cuso on the site */
-.cuso-anim {
-  transform-origin: 50% 90%;
-  will-change: transform;
+/* Transparent video stages for all other Cusos across the page */
+.cuso-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex-shrink: 0;
 }
-.cuso-anim--research {
-  animation: cusoResearch 3.8s ease-in-out infinite;
+.cuso-stage--sm { width: 96px; height: 96px; }
+.cuso-stage--md { width: 122px; height: 122px; }
+.cuso-stage--hub { width: 126px; height: 126px; }
+.cuso-stage--lg { width: 142px; height: 142px; }
+.cuso-stage__vid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
-.u-card:hover .cuso-anim--research {
-  animation-duration: 2.1s;
+.cuso-stage--multi .cuso-stage__vid {
+  opacity: 0;
+  transition: opacity .26s ease;
 }
-.cuso-anim--watch {
-  animation: cusoWatch 4s ease-in-out infinite;
+.cuso-stage--multi .cuso-stage__vid.is-active {
+  opacity: 1;
 }
-.u-card:hover .cuso-anim--watch {
-  animation-duration: 2.2s;
+.cuso-stage__fallback {
+  height: 86%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
-.cuso-anim--correct {
-  animation: cusoCorrect 3.4s ease-in-out infinite;
-}
-.matrix-card:hover .cuso-anim--correct {
-  animation-duration: 1.9s;
-}
-.cuso-anim--hub {
-  animation: cusoHubFloat 3.4s ease-in-out infinite;
-}
-.cuso-anim--hub.is-pop {
-  animation: cusoHubPop .4s cubic-bezier(.34, 1.5, .64, 1);
-}
-.cuso-anim--point {
-  animation: cusoPoint 3.2s ease-in-out infinite;
-}
-.cuso-anim--wave {
-  animation: cusoWave 3.6s ease-in-out infinite;
-}
-
-@keyframes cusoResearch {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  28% { transform: translate3d(-4px, -4px, 0) rotate(-4.5deg); }
-  58% { transform: translate3d(3px, -5px, 0) rotate(3.5deg); }
-  82% { transform: translate3d(-1px, -2px, 0) rotate(-1.5deg); }
-}
-@keyframes cusoWatch {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  30% { transform: translate3d(0, -5px, 0) rotate(-4deg); }
-  65% { transform: translate3d(0, -3px, 0) rotate(4deg); }
-}
-@keyframes cusoCorrect {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  22% { transform: translate3d(0, 1px, 0) rotate(0deg) scale(1.03, .97); }
-  45% { transform: translate3d(0, -7px, 0) rotate(-3deg) scale(.98, 1.04); }
-  65% { transform: translate3d(0, 0, 0) rotate(2deg) scale(1.01, .99); }
-  80% { transform: translate3d(0, -3px, 0) rotate(-1deg) scale(1); }
-}
-@keyframes cusoHubFloat {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
-  50% { transform: translate3d(0, -5px, 0) rotate(1.8deg); }
-}
-@keyframes cusoHubPop {
-  0% { transform: translate3d(0, 6px, 0) scale(.88, .92); }
-  55% { transform: translate3d(0, -7px, 0) scale(1.05, 1.06); }
-  100% { transform: translate3d(0, 0, 0) scale(1, 1); }
-}
-@keyframes cusoPoint {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-  28% { transform: translate3d(7px, -3px, 0) rotate(3deg); }
-  48% { transform: translate3d(2px, 0, 0) rotate(.5deg); }
-  68% { transform: translate3d(6px, -2px, 0) rotate(2.5deg); }
-}
-@keyframes cusoWave {
-  0%, 100% { transform: translate3d(0, 0, 0) rotate(-2.5deg); }
-  50% { transform: translate3d(0, -6px, 0) rotate(3deg); }
-}
+.cuso-stage:not(.is-static) .cuso-stage__fallback { display: none; }
+.cuso-stage.is-static .cuso-stage__vid { display: none; }
 
 .hero-lead {
   font-size: clamp(1rem, 1.4vw, 1.1875rem);
@@ -1061,12 +1025,21 @@ a { color: inherit; }
 .theme-toggle:hover { border-color: var(--border); background: var(--hover); }
 
 /* Mobile & Tablet Responsive (verified 320 / 375 / 414 / 768) */
-@media (max-width: 1020px) {
+@media (max-width: 1160px) {
   .painter {
     left: calc(100% + 6px);
-    top: -32px;
-    width: 120px;
-    height: 128px;
+    top: -50px;
+    width: 158px;
+    height: 168px;
+  }
+}
+
+@media (max-width: 940px) {
+  .painter {
+    left: calc(100% + 4px);
+    top: -38px;
+    width: 132px;
+    height: 140px;
   }
 }
 
@@ -1110,8 +1083,12 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .hl-bg { transform: scaleX(1) !important; }
-  .painter .cuso-vid, .painter .cuso-fan { display: none !important; }
-  .painter .cuso-fallback.pose--light { display: block; }
-  [data-theme="dark"] .painter .cuso-fallback.pose--light { display: none; }
-  [data-theme="dark"] .painter .cuso-fallback.pose--dark { display: block; }
+  .painter .cuso-vid, .painter .cuso-fan, .cuso-stage .cuso-stage__vid { display: none !important; }
+  .painter .cuso-fallback.pose--light,
+  .cuso-stage .cuso-stage__fallback.pose--light { display: block; }
+  [data-theme="dark"] .painter .cuso-fallback.pose--light,
+  [data-theme="dark"] .cuso-stage .cuso-stage__fallback.pose--light { display: none; }
+  [data-theme="dark"] .painter .cuso-fallback.pose--dark,
+  [data-theme="dark"] .cuso-stage .cuso-stage__fallback.pose--dark { display: block; }
+  .cuso-stage .cuso-stage__fallback:not(.pose--light):not(.pose--dark) { display: block; }
 }

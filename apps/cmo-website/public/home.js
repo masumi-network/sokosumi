@@ -227,16 +227,90 @@
     apply();
   }
 
+  // ---- Page-wide Transparent Cuso Videos (play when visible, pause off-screen) ----
+  function initPageCusoVideos() {
+    const stages = Array.from(document.querySelectorAll("[data-cuso-video]"));
+    if (!stages.length) return;
+
+    if (reducedMotion) {
+      for (const stage of stages) stage.classList.add("is-static");
+      return;
+    }
+
+    const playStage = (stage) => {
+      if (stage.classList.contains("is-static")) return;
+      const vid = stage.querySelector("video");
+      if (!vid) return;
+      vid.play().catch(() => {
+        stage.classList.add("is-static");
+      });
+    };
+
+    const pauseStage = (stage) => {
+      const vid = stage.querySelector("video");
+      if (vid && !vid.paused) vid.pause();
+    };
+
+    for (const stage of stages) {
+      const vid = stage.querySelector("video");
+      if (!vid) {
+        stage.classList.add("is-static");
+        continue;
+      }
+      vid.addEventListener("error", () => stage.classList.add("is-static"));
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting && !document.hidden) playStage(entry.target);
+            else pauseStage(entry.target);
+          }
+        },
+        { rootMargin: "120px 0px", threshold: 0.05 },
+      );
+      for (const stage of stages) io.observe(stage);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          for (const stage of stages) pauseStage(stage);
+        } else {
+          for (const stage of stages) {
+            const rect = stage.getBoundingClientRect();
+            if (rect.bottom > -120 && rect.top < window.innerHeight + 120) {
+              playStage(stage);
+            }
+          }
+        }
+      });
+    } else {
+      for (const stage of stages) playStage(stage);
+    }
+  }
+
   // ---- Interactive Agent Stage (Cuso collaborating with Claude Code, Hermes, Grok Bot, OpenClaw, Meta Muse, Codex) ----
   function initAgentStage() {
     const stage = document.querySelector("[data-agent-stage]");
     if (!stage) return;
     const tiles = Array.from(stage.querySelectorAll("[data-agent]"));
+    const cusoStage = document.getElementById("agentCusoStage");
     const img = document.getElementById("agentCusoImg");
     const who = document.getElementById("agentFromWho");
     const ask = document.getElementById("agentFromText");
     const reply = document.getElementById("agentCusoReply");
     if (!img || !who || !ask || !reply || !tiles.length) return;
+
+    const videosByPose = new Map();
+    if (cusoStage) {
+      for (const vid of cusoStage.querySelectorAll("video[data-pose]")) {
+        const pose = vid.dataset.pose;
+        if (pose) videosByPose.set(pose, vid);
+        vid.addEventListener("error", () => cusoStage.classList.add("is-static"));
+      }
+      if (reducedMotion || videosByPose.size === 0) {
+        cusoStage.classList.add("is-static");
+      }
+    }
 
     const SCENES = {
       claude: {
@@ -280,32 +354,60 @@
     const order = tiles.map((t) => t.dataset.agent);
     let idx = 0;
     let currentKey = order[0];
+    let stageVisible = true;
     let timer = null;
 
-    function select(key, animate = false) {
+    function syncVideoPose(pose) {
+      if (!cusoStage || cusoStage.classList.contains("is-static")) return;
+      for (const [p, vid] of videosByPose.entries()) {
+        if (p === pose) {
+          vid.classList.add("is-active");
+          if (stageVisible && !document.hidden) {
+            vid.play().catch(() => cusoStage.classList.add("is-static"));
+          }
+        } else {
+          vid.classList.remove("is-active");
+          if (!vid.paused) vid.pause();
+        }
+      }
+    }
+
+    function select(key) {
       const s = SCENES[key];
       if (!s) return;
       currentKey = key;
       idx = order.indexOf(key);
       tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
       img.src = poseSrc(s.pose);
-      if (animate && !reducedMotion) {
-        img.classList.remove("is-pop");
-        void img.offsetWidth;
-        img.classList.add("is-pop");
-      }
+      syncVideoPose(s.pose);
       who.textContent = s.name;
       ask.textContent = s.ask;
       reply.textContent = s.reply;
     }
 
-    img.addEventListener("animationend", (event) => {
-      if (event.animationName === "cusoHubPop") img.classList.remove("is-pop");
-    });
+    if (cusoStage && !reducedMotion && typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            stageVisible = entry.isIntersecting;
+            const activePose = SCENES[currentKey]?.pose || "idea";
+            if (stageVisible && !document.hidden) {
+              syncVideoPose(activePose);
+            } else {
+              for (const vid of videosByPose.values()) {
+                if (!vid.paused) vid.pause();
+              }
+            }
+          }
+        },
+        { rootMargin: "120px 0px", threshold: 0.05 },
+      );
+      io.observe(cusoStage);
+    }
 
     tiles.forEach((tile) => {
       tile.addEventListener("click", () => {
-        select(tile.dataset.agent, true);
+        select(tile.dataset.agent);
         if (timer) {
           clearInterval(timer);
           timer = null;
@@ -313,14 +415,14 @@
       });
     });
 
-    document.addEventListener("cmo:theme-change", () => select(currentKey, false));
-    select(currentKey, false);
+    document.addEventListener("cmo:theme-change", () => select(currentKey));
+    select(currentKey);
 
     if (!reducedMotion) {
       timer = setInterval(() => {
         idx = (idx + 1) % order.length;
-        select(order[idx], true);
-      }, 3400);
+        select(order[idx]);
+      }, 4200);
     }
   }
 
@@ -452,6 +554,7 @@
 
   initThemeToggle();
   initHeroCuso();
+  initPageCusoVideos();
   initRefInvite();
   initPlatformPills();
   initAgentStage();

@@ -65,7 +65,13 @@
             <p class="vip-cancel-note">$0 for your first month. Cancel anytime before renewal.</p>
             <p class="flow-err" id="vipErr" hidden></p>
           </div>
-          <img class="vip-cuso cuso-anim cuso-anim--wave" data-cuso-pose="friendly" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+          <span class="cuso-stage vip-cuso" data-cuso-video>
+            <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+              <source src="/assets/cuso/anim/cuso-idle.mov" type='video/mp4; codecs="hvc1"' />
+              <source src="/assets/cuso/anim/cuso-idle.webm" type="video/webm" />
+            </video>
+            <img class="cuso-stage__fallback" data-cuso-pose="friendly" src="/assets/cuso/friendly-gs.svg" alt="Cuso waving" />
+          </span>
         </div>
       </div>
     </section>
