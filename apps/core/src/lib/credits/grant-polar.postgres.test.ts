@@ -62,6 +62,7 @@ const state = vi.hoisted(() => ({
   /** Polar's answer to a plan change: the subscription as it is after it. */
   planChanged: (_input: { polarSubscriptionId: string; productId: string }) =>
     ({}) as unknown,
+  rewardReferrer: vi.fn(async () => undefined),
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -178,6 +179,11 @@ vi.mock("@/clients/polar.client", () => ({
 }));
 vi.mock("@/services/ga4-measurement.service", () => ({
   reportPolarEventToGa4: async () => undefined,
+}));
+vi.mock("@/helpers/cmo-waitlist", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/cmo-waitlist")>()),
+  // The referral job has its own assertions in cmo-referral.test.ts.
+  rewardCmoReferrerForPaidOrder: state.rewardReferrer,
 }));
 vi.mock("@/services/task-topup.service", async (importOriginal) => {
   const actual =
@@ -1273,6 +1279,10 @@ describe.skipIf(!enabled)(
               },
             }),
           );
+          expect(state.rewardReferrer).toHaveBeenCalledExactlyOnceWith({
+            recipientUserId: fixture.ownerId,
+            polarOrderId: order,
+          });
         },
       );
 

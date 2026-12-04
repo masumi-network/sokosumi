@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "vitest";
@@ -80,14 +81,20 @@ describe("the Test Packages migration step", () => {
   });
 });
 
-it("runs Network switch SQL parity and the cache inventory only nightly and on manual dispatch", async () => {
+it("reports Network SQL parity on every PR and merge group and runs the heavy checks for relevant changes", async () => {
   const workflow = await readFile(
     path.join(repoRoot, ".github/workflows/network-sql-parity.yml"),
     "utf8",
   );
   assert.deepEqual(
     workflow.split(/^jobs:\n/m)[1]?.match(/^ {2}[\w-]+(?=:$)/gm),
-    ["  parity", "  cache-inventory"],
+    [
+      "  changes",
+      "  parity-today",
+      "  parity-split",
+      "  cache-inventory",
+      "  result",
+    ],
   );
   assert.match(
     workflow,
@@ -97,8 +104,60 @@ it("runs Network switch SQL parity and the cache inventory only nightly and on m
     workflow,
     /^ {8}env:\n {10}NETWORK_CACHE_INVENTORY: "1"\n {8}# .*\n {8}run: \|\n {10}test -f apps\/web\/src\/lib\/network\/network-cache-inventory\.test\.ts\n {10}pnpm --filter web exec vitest run src\/lib\/network\/network-cache-inventory\.test\.ts --passWithNoTests=false$/m,
   );
-  assert.equal(
-    workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1].trimEnd(),
-    '  schedule:\n    - cron: "37 3 * * *"\n  workflow_dispatch:',
+  const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^[\w-]+:)/m)?.[1];
+  assert.ok(triggers);
+  assert.match(
+    triggers,
+    /^  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\]$/m,
   );
+  assert.doesNotMatch(triggers, /^    paths(?:-ignore)?:/m);
+  assert.match(triggers, /^  merge_group:\n    types: \[checks_requested\]$/m);
+  assert.match(triggers, /^  schedule:\n    - cron: "37 3 \* \* \*"$/m);
+  assert.match(triggers, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(
+    workflow,
+    /^\s+ref: main$/m,
+    "parity and inventory must check out the event's revision",
+  );
+  assert.match(
+    workflow,
+    /base: \$\{\{ github\.event\.merge_group\.base_sha \}\}\n          ref: \$\{\{ github\.event\.merge_group\.head_sha \}\}/,
+  );
+  for (const pattern of [
+    "apps/core/**",
+    "packages/database/**",
+    "pnpm-lock.yaml",
+  ]) {
+    assert.ok(workflow.includes(`              - '${pattern}'`));
+  }
+  for (const job of ["parity-today", "parity-split", "cache-inventory"]) {
+    const body = workflow.split(`\n  ${job}:\n`)[1]?.split(/^ {2}[\w-]+:$/m)[0];
+    assert.match(
+      body ?? "",
+      /^    needs: changes\n    if: needs.changes.outputs.relevant == 'true'$/m,
+    );
+  }
+  assert.match(
+    workflow,
+    /^  result:\n    name: Network SQL parity\n    needs: \[changes, parity-today, parity-split, cache-inventory\]\n    if: \$\{\{ always\(\) && !github\.event\.pull_request\.draft \}\}$/m,
+  );
+  const resultCommand = workflow
+    .split("      - name: Check parity and cache inventory results\n")[1]
+    ?.split("        run: |\n")[1];
+  assert.ok(resultCommand);
+  for (const [RELEVANT, CHANGES, TODAY, SPLIT, INVENTORY, expected] of [
+    ["true", "success", "success", "success", "success", 0],
+    ["false", "success", "skipped", "skipped", "skipped", 0],
+    ["", "failure", "skipped", "skipped", "skipped", 1],
+    ["true", "success", "failure", "success", "success", 1],
+    ["true", "success", "success", "failure", "success", 1],
+    ["true", "success", "success", "success", "failure", 1],
+    ["true", "success", "success", "skipped", "success", 1],
+    ["true", "success", "success", "success", "cancelled", 1],
+  ]) {
+    const result = spawnSync("bash", ["-c", resultCommand], {
+      env: { ...process.env, RELEVANT, CHANGES, TODAY, SPLIT, INVENTORY },
+    });
+    assert.equal(result.status, expected, result.stderr?.toString());
+  }
 });
