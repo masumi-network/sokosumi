@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout } from "node:timers/promises";
@@ -90,7 +90,8 @@ function connection(config: ClientConfig, readOnly = false) {
     connectionTimeoutMillis: 5_000,
     query_timeout: 360_000,
     keepAlive: true,
-    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=0 -c idle_session_timeout=0 -c transaction_timeout=0 -c default_transaction_isolation=read\\ committed`,
+    keepAliveInitialDelayMillis: 10_000,
+    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=60000 -c idle_session_timeout=360000 -c transaction_timeout=900000 -c default_transaction_isolation=read\\ committed`,
   });
   client.on("error", () => {
     // In-flight queries surface the SQLSTATE. Idle errors must not print server messages.
@@ -386,13 +387,15 @@ async function timedMove(
   mode: "move" | "rollback",
   locks: LockObservation[],
   checks: Check[],
-  log: (message: string) => void,
-  runMove: Move,
-  runId: string,
+  run: (pid: number, started: string) => Promise<void>,
 ) {
   const {
-    rows: [row],
-  } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    rows: [backend],
+  } = await db.query<{ pid: number; started: string }>(
+    mode === "move"
+      ? "SELECT pg_backend_pid() AS pid"
+      : "SELECT pid, backend_start::text AS started FROM pg_catalog.pg_stat_activity WHERE pid = pg_catalog.pg_backend_pid()",
+  );
   const sampler = connection(config, true);
   const abort = new AbortController();
   let samplerError: string | undefined;
@@ -404,14 +407,16 @@ async function timedMove(
   try {
     await sampler.connect();
     await sampler.query("SET search_path = pg_catalog");
-    sampled = sampleLocks(sampler, row.pid, abort.signal, locks).catch(stopped);
+    sampled = sampleLocks(sampler, backend.pid, abort.signal, locks).catch(
+      stopped,
+    );
   } catch (error) {
     stopped(error);
   }
   try {
     await time(
       mode === "move" ? "Move transaction" : "Rollback transaction",
-      () => runMove(db, time, mode, log, runId),
+      () => run(backend.pid, backend.started),
     );
   } finally {
     abort.abort();
@@ -423,6 +428,47 @@ async function timedMove(
         detail: samplerError,
         pass: false,
       });
+  }
+}
+
+async function commitOutcome(
+  config: ClientConfig,
+  pid: number,
+  started: string,
+  xid: string,
+) {
+  const observer = connection(config);
+  try {
+    await observer.connect();
+    const backend =
+      "FROM pg_catalog.pg_stat_activity WHERE pid = $1 AND backend_start = $2::timestamptz";
+    const start = performance.now();
+    let signalled = false;
+    while (
+      (await observer.query(`SELECT ${backend}`, [pid, started])).rowCount
+    ) {
+      const elapsed = performance.now() - start;
+      if (elapsed >= 60_000) return null;
+      if (elapsed >= 30_000 && !signalled) {
+        await observer.query(
+          `SELECT pg_catalog.pg_terminate_backend(pid) ${backend}`,
+          [pid, started],
+        );
+        signalled = true;
+      }
+      await setTimeout(25);
+    }
+    const {
+      rows: [row],
+    } = await observer.query<{ status: string | null }>(
+      "SELECT pg_catalog.pg_xact_status($1::xid8) AS status",
+      [xid],
+    );
+    return row.status;
+  } catch {
+    return null;
+  } finally {
+    await disconnect(observer);
   }
 }
 
@@ -506,15 +552,36 @@ function renderReport(
   triggerCatalog: CatalogObject[],
   smokeEvidence: Map<string, TriggerProbeEvidence> | undefined,
   historyRan: boolean,
+  reverse: boolean,
+  compared: string[],
 ) {
-  const pass = [...foreignKeys, ...comparisons, ...gates].every(
-    ({ pass }) => pass,
-  );
+  const all = [...foreignKeys, ...comparisons, ...gates];
+  const pass = all.every(({ pass }) => pass);
+  const drift = all.filter(({ pass, wayBack }) => !pass && !wayBack);
   const longest = locks
     .toSorted((a, b) => b.last - b.first - (a.last - a.first))
     .slice(0, 10);
   return [
     `# Network rehearsal — ${pass ? "PASS" : "FAIL"}\n`,
+    ...(reverse
+      ? [
+          // Two verdicts: reopening on the old layout with drift is the
+          // operator's decision.
+          `## Way back: ${wayBackPassed(all) ? "PASS" : "FAIL"}\n`,
+          "The way back compares rows of the moved tables. All other comparisons, including unmoved tables, appear under Drift.\n",
+          ...timings
+            .filter((row) => row.name === "Read recorded rows")
+            .map(
+              (row) =>
+                `Rows read under ACCESS EXCLUSIVE in ${(row.milliseconds / 1000).toFixed(3)} s.\n`,
+            ),
+          checkTable(all.filter(({ wayBack }) => wayBack)),
+          `\n## Drift: ${drift.length} differences in what this check compares\n`,
+          `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table, sequence states, balances and states. NOT COMPARED: a property those rows do not hold (replica identity, column storage) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
+          checkTable(drift),
+          "",
+        ]
+      : []),
     "## Phase timings\n",
     table(
       ["Phase", "Milliseconds"],
@@ -566,6 +633,10 @@ function renderReport(
     "",
   ].join("\n");
 }
+
+const wayBackPassed = (checks: Check[]) =>
+  checks.some(({ wayBack }) => wayBack) &&
+  checks.every(({ pass, wayBack }) => pass || !wayBack);
 
 async function writeJson(path: string, value: unknown) {
   await writeFile(path, JSON.stringify(value, null, 2) + "\n", {
@@ -675,6 +746,8 @@ export async function rehearse(
   let smokeEvidence: Map<string, TriggerProbeEvidence> | undefined;
   let membershipsBefore: Membership[] = [];
   let historyRan = false;
+  let committed = false;
+  let compared: string[] = [];
   const time = recordTiming(timings);
   if (mode === "dry-run") {
     try {
@@ -693,9 +766,17 @@ export async function rehearse(
 
   const reverse = mode === "rollback";
   if (!reverse) await mkdir(directory, { mode: 0o700 });
+  // A reversal may be asked for again (it refused): each attempt keeps its
+  // own evidence.
+  const earlier = reverse
+    ? (await readdir(directory)).filter((name) =>
+        /^rollback-report(\.\d+)?\.md$/.test(name),
+      ).length
+    : 0;
+  const attempt = earlier ? `.${earlier + 1}` : "";
   const filename = join(
     directory,
-    reverse ? "rollback-report.md" : "report.md",
+    reverse ? `rollback-report${attempt}.md` : "report.md",
   );
   // Reserve the report before any mutation. A retry cannot overwrite
   // earlier evidence or reverse a database without a place for its verdict.
@@ -703,6 +784,7 @@ export async function rehearse(
     flag: "wx",
     mode: 0o600,
   });
+  let unresolvedRows = "";
   let stage = "Read baseline";
   try {
     const baseline = reverse
@@ -794,6 +876,7 @@ export async function rehearse(
       throw new RehearsalError("Baseline evidence missing.");
     const baselineCatalog = beforeCatalog;
     const baselineMetrics = beforeMetrics;
+    compared = [...new Set(baselineCatalog.map(({ kind }) => kind))].sort();
 
     stage = reverse ? "Reverse move" : "Move schemas";
     await timedMove(
@@ -803,9 +886,81 @@ export async function rehearse(
       reverse ? "rollback" : "move",
       locks,
       gates,
-      log,
-      runMove,
-      runId,
+      async (pid, started) => {
+        let xid: string | undefined;
+        let sent = false;
+        const verdict: Check[] = [];
+        let pendingRows = "";
+        const measure: Time = (name, run) =>
+          time(name, () => {
+            if (name === "Commit") sent = true;
+            return run();
+          });
+        let receipt = "";
+        try {
+          await runMove(
+            db,
+            measure,
+            reverse ? "rollback" : "move",
+            log,
+            runId,
+            async (rows, transaction) => {
+              xid = transaction;
+              for (const [name, actual] of Object.entries(rows)) {
+                const target = qualified("public", name);
+                const expected = baselineMetrics.tables[target];
+                verdict.push({
+                  wayBack: true,
+                  name: `Rows before COMMIT ${target}`,
+                  pass: equivalent(expected, actual),
+                  detail: `Rows ${expected?.count ?? "missing"} → ${actual.count}. Checksum ${expected?.checksum ?? "missing"} → ${actual.checksum}.`,
+                });
+              }
+              pendingRows = table(
+                ["Check", "Rows", "Evidence"],
+                verdict.map((row) => [
+                  row.name,
+                  row.pass ? "equal" : "different",
+                  row.detail,
+                ]),
+              );
+              await writeFile(
+                filename,
+                `# COMMIT pending for transaction ${xid}\n\nCheck pg_xact_status('${xid}'::xid8) for the outcome.\n\n${pendingRows}\n`,
+                { flush: true },
+              );
+            },
+          );
+        } catch (first) {
+          if (!reverse || !sent || !xid) throw first;
+          db.connection.stream.destroy();
+          const status = await commitOutcome(pgConfig, pid, started, xid);
+          if (status === "aborted") throw first;
+          if (status !== "committed") {
+            unresolvedRows = `\n## Rows before COMMIT for transaction ${xid}\n\n${pendingRows}\n`;
+            throw new RehearsalError(
+              `COMMIT outcome unknown for transaction ${xid}. Read pg_xact_status(${xid}) before you act.`,
+            );
+          }
+          receipt = ` COMMIT reply lost; PostgreSQL reports transaction ${xid} committed.`;
+        }
+        // The mover has committed. The way back's verdict is what the
+        // reversal read under its locks, and nothing read from here on can
+        // fail it: any later difference is drift.
+        committed = true;
+        if (reverse) {
+          comparisons.push(
+            {
+              wayBack: true,
+              name: "Reversal committed",
+              pass: true,
+              detail: `${verdict.length} recorded tables read under its locks.${receipt}`,
+            },
+            ...verdict,
+          );
+          stage = "After COMMIT: capture restored catalog";
+        }
+      },
     );
     const phase = reverse ? "rollback" : "after";
     await readOnly(db, async () => {
@@ -822,7 +977,7 @@ export async function rehearse(
             ),
           ];
       await writeJson(
-        join(directory, `catalog.${phase}.json`),
+        join(directory, `catalog.${phase}${attempt}.json`),
         publicCatalog(after),
       );
       const comparable = reverse
@@ -830,6 +985,17 @@ export async function rehearse(
         : after.filter(
             (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
           );
+      if (reverse) {
+        const schemas = await userSchemas(db);
+        const expected = baselineCatalog
+          .filter(({ kind }) => kind === "schema")
+          .map(({ schema }) => schema);
+        gates.push({
+          name: "Schemas are the baseline's",
+          pass: equivalent(schemas, expected.toSorted()),
+          detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
+        });
+      }
       catalogChecks.push(
         ...compareInventory(
           baselineCatalog,
@@ -850,7 +1016,10 @@ export async function rehearse(
       const afterMetrics = await time(stage, () =>
         metrics(db, after, phase, asOf, log),
       );
-      await writeJson(join(directory, `metrics.${phase}.json`), afterMetrics);
+      await writeJson(
+        join(directory, `metrics.${phase}${attempt}.json`),
+        afterMetrics,
+      );
       comparisons.push(
         ...compareMetrics(
           baselineMetrics,
@@ -933,7 +1102,13 @@ export async function rehearse(
       historyRan = plans.length > 0;
     }
   } catch (error) {
-    gates.push({ name: stage, pass: false, detail: safeError(error) });
+    gates.push({
+      // A reversal that did not commit has not shown the way back.
+      ...(reverse && !committed && { wayBack: true }),
+      name: stage,
+      pass: false,
+      detail: safeError(error),
+    });
   } finally {
     await disconnect(db);
   }
@@ -946,13 +1121,25 @@ export async function rehearse(
     triggerCatalog,
     smokeEvidence,
     historyRan,
+    reverse,
+    compared,
   );
-  await writeFile(filename, report, { mode: 0o600 });
+  if (reverse) {
+    await writeFile(`${filename}.final`, report + unresolvedRows, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    await rename(`${filename}.final`, filename);
+  } else await writeFile(filename, report, { mode: 0o600 });
   const failures = [...catalogChecks, ...comparisons, ...gates].filter(
     (check) => !check.pass,
   );
   for (const failure of failures)
     log(`FAIL ${failure.name} — ${failure.detail}`);
+  if (reverse)
+    log(
+      `Way back: ${wayBackPassed([...comparisons, ...gates]) ? "PASS" : "FAIL"}. Drift: ${failures.filter(({ wayBack }) => !wayBack).length} differences in what this check compares.`,
+    );
   log(`${failures.length ? "FAIL" : "PASS"} — ${filename}`);
   return Number(failures.length > 0);
 }

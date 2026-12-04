@@ -26,12 +26,16 @@ import {
   linkTables,
   nonemptyPreprodGate,
   orphanGate,
+  type Summary,
   sokoBotCatchUpGate,
   sokoBotScheduleTagsGate,
+  summarizeTable,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+
+import { lockSchemas, lockSplitRelations } from "./placement.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -346,7 +350,14 @@ async function transaction(
           throw new RehearsalError("Commit: transaction rolled back.");
       });
   } catch (first) {
-    await time("Rollback", () => db.query("ROLLBACK")).catch(() => {});
+    const deadline = setTimeout(() => db.connection.stream.destroy(), 5_000);
+    try {
+      await time("Rollback", () => db.query("ROLLBACK"));
+    } catch {
+      db.connection.stream.destroy();
+    } finally {
+      clearTimeout(deadline);
+    }
     throw first;
   }
 }
@@ -388,10 +399,20 @@ export async function move(
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
+  verdict?: (rows: Record<string, Summary>, xid: string) => Promise<void>,
 ) {
   const time: Time = (name, run) => step(name, () => measure(name, run));
   await transaction(db, mode === "dry-run", time, async () => {
-    const schemas = await userSchemas(db);
+    if (mode === "rollback") {
+      await time("Lock placement schemas", () => lockSchemas(db));
+      await time("Lock split layout", () =>
+        lockSplitRelations(db, ["shared", "mainnet", "preprod"]),
+      );
+    }
+    const schemas =
+      mode === "rollback"
+        ? await time("Check schemas", () => userSchemas(db))
+        : await userSchemas(db);
     const expected =
       mode === "rollback"
         ? ["mainnet", "preprod", "public", "shared"]
@@ -403,14 +424,21 @@ export async function move(
     }
 
     if (mode === "rollback") {
-      const split = await readSplitCatalog(db);
-      if (!matchesMoveMarker(split, runId)) {
-        throw new RehearsalError(
-          "Move marker or catalog digest differs from this run. No schemas were reversed.",
-        );
-      }
+      const split = await time("Check move marker", async () => {
+        const catalog = await readSplitCatalog(db);
+        if (!matchesMoveMarker(catalog, runId)) {
+          throw new RehearsalError(
+            "Move marker or catalog digest differs from this run. No schemas were reversed.",
+          );
+        }
+        return catalog;
+      });
       const originals = split.filter((row) => row.schema !== "preprod");
       verifyInventory(originals, true);
+      const dropSchema = (schema: string) =>
+        step(`Drop schema ${schema}`, () =>
+          db.query(`DROP SCHEMA ${schema} RESTRICT`),
+        );
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
       await time("Remove empty Preprod", async () => {
         const preprod = split.filter((row) => row.schema === "preprod");
@@ -423,8 +451,10 @@ export async function move(
           for (const name of names) {
             const {
               rows: [row],
-            } = await db.query<{ occupied: boolean }>(
-              `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
+            } = await step(`Check that ${name} is empty`, () =>
+              db.query<{ occupied: boolean }>(
+                `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
+              ),
             );
             if (row.occupied)
               throw new RehearsalError(`Rollback requires empty ${name}.`);
@@ -439,7 +469,7 @@ export async function move(
             );
           }
         }
-        await db.query("DROP SCHEMA preprod RESTRICT");
+        await dropSchema("preprod");
       });
       await time("Restore public objects", async () => {
         for (const row of originals.filter(
@@ -448,9 +478,53 @@ export async function move(
             ddlKinds.has(row.kind) &&
             !row.details.ownedBy,
         )) {
-          await db.query(setSchema(row, "public"));
+          await step(`Restore ${row.kind} ${objectIdentifier(row)}`, () =>
+            db.query(setSchema(row, "public")),
+          );
         }
-        await db.query("DROP SCHEMA mainnet, shared RESTRICT");
+        await dropSchema("mainnet");
+        await dropSchema("shared");
+      });
+      await time("Finish deferred work", async () => {
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        // Holdable cursors must be closed before the final row read.
+        const { rows } = await db.query<{ name: string }>(
+          "SELECT name FROM pg_catalog.pg_cursors WHERE is_holdable ORDER BY name LIMIT 1",
+        );
+        if (rows.length)
+          throw new RehearsalError(
+            `Open holdable cursor ${quote(rows[0].name)}.`,
+          );
+      });
+      await time("Check event triggers", async () => {
+        const { rows } = await db.query<{ evtname: string }>(
+          "SELECT evtname FROM pg_catalog.pg_event_trigger WHERE evtenabled <> 'D' ORDER BY evtname LIMIT 1",
+        );
+        if (rows.length)
+          throw new RehearsalError(
+            `Enabled event trigger ${quote(rows[0].evtname)}.`,
+          );
+      });
+      const rows: Record<string, Summary> = {};
+      await time("Read recorded rows", async () => {
+        for (const row of originals) {
+          if (row.schema !== "public" && row.kind === "table")
+            rows[row.name] = await step(
+              `Read table ${qualified("public", row.name)}`,
+              () =>
+                summarizeTable(db, { schema: "public", name: row.name }, true),
+            );
+        }
+      });
+      await time("Verdict", async () => {
+        if (!verdict)
+          throw new RehearsalError("Verdict: row comparison is required.");
+        const {
+          rows: [transaction],
+        } = await db.query<{ xid: string }>(
+          "SELECT pg_catalog.pg_current_xact_id()::text AS xid",
+        );
+        await verdict(rows, transaction.xid);
       });
       return;
     }
