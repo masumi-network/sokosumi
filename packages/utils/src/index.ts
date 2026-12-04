@@ -401,6 +401,9 @@ export {
 } from "./metadata-record.js";
 export { NETWORK_QUERY_PARAM, withNetworkQuery } from "./network-link.js";
 export {
+  type EmailTemplateBlock,
+  emailTemplateBlockSchema,
+  emailTemplateContentSchema,
   NEWSLETTER_SOCIAL_NETWORKS,
   type NewsletterBlock,
   type NewsletterBrand,

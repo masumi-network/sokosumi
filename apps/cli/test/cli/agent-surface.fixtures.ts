@@ -1812,6 +1812,144 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "DELETE /projects/{id}/newsletter/subscribers/{subscriberId}": {
     argv: [...API, "newsletter", "remove-subscriber", "p-1", "sub-1"],
   },
+  "GET /projects/{id}/email/templates": {
+    argv: [...API, "newsletter", "email-templates", "p-1"],
+  },
+  "POST /projects/{id}/email/templates": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-create-template",
+      "p-1",
+      "--input-json",
+      '{"key":"welcome","name":"Welcome","subjectTemplate":"Hi {{firstName}}","content":[{"type":"text","text":"Welcome!"}]}',
+    ],
+  },
+  "POST /projects/{id}/email/templates/preview": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-preview-template",
+      "p-1",
+      "--input-json",
+      '{"subjectTemplate":"Hi {{firstName}}","content":[{"type":"text","text":"Hi {{firstName}}"}],"variables":{"firstName":"Ada"}}',
+    ],
+  },
+  "GET /projects/{id}/email/templates/{templateId}": {
+    argv: [...API, "newsletter", "email-template", "p-1", "tpl-1"],
+  },
+  "PATCH /projects/{id}/email/templates/{templateId}": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-update-template",
+      "p-1",
+      "tpl-1",
+      "--input-json",
+      '{"name":"Welcome v2"}',
+    ],
+  },
+  "DELETE /projects/{id}/email/templates/{templateId}": {
+    argv: [...API, "newsletter", "email-delete-template", "p-1", "tpl-1"],
+  },
+  "POST /projects/{id}/email/templates/{templateId}/test-send": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-test-send-template",
+      "p-1",
+      "tpl-1",
+      "--input-json",
+      '{"to":"ada@example.com","variables":{"firstName":"Ada"}}',
+    ],
+  },
+  "GET /projects/{id}/email/sequences": {
+    argv: [...API, "newsletter", "email-sequences", "p-1"],
+  },
+  "POST /projects/{id}/email/sequences": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-create-sequence",
+      "p-1",
+      "--input-json",
+      '{"key":"waitlist_nurture","name":"Waitlist Nurture","triggerType":"EVENT","triggerConfig":{"event":"waitlist.joined"}}',
+    ],
+  },
+  "GET /projects/{id}/email/sequences/{sequenceId}": {
+    argv: [...API, "newsletter", "email-sequence", "p-1", "seq-1"],
+  },
+  "PATCH /projects/{id}/email/sequences/{sequenceId}": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-update-sequence",
+      "p-1",
+      "seq-1",
+      "--input-json",
+      '{"name":"Waitlist Nurture v2"}',
+    ],
+  },
+  "DELETE /projects/{id}/email/sequences/{sequenceId}": {
+    argv: [...API, "newsletter", "email-delete-sequence", "p-1", "seq-1"],
+  },
+  "PUT /projects/{id}/email/sequences/{sequenceId}/steps": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-set-sequence-steps",
+      "p-1",
+      "seq-1",
+      "--input-json",
+      '{"steps":[{"delayMinutes":0,"templateId":"00000000-0000-4000-8000-000000000001"}]}',
+    ],
+  },
+  "POST /projects/{id}/email/sequences/{sequenceId}/activate": {
+    argv: [...API, "newsletter", "email-activate-sequence", "p-1", "seq-1"],
+  },
+  "POST /projects/{id}/email/sequences/{sequenceId}/pause": {
+    argv: [...API, "newsletter", "email-pause-sequence", "p-1", "seq-1"],
+  },
+  "GET /projects/{id}/email/sequences/{sequenceId}/enrollments": {
+    argv: [...API, "newsletter", "email-sequence-enrollments", "p-1", "seq-1"],
+  },
+  "POST /projects/{id}/email/sequences/{sequenceId}/enrollments": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-enroll-subscriber",
+      "p-1",
+      "seq-1",
+      "--input-json",
+      '{"email":"ada@example.com","name":"Ada"}',
+    ],
+  },
+  "POST /projects/{id}/email/sequences/{sequenceId}/enrollments/{enrollmentId}/exit":
+    {
+      argv: [
+        ...API,
+        "newsletter",
+        "email-exit-enrollment",
+        "p-1",
+        "seq-1",
+        "enr-1",
+        "--input-json",
+        '{"reason":"converted"}',
+      ],
+    },
+  "POST /projects/{id}/email/events": {
+    argv: [
+      ...API,
+      "newsletter",
+      "email-emit-event",
+      "p-1",
+      "--input-json",
+      '{"event":"waitlist.joined","email":"ada@example.com","idempotencyKey":"evt-1","data":{"position":1}}',
+    ],
+  },
+  "GET /projects/{id}/email/analytics": {
+    argv: [...API, "newsletter", "email-analytics", "p-1"],
+  },
   // Ad campaign writes (SOKD-384).
   "POST /projects/{id}/ads/accounts/{accountId}/campaigns": {
     argv: [

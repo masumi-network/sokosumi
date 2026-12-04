@@ -24,11 +24,13 @@ const m = vi.hoisted(() => {
   return {
     state,
     findSend: vi.fn(),
+    findDelivery: vi.fn(),
     findDomain: vi.fn(),
     countSends: vi.fn(),
     updateDomain: vi.fn(),
     createEvents: vi.fn(),
     updateSubscriber: vi.fn(),
+    updateEnrollments: vi.fn(),
     transaction: vi.fn(),
   };
 });
@@ -49,6 +51,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     newsletterSend: { findUnique: m.findSend, count: m.countSends },
+    emailDelivery: { findUnique: m.findDelivery },
     newsletterSendingDomain: {
       findUnique: m.findDomain,
       updateMany: m.updateDomain,
@@ -126,8 +129,10 @@ beforeEach(() => {
     sendingDomainId: null,
     issue: { newsletterId: NEWSLETTER_ID },
   });
+  m.findDelivery.mockResolvedValue(null);
   m.findDomain.mockResolvedValue(null);
   m.countSends.mockResolvedValue(0);
+  m.updateEnrollments.mockResolvedValue({ count: 0 });
   m.createEvents.mockImplementation(
     ({ data }: { data: Prisma.NewsletterEventCreateManyInput }) => {
       if (
@@ -179,6 +184,7 @@ beforeEach(() => {
   const tx = {
     newsletterEvent: { createMany: m.createEvents },
     newsletterSubscriber: { updateMany: m.updateSubscriber },
+    emailEnrollment: { updateMany: m.updateEnrollments },
   };
   m.transaction.mockImplementation(
     (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
@@ -711,5 +717,81 @@ describe("newsletter sending-domain webhook health", () => {
     ).toBe(200);
     expect(m.findDomain).not.toHaveBeenCalled();
     expect(m.countSends).not.toHaveBeenCalled();
+  });
+
+  it("tracks EmailDelivery events by deliveryId, exits active enrollments on complaint, and retries early automation webhooks", async () => {
+    const DELIVERY_ID = "88888888-8888-4888-8888-888888888888";
+    m.findSend.mockResolvedValue(null);
+
+    // Early automation email webhook before providerMessageId commits -> 503 retry.
+    m.findDelivery.mockResolvedValueOnce(null);
+    const earlyRes = await app().request(
+      URL,
+      signedRequest(
+        JSON.stringify(
+          payload("email.delivered", {
+            tags: { category: "email-transactional" },
+          }),
+        ),
+      ),
+    );
+    expect(earlyRes.status).toBe(503);
+
+    // Resolved EmailDelivery -> records NewsletterEvent with deliveryId and exits active enrollments on complaint.
+    m.findDelivery.mockResolvedValue({
+      id: DELIVERY_ID,
+      newsletterId: NEWSLETTER_ID,
+      subscriberId: NEWSLETTER_SUBSCRIBER_ID,
+      sendingDomainId: "domain_1",
+    });
+    m.findDomain.mockResolvedValue({
+      id: "domain_1",
+      status: "VERIFIED",
+      warmupStartedAt: new Date("2026-10-22T00:00:00Z"),
+      warmupPausedAt: null,
+    });
+    m.countSends
+      .mockResolvedValueOnce(50)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1);
+
+    const res = await app().request(
+      URL,
+      signedRequest(
+        JSON.stringify(
+          payload("email.complained", {
+            tags: { category: "email-sequence" },
+          }),
+        ),
+        { id: "msg_automation_complaint" },
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(m.createEvents).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        newsletterId: NEWSLETTER_ID,
+        subscriberId: NEWSLETTER_SUBSCRIBER_ID,
+        deliveryId: DELIVERY_ID,
+        type: "COMPLAINED",
+      }),
+      skipDuplicates: true,
+    });
+    expect(m.updateEnrollments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { subscriberId: NEWSLETTER_SUBSCRIBER_ID, status: "ACTIVE" },
+        data: expect.objectContaining({
+          status: "EXITED",
+          exitReason: "subscriber_complained",
+        }),
+      }),
+    );
+    expect(m.updateDomain).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          warmupPausedAt: NEWSLETTER_NOW,
+          warmupPauseReason: "COMPLAINT_RATE",
+        },
+      }),
+    );
   });
 });

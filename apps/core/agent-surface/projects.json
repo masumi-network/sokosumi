@@ -657,6 +657,86 @@
       "cli": "newsletter remove-subscriber",
       "mcp": "newsletter_remove_subscriber"
     },
+    "GET /projects/{id}/email/templates": {
+      "cli": "newsletter email-templates",
+      "mcp": "newsletter_email_templates"
+    },
+    "POST /projects/{id}/email/templates": {
+      "cli": "newsletter email-create-template",
+      "mcp": "newsletter_email_create_template"
+    },
+    "POST /projects/{id}/email/templates/preview": {
+      "cli": "newsletter email-preview-template",
+      "mcp": "newsletter_email_preview_template"
+    },
+    "GET /projects/{id}/email/templates/{templateId}": {
+      "cli": "newsletter email-template",
+      "mcp": "newsletter_email_template"
+    },
+    "PATCH /projects/{id}/email/templates/{templateId}": {
+      "cli": "newsletter email-update-template",
+      "mcp": "newsletter_email_update_template"
+    },
+    "DELETE /projects/{id}/email/templates/{templateId}": {
+      "cli": "newsletter email-delete-template",
+      "mcp": "newsletter_email_delete_template"
+    },
+    "POST /projects/{id}/email/templates/{templateId}/test-send": {
+      "cli": "newsletter email-test-send-template",
+      "mcp": "newsletter_email_test_send_template"
+    },
+    "GET /projects/{id}/email/sequences": {
+      "cli": "newsletter email-sequences",
+      "mcp": "newsletter_email_sequences"
+    },
+    "POST /projects/{id}/email/sequences": {
+      "cli": "newsletter email-create-sequence",
+      "mcp": "newsletter_email_create_sequence"
+    },
+    "GET /projects/{id}/email/sequences/{sequenceId}": {
+      "cli": "newsletter email-sequence",
+      "mcp": "newsletter_email_sequence"
+    },
+    "PATCH /projects/{id}/email/sequences/{sequenceId}": {
+      "cli": "newsletter email-update-sequence",
+      "mcp": "newsletter_email_update_sequence"
+    },
+    "DELETE /projects/{id}/email/sequences/{sequenceId}": {
+      "cli": "newsletter email-delete-sequence",
+      "mcp": "newsletter_email_delete_sequence"
+    },
+    "PUT /projects/{id}/email/sequences/{sequenceId}/steps": {
+      "cli": "newsletter email-set-sequence-steps",
+      "mcp": "newsletter_email_set_sequence_steps"
+    },
+    "POST /projects/{id}/email/sequences/{sequenceId}/activate": {
+      "cli": "newsletter email-activate-sequence",
+      "mcp": "newsletter_email_activate_sequence"
+    },
+    "POST /projects/{id}/email/sequences/{sequenceId}/pause": {
+      "cli": "newsletter email-pause-sequence",
+      "mcp": "newsletter_email_pause_sequence"
+    },
+    "GET /projects/{id}/email/sequences/{sequenceId}/enrollments": {
+      "cli": "newsletter email-sequence-enrollments",
+      "mcp": "newsletter_email_sequence_enrollments"
+    },
+    "POST /projects/{id}/email/sequences/{sequenceId}/enrollments": {
+      "cli": "newsletter email-enroll-subscriber",
+      "mcp": "newsletter_email_enroll_subscriber"
+    },
+    "POST /projects/{id}/email/sequences/{sequenceId}/enrollments/{enrollmentId}/exit": {
+      "cli": "newsletter email-exit-enrollment",
+      "mcp": "newsletter_email_exit_enrollment"
+    },
+    "POST /projects/{id}/email/events": {
+      "cli": "newsletter email-emit-event",
+      "mcp": "newsletter_email_emit_event"
+    },
+    "GET /projects/{id}/email/analytics": {
+      "cli": "newsletter email-analytics",
+      "mcp": "newsletter_email_analytics"
+    },
     "GET /projects/{id}/seo": {
       "cli": "seo project-get",
       "mcp": "seo_project_get"

@@ -1496,6 +1496,115 @@ export const CLI_COMMAND_CATALOG = [
     usage: "PROJECT_ID SUBSCRIBER_ID [--organization-slug WORKSPACE_SLUG]",
     operation: "DELETE /projects/{id}/newsletter/subscribers/{subscriberId}",
   },
+  {
+    command: "newsletter email-templates",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/templates",
+  },
+  {
+    command: "newsletter email-create-template",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/templates",
+  },
+  {
+    command: "newsletter email-preview-template",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/templates/preview",
+  },
+  {
+    command: "newsletter email-template",
+    usage: "PROJECT_ID TEMPLATE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/templates/{templateId}",
+  },
+  {
+    command: "newsletter email-update-template",
+    usage:
+      "PROJECT_ID TEMPLATE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "PATCH /projects/{id}/email/templates/{templateId}",
+  },
+  {
+    command: "newsletter email-delete-template",
+    usage: "PROJECT_ID TEMPLATE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /projects/{id}/email/templates/{templateId}",
+  },
+  {
+    command: "newsletter email-test-send-template",
+    usage:
+      "PROJECT_ID TEMPLATE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/templates/{templateId}/test-send",
+  },
+  {
+    command: "newsletter email-sequences",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/sequences",
+  },
+  {
+    command: "newsletter email-create-sequence",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/sequences",
+  },
+  {
+    command: "newsletter email-sequence",
+    usage: "PROJECT_ID SEQUENCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/sequences/{sequenceId}",
+  },
+  {
+    command: "newsletter email-update-sequence",
+    usage:
+      "PROJECT_ID SEQUENCE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "PATCH /projects/{id}/email/sequences/{sequenceId}",
+  },
+  {
+    command: "newsletter email-delete-sequence",
+    usage: "PROJECT_ID SEQUENCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "DELETE /projects/{id}/email/sequences/{sequenceId}",
+  },
+  {
+    command: "newsletter email-set-sequence-steps",
+    usage:
+      "PROJECT_ID SEQUENCE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "PUT /projects/{id}/email/sequences/{sequenceId}/steps",
+  },
+  {
+    command: "newsletter email-activate-sequence",
+    usage: "PROJECT_ID SEQUENCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/activate",
+    noBody: true,
+  },
+  {
+    command: "newsletter email-pause-sequence",
+    usage: "PROJECT_ID SEQUENCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/pause",
+    noBody: true,
+  },
+  {
+    command: "newsletter email-sequence-enrollments",
+    usage: "PROJECT_ID SEQUENCE_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/sequences/{sequenceId}/enrollments",
+  },
+  {
+    command: "newsletter email-enroll-subscriber",
+    usage:
+      "PROJECT_ID SEQUENCE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/enrollments",
+  },
+  {
+    command: "newsletter email-exit-enrollment",
+    usage:
+      "PROJECT_ID SEQUENCE_ID ENROLLMENT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation:
+      "POST /projects/{id}/email/sequences/{sequenceId}/enrollments/{enrollmentId}/exit",
+  },
+  {
+    command: "newsletter email-emit-event",
+    usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/email/events",
+  },
+  {
+    command: "newsletter email-analytics",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /projects/{id}/email/analytics",
+  },
   // Ad campaign writes (SOKD-384, ADR 0077): created paused; a person resumes.
   {
     command: "projects ads-campaign-create",

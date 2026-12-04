@@ -27,32 +27,46 @@ export async function pauseNewsletterSendingDomainIfUnhealthy(
     ),
   );
   const where = { sendingDomainId, attemptedAt: { gte: since, lte: now } };
-  const [attempted, hardBounced, complained] = await Promise.all([
+  const hardBounceEvents = {
+    some: {
+      type: "BOUNCED" as const,
+      bounceType: { in: ["permanent", "hard"] },
+      occurredAt: { gte: since, lte: now },
+    },
+  };
+  const complaintEvents = {
+    some: {
+      type: "COMPLAINED" as const,
+      occurredAt: { gte: since, lte: now },
+    },
+  };
+  const countDeliveries = prisma.emailDelivery?.count;
+  const [
+    sendAttempted,
+    sendHardBounced,
+    sendComplained,
+    deliveryAttempted,
+    deliveryHardBounced,
+    deliveryComplained,
+  ] = await Promise.all([
     prisma.newsletterSend.count({ where }),
     prisma.newsletterSend.count({
-      where: {
-        ...where,
-        events: {
-          some: {
-            type: "BOUNCED",
-            bounceType: { in: ["permanent", "hard"] },
-            occurredAt: { gte: since, lte: now },
-          },
-        },
-      },
+      where: { ...where, events: hardBounceEvents },
     }),
     prisma.newsletterSend.count({
-      where: {
-        ...where,
-        events: {
-          some: {
-            type: "COMPLAINED",
-            occurredAt: { gte: since, lte: now },
-          },
-        },
-      },
+      where: { ...where, events: complaintEvents },
     }),
+    countDeliveries ? countDeliveries({ where }) : Promise.resolve(0),
+    countDeliveries
+      ? countDeliveries({ where: { ...where, events: hardBounceEvents } })
+      : Promise.resolve(0),
+    countDeliveries
+      ? countDeliveries({ where: { ...where, events: complaintEvents } })
+      : Promise.resolve(0),
   ]);
+  const attempted = sendAttempted + deliveryAttempted;
+  const hardBounced = sendHardBounced + deliveryHardBounced;
+  const complained = sendComplained + deliveryComplained;
   const reason = warmupPauseReason(
     warmupRates({ attempted, hardBounced, complained }),
   );
