@@ -6,18 +6,11 @@
  */
 
 .ob-deck {
-  --ob-deck-w: min(960px, 100vw - 64px);
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
-  width: var(--ob-deck-w);
-  margin-inline: calc((100% - var(--ob-deck-w)) / 2);
-}
-
-.page-strategy .ob-deck {
   width: 100%;
-  margin-inline: 0;
 }
 
 .ob-deck-rail {
@@ -170,8 +163,8 @@
 
 .ob-deck-title {
   margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.18;
+  font-size: 1.5rem;
+  line-height: 1.24;
   text-wrap: balance;
 }
 
