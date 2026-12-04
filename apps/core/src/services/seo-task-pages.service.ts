@@ -4,6 +4,10 @@ import { serializableTransaction } from "@/lib/db/transaction";
 import {
   originalSeoAuditPacket,
   publicSeoRedirectOrigin,
+  SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS,
+  SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS,
+  SEO_AUDIT_RECEIPT_METADATA_KEYS,
+  SEO_AUDIT_RECEIPT_METADATA_SCHEMAS,
   selectSeoRelatedPages,
   validateSeoSiteEvidence,
 } from "@/lib/seo/related-page-selection";
@@ -118,16 +122,12 @@ export function freezeSeoTaskRelatedIndexing(
     const stored = z
       .object({
         relatedIndexingSelection: seoRelatedIndexingSelectionSchema.optional(),
-        searchConsoleAccess: z.json().optional(),
-        fullAuditBillingContext: z.json().optional(),
-        fullAuditCost: z.json().optional(),
-        pendingFullAuditCost: z.json().optional(),
-        batch: z.json().optional(),
+        ...SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS,
+        ...SEO_AUDIT_RECEIPT_METADATA_SCHEMAS,
       })
       .parse(analysis.request);
     if (
-      stored.fullAuditCost !== undefined ||
-      stored.pendingFullAuditCost !== undefined
+      SEO_AUDIT_RECEIPT_METADATA_KEYS.some((key) => stored[key] !== undefined)
     )
       throw conflict("This completed audit already has a billing receipt");
     if (stored.relatedIndexingSelection)
@@ -199,18 +199,17 @@ export function freezeSeoTaskRelatedIndexing(
         },
       });
     }
+    const preservedMetadata = Object.fromEntries(
+      SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS.flatMap((key) =>
+        stored[key] !== undefined ? [[key, stored[key]]] : [],
+      ),
+    );
     await tx.projectSeoAnalysis.update({
       where: { id: analysis.id },
       data: {
         request: {
           ...original,
-          ...(stored.fullAuditBillingContext !== undefined && {
-            fullAuditBillingContext: stored.fullAuditBillingContext,
-          }),
-          ...(stored.searchConsoleAccess !== undefined && {
-            searchConsoleAccess: stored.searchConsoleAccess,
-          }),
-          ...(stored.batch !== undefined && { batch: stored.batch }),
+          ...preservedMetadata,
           relatedIndexingSelection: {
             version: 1,
             seedPageUrls: pageUrls,

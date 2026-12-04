@@ -1431,7 +1431,8 @@ export async function collectTurnResultSnapshots(
 ): Promise<ChatResultSnapshot[]> {
   const calls = await client.sokoBotToolCall.findMany({
     where: { turnId, capability: "preview_result", status: "COMPLETED" },
-    orderBy: { createdAt: "asc" },
+    // createdAt ties at millisecond precision; the UUIDv7 id keeps insertion order.
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 24,
     select: { result: true },
   });

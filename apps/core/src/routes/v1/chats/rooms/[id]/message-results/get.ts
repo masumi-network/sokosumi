@@ -75,6 +75,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     await assertChatMessageReadBudget(auth.userId);
     const messages = await prisma.chatRoomMessage.findMany({
       where: { id: { in: messageIds }, roomId: id, deletedAt: null },
+      orderBy: { id: "asc" },
       select: { id: true, metadata: true },
     });
     const prepared = messages.map((message) => ({

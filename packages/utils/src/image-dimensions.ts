@@ -118,37 +118,90 @@ function isJpegStartOfFrame(marker: number): boolean {
  * Bounded by the buffer at every step, so a truncated file or a segment claiming
  * an absurd length ends the walk instead of running off the end.
  */
-function readJpeg(bytes: Uint8Array): ImagePixelSize | null {
-  const data = view(bytes);
+function* jpegDimensions(): Generator<number, ImagePixelSize | null, number> {
   let offset = 2;
-  while (offset + 3 < bytes.byteLength) {
-    if (bytes[offset] !== 0xff) {
+  for (;;) {
+    if ((yield offset) !== 0xff) {
       // Padding before a marker is legal; anything else means we are lost.
       offset += 1;
       continue;
     }
-    const marker = bytes[offset + 1]!;
-    if (marker === 0xff) {
+    let marker = yield offset + 1;
+    while (marker === 0xff) {
       offset += 1;
-      continue;
+      marker = yield offset + 1;
     }
     if (JPEG_STANDALONE.has(marker)) {
       offset += 2;
       continue;
     }
-    const length = data.getUint16(offset + 2);
+    const length = ((yield offset + 2) << 8) | (yield offset + 3);
     if (length < 2) return null;
     if (isJpegStartOfFrame(marker)) {
       // length(2) precision(1) height(2) width(2)
-      if (offset + 9 > bytes.byteLength) return null;
       return valid({
-        height: data.getUint16(offset + 5),
-        width: data.getUint16(offset + 7),
+        height: ((yield offset + 5) << 8) | (yield offset + 6),
+        width: ((yield offset + 7) << 8) | (yield offset + 8),
       });
     }
     offset += 2 + length;
   }
-  return null;
+}
+
+function createJpegDimensionReader() {
+  const parser = jpegDimensions();
+  let next = parser.next();
+  let offset = 0;
+  return {
+    push(bytes: Uint8Array) {
+      const end = offset + bytes.byteLength;
+      while (!next.done && next.value < end) {
+        next = parser.next(bytes[next.value - offset]!);
+      }
+      offset = end;
+    },
+    size() {
+      return next.done ? next.value : null;
+    },
+  };
+}
+
+function readJpeg(bytes: Uint8Array): ImagePixelSize | null {
+  const reader = createJpegDimensionReader();
+  reader.push(bytes);
+  return reader.size();
+}
+
+/** Reads the same headers as the byte reader, retaining at most 30 bytes. */
+export function createImageDimensionReader() {
+  // PNG, GIF and every WebP variant hold their dimensions in this prefix.
+  const header = new Uint8Array(30);
+  let used = 0;
+  let jpeg: ReturnType<typeof createJpegDimensionReader> | undefined;
+  return {
+    push(bytes: Uint8Array) {
+      if (used === header.length) {
+        jpeg?.push(bytes);
+        return;
+      }
+      const take = Math.min(header.length - used, bytes.byteLength);
+      header.set(bytes.subarray(0, take), used);
+      used += take;
+      if (
+        used === header.length &&
+        sniffImageMimeFromBytes(header) === "image/jpeg"
+      ) {
+        jpeg = createJpegDimensionReader();
+        jpeg.push(header);
+        jpeg.push(bytes.subarray(take));
+      }
+    },
+    size() {
+      return jpeg
+        ? jpeg.size()
+        : readImageDimensionsFromBytes(header.subarray(0, used));
+    },
+  };
 }
 
 /**

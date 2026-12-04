@@ -353,7 +353,10 @@ export {
   imageOutputDimensions,
   isAreaPricedUnit,
 } from "./image-credits.js";
-export { readImageDimensionsFromBytes } from "./image-dimensions.js";
+export {
+  createImageDimensionReader,
+  readImageDimensionsFromBytes,
+} from "./image-dimensions.js";
 export { sniffImageMimeFromBytes } from "./image-mime.js";
 export {
   normalizeOrganizationLogo,

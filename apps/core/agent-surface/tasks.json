@@ -199,6 +199,11 @@
       "mcp": false,
       "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
     },
+    "POST /tasks/{id}/seo-plan-history/context-v1": {
+      "cli": false,
+      "mcp": false,
+      "reason": "SEO worker runtime call for the assigned Coworker; not a person's action."
+    },
     "POST /tasks/{id}/seo-indexing/context-v1": {
       "cli": false,
       "mcp": false,

@@ -275,19 +275,49 @@ export function validateSeoSiteEvidence(
   }
 }
 
+/** Request metadata written alongside the original Task packet that freeze preserves across related-page selection. */
+export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS = {
+  searchConsoleAccess: z.json().optional(),
+  fullAuditBillingContext: z.json().optional(),
+  fullAuditRecovery: z.json().optional(),
+  fullAuditCostDetail: z.json().optional(),
+  fullAuditChargedAt: z.string().optional(),
+  batch: z.json().optional(),
+  automated: z.boolean().optional(),
+} as const;
+
+export type SeoAuditFreezePreservedMetadataKey =
+  keyof typeof SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS;
+
+export const SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS = Object.keys(
+  SEO_AUDIT_FREEZE_PRESERVED_METADATA_SCHEMAS,
+) as readonly SeoAuditFreezePreservedMetadataKey[];
+
+/** Billing-receipt metadata keys that block freezing a new related-page selection. */
+export const SEO_AUDIT_RECEIPT_METADATA_SCHEMAS = {
+  fullAuditCost: z.json().optional(),
+  pendingFullAuditCost: z.json().optional(),
+} as const;
+
+export type SeoAuditReceiptMetadataKey =
+  keyof typeof SEO_AUDIT_RECEIPT_METADATA_SCHEMAS;
+
+export const SEO_AUDIT_RECEIPT_METADATA_KEYS = Object.keys(
+  SEO_AUDIT_RECEIPT_METADATA_SCHEMAS,
+) as readonly SeoAuditReceiptMetadataKey[];
+
+/** Every non-packet metadata key stored on project_seo_analysis.request (excluding relatedIndexingSelection, validated separately). */
+export const SEO_AUDIT_REQUEST_METADATA_KEYS = [
+  ...SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS,
+  ...SEO_AUDIT_RECEIPT_METADATA_KEYS,
+] as const;
+
 /** Indexing evidence and batch metadata never change the original Task packet, report scope or approved price. */
 export function originalSeoAuditPacket(value: unknown) {
-  const {
-    searchConsoleAccess: _access,
-    fullAuditCost: _cost,
-    fullAuditCostDetail: _costDetail,
-    pendingFullAuditCost: _pendingCost,
-    fullAuditChargedAt: _chargedAt,
-    fullAuditBillingContext: _billing,
-    batch: _batch,
-    automated: _automated,
-    ...request
-  } = requestObject.parse(value);
+  const parsed = requestObject.parse(value);
+  const access = parsed.searchConsoleAccess;
+  const request = { ...parsed };
+  for (const key of SEO_AUDIT_REQUEST_METADATA_KEYS) delete request[key];
   if (request.relatedIndexingSelection === undefined) return request;
   const selection = seoRelatedIndexingSelectionSchema.safeParse(
     request.relatedIndexingSelection,
@@ -302,7 +332,7 @@ export function originalSeoAuditPacket(value: unknown) {
   selectSeoRelatedPages(
     selection.data.seedPageUrls,
     selection.data.relatedPageUrls,
-    _access,
+    access,
   );
   const { relatedIndexingSelection: _selection, ...packet } = request;
   return packet;
