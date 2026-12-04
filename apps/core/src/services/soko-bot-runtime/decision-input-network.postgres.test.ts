@@ -138,19 +138,19 @@ describe.runIf(
       ).toBe(0);
     }
   }
-  function routes() {
+  function routes(userId = world.ids.user) {
     const app = createNestedOpenAPIHono().onError(errorHandler);
     app.use("*", async (c, next) => {
       c.set("requestId", world.ids.turn);
       c.set("authContext", {
         actor: "user",
-        userId: world.ids.user,
+        userId,
         role: "user",
         organizationId: null,
         authenticationMethod: "session",
       });
       c.set("workspaceContext", {
-        userId: world.ids.user,
+        userId,
         organizationId: null,
         workspaceId: world.ids.workspace,
       });
@@ -162,8 +162,13 @@ describe.runIf(
     mountInputRequest(app);
     return app;
   }
-  function resolve(card: Card, resolution = "ACCEPT", network = "preprod") {
-    return routes().request(`/me/decisions/${card.id}`, {
+  function resolve(
+    card: Card,
+    resolution = "ACCEPT",
+    network = "preprod",
+    userId?: string,
+  ) {
+    return routes(userId).request(`/me/decisions/${card.id}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -240,6 +245,69 @@ describe.runIf(
       },
     });
   }
+  const linkTo = (attempt: { id: string }, jobId = world.ids.job) =>
+    db.query(
+      `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1,'preprod',$2)`,
+      [attempt.id, jobId],
+    );
+  async function retryable(card: Card, jobId?: string) {
+    await linkTo(await failed(card), jobId);
+  }
+  async function dispatched(
+    card: Card,
+    tool: "hire_agent" | "provide_job_input",
+  ) {
+    await linkTo(
+      await prisma.sokoBotDelegation.create({
+        data: {
+          ...card.key,
+          kind: "JOB",
+          action: tool,
+          network: "preprod",
+          preprodGeneration: 3,
+          outcome: "processing",
+        },
+      }),
+    );
+    if (tool === "provide_job_input")
+      await pre().jobInput.create({
+        data: { eventId: world.eventId, input: "{}" },
+      });
+  }
+  /** An Organization admin whose own Network is Preprod, in a Workspace without it. */
+  async function approverWithoutWorkspaceAccess() {
+    const org = await decisionOrganization(world.ids);
+    await prisma.organization.update({
+      where: { id: org.id },
+      data: { preprodEnabled: false },
+    });
+    // The acting member keeps Preprod by role.
+    await prisma.user.update({
+      where: { id: world.ids.user },
+      data: { role: "admin" },
+    });
+    const approver = await prisma.user.create({
+      data: {
+        name: "Approver",
+        email: `${world.ids.user}-answers@example.invalid`,
+        emailVerified: true,
+        preprodEnabled: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await prisma.member.create({
+      data: { userId: approver.id, organizationId: org.id, role: "admin" },
+    });
+    return approver.id;
+  }
+  const everything = async (card: Card) => [
+    await card.read(),
+    await card.reservation(),
+    await receipt(card),
+    await links(card),
+    await storedInput(),
+  ];
   for (const state of ["PENDING", "PROCESSING"] as const) {
     it.each(["pause", "raise", "revoke", "confirmation"] as const)(
       `checks %s before admitting a ${state} input`,
@@ -287,26 +355,7 @@ describe.runIf(
             tool,
             mode === "reject" ? "PENDING" : "PROCESSING",
           );
-          if (mode === "recover") {
-            const attempt = await prisma.sokoBotDelegation.create({
-              data: {
-                ...card.key,
-                kind: "JOB",
-                action: tool,
-                network: "preprod",
-                preprodGeneration: 3,
-                outcome: "processing",
-              },
-            });
-            await db.query(
-              `INSERT INTO ${link("preprod")} ("delegationId", network, "jobId") VALUES ($1,'preprod',$2)`,
-              [attempt.id, world.ids.job],
-            );
-            if (tool === "provide_job_input")
-              await pre().jobInput.create({
-                data: { eventId: world.eventId, input: "{}" },
-              });
-          }
+          if (mode === "recover") await dispatched(card, tool);
           const before = await card.read();
           const attempt = await card.reservation();
           if (gate === "entitlement") {
@@ -344,6 +393,216 @@ describe.runIf(
       );
     }
   }
+  for (const tool of ["hire_agent", "provide_job_input"] as const) {
+    for (const state of ["PENDING", "PROCESSING"] as const) {
+      for (const raised of [false, true]) {
+        it.each(["ACCEPT", "REJECT", "confirmation"] as const)(
+          `requires the approver's Preprod access in the Workspace before a ${state} ${tool} is read or changed (%s${raised ? ", generation raised" : ""})`,
+          async (answer) => {
+            const approver = await approverWithoutWorkspaceAccess();
+            const card = await world.decision(tool, state);
+            if (state === "PROCESSING") await dispatched(card, tool);
+            if (raised) await raise();
+            const before = await everything(card);
+            if (answer === "confirmation") {
+              // A confirming chat turn names no request Network.
+              await expect(
+                runtime.resolveDecision(approver, card.id, true, true, {
+                  id: world.ids.turn,
+                  network: "preprod",
+                  preprodGeneration: 3,
+                }),
+              ).rejects.toMatchObject({
+                status: 403,
+                cause: { kind: "preprod_access_required" },
+              });
+            } else {
+              const response = await resolve(card, answer, "preprod", approver);
+              expect(response.status).toBe(403);
+              const body = await response.json();
+              expect(body.kind).toBe("preprod_access_required");
+              expect(body).not.toHaveProperty("data");
+            }
+            expect(await everything(card)).toEqual(before);
+            expect(seller).not.toHaveBeenCalled();
+          },
+        );
+      }
+    }
+    it(
+      "requires an entitled approver's request to name the turn's Network before a PENDING " +
+        tool +
+        " is changed",
+      async () => {
+        const approver = await approverWithoutWorkspaceAccess();
+        await prisma.user.update({
+          where: { id: approver },
+          data: { role: "admin" },
+        });
+        const card = await world.decision(tool);
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: card.id },
+          data: { expiresAt: new Date(0) },
+        });
+        const before = await everything(card);
+        const response = await resolve(card, "ACCEPT", "mainnet", approver);
+        expect(response.status).toBe(403);
+        expect((await response.json()).kind).toBe("network_mismatch");
+        expect(await everything(card)).toEqual(before);
+      },
+    );
+    it(`refuses the acting member without access before a dispatched ${tool} is expired`, async () => {
+      const card = await world.decision(tool, "PROCESSING");
+      await dispatched(card, tool);
+      await revoke();
+      await raise();
+      const before = await everything(card);
+      await expect(
+        runtime.resolveDecision(
+          world.ids.user,
+          card.id,
+          true,
+          true,
+          undefined,
+          scope(),
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        cause: { kind: "preprod_access_required" },
+      });
+      expect(await everything(card)).toEqual(before);
+      expect(seller).not.toHaveBeenCalled();
+    });
+  }
+  it.each([
+    ["hire_agent", "preprod"],
+    ["provide_job_input", "preprod"],
+    ["hire_agent", "mainnet"],
+  ] as const)(
+    "finds no pending decision when a member with access rejects a processing %s on %s",
+    async (tool, network) => {
+      if (network === "mainnet")
+        await prisma.sokoBotTurn.update({
+          where: { id: world.ids.turn },
+          data: { network, preprodGeneration: null },
+        });
+      const card = await world.decision(tool, "PROCESSING");
+      if (network === "preprod") await dispatched(card, tool);
+      const before = await everything(card);
+      const response = await resolve(card, "REJECT", network);
+      expect(response.status).toBe(422);
+      expect((await response.json()).message).toBe(
+        "Pending decision not found",
+      );
+      expect(await everything(card)).toEqual(before);
+    },
+  );
+  it.each(["generation", "marker"] as const)(
+    "refuses a failed input retry whose stored %s differs",
+    async (change) => {
+      const card = await world.decision("provide_job_input");
+      await retryable(card);
+      const marker = JSON.parse((await card.reservation())!.error!);
+      await prisma.sokoBotDelegation.update({
+        where: { turnId_toolCallId: card.key },
+        data:
+          change === "generation"
+            ? { preprodGeneration: 2 }
+            : {
+                error: JSON.stringify({ ...marker, proposalHash: "different" }),
+              },
+      });
+      const before = await card.reservation();
+      await expect(card.resolve()).rejects.toMatchObject(
+        change === "marker"
+          ? { message: "Agent Job input retry was already reserved" }
+          : { kind: "soko_bot_network_stale" },
+      );
+      expect(await card.reservation()).toEqual(before);
+      expect((await card.read()).status).toBe(
+        change === "marker" ? "PROCESSING" : "EXPIRED",
+      );
+      expect(await receipt(card)).toBeNull();
+      expect(seller).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["generation", "marker"] as const)(
+    "preserves a failed input attempt whose %s changes before it is reserved",
+    async (change) => {
+      const card = await world.decision("provide_job_input");
+      await retryable(card);
+      const changed =
+        change === "generation"
+          ? { preprodGeneration: 4 }
+          : {
+              error: serializeSellerReservationMarker(
+                createSellerReservationMarker(
+                  "provide_job_input",
+                  (await card.read()).proposal,
+                ),
+              ),
+            };
+      const stamp = control.networkStamp;
+      vi.spyOn(control, "networkStamp").mockImplementationOnce(
+        async (...args) => {
+          await prisma.sokoBotDelegation.update({
+            where: { turnId_toolCallId: card.key },
+            data: changed,
+          });
+          return stamp(...args);
+        },
+      );
+      await expect(card.resolve()).rejects.toThrow();
+      expect(await card.reservation()).toMatchObject({
+        ...changed,
+        outcome: "failed",
+      });
+      expect(await receipt(card)).toBeNull();
+      expect(seller).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses a resumed input retry whose attempt changed since the claim read it", async () => {
+    const card = await world.decision("provide_job_input", "PROCESSING");
+    await retryable(card);
+    const gate = control.requirePreprodTurnMayProceed;
+    let replacement: Awaited<ReturnType<Card["reservation"]>>;
+    vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementationOnce(
+      async (...args) => {
+        await prisma.sokoBotDelegation.update({
+          where: { turnId_toolCallId: card.key },
+          data: {
+            error: serializeSellerReservationMarker(
+              createSellerReservationMarker(
+                "provide_job_input",
+                (await card.read()).proposal,
+              ),
+            ),
+          },
+        });
+        replacement = await card.reservation();
+        return gate(...args);
+      },
+    );
+    await expect(card.resolve()).rejects.toThrow(
+      "Agent Job input retry was already reserved",
+    );
+    expect(await card.reservation()).toEqual(replacement!);
+    expect(await receipt(card)).toBeNull();
+    expect(seller).not.toHaveBeenCalled();
+  });
+  it("reserves no input retry whose attempt is linked to another Job", async () => {
+    const card = await world.decision("provide_job_input");
+    await retryable(card, other.ids.job);
+    const before = await card.reservation();
+    await expect(card.resolve()).rejects.toThrow(
+      "Job no longer awaits this input",
+    );
+    expect(await card.reservation()).toEqual(before);
+    expect(await links(card)).toEqual([other.ids.job]);
+    expect((await card.read()).status).toBe("PENDING");
+    expect(await receipt(card)).toBeNull();
+    expect(seller).not.toHaveBeenCalled();
+  });
   it.each(["owner", "workspace", "job"] as const)(
     "reads the durable input for the proposed %s",
     async (field) => {
@@ -655,85 +914,104 @@ describe.runIf(
       await effects(card, "PENDING", "failed", "REJECTED");
     },
   );
-  it("rolls the input reservation back when its Job is deleted first", async () => {
-    const card = await world.decision("provide_job_input");
-    const stamp = control.networkStamp;
-    vi.spyOn(control, "networkStamp").mockImplementationOnce(
-      async (...args) => {
-        await db.query(`DELETE FROM ${net("preprod", "Job")} WHERE id=$1`, [
-          world.ids.job,
-        ]);
-        return stamp(...args);
-      },
-    );
-    await expect(card.resolve()).rejects.toThrow();
-    expect(seller).not.toHaveBeenCalled();
-    await effects(card, "PENDING");
-  });
-  it("holds a Job deletion until the input reservation that locked it commits", async () => {
-    const card = await world.decision("provide_job_input");
-    const deleting = new Client({ connectionString: process.env.DATABASE_URL });
-    await deleting.connect();
-    const pid = (await deleting.query("SELECT pg_backend_pid() AS pid")).rows[0]
-      .pid;
-    const original = Client.prototype.query;
-    const query = (on: Client, ...args: unknown[]) =>
-      Reflect.apply(original, on, args) as Promise<{ rows: { n: number }[] }>;
-    async function blocked() {
-      for (let tries = 0; tries < 400; tries += 1) {
-        const { rows } = await query(
-          db,
-          "SELECT cardinality(pg_blocking_pids($1::int)) AS n",
-          [pid],
-        );
-        if (rows[0].n > 0) return true;
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      return false;
-    }
-    let removal: Promise<unknown> | undefined;
-    let waited: boolean | undefined;
-    const spy = vi
-      .spyOn(Client.prototype, "query")
-      .mockImplementation(function (this: Client, ...args: unknown[]) {
-        const first = args[0] as string | { text?: string };
-        const sql = typeof first === "string" ? first : first?.text;
-        const send = () => query(this, ...args);
-        if (removal || !sql?.includes(`INSERT INTO ${link("preprod")}`))
-          return send();
-        // The reservation writes its link next: it holds its Job lock.
-        removal = query(
-          deleting,
-          `DELETE FROM ${net("preprod", "Job")} WHERE id=$1`,
-          [world.ids.job],
-        );
-        return Promise.race([blocked(), removal.then(() => false)]).then(
-          (held) => {
-            waited = held;
-            return send();
-          },
-        );
-      } as never);
-    seller.mockImplementationOnce(async (url, init) => {
-      await removal;
-      return decisionSellerResponse(world.ids.agent, url, init.body);
-    });
-    try {
-      await expect(card.resolve()).rejects.toThrow(
-        "Job no longer awaits this input",
+  it.each(["reservation", "retry"] as const)(
+    "rolls the input %s back when its Job is deleted first",
+    async (attempt) => {
+      const card = await world.decision("provide_job_input");
+      if (attempt === "retry") await retryable(card);
+      const stamp = control.networkStamp;
+      vi.spyOn(control, "networkStamp").mockImplementationOnce(
+        async (...args) => {
+          await db.query(`DELETE FROM ${net("preprod", "Job")} WHERE id=$1`, [
+            world.ids.job,
+          ]);
+          return stamp(...args);
+        },
       );
-      expect(waited).toBe(true);
-      expect(seller).toHaveBeenCalledOnce();
-      expect((await card.read()).status).toBe("PROCESSING");
-      expect((await card.reservation())?.outcome).toBe("ambiguous");
-      expect(await links(card)).toEqual([]);
-      expect((await receipt(card))?.disposition).toBe("UNKNOWN");
-    } finally {
-      spy.mockRestore();
-      await removal?.catch(() => undefined);
-      await deleting.end();
-    }
-  });
+      await expect(card.resolve()).rejects.toThrow(
+        attempt === "retry" ? "Job no longer awaits this input" : "",
+      );
+      expect(seller).not.toHaveBeenCalled();
+      await effects(
+        card,
+        "PENDING",
+        attempt === "retry" ? "failed" : undefined,
+      );
+    },
+  );
+  it.each(["reservation", "retry"] as const)(
+    "holds a Job deletion until the input %s that locked it commits",
+    async (attempt) => {
+      const card = await world.decision("provide_job_input");
+      if (attempt === "retry") await retryable(card);
+      // The statement the transaction sends once it holds its Job lock.
+      const next =
+        attempt === "retry"
+          ? `UPDATE ${shared("soko_bot_delegation")} `
+          : `INSERT INTO ${link("preprod")}`;
+      const deleting = new Client({
+        connectionString: process.env.DATABASE_URL,
+      });
+      await deleting.connect();
+      const pid = (await deleting.query("SELECT pg_backend_pid() AS pid"))
+        .rows[0].pid;
+      const original = Client.prototype.query;
+      const query = (on: Client, ...args: unknown[]) =>
+        Reflect.apply(original, on, args) as Promise<{ rows: { n: number }[] }>;
+      async function blocked() {
+        for (let tries = 0; tries < 400; tries += 1) {
+          const { rows } = await query(
+            db,
+            "SELECT cardinality(pg_blocking_pids($1::int)) AS n",
+            [pid],
+          );
+          if (rows[0].n > 0) return true;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return false;
+      }
+      let removal: Promise<unknown> | undefined;
+      let waited: boolean | undefined;
+      const spy = vi
+        .spyOn(Client.prototype, "query")
+        .mockImplementation(function (this: Client, ...args: unknown[]) {
+          const first = args[0] as string | { text?: string };
+          const sql = typeof first === "string" ? first : first?.text;
+          const send = () => query(this, ...args);
+          if (removal || !sql?.includes(next)) return send();
+          removal = query(
+            deleting,
+            `DELETE FROM ${net("preprod", "Job")} WHERE id=$1`,
+            [world.ids.job],
+          );
+          return Promise.race([blocked(), removal.then(() => false)]).then(
+            (held) => {
+              waited = held;
+              return send();
+            },
+          );
+        } as never);
+      seller.mockImplementationOnce(async (url, init) => {
+        await removal;
+        return decisionSellerResponse(world.ids.agent, url, init.body);
+      });
+      try {
+        await expect(card.resolve()).rejects.toThrow(
+          "Job no longer awaits this input",
+        );
+        expect(waited).toBe(true);
+        expect(seller).toHaveBeenCalledOnce();
+        expect((await card.read()).status).toBe("PROCESSING");
+        expect((await card.reservation())?.outcome).toBe("ambiguous");
+        expect(await links(card)).toEqual([]);
+        expect((await receipt(card))?.disposition).toBe("UNKNOWN");
+      } finally {
+        spy.mockRestore();
+        await removal?.catch(() => undefined);
+        await deleting.end();
+      }
+    },
+  );
   it("serializes the input reservation with the operator pause", async () => {
     const card = await world.decision("provide_job_input");
     const stamp = control.networkStamp;

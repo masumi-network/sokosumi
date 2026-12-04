@@ -608,12 +608,11 @@ export async function applyDecision(
           ((context.resumeProcessing &&
             context.retryMarker !== (attempt?.error ?? null)) ||
             (attempt?.outcome === "failed" &&
-              (attempt.jobId !== event.job.id ||
-                !matchesSellerReservation(
-                  attempt.error,
-                  "provide_job_input",
-                  decision.proposal,
-                ))))
+              !matchesSellerReservation(
+                attempt.error,
+                "provide_job_input",
+                decision.proposal,
+              )))
         ) {
           failureDisposition = "retain";
           throw new SokoBotRuntimeConflictError(
@@ -678,6 +677,23 @@ export async function applyDecision(
               );
           }
           if (existingDelegation?.outcome === "failed") {
+            if (sellerNetwork) {
+              // A retry holds its Job and finds its link, as the first reservation does.
+              const [linked] = await tx.$queryRaw<{ id: string }[]>`
+                SELECT j."id"
+                FROM ${scope.networkTable("Job")} j
+                JOIN ${scope.networkTable("soko_bot_delegation_job")} l ON l."jobId" = j."id"
+                JOIN ${sharedTable("soko_bot_delegation")} d ON d."id" = l."delegationId"
+                WHERE j."id" = ${event.job.id}
+                  AND d."turnId" = ${decision.turnId}::uuid
+                  AND d."toolCallId" = ${decisionToolCallId}
+                FOR KEY SHARE OF j
+              `;
+              if (!linked)
+                throw new SokoBotRuntimeConflictError(
+                  "Job no longer awaits this input",
+                );
+            }
             const reserved = await tx.sokoBotDelegation.updateMany({
               where: {
                 turnId: decision.turnId,

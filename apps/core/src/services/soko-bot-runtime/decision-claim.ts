@@ -83,12 +83,22 @@ export async function prepareDecision(
   confirmation?: ConfirmationTurn,
   requestScope?: NetworkScope,
 ) {
-  const decision = await findResolvableSokoBotDecision(
-    resolverUserId,
-    decisionId,
-    accepted,
-    ownerConfirmed,
-  );
+  const decision =
+    (await findResolvableSokoBotDecision(
+      resolverUserId,
+      decisionId,
+      accepted,
+      ownerConfirmed,
+    )) ??
+    // A reject of a processing Preprod decision is refused like any other.
+    (!accepted && isPreprodOn()
+      ? await findResolvableSokoBotDecision(
+          resolverUserId,
+          decisionId,
+          true,
+          ownerConfirmed,
+        )
+      : null);
   if (!decision) {
     if (
       accepted &&
@@ -132,12 +142,33 @@ export async function prepareDecision(
         kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
       });
   }
-  // Whoever ends or recovers a Preprod seller decision uses Preprod in this
-  // Workspace now. A recovery checks it in the transaction that writes it.
-  if (preprodSeller && (!accepted || decision.status === "PROCESSING")) {
-    if (!accepted) await requireResolverAccess(prisma);
-    requireRequestNetwork();
+  // Whoever ends a Preprod seller decision, or answers one asked by another
+  // member, uses Preprod in this Workspace now and names the turn's Network,
+  // before anything is read for the answer or changed. The acting member's own
+  // lost access expires the decision instead, unless an attempt may have been
+  // sent. A recovery checks access again in the transaction that writes it.
+  if (preprodSeller) {
+    const own =
+      accepted && (!ownerConfirmed || resolverUserId === actingUserId);
+    const processing = decision.status === "PROCESSING";
+    const attempt =
+      own && processing
+        ? await prisma.sokoBotDelegation.findUnique({
+            where: {
+              turnId_toolCallId: {
+                turnId: decision.turnId,
+                toolCallId: `decision:${decision.id}`,
+              },
+            },
+            select: { outcome: true },
+          })
+        : null;
+    if (!own || (attempt && attempt.outcome !== "failed"))
+      await requireResolverAccess(prisma);
+    if (!own || processing) requireRequestNetwork();
   }
+  if (!accepted && decision.status !== "PENDING")
+    throw new SokoBotRuntimeValidationError("Pending decision not found");
   if (
     decision.status === "PENDING" &&
     decision.expiresAt.getTime() <= Date.now()
