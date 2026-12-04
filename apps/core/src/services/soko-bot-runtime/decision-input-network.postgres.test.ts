@@ -575,6 +575,19 @@ describe.runIf(
     expect((await response.json()).message).toBe(notFound[1]);
     expect(await everything(card)).toEqual(before);
   });
+  it.each(["hire_agent", "provide_job_input"] as const)(
+    "finds no pending decision when a caller outside the Workspace rejects a processing %s on Preprod",
+    async (tool) => {
+      const { stranger } = await sharedBotCallers();
+      const card = await world.decision(tool, "PROCESSING");
+      await dispatched(card, tool);
+      const before = await everything(card);
+      const response = await resolve(card, "REJECT", "preprod", stranger);
+      expect(response.status).toBe(notFound[0]);
+      expect((await response.json()).message).toBe(notFound[1]);
+      expect(await everything(card)).toEqual(before);
+    },
+  );
   it("finds no pending decision when a reject names no decision", async () => {
     const card = await world.decision("hire_agent", "PROCESSING");
     const response = await resolve(
