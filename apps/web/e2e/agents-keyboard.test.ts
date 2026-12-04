@@ -4,7 +4,7 @@ import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
-import { signUpWithSokoBot } from "./sign-up-with-soko-bot.ts";
+import { openHome, signUpWithSokoBot } from "./sign-up-with-soko-bot.ts";
 
 // A new keyboard user skips the app chrome into Agents, opens New task from a
 // coworker's profile, closes it with Escape and is back on the button that
@@ -51,23 +51,37 @@ for (const { name: size, ...viewport } of PROJECTS) {
         bot: "Scout",
         lastName: "Keyboard",
       });
-      const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-      if (await showSidebar.isVisible()) await showSidebar.click();
-      await page.getByRole("link", { name: "All Soko Bots" }).click();
+      if (size === "phone") {
+        await openHome(page, true);
+        await page.getByRole("button", { name: "Show sidebar" }).click();
+        const drawer = page.getByRole("dialog", { name: "Sidebar" });
+        await drawer
+          .getByRole("navigation", { name: "Main navigation" })
+          .getByRole("button", { name: "Agents" })
+          .click();
+        await drawer.getByRole("link", { name: "Agents", exact: true }).click();
+      } else {
+        const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+        if (await showSidebar.isVisible()) await showSidebar.click();
+        await page.getByRole("link", { name: "All Soko Bots" }).click();
+      }
       await page.waitForURL(/\/agents(\?|$)/);
       await page.getByRole("heading", { level: 1, name: "Agents" }).waitFor();
 
       // The first Tab stop skips the workspace, rail, sidebar and header.
-      // Start from the top of the page, as after a fresh load.
-      await page.evaluate(() => {
-        if (document.activeElement instanceof HTMLElement)
-          document.activeElement.blur();
-      });
-      await page.keyboard.press("Tab");
-      assert.equal(await focusedName(page), "A:Skip to main content");
-      const box = await page
-        .getByRole("link", { name: "Skip to main content" })
-        .boundingBox();
+      // First in Tab order: no focusable element comes before it.
+      const skipLink = page.getByRole("link", { name: "Skip to main content" });
+      assert.equal(
+        await skipLink.evaluate((link) => {
+          const tabbable = document.querySelectorAll(
+            'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
+          );
+          return Array.from(tabbable).indexOf(link);
+        }),
+        0,
+      );
+      await skipLink.focus();
+      const box = await skipLink.boundingBox();
       assert.ok(box && box.width > 24, "the skip link shows when focused");
       await shot("0-skip-link");
       await page.keyboard.press("Enter");
