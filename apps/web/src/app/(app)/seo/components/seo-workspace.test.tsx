@@ -10383,6 +10383,23 @@ describe("an earlier report whose written plan has no supported action left", ()
     expect(question).toHaveDisplayValue("Discuss this plan");
   });
 
+  it("reads a plan with a thesis and no summary like one with a summary", async () => {
+    const { user, block } = await openEarlier((earlier) => {
+      earlier.auditPlanAudience = "task";
+      earlier.auditPlan = {
+        ...earlier.auditPlan!,
+        summary: undefined,
+        thesis: "Fix the price first, then widen the content.",
+      };
+    });
+    expect(
+      block.getByText("Fix the price first, then widen the content."),
+    ).toBeVisible();
+    expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByRole("button", { name: "Discuss this plan" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
   it("shows a computed alternative that repeats the written one once", async () => {
     const { user, block } = await openEarlier((earlier, pageUrl) => {
       earlier.planCandidates = [
