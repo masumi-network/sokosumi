@@ -1,11 +1,24 @@
 "use client";
 
-import { seoFullAuditAutoPages } from "@sokosumi/utils";
-import { ChevronDown, Globe } from "lucide-react";
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import {
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_MAX_FOCUS_PAGES,
+  seoFullAuditAutoPages,
+} from "@sokosumi/utils";
+import { ChevronDown, Globe, Info } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { type seoFocusPlan, seoFocusSite } from "./seo-focus-pages-model";
 import { formLines, SEO_MAX_PAGES, type SeoDevice } from "./seo-form-model";
+import { SEO_DIALOG_CONTENT_SELECTOR } from "./seo-scroll-dialog";
 import { seoMarketName } from "./seo-shared";
 
 /** More keywords than this show as a count. */
@@ -188,33 +201,125 @@ export function SeoFullAuditScopeNote({
   );
 }
 
-/** Footer price readout: 2-line foreground/muted summary for one-off full audits, single-line elsewhere. */
+/** Footer price readout: 2-line foreground/muted summary with cost-comparison popover for one-off full audits. */
 export function SeoAnalysisPrice({
   monitor,
   oneOffFull,
-  auditsCount,
-  credits,
-  additionalChecksCount,
+  focusPlan,
+  pages,
   fallbackPrice,
 }: {
   monitor: boolean;
   oneOffFull: boolean;
-  auditsCount: number;
-  credits: number;
-  additionalChecksCount: number;
+  focusPlan: ReturnType<typeof seoFocusPlan> | null;
+  pages: readonly Pick<
+    ProjectSeoWorkspace["pages"][number],
+    "id" | "url" | "label"
+  >[];
   fallbackPrice: string | null;
 }) {
   const t = useTranslations("App.Seo");
-  if (oneOffFull && auditsCount > 0) {
+  const [open, setOpen] = useState(false);
+  const [container, setContainer] = useState<HTMLElement>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const auditsCount = focusPlan?.audits.length ?? 0;
+  if (oneOffFull && focusPlan && auditsCount > 0) {
+    const additionalChecksCount = focusPlan.pageCheckPages.length;
+    const auditPages = focusPlan.audits.map((audit) => ({
+      audit,
+      page: pages.find((item) => item.id === audit.focusPageId),
+    }));
+    const auditUrls = auditPages.flatMap(({ page }) =>
+      page ? [page.url] : [],
+    );
     return (
-      <div
-        className="empty:hidden max-sm:text-center sm:order-first sm:mr-auto"
-        aria-live="polite"
-      >
-        <p className="text-foreground text-sm font-semibold">
-          {t("analysis.approxCredits", { credits })}
-        </p>
-        <p className="text-muted-foreground text-xs">
+      <div className="empty:hidden max-sm:text-center sm:order-first sm:mr-auto">
+        <div className="flex items-center gap-2 max-sm:justify-center">
+          <p
+            className="text-foreground text-sm font-semibold"
+            aria-live="polite"
+          >
+            {t("analysis.approxCredits", { credits: focusPlan.credits })}
+          </p>
+          <Popover
+            open={open}
+            onOpenChange={(next) => {
+              const dialog = trigger.current?.closest(
+                SEO_DIALOG_CONTENT_SELECTOR,
+              );
+              setContainer(dialog instanceof HTMLElement ? dialog : undefined);
+              setOpen(next);
+            }}
+          >
+            <PopoverTrigger asChild>
+              <button
+                ref={trigger}
+                type="button"
+                className="text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:ring-ring focus-visible:ring-offset-background -my-2 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 text-xs font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:underline md:my-0 md:min-h-8 md:px-0"
+              >
+                <Info aria-hidden="true" className="size-3.5 shrink-0" />
+                <span>{t("analysis.costBreakdown.trigger")}</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="start"
+              container={container}
+              className="w-80 max-w-(--radix-popover-content-available-width) space-y-2.5 p-3.5 text-left"
+            >
+              <p className="text-foreground text-xs font-semibold">
+                {t("analysis.costBreakdown.title")}
+              </p>
+              <ul className="space-y-1.5 text-xs">
+                {auditPages.map(({ audit, page }) => {
+                  const site = page ? seoFocusSite(page.url, auditUrls) : "";
+                  return (
+                    <li
+                      key={audit.focusPageId}
+                      className="flex items-baseline justify-between gap-2"
+                    >
+                      <span className="min-w-0 truncate" title={page?.url}>
+                        <span className="text-foreground font-medium">
+                          {site}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {"\u00a0·\u00a0"}
+                          {t("analysis.costBreakdown.auditRow", {
+                            pages: audit.pageIds.length,
+                          })}
+                        </span>
+                      </span>
+                      <span className="text-foreground shrink-0 font-medium">
+                        {t("analysis.approxCredits", {
+                          credits: SEO_FULL_AUDIT_CREDITS,
+                        })}
+                      </span>
+                    </li>
+                  );
+                })}
+                {additionalChecksCount > 0 ? (
+                  <li className="flex items-baseline justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {t("analysis.costBreakdown.additionalRow", {
+                        count: additionalChecksCount,
+                      })}
+                    </span>
+                    <span className="text-foreground shrink-0 font-medium">
+                      {t("analysis.costBreakdown.freeTag")}
+                    </span>
+                  </li>
+                ) : null}
+              </ul>
+              <p className="border-border text-muted-foreground border-t pt-2 text-xs leading-relaxed">
+                {t("analysis.costBreakdown.footer", {
+                  credits: SEO_FULL_AUDIT_CREDITS,
+                  max: SEO_MAX_FOCUS_PAGES,
+                })}
+              </p>
+            </PopoverContent>
+          </Popover>
+        </div>
+        <p className="text-muted-foreground text-xs" aria-live="polite">
           {t("analysis.fullAuditsSummary", { count: auditsCount })}
           {additionalChecksCount
             ? `\u00a0·\u00a0${t("analysis.additionalChecksFree", {

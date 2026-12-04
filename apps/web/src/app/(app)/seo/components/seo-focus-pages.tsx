@@ -27,12 +27,11 @@ import {
   seoFocusSite,
   seoPagesByHost,
 } from "./seo-focus-pages-model";
+import { SEO_DIALOG_CONTENT_SELECTOR } from "./seo-scroll-dialog";
 
 type SeoFocusPage = ProjectSeoWorkspace["pages"][number];
 
 const pageName = (page: SeoFocusPage) => page.label || page.url;
-/** The popover opens inside the dialog that holds the picker: a list portaled to the body cannot scroll by touch there. */
-const DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
 
 /** The focus pages of a one-off full audit: chips, a menu of the selected pages by host, and the pages the free check reads. */
 export function SeoFocusPages({
@@ -47,21 +46,52 @@ export function SeoFocusPages({
   onToggle: (pageId: string, checked: boolean) => void;
 }) {
   const t = useTranslations("App.Seo.analysis.focus");
+  const tAnalysis = useTranslations("App.Seo.analysis");
   const format = useFormatter();
   const pickerId = useId();
   const helpId = useId();
   const checkedId = useId();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [container, setContainer] = useState<HTMLElement>();
   const trigger = useRef<HTMLButtonElement>(null);
   const chips = useRef<HTMLUListElement>(null);
   const [showChecked, setShowChecked] = useState(false);
   const groups = seoPagesByHost(workspace);
+  const orderedPages = groups.flatMap((group) => group.pages);
+  const maxShortcut = Math.min(orderedPages.length, SEO_MAX_FOCUS_PAGES);
+  const shortcutOf = new Map(
+    orderedPages
+      .slice(0, maxShortcut)
+      .map((page, index) => [page.id, index + 1]),
+  );
   const atLimit = focus.length >= SEO_MAX_FOCUS_PAGES;
   const chosen = focus.flatMap((id) => {
     const page = workspace.pages.find((item) => item.id === id);
     return page ? [page] : [];
   });
+  function handleCommandKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (
+      orderedPages.length <= 1 ||
+      search ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    if (event.key.length !== 1) return;
+    const digit = Number(event.key);
+    if (!Number.isInteger(digit) || digit < 1 || digit > maxShortcut) {
+      return;
+    }
+    const page = orderedPages[digit - 1];
+    if (!page) return;
+    event.preventDefault();
+    const selected = focus.includes(page.id);
+    const disabled = (atLimit && !selected) || (selected && focus.length === 1);
+    if (!disabled) onToggle(page.id, !selected);
+  }
   // Two pages with one name say which site each is on, and their path where the site is the same.
   const nameAmong = (page: SeoFocusPage, pages: readonly SeoFocusPage[]) => {
     const named = pages.filter((item) => pageName(item) === pageName(page));
@@ -109,8 +139,9 @@ export function SeoFocusPages({
       <Popover
         open={open}
         onOpenChange={(next) => {
-          const dialog = trigger.current?.closest(DIALOG_CONTENT_SELECTOR);
+          const dialog = trigger.current?.closest(SEO_DIALOG_CONTENT_SELECTOR);
           setContainer(dialog instanceof HTMLElement ? dialog : undefined);
+          if (!next) setSearch("");
           setOpen(next);
         }}
       >
@@ -158,14 +189,30 @@ export function SeoFocusPages({
           container={container}
           className="w-(--radix-popover-trigger-width) p-0"
         >
-          <Command label={t("search")}>
-            <CommandInput placeholder={t("search")} />
+          <Command label={t("search")} onKeyDown={handleCommandKeyDown}>
+            <CommandInput
+              placeholder={t("search")}
+              value={search}
+              onValueChange={setSearch}
+            />
             <CommandList>
               <CommandEmpty>{t("empty")}</CommandEmpty>
               {groups.map(({ host, pages }) => (
                 <CommandGroup key={host} heading={host}>
                   {pages.map((page) => {
                     const selected = focus.includes(page.id);
+                    const shortcut = shortcutOf.get(page.id);
+                    const deltaLabel = selected
+                      ? focus.length > 1
+                        ? t("removeCreditsTag", {
+                            credits: SEO_FULL_AUDIT_CREDITS,
+                          })
+                        : t("fullAuditTag")
+                      : atLimit
+                        ? t("limitTag", { max: SEO_MAX_FOCUS_PAGES })
+                        : t("addCreditsTag", {
+                            credits: SEO_FULL_AUDIT_CREDITS,
+                          });
                     return (
                       <CommandItem
                         key={page.id}
@@ -203,13 +250,16 @@ export function SeoFocusPages({
                         </span>
                         <span
                           aria-hidden="true"
-                          className="text-muted-foreground shrink-0 text-xs"
+                          className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs"
                         >
-                          {selected
-                            ? t("fullAuditTag")
-                            : t("addCreditsTag", {
-                                credits: SEO_FULL_AUDIT_CREDITS,
-                              })}
+                          <span>{deltaLabel}</span>
+                          {!search &&
+                          orderedPages.length > 1 &&
+                          shortcut !== undefined ? (
+                            <kbd className="border-control-border bg-background text-muted-foreground hidden rounded border px-1 font-mono text-xs md:inline-flex">
+                              {shortcut}
+                            </kbd>
+                          ) : null}
                         </span>
                       </CommandItem>
                     );
@@ -218,12 +268,28 @@ export function SeoFocusPages({
               ))}
             </CommandList>
             <div className="bg-senary text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs">
-              <span>{t("uncheckedFree")}</span>
               <span>
-                {t("selectedCounter", {
-                  count: chosen.length,
-                  max: SEO_MAX_FOCUS_PAGES,
-                })}
+                {t("uncheckedFree")}
+                {orderedPages.length > 1 ? (
+                  <span className="hidden md:inline">
+                    {"\u00a0·\u00a0"}
+                    {t("shortcutHint", { max: maxShortcut })}
+                  </span>
+                ) : null}
+              </span>
+              <span>
+                {plan.credits > 0
+                  ? `${tAnalysis("approxCredits", { credits: plan.credits })}\u00a0·\u00a0${t(
+                      "selectedCounter",
+                      {
+                        count: chosen.length,
+                        max: SEO_MAX_FOCUS_PAGES,
+                      },
+                    )}`
+                  : t("selectedCounter", {
+                      count: chosen.length,
+                      max: SEO_MAX_FOCUS_PAGES,
+                    })}
               </span>
             </div>
           </Command>
