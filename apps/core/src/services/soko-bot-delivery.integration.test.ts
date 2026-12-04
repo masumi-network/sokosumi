@@ -579,7 +579,6 @@ describe.skipIf(!databaseUrl)(
           lastDeliveredAt: null,
           nextCheckAt: expect.any(Date),
         });
-        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         const { stageSokoBotNudges } = await import(
           "./soko-bot-proactive.service"
         );

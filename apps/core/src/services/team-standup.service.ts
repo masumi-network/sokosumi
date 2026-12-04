@@ -1287,7 +1287,6 @@ export async function runTeamStandup(input: {
     const dispatch =
       input.dispatch ??
       (async (mentionId: string) => {
-        // biome-ignore lint/plugin/no-dynamic-import-in-try: The import runs in the deferred mention callback.
         const { dispatchChatRoomMention } = await import(
           "@/services/chat-room-coworker-dispatch.service"
         );

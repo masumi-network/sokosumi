@@ -13,7 +13,7 @@ import { expect, it } from "vitest";
 const root = resolve(import.meta.dirname, "../../..");
 const biome = join(root, "node_modules/@biomejs/biome/bin/biome");
 
-it("flags awaited imports in Core try bodies and honors explicit handling and suppressions", () => {
+it("flags awaited imports that a Core catch can intercept", () => {
   const fixture = mkdtempSync(join(tmpdir(), "dynamic-import-lint-"));
   try {
     mkdirSync(join(fixture, "apps/core"), { recursive: true });
@@ -53,6 +53,17 @@ it("flags awaited imports in Core try bodies and honors explicit handling and su
       '    await import("outer-try");',
       "  }",
       "} catch {}",
+      "try {",
+      '  const { default: sharp } = await import("sharp");',
+      '  await import("then").then((module) => module.default);',
+      '  await import("handled-then").then(onLoaded, handleImportError);',
+      '  runLater(async () => await import("arrow-expression"));',
+      '  runLater(async () => { await import("arrow-body"); });',
+      '  runLater(async function () { await import("function-body"); });',
+      "  runLater(async () => {",
+      '    try { await import("callback-own-catch"); } catch {}',
+      "  });",
+      '} catch { useFallback("#ffffff"); }',
     ].join("\n");
 
     writeFileSync(join(fixture, "apps/core/fixture.ts"), source);
@@ -73,7 +84,7 @@ it("flags awaited imports in Core try bodies and honors explicit handling and su
     expect(result.stdout, result.stderr).not.toBe("");
     const report = JSON.parse(result.stdout);
     expect(report.diagnostics).toEqual(
-      [3, 4, 14, 16, 24].map((line) =>
+      [3, 4, 16, 24, 28, 29, 35].map((line) =>
         expect.objectContaining({
           category: "plugin",
           severity: "error",

@@ -614,18 +614,13 @@ it.skipIf(!enabled || !onSplitLayout)(
     });
     state.preprodEnabled = true;
     try {
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { createNetworkScope } = await import("@/lib/db/network-scope");
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { agentSyncService: service } = await import(
         "./agent-sync.service"
       );
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { masumiClients } = await import("@/clients/masumi");
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { openrouterClient } = await import("@/clients/openrouter.client");
 
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { AGENTS_SYNC_METADATA_KEY: key } = await import(
         "@/routes/sync/agents/get"
       );

@@ -806,7 +806,6 @@ async function runState(
       spec,
       copy.url,
     );
-    // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
     const network = await import("@/lib/network");
     run.switches = {
       preprodOn: network.isPreprodOn(),
@@ -815,7 +814,6 @@ async function runState(
     refuseOutsideSockets();
     const masumi = installOutside();
     void masumi;
-    // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
     const { seedFirstRuleWorld } = await import(
       "@/test-fixtures/first-rule-world"
     );
@@ -828,7 +826,6 @@ async function runState(
         headers: {
           origin: BASE,
           "content-type": "application/json",
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           [(await import("@sokosumi/utils")).AUTH_CAPTCHA_HEADER]:
             "first-rule-turnstile",
         },

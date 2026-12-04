@@ -382,7 +382,8 @@ jobs:
 
       # Prisma applies an older-dated pending folder without warning, so each
       # folder a PR adds must be stamped after the newest one on its base
-      # branch. On pull_request, HEAD is the PR merge commit. Its first parent
+      # branch. See scripts/ci/migration-order.sh for base selection.
+      # On pull_request, HEAD is the PR merge commit. Its first parent
       # is that base, and it holds every base folder the PR did not remove.
       # A merge group compares with the `main` commit the group was built on.
       # workflow_dispatch has no merge commit, so it compares with the default

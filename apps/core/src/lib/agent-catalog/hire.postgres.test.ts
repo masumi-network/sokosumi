@@ -837,7 +837,6 @@ it.skipIf(!enabled)(
             inputData: { prompt: "hello" },
           }),
         });
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { createNetworkScope } = await import("@/lib/db/network-scope");
       const { networkDb } = createNetworkScope("mainnet");
       /** The Job's purchases on Mainnet, and its debit's amount. */

@@ -147,7 +147,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       const out = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
         process.argv = [...argv.slice(0, 2), ids.turn];
-        // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
         await import("../../scripts/soko-bot-trace.mjs");
         const lines = out.mock.calls
           .map((args) => args.join(" "))

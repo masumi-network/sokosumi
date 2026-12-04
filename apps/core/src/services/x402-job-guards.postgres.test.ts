@@ -1161,9 +1161,7 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
           const first = await waiterOf(holderPid);
           const [job] = await world.jobs();
           if (!job) throw new Error("No Job");
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { createNetworkScope } = await import("@/lib/db/network-scope");
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { recordReplay } = await import("@/services/x402-job.terminal");
           // The second writer queues on the Job row the first one holds.
           racing = recordReplay(

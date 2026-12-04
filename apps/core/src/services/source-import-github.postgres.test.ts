@@ -272,7 +272,6 @@ describe.skipIf(!enabled)("GitHub-linked import against PostgreSQL", () => {
     // released the copy — there is nothing left to talk to.
     if (!enabled || !provisionedDatabase) return;
     try {
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { default: prisma } = await import("@/lib/db/prisma");
       await prisma.taskFile.deleteMany({ where: { taskId } });
       await prisma.task.deleteMany({ where: { id: taskId } });

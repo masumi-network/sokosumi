@@ -3962,7 +3962,6 @@ export class SokoBotControlPlane {
               "This Soko Bot's owner has paused unprompted work",
             );
           }
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The transaction rolls back on import failure and errors other than an idempotency race are rethrown.
           const { localDayStart } = await import(
             "@/services/soko-bot-proactive.service"
           );

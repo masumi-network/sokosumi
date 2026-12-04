@@ -529,7 +529,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           vi.stubEnv("NETWORK", "Preprod");
           vi.resetModules();
           try {
-            // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
             const { authMiddleware: preprodDeploymentAuth } = await import(
               "@/middleware/auth"
             );
@@ -837,9 +836,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           data: { name: "Registration Vendor", slug: `register-${userId}` },
         });
         try {
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { default: coworkers } = await import("@/routes/v1/coworkers");
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { errorHandler } = await import("@/helpers/error-handler");
           const app = new Hono().route("/v1/coworkers", coworkers);
           app.onError(errorHandler);
@@ -853,7 +850,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           await prisma.vendorMember.create({
             data: { userId, vendorId: vendor.id, role: "admin" },
           });
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { auth: instance } = await import("./auth");
           const vendorCookie = await signInApiKeyUser(instance, email);
           const adminCookie = await signInApiKeyUser(instance);
@@ -990,7 +986,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         vi.stubEnv("NETWORK", deployment);
         vi.resetModules();
         try {
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           const { auth: instance } = await import("./auth");
           const cookie = await signInApiKeyUser(instance);
           for (const body of [
@@ -1077,7 +1072,6 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
         vi.resetModules();
         try {
-          // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
           ({ auth: enabledAuth } = await import("./auth"));
         } finally {
           vi.stubEnv("NETWORK_PREPROD_ENABLED", "false");
@@ -1214,9 +1208,7 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
           vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
           vi.resetModules();
           try {
-            // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
             const { auth: instance } = await import("./auth");
-            // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
             const { authMiddleware: verify } = await import(
               "@/middleware/auth"
             );

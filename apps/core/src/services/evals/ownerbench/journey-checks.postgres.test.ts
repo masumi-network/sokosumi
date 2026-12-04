@@ -359,7 +359,6 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       .spyOn(guard, "isEvalWorkspace")
       .mockImplementation(async (id) => id === workspaceId);
     try {
-      // biome-ignore lint/plugin/no-dynamic-import-in-try: The finally block cleans up the test fixture even when the import fails.
       const { getStudioJob } = await import(
         "@/services/soko-bot-runtime/media-generation"
       );
