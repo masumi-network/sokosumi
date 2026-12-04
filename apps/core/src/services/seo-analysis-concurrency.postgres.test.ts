@@ -21,6 +21,7 @@ import {
   retriedTransaction,
   serializableTransaction,
 } from "@/lib/db/transaction";
+import { requireSeoTaskStartBalance } from "@/lib/seo/analysis-price";
 import {
   requestSeoAnalysisSchema,
   type SeoActor,
@@ -552,6 +553,40 @@ describe.skipIf(!enabled)("concurrent SEO checks per audit", () => {
       (await prisma.task.findUniqueOrThrow({ where: { id: releasedTaskId! } }))
         .status,
     ).toBe("READY");
+  });
+  it("refuses to reopen an automated check's Task while another check is open within its lease", async () => {
+    // A CMO rankings check: no schedule and no Soko Bot on its Task.
+    const automated = await requestProjectSeoAnalysis(
+      { ...actor, automated: true },
+      request(),
+    );
+    await prisma.task.update({
+      where: { id: automated.taskId! },
+      data: { status: "FAILED" },
+    });
+    const open = await requestProjectSeoAnalysis(actor, request());
+    const reopen = () =>
+      prisma.$transaction((tx) =>
+        applyGuardedTaskStatusUpdate({
+          tx,
+          taskId: automated.taskId!,
+          expectedStatus: "FAILED",
+          eventStatus: "READY",
+        }),
+      );
+    await expect(reopen()).rejects.toMatchObject({
+      status: 409,
+      cause: { kind: CORE_API_ERROR_KINDS.SEO_AUDIT_ACTIVE_CHECK },
+    });
+    await leaseExpired(open.taskId!);
+    await reopen();
+    // The stored mark stays out of the approved request the Task start compares.
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: automated.taskId! },
+    });
+    await expect(
+      prisma.$transaction((tx) => requireSeoTaskStartBalance(tx, task)),
+    ).resolves.toBeUndefined();
   });
   it("releases a monitor Run past an open check whose Task left its lease", async () => {
     const stuck = await requestProjectSeoAnalysis(actor, request());

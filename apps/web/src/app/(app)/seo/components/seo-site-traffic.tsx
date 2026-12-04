@@ -136,7 +136,7 @@ export function SeoSiteTrafficReportView({
       >
         <div className={cn(HOLDER_ITEM_CLASS, "min-w-0 space-y-4 p-4 sm:p-5")}>
           {mostShown && mostShown.impressions > 0 && mostShown.clicks === 0 && (
-            <p className="border-s-2 border-chart-1 ps-3 text-sm">
+            <p className="border-s-2 border-chart-5 ps-3 text-sm">
               {t.rich("siteTraffic.seenWithoutClicks", {
                 count: mostShown.impressions,
                 page: () => (
@@ -233,7 +233,7 @@ export function SeoSiteTrafficReportView({
                                 className="ms-auto mt-1 h-1 w-12 overflow-hidden rounded-full bg-muted sm:w-16"
                               >
                                 <div
-                                  className="bg-chart-1 h-full rounded-full"
+                                  className="bg-chart-4 h-full rounded-full"
                                   style={{
                                     width: `${(100 * page[key]) / max}%`,
                                   }}

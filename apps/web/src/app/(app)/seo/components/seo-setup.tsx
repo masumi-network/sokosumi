@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { SeoGoogleConnection } from "./seo-google-connection";
 import { SeoSetupGoal } from "./seo-setup-goal";
 import {
+  SEO_DISPATCH_PAUSED_ID,
   type SeoSetup,
   type SeoSetupState,
   seoCheckAttentionNote,
@@ -31,11 +32,6 @@ import { SeoStep, SeoStepList, type SeoStepMark } from "./seo-steps";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TITLE_ID = "seo-setup-title";
-/**
- * The id of the workspace notice that says checks are off. The setup card shows the reason in place of that notice,
- * so the header run, which points to the notice, gets its reason from here. The two never show together.
- */
-const PAUSED_REASON_ID = "seo-dispatch-paused";
 const MINUTE_MS = 60_000;
 const MARK: Record<SeoSetupState, SeoStepMark> = {
   done: "done",
@@ -170,6 +166,8 @@ export function SeoSetupCard({
         <SeoStep
           index={1}
           heading="h4"
+          // No rail below the first step while neither later step shows.
+          last={setup.page !== "done" && setup.check === "waiting"}
           mark={MARK[setup.page]}
           doneLabel={t("setup.done")}
           expandable={setup.page === "done"}
@@ -228,6 +226,7 @@ export function SeoSetupCard({
           <SeoStep
             index={2}
             heading="h4"
+            last={setup.check === "waiting"}
             // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
             mark={
               run?.needsAttention && setup.connection === "next"
@@ -322,7 +321,9 @@ export function SeoSetupCard({
                   variant={setup.check === "next" ? "primary" : "outline"}
                   // Not the disabled attribute: that drops focus from the button.
                   aria-disabled={!run.ready || undefined}
-                  aria-describedby={pausedReason ? PAUSED_REASON_ID : undefined}
+                  aria-describedby={
+                    pausedReason ? SEO_DISPATCH_PAUSED_ID : undefined
+                  }
                   className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
                     if (run.ready) model.openAnalysis(run.kind);
@@ -349,7 +350,7 @@ export function SeoSetupCard({
               // The reason sits right above the button it blocks; its description is the same text.
               <div className="space-y-2">
                 <p
-                  id={PAUSED_REASON_ID}
+                  id={SEO_DISPATCH_PAUSED_ID}
                   role="status"
                   className="text-muted-foreground max-w-prose text-sm"
                 >
@@ -362,7 +363,7 @@ export function SeoSetupCard({
                     size="sm"
                     variant="outline"
                     aria-disabled="true"
-                    aria-describedby={PAUSED_REASON_ID}
+                    aria-describedby={SEO_DISPATCH_PAUSED_ID}
                     className="bg-muted text-muted-foreground hover:bg-muted hover:text-muted-foreground cursor-not-allowed"
                   >
                     <Play />

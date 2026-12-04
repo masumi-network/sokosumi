@@ -113,10 +113,11 @@ export function SeoBrandTermsEditor({
   }
   if (!editing)
     return (
+      // Outline, so its edge lines up with the column it stands in: a ghost button's padding set its word in.
       <Button
         type="button"
         size="sm"
-        variant="ghost"
+        variant="outline"
         onClick={() => {
           setDraft((terms.length ? terms : suggestion).join("\n"));
           setEditing(true);

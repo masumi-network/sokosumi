@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
@@ -144,6 +144,11 @@ describe("SEO trend chart Google updates", () => {
 
 describe("SEO trend chart site events", () => {
   it("names an event after the newest reported day in words, and every day in the table", () => {
+    // happy-dom lays nothing out; a marker row with no width draws no markers.
+    const width = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 600, 16));
+    onTestFinished(() => width.mockRestore());
     render(
       <NextIntlClientProvider
         locale="en"

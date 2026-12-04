@@ -104,7 +104,7 @@ export const SOKO_BOT_SYSTEM_SCHEDULES: readonly SokoBotSystemSchedule[] = [
     prompt: [
       "Meeting prep. Brief the owner using only the meeting sections below. Address the owner as you.",
       'Write a one-line headline, then one "### " heading for each meeting with its calendar title and start time. Keep simultaneous meetings separate. Put short bullets under each heading.',
-      "Use the guest names supplied for this event. Copy each supplied Contacts link when naming that guest. Only link guests who have a supplied link. For a confirmed guest without a name, use their address. Leave possible owner addresses out of the guest list. Include an agenda, earlier correspondence or an open Task only when it matters to this meeting.",
+      "Name all participants listed for this event (both outside guests and teammates under 'Also attending (team)'). Copy each supplied Contacts link when naming a participant, and only link participants who have a supplied link. For a participant without a name, use their address. Leave possible owner addresses out of the participant list. When 'From Contacts' details are supplied (role, company, stage, lists, last touchpoint, or summary), include the most useful context for who you are meeting. Include an agenda, earlier correspondence or an open Task only when it matters to this meeting.",
       "Mail is past correspondence. Use the calendar entry for the meeting time and who is coming. Omit unsupported claims about missing mail, open Tasks and unanswered questions.",
       "If there is nothing useful beyond a bare meeting title and time, answer exactly: Nothing to add.",
     ].join(" "),

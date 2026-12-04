@@ -454,7 +454,7 @@ describe("SEO Traffic search type", () => {
     const before = connectionReads();
     const report = screen
       .getByText("Could not read traffic for this selection.")
-      .closest<HTMLElement>("[role='status']");
+      .closest<HTMLElement>("[role='alert']");
     if (!report) throw new Error("Missing failed traffic report");
     await userEvent.click(
       within(report).getByRole("button", { name: "Try again" }),

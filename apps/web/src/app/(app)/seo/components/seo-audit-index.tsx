@@ -6,7 +6,7 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   Archive,
   ArchiveRestore,
-  ArrowUpRight,
+  ChevronRight,
   Ellipsis,
   Plus,
   SearchCheck,
@@ -270,7 +270,8 @@ export function SeoAuditIndex({
                       )}
                     >
                       {description}
-                      <ArrowUpRight className="size-4 shrink-0" aria-hidden />
+                      {/* A chevron: the row opens a page in the app, not another site. */}
+                      <ChevronRight className="size-4 shrink-0" aria-hidden />
                     </Link>
                   )}
                 </li>

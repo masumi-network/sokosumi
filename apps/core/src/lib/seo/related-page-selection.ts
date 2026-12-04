@@ -285,6 +285,7 @@ export function originalSeoAuditPacket(value: unknown) {
     fullAuditChargedAt: _chargedAt,
     fullAuditBillingContext: _billing,
     batch: _batch,
+    automated: _automated,
     ...request
   } = requestObject.parse(value);
   if (request.relatedIndexingSelection === undefined) return request;
