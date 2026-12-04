@@ -97,7 +97,10 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       await page.getByRole("button", { name: "Save as document" }).click();
       await page.waitForURL(/\/documents\/[^/]+$/, { timeout: 30_000 });
-      const editor = page.getByRole("textbox", { name: "Document" });
+      const editor = page.getByRole("textbox", {
+        name: "Document",
+        exact: true,
+      });
       await editor.getByText(REPLIES[1]).waitFor();
       const text = await editor.innerText();
       await page.screenshot({
