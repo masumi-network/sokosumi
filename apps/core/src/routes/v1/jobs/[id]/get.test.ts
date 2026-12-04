@@ -335,7 +335,10 @@ describe("GET /jobs/{id}", () => {
     jobFindFirstMock.mockResolvedValue(createJob());
     coworkerFindFirstMock.mockReset();
     taskFindFirstMock.mockReset();
-    memberFindUniqueMock.mockResolvedValue({ id: "member_123" });
+    memberFindUniqueMock.mockResolvedValue({
+      id: "member_123",
+      role: "member",
+    });
     setActiveOrganizationMock.mockResolvedValue({
       headers: new Headers(),
       response: null,
@@ -362,7 +365,7 @@ describe("GET /jobs/{id}", () => {
           organizationId: "org_123",
         },
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     expect(setActiveOrganizationMock).toHaveBeenCalledWith({
       body: { organizationId: null },
