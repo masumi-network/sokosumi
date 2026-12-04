@@ -398,9 +398,13 @@ export interface ReleasedTask {
   assigneeUserId: string | null;
 }
 
-interface ScheduleReleaseOutcome {
+interface ScheduleRunOutcome {
   tasks: ReleasedTask[];
   ended: boolean;
+}
+
+interface ScheduleReleaseOutcome extends ScheduleRunOutcome {
+  invalidationId: string | null;
 }
 
 function canContinue(options: TaskScheduleReleaseOptions): boolean {
@@ -516,7 +520,7 @@ async function releaseRuns(
 async function releaseSchedule(
   id: string,
   options: TaskScheduleReleaseOptions,
-): Promise<ScheduleReleaseOutcome & { invalidationId: string | null }> {
+): Promise<ScheduleReleaseOutcome> {
   const now = new Date();
   try {
     return await prisma.$transaction(async (tx) => {
@@ -552,11 +556,14 @@ async function releaseSchedule(
         },
       });
       if (count !== 1) throw new ReleaseClaimLostError();
-      const invalidationId =
-        tasks.length > 0
-          ? await findReleaseInvalidationId(tx, schedule.workspaceId)
-          : null;
-      return { tasks, ended, invalidationId };
+      return {
+        tasks,
+        ended,
+        invalidationId: await findReleaseInvalidationId(
+          tx,
+          schedule.workspaceId,
+        ),
+      };
     });
   } catch (error) {
     if (error instanceof ReleaseClaimLostError) {
@@ -578,7 +585,7 @@ export async function closeTaskScheduleForProject(
   tx: Prisma.TransactionClient,
   scheduleId: string,
   { cutoffAt, limit }: { cutoffAt: Date; limit: number },
-): Promise<ScheduleReleaseOutcome> {
+): Promise<ScheduleRunOutcome> {
   const schedule = await tx.taskSchedule.findUniqueOrThrow({
     where: { id: scheduleId },
   });
@@ -637,13 +644,17 @@ export interface RunAtReleaseResult {
   invalidationIds: string[];
 }
 
+interface RunAtReleaseOutcome {
+  invalidationId: string | null;
+}
+
 /**
  * Claims a Queued Task by its Run at, so a concurrent edit, status move, or
  * retried release leaves it alone. No Run row is involved.
  */
 async function releaseRunAt(
   task: ReleasedTask & { runAt: Date | null },
-): Promise<{ invalidationId: string | null } | null> {
+): Promise<RunAtReleaseOutcome | null> {
   return prisma.$transaction(async (tx) => {
     const [claimed] = await tx.task.updateManyAndReturn({
       where: {
@@ -701,7 +712,7 @@ export const taskScheduleReleaseService = {
       for (const { id } of batch) {
         attempted.add(id);
         // A long backlog releases over several transactions.
-        let outcome: Awaited<ReturnType<typeof releaseSchedule>>;
+        let outcome: ScheduleReleaseOutcome;
         do {
           if (!canContinue(options)) break;
           try {

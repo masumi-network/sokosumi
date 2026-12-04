@@ -86,6 +86,39 @@ async function queueTask(workspaceId: string, runAt: Date) {
   });
 }
 
+function scheduleTask(workspaceId: string, plannedAt?: Date) {
+  const epochId = randomUUID();
+  return prisma.taskSchedule.create({
+    data: {
+      workspaceId,
+      name: "Recurring Task",
+      expr: "0 9 * * *",
+      timezone: "UTC",
+      anchorAt: dueAt,
+      ruleEffectiveFrom: dueAt,
+      epochId,
+      endsMode: TaskScheduleEndsMode.AFTER,
+      targetRunCount: 1,
+      nextRunAt: dueAt,
+      ...(plannedAt
+        ? {
+            runs: {
+              create: {
+                epochId,
+                originalScheduledAt: plannedAt,
+                effectiveScheduledAt: plannedAt,
+                state: TaskScheduleRunState.PLANNED,
+                sourceWorkspaceId: workspaceId,
+                sourceType: CalendarSourceType.WORKSPACE,
+                timezone: "UTC",
+              },
+            },
+          }
+        : {}),
+    },
+  });
+}
+
 async function tick() {
   const app = new Hono().basePath("/sync");
   mount(app);
@@ -103,7 +136,7 @@ describe.skipIf(!database)("Task Schedules Calendar drain", () => {
     await prisma.calendarInvalidationOutbox.deleteMany();
   });
 
-  it("leaves due Calendar invalidations untouched when the tick releases nothing", async () => {
+  it("leaves due Calendar invalidations untouched on an idle tick", async () => {
     const workspaceId = await createWorkspace();
     await queueTask(workspaceId, futureAt);
     const before = await prisma.calendarInvalidationOutbox.findMany({
@@ -121,6 +154,41 @@ describe.skipIf(!database)("Task Schedules Calendar drain", () => {
     expect(publishCalendarInvalidationToUsers).not.toHaveBeenCalled();
   });
 
+  it("publishes its Calendar invalidation when a schedule projects a Run without releasing a Task", async () => {
+    const workspaceId = await createWorkspace();
+    await queueTask(workspaceId, futureAt);
+    const schedule = await scheduleTask(workspaceId);
+    const before = await prisma.calendarInvalidationOutbox.findMany({
+      where: { workspaceId },
+    });
+    expect(before).toHaveLength(1);
+
+    await tick();
+
+    expect(
+      await prisma.task.count({ where: { scheduleId: schedule.id } }),
+    ).toBe(0);
+    const runs = await prisma.taskScheduleRun.findMany({
+      where: { scheduleId: schedule.id },
+    });
+    expect(runs).toEqual([
+      expect.objectContaining({ state: TaskScheduleRunState.PLANNED }),
+    ]);
+
+    const after = await prisma.calendarInvalidationOutbox.findMany({
+      where: { workspaceId },
+    });
+    expect(after.filter((row) => row.publishedAt === null)).toEqual(before);
+    const published = after.filter((row) => row.publishedAt !== null);
+    expect(published).toHaveLength(1);
+    expect(publishCalendarInvalidationToUsers).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        workspaceId,
+        invalidation: expect.objectContaining({ id: published[0]?.id }),
+      }),
+    );
+  });
+
   it.each(["Schedule Run", "Run at"])(
     "publishes the row from a released %s and leaves other due rows untouched",
     async (source) => {
@@ -130,32 +198,7 @@ describe.skipIf(!database)("Task Schedules Calendar drain", () => {
       if (source === "Run at") {
         await queueTask(workspaceId, dueAt);
       } else {
-        const epochId = randomUUID();
-        await prisma.taskSchedule.create({
-          data: {
-            workspaceId,
-            name: "Recurring Task",
-            expr: "0 9 * * *",
-            timezone: "UTC",
-            anchorAt: dueAt,
-            ruleEffectiveFrom: dueAt,
-            epochId,
-            endsMode: TaskScheduleEndsMode.AFTER,
-            targetRunCount: 1,
-            nextRunAt: dueAt,
-            runs: {
-              create: {
-                epochId,
-                originalScheduledAt: dueAt,
-                effectiveScheduledAt: dueAt,
-                state: TaskScheduleRunState.PLANNED,
-                sourceWorkspaceId: workspaceId,
-                sourceType: CalendarSourceType.WORKSPACE,
-                timezone: "UTC",
-              },
-            },
-          },
-        });
+        await scheduleTask(workspaceId, dueAt);
       }
 
       const before = await prisma.calendarInvalidationOutbox.findMany({
