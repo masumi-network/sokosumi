@@ -91,7 +91,18 @@ export async function prepareDecision(
       ownerConfirmed,
     )) ??
     // A reject of a processing Preprod decision is refused like any other.
-    (!accepted && isPreprodOn()
+    // Every other reject that finds nothing answers before its caller is read.
+    (!accepted &&
+    isPreprodOn() &&
+    (await prisma.sokoBotPendingDecision.findFirst({
+      where: {
+        id: decisionId,
+        status: "PROCESSING",
+        toolName: { in: ["hire_agent", "provide_job_input"] },
+        turn: { network: "preprod" },
+      },
+      select: { id: true },
+    }))
       ? await findResolvableSokoBotDecision(
           resolverUserId,
           decisionId,

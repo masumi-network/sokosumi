@@ -497,6 +497,94 @@ describe.runIf(
       expect(await everything(card)).toEqual(before);
     },
   );
+  /** A shared bot's turn in an Organization: who asked, a member, an admin and a stranger. */
+  async function sharedBotCallers() {
+    const org = await decisionOrganization(world.ids);
+    await prisma.sokoBot.update({
+      where: { id: world.ids.bot },
+      data: { userId: null },
+    });
+    await prisma.member.updateMany({
+      where: { userId: world.ids.user, organizationId: org.id },
+      data: { role: "member" },
+    });
+    async function person(role?: "member" | "admin") {
+      const user = await prisma.user.create({
+        data: {
+          name: role ?? "stranger",
+          email: `${world.ids.user}-${role ?? "stranger"}@example.invalid`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      if (role)
+        await prisma.member.create({
+          data: { userId: user.id, organizationId: org.id, role },
+        });
+      return user.id;
+    }
+    return {
+      asker: world.ids.user,
+      member: await person("member"),
+      admin: await person("admin"),
+      stranger: await person(),
+    };
+  }
+  const notFound = [422, "Pending decision not found"] as const;
+  const notTheirs = [
+    403,
+    "Only the member who asked, or an organization owner or admin, can act on this turn",
+  ] as const;
+  it.each([
+    ["asker", "PENDING", 200, undefined],
+    ["member", "PENDING", ...notTheirs],
+    ["admin", "PENDING", 200, undefined],
+    ["stranger", "PENDING", ...notFound],
+    ["asker", "PROCESSING", ...notFound],
+    ["member", "PROCESSING", ...notFound],
+    ["admin", "PROCESSING", ...notFound],
+    ["stranger", "PROCESSING", ...notFound],
+  ] as const)(
+    "answers the %s rejecting a %s Mainnet decision of a shared bot as without Preprod",
+    async (who, state, status, message) => {
+      const callers = await sharedBotCallers();
+      await prisma.sokoBotTurn.update({
+        where: { id: world.ids.turn },
+        data: { network: "mainnet", preprodGeneration: null },
+      });
+      const card = await world.decision("hire_agent", state);
+      const before = await everything(card);
+      const response = await resolve(card, "REJECT", "mainnet", callers[who]);
+      expect(response.status).toBe(status);
+      expect((await response.json()).message).toBe(message);
+      if (status === 200) expect((await card.read()).status).toBe("REJECTED");
+      else expect(await everything(card)).toEqual(before);
+    },
+  );
+  it("finds no pending decision when a member rejects a processing decision of another kind on Preprod", async () => {
+    const { member } = await sharedBotCallers();
+    const card = await world.decision("hire_agent", "PROCESSING");
+    await prisma.sokoBotPendingDecision.update({
+      where: { id: card.id },
+      data: { toolName: "archive_task" },
+    });
+    const before = await everything(card);
+    const response = await resolve(card, "REJECT", "preprod", member);
+    expect(response.status).toBe(notFound[0]);
+    expect((await response.json()).message).toBe(notFound[1]);
+    expect(await everything(card)).toEqual(before);
+  });
+  it("finds no pending decision when a reject names no decision", async () => {
+    const card = await world.decision("hire_agent", "PROCESSING");
+    const response = await resolve(
+      { ...card, id: world.ids.agent },
+      "REJECT",
+      "mainnet",
+    );
+    expect(response.status).toBe(notFound[0]);
+    expect((await response.json()).message).toBe(notFound[1]);
+  });
   it.each(["generation", "marker"] as const)(
     "refuses a failed input retry whose stored %s differs",
     async (change) => {
