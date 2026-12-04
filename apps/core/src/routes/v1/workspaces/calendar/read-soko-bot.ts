@@ -1,6 +1,7 @@
 import type { Prisma, SokoBotScheduleRunStatus } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 
+import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
 import { visibleSokoBotWhere } from "@/helpers/visible-soko-bots";
 import {
@@ -183,23 +184,33 @@ export const readSokoBot: CalendarReader = async (ctx) => {
     });
   }
 
-  const upcoming = killSwitch
+  const running = killSwitch
     ? []
-    : upcomingRuns(
-        schedules.filter(
-          (schedule) =>
-            schedule.enabled &&
-            schedule.nextRunAt < query.to &&
-            schedule.sokoBot.status !== "PAUSED" &&
-            !schedule.sokoBot.proactivePaused,
-        ),
-        from,
-        query.to,
-        // The walk includes runs at the cursor's own time, which the page
-        // then drops; one more than a page beyond them tells whether another
-        // page follows.
-        query.limit + 1,
-      ).map(({ schedule, run }) => entry(schedule, run, "upcoming"));
+    : schedules.filter(
+        (schedule) =>
+          schedule.enabled &&
+          schedule.nextRunAt < query.to &&
+          schedule.sokoBot.status !== "PAUSED" &&
+          !schedule.sokoBot.proactivePaused,
+      );
+  const upcoming = upcomingRuns(
+    running,
+    from,
+    query.to,
+    // The walk includes runs at the cursor's own time, which the page then
+    // drops; one more than a page beyond them tells whether another page
+    // follows.
+    query.limit + 1,
+  ).map(({ schedule, run }) => entry(schedule, run, "upcoming"));
+  // The total counts each schedule's runs up to a page and two, as it always
+  // has: exact while no schedule has more. A page above the old maximum
+  // counts as far as one of the old maximum, so its cost stays bounded.
+  const countUpTo = Math.min(query.limit, LIMITS.MAX_PAGINATION_LIMIT) + 2;
+  const upcomingTotal = running.reduce(
+    (sum, schedule) =>
+      sum + runTimes(schedule, from, query.to, countUpTo).length,
+    0,
+  );
   const past = pastRuns.flatMap((run) => {
     const schedule = byId.get(run.scheduleId);
     return schedule
@@ -213,7 +224,10 @@ export const readSokoBot: CalendarReader = async (ctx) => {
         ]
       : [];
   });
-  return pageInMemory([...past, ...upcoming], ctx);
+  return {
+    items: pageInMemory([...past, ...upcoming], ctx).items,
+    total: past.length + upcomingTotal,
+  };
 };
 
 /**
