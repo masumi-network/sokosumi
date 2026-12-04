@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { NewsletterIssueStatus, Prisma } from "@sokosumi/database";
-import { renderNewsletterEmail } from "@sokosumi/email";
 import { newsletterContentSchema } from "@sokosumi/utils";
 
 import {
@@ -184,6 +183,7 @@ export async function sendNewsletterIssue(
     ) {
       if (options.shouldContinue && !options.shouldContinue()) return;
       await renewLease();
+      const { renderNewsletterEmail } = await import("@sokosumi/email");
       const batch = queued.slice(offset, offset + RESEND_BATCH_MAX_SIZE);
       const inputs: SendEmailInput[] = [];
       for (const send of batch) {

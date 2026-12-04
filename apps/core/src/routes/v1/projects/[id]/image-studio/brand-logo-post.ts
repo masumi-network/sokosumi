@@ -5,7 +5,6 @@ import {
   sniffImageMimeFromBytes,
 } from "@sokosumi/utils";
 import { bodyLimit } from "hono/body-limit";
-import sharp from "sharp";
 
 import {
   payloadTooLarge,
@@ -93,6 +92,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw unprocessableEntity(invalidLogo);
     }
 
+    const { default: sharp } = await import("sharp");
     try {
       const image = sharp(bytes, { limitInputPixels: 4_000_000 });
       const { pages = 1 } = await image.metadata();

@@ -1,5 +1,4 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { renderNewsletterConfirmPage } from "@sokosumi/email";
 import { getEmailLocale } from "@sokosumi/utils";
 
 import { jsonErrorResponse } from "@/helpers/openapi";
@@ -35,6 +34,7 @@ export default function mount(app: OpenAPIHono) {
       "Content-Security-Policy",
       "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
     );
+    const { renderNewsletterConfirmPage } = await import("@sokosumi/email");
     return c.html(
       await renderNewsletterConfirmPage({
         name: subscriber.newsletter.name,

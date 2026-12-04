@@ -1,5 +1,4 @@
 import { gateway, generateText, Output } from "ai";
-import sharp from "sharp";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
@@ -74,6 +73,7 @@ async function jpeg(bytes: Uint8Array): Promise<Buffer> {
   // A logo is often a transparent PNG; pick dark charcoal for white logos and
   // white for dark logos so neither disappears when flattened to JPEG.
   const background = await flattenSurfaceColor(bytes);
+  const { default: sharp } = await import("sharp");
   return sharp(bytes)
     .rotate()
     .flatten({ background })
