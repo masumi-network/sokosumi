@@ -169,8 +169,14 @@
                 <div><strong>16 sections</strong> mapped</div>
                 <div>Competitors tracked</div>
               </div>
-              <img class="pose-sm pose--light cuso-anim cuso-anim--research" src="/assets/cuso/researching-gs.svg" alt="Cuso researching" />
-              <img class="pose-sm pose--dark cuso-anim cuso-anim--research" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso researching" />
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/researching-gs.svg" alt="Cuso researching" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/researching-gs-dark.svg" alt="Cuso researching" />
+              </span>
             </div>
           </div>
 
@@ -257,8 +263,14 @@
               </div>
             </div>
             <div style="display:flex;justify-content:flex-end;">
-              <img class="pose-sm pose--light cuso-anim cuso-anim--watch" src="/assets/cuso/watching-gs.svg" alt="Cuso watching" />
-              <img class="pose-sm pose--dark cuso-anim cuso-anim--watch" src="/assets/cuso/watching-gs-dark.svg" alt="Cuso watching" />
+              <span class="cuso-stage cuso-stage--sm" data-cuso-video>
+                <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+                  <source src="/assets/cuso/anim/cuso-watch.mov" type='video/mp4; codecs="hvc1"' />
+                  <source src="/assets/cuso/anim/cuso-watch.webm" type="video/webm" />
+                </video>
+                <img class="cuso-stage__fallback pose--light" src="/assets/cuso/watching-gs.svg" alt="Cuso watching" />
+                <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/watching-gs-dark.svg" alt="Cuso watching" />
+              </span>
             </div>
           </div>
         </div>
@@ -314,8 +326,14 @@
             <h3>You steer, Cuso executes</h3>
             <p>Approve posts in seconds, steer strategy in plain English chat, or revert any plan change with a single click. Paid spend always waits for you.</p>
           </div>
-          <img class="pose-md pose--light cuso-anim cuso-anim--correct" src="/assets/cuso/correct-gs.svg" alt="Cuso checkmark" />
-          <img class="pose-md pose--dark cuso-anim cuso-anim--correct" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso checkmark" />
+          <span class="cuso-stage cuso-stage--md" data-cuso-video>
+            <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+              <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+              <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+            </video>
+            <img class="cuso-stage__fallback pose--light" src="/assets/cuso/correct-gs.svg" alt="Cuso checkmark" />
+            <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/correct-gs-dark.svg" alt="Cuso checkmark" />
+          </span>
         </div>
       </div>
     </section>
@@ -353,7 +371,25 @@
           </div>
 
           <div class="agent-hub">
-            <img class="agent-hub__cuso cuso-anim cuso-anim--hub" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" width="112" height="112" />
+            <span class="cuso-stage cuso-stage--hub cuso-stage--multi" id="agentCusoStage" data-cuso-multi>
+              <video class="cuso-stage__vid is-active" data-pose="idea" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-idea.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-idea.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="researching" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-research.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-research.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="watching" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-watch.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-watch.webm" type="video/webm" />
+              </video>
+              <video class="cuso-stage__vid" data-pose="correct" muted playsinline loop preload="metadata" aria-hidden="true">
+                <source src="/assets/cuso/anim/cuso-correct.mov" type='video/mp4; codecs="hvc1"' />
+                <source src="/assets/cuso/anim/cuso-correct.webm" type="video/webm" />
+              </video>
+              <img class="cuso-stage__fallback agent-hub__cuso" id="agentCusoImg" src="/assets/cuso/idea-gs.svg" alt="Cuso working with your AI agent" width="112" height="112" />
+            </span>
             <div class="agent-hub__chat">
               <div class="agent-msg agent-msg--from">
                 <div class="agent-msg__who" id="agentFromWho">Claude Code</div>
@@ -403,8 +439,14 @@
     <!-- 4. CLOSING WAITLIST BAND -->
     <section class="closing-section container">
       <div class="closing-band">
-        <img class="pose-lg pose--light cuso-anim cuso-anim--point" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
-        <img class="pose-lg pose--dark cuso-anim cuso-anim--point" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        <span class="cuso-stage cuso-stage--lg" data-cuso-video>
+          <video class="cuso-stage__vid" muted playsinline loop preload="metadata" aria-hidden="true">
+            <source src="/assets/cuso/anim/cuso-point.mov" type='video/mp4; codecs="hvc1"' />
+            <source src="/assets/cuso/anim/cuso-point.webm" type="video/webm" />
+          </video>
+          <img class="cuso-stage__fallback pose--light" src="/assets/cuso/pointing-gs.svg" alt="Cuso pointing" />
+          <img class="cuso-stage__fallback pose--dark" src="/assets/cuso/pointing-gs-dark.svg" alt="Cuso pointing" />
+        </span>
         <div>
           <h2 class="display">Get early access to CMO.XYZ</h2>
           <p class="closing-sub">We onboard new companies in small weekly batches so every Cuso launches cleanly.</p>
