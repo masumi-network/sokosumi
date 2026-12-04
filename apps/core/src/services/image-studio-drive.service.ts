@@ -9,6 +9,10 @@ import prisma from "@/lib/db/prisma";
 import { drivePut } from "@/lib/drive-blob";
 import { recordCoreWarning } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
+import {
+  requireStudioBlobToken,
+  studioGet,
+} from "@/lib/image-studio/blob-store";
 import { downloadableAssetWhere } from "@/lib/image-studio/list-query";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
@@ -59,6 +63,10 @@ export interface StudioAssetDriveFile {
   size: number;
 }
 
+type StudioDriveFileSource =
+  | { bytes: Uint8Array }
+  | { studioBlobPathname: string; sizeBytes: number };
+
 /** The pathname a file named `name` has in a folder of the owner's Drive. */
 export function ownerDrivePathname(input: {
   organizationId: string | null;
@@ -83,14 +91,15 @@ export function ownerDrivePathname(input: {
  * Writes `bytes` as a Content Studio file in the owner's Drive, replacing a
  * file of the same name. Null when the file could not be activated.
  */
-export async function writeStudioDriveFile(input: {
-  workspaceId: string;
-  organizationId: string | null;
-  userId: string;
-  name: string;
-  bytes: Uint8Array;
-  contentType: string;
-}): Promise<(StudioAssetDriveFile & { url: string }) | null> {
+export async function writeStudioDriveFile(
+  input: {
+    workspaceId: string;
+    organizationId: string | null;
+    userId: string;
+    name: string;
+    contentType: string;
+  } & StudioDriveFileSource,
+): Promise<(StudioAssetDriveFile & { url: string }) | null> {
   return writeOwnerDriveFile({
     ...input,
     pathname: ownerDrivePathname({
@@ -104,18 +113,20 @@ export async function writeStudioDriveFile(input: {
  * Writes `bytes` at `pathname` in the owner's Drive, replacing what is there
  * (a re-upload keeps the file's id). Null when it could not be activated.
  */
-export async function writeOwnerDriveFile(input: {
-  workspaceId: string;
-  organizationId: string | null;
-  userId: string;
-  pathname: string;
-  name: string;
-  bytes: Uint8Array;
-  contentType: string;
-  /** False: the caller indexes this file itself (a benchmark fixture). */
-  nudgeIndexing?: false;
-}): Promise<(StudioAssetDriveFile & { url: string }) | null> {
-  const { pathname, name, bytes, contentType } = input;
+export async function writeOwnerDriveFile(
+  input: {
+    workspaceId: string;
+    organizationId: string | null;
+    userId: string;
+    pathname: string;
+    name: string;
+    contentType: string;
+    /** False: the caller indexes this file itself (a benchmark fixture). */
+    nudgeIndexing?: false;
+  } & StudioDriveFileSource,
+): Promise<(StudioAssetDriveFile & { url: string }) | null> {
+  const { pathname, name, contentType } = input;
+  const sizeBytes = "bytes" in input ? input.bytes.byteLength : input.sizeBytes;
   const key = {
     workspaceId: input.workspaceId,
     scope: input.organizationId ? ("organization" as const) : ("user" as const),
@@ -126,16 +137,35 @@ export async function writeOwnerDriveFile(input: {
     key,
     displayName: name,
     mimeType: contentType,
-    sizeBytes: bytes.byteLength,
+    sizeBytes,
   });
-  const blob = await drivePut(pathname, Buffer.from(bytes), {
-    contentType,
-    addRandomSuffix: false,
-    allowOverwrite: true,
-  });
+  let body: Buffer | ReadableStream<Uint8Array>;
+  if ("bytes" in input) {
+    const { bytes } = input;
+    body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  } else {
+    const source = await studioGet(input.studioBlobPathname, {
+      access: "private",
+      token: requireStudioBlobToken(),
+      headers: { "accept-encoding": "identity" },
+    });
+    if (!source || source.statusCode !== 200)
+      throw new Error("Studio image bytes are unavailable");
+    body = source.stream;
+  }
+  let blob: Awaited<ReturnType<typeof drivePut>>;
+  try {
+    blob = await drivePut(pathname, body, {
+      contentType,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    });
+  } finally {
+    if (body instanceof ReadableStream) await body.cancel().catch(() => {});
+  }
   const activated = await activateDriveUploadResource({
     key,
-    sizeBytes: bytes.byteLength,
+    sizeBytes,
     mimeType: contentType,
   });
   if (!activated) return null;
@@ -145,7 +175,7 @@ export async function writeOwnerDriveFile(input: {
     name,
     pathname,
     mimeType: contentType,
-    size: bytes.byteLength,
+    size: sizeBytes,
     url: blob.url,
   };
 }
@@ -233,16 +263,17 @@ export async function ensureStudioAssetDriveFile(input: {
  * the studio, so a failure here is logged and never fails settlement. The
  * name is keyed by the job, so a later attach reuses this file.
  */
-export async function publishStudioAssetToFiles(input: {
-  assetId: string;
-  jobId: string;
-  workspaceId: string;
-  organizationId: string | null;
-  userId: string;
-  prompt: string;
-  bytes: Uint8Array;
-  contentType: string;
-}): Promise<void> {
+export async function publishStudioAssetToFiles(
+  input: {
+    assetId: string;
+    jobId: string;
+    workspaceId: string;
+    organizationId: string | null;
+    userId: string;
+    prompt: string;
+    contentType: string;
+  } & StudioDriveFileSource,
+): Promise<void> {
   try {
     const file = await writeStudioDriveFile({
       ...input,

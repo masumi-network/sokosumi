@@ -9,6 +9,7 @@ import {
   CORE_API_ERROR_KINDS,
   convertCentsToCredits,
   convertCreditsToCents,
+  createImageDimensionReader,
   DEFAULT_VIDEO_SHAPE,
   readImageDimensionsFromBytes,
   SHORT_VIDEO_MAX_PICTURES,
@@ -69,7 +70,9 @@ import {
 import {
   readStudioBlobToken,
   requireStudioBlobToken,
+  studioDelete,
   studioPut,
+  studioRename,
 } from "@/lib/image-studio/blob-store";
 import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import { imageModel, resolveImageSettings } from "@/lib/image-studio/catalog";
@@ -221,6 +224,76 @@ function putStudioBlob(
     contentType,
     abortSignal: AbortSignal.timeout(60_000),
   });
+}
+
+class StudioRasterStorageError extends Error {}
+
+async function storeStudioRaster(
+  body: ReadableStream<Uint8Array>,
+  contentType: string,
+  objectPath: string,
+  lease: string,
+  token: string,
+) {
+  // Each lease owns its stage. TTL covers a killed worker or a failed delete.
+  const stage = `${objectPath}.staging/${lease}`;
+  const hash = crypto.createHash("sha256");
+  const header = createImageDimensionReader();
+  let sizeBytes = 0;
+  let complete = false;
+  const stream = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        sizeBytes += chunk.byteLength;
+        hash.update(chunk);
+        header.push(chunk);
+        controller.enqueue(chunk);
+      },
+      flush() {
+        complete = true;
+      },
+    }),
+  );
+  const options = {
+    access: "private" as const,
+    token,
+    addRandomSuffix: false,
+    contentType,
+  };
+  try {
+    await studioPut(stage, stream, {
+      ...options,
+      ttlDays: 1,
+      abortSignal: AbortSignal.timeout(60_000),
+    });
+    if (!complete) throw new Error("Studio upload did not consume the image");
+    const checksum = hash.digest("hex");
+    const blob = await studioRename(
+      stage,
+      `${objectPath}-${checksum.slice(0, 16)}`,
+      {
+        ...options,
+        allowOverwrite: true,
+        abortSignal: AbortSignal.timeout(60_000),
+      },
+    );
+    return {
+      blob,
+      contentType,
+      sizeBytes,
+      checksum,
+      dimensions: header.size(),
+    };
+  } catch (error) {
+    await studioDelete(stage, {
+      token,
+      abortSignal: AbortSignal.timeout(5_000),
+    }).catch(() => {});
+    throw new StudioRasterStorageError(
+      error instanceof Error ? error.message : "image storage write failed",
+      { cause: error },
+    );
+  }
 }
 
 /** How long a submitter may hold the lease before the sweeper calls it. */
@@ -3675,6 +3748,10 @@ function loggableMediaType(contentType: string | null | undefined): string {
   return LOGGABLE_MEDIA_TYPES.has(type) ? type : "unrecognized";
 }
 
+function isSvgContentType(contentType: string | null | undefined): boolean {
+  return contentType?.split(";")[0]?.trim().toLowerCase() === "image/svg+xml";
+}
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3813,7 +3890,15 @@ async function storeMedia(
     edits && job.pendingMediaUrl ? job.pendingMediaUrl : sourceUrl;
   const cutOut = edits && clipUrl !== sourceUrl;
 
-  let downloaded: Awaited<ReturnType<typeof downloadMedia>>;
+  const isRender = isRealisticRender(job);
+  const streamRaster =
+    !isRender &&
+    !job.useProductCutout &&
+    job.model !== RECRAFT_VECTOR_ENDPOINT &&
+    !isSvgContentType(mediaInfo?.contentType);
+  let downloaded:
+    | Awaited<ReturnType<typeof downloadMedia<never>>>
+    | Awaited<ReturnType<typeof storeStudioRaster>>;
   try {
     downloaded = isEvalStubSource(sourceUrl)
       ? video
@@ -3829,7 +3914,23 @@ async function storeMedia(
               : LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
             short ? "audio/wav" : "video/mp4",
           )
-        : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
+        : streamRaster
+          ? await downloadMedia(
+              sourceUrl,
+              LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES,
+              undefined,
+              (body, contentType) =>
+                isSvgContentType(contentType)
+                  ? undefined
+                  : storeStudioRaster(
+                      body,
+                      contentType,
+                      studioObjectPath(job),
+                      lease,
+                      studioBlobToken,
+                    ),
+            )
+          : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
     // A CDN that calls an mp4 `application/octet-stream` would make it
     // unplayable in the gallery and unattachable in Social.
     if (video && !short && !downloaded.contentType.startsWith("video/"))
@@ -3843,13 +3944,12 @@ async function storeMedia(
     await noteUnreachable(
       job.id,
       error instanceof Error ? error.message : "image download failed",
-      "result",
+      error instanceof StudioRasterStorageError ? "storage" : "result",
     );
     return;
   }
 
-  const isRender = isRealisticRender(job);
-  if (isRender) {
+  if (isRender && "bytes" in downloaded) {
     const { default: sharp } = await import("sharp");
     try {
       if (sniffImageMimeFromBytes(downloaded.bytes) !== "image/png")
@@ -3866,12 +3966,11 @@ async function storeMedia(
 
   let vectorSource: Uint8Array | undefined;
   if (
+    "bytes" in downloaded &&
     !video &&
     !isRender &&
     (job.model === RECRAFT_VECTOR_ENDPOINT ||
-      [mediaInfo?.contentType, downloaded.contentType].some(
-        (type) => type?.split(";")[0]?.trim().toLowerCase() === "image/svg+xml",
-      ))
+      [mediaInfo?.contentType, downloaded.contentType].some(isSvgContentType))
   ) {
     try {
       const svg = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -3889,7 +3988,7 @@ async function storeMedia(
 
   let editedSeconds: number | null = null;
   let chargedCents = job.chargedCents;
-  if (short) {
+  if (short && "bytes" in downloaded) {
     try {
       const made = await makeShortVideo(job, short, downloaded.bytes);
       if (!made)
@@ -3918,7 +4017,7 @@ async function storeMedia(
     await releaseSettlementLease(job.id, lease);
     await markImageJobFailed(job.id, "unknown");
     return;
-  } else if (talking && edits) {
+  } else if (talking && edits && "bytes" in downloaded) {
     try {
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
@@ -4026,7 +4125,8 @@ async function storeMedia(
     }
   }
 
-  const backdrop = job.useProductCutout && !video ? downloaded : null;
+  const backdrop =
+    job.useProductCutout && !video && "bytes" in downloaded ? downloaded : null;
   if (backdrop) {
     try {
       const cutout = await readProductCutout(job, project.organizationId);
@@ -4035,7 +4135,7 @@ async function storeMedia(
           "The original product photo changed during generation.",
         );
       downloaded = await composeStudioProductCutout(
-        downloaded.bytes,
+        backdrop.bytes,
         cutout.bytes,
         readSettings(job.settings).outputFormat,
       );
@@ -4059,10 +4159,12 @@ async function storeMedia(
     }
   }
 
-  const checksum = crypto
-    .createHash("sha256")
-    .update(downloaded.bytes)
-    .digest("hex");
+  const sizeBytes =
+    "bytes" in downloaded ? downloaded.bytes.byteLength : downloaded.sizeBytes;
+  const checksum =
+    "bytes" in downloaded
+      ? crypto.createHash("sha256").update(downloaded.bytes).digest("hex")
+      : downloaded.checksum;
   // The provider first, because it knows without us guessing; then the image's own
   // header, which is what covers the endpoints that report nothing. `recraft/v3`
   // returns WebP with no dimensions and `luma-photon` reports none at all, and both
@@ -4075,7 +4177,11 @@ async function storeMedia(
     (!job.useProductCutout && !vectorSource
       ? readProviderSize(mediaInfo)
       : null) ??
-    (video ? null : readImageDimensionsFromBytes(downloaded.bytes));
+    (video
+      ? null
+      : "bytes" in downloaded
+        ? readImageDimensionsFromBytes(downloaded.bytes)
+        : downloaded.dimensions);
   if (!dimensions && !video) {
     // Not a failure: the column holds 0 and the client falls back to the rendered
     // image's intrinsic size. Logged because a format nothing can read is worth
@@ -4088,7 +4194,7 @@ async function storeMedia(
             id: job.id,
             media: {
               contentType: loggableMediaType(downloaded.contentType),
-              bytes: downloaded.bytes.byteLength,
+              bytes: sizeBytes,
             },
           },
         ],
@@ -4139,12 +4245,15 @@ async function storeMedia(
       );
       backdropBlobPathname = backdropBlob.pathname;
     }
-    blob = await putStudioBlob(
-      `${objectPath}-${checksum.slice(0, 16)}`,
-      downloaded.bytes,
-      downloaded.contentType,
-      studioBlobToken,
-    );
+    blob =
+      "blob" in downloaded
+        ? downloaded.blob
+        : await putStudioBlob(
+            `${objectPath}-${checksum.slice(0, 16)}`,
+            downloaded.bytes,
+            downloaded.contentType,
+            studioBlobToken,
+          );
   } catch (error) {
     // The same reasoning as the download above, and the same treatment. This
     // was the one settlement step that let its failure escape: the lease
@@ -4212,7 +4321,7 @@ async function storeMedia(
         : null,
       width: dimensions?.width ?? 0,
       height: dimensions?.height ?? 0,
-      bytes: downloaded.bytes.byteLength,
+      bytes: sizeBytes,
       checksum,
       // Every delivered video whose words were timed can be cut again, also
       // one delivered as its presenter clip after its own edit failed.
@@ -4274,7 +4383,9 @@ async function storeMedia(
     organizationId: project.organizationId,
     userId: job.requestedByUserId,
     prompt: job.prompt,
-    bytes: downloaded.bytes,
+    ...("bytes" in downloaded
+      ? { bytes: downloaded.bytes }
+      : { studioBlobPathname: blob.pathname, sizeBytes }),
     contentType: downloaded.contentType,
   });
   // The outage this dependency was in ends here, not earlier: publishing the

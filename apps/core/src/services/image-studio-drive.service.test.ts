@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   activate: vi.fn(),
   put: vi.fn(),
+  get: vi.fn(),
   nudge: vi.fn(),
   taskFindMany: vi.fn(),
   taskUpdate: vi.fn(),
@@ -36,12 +37,17 @@ vi.mock("@/lib/files/in-process-indexer", () => ({
 }));
 vi.mock("@vercel/blob", () => ({
   put: mocks.put,
+  get: mocks.get,
 }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
     ...actual,
-    getEnv: () => ({ ...actual.getEnv(), BLOB_READ_WRITE_TOKEN: "t" }),
+    getEnv: () => ({
+      ...actual.getEnv(),
+      BLOB_READ_WRITE_TOKEN: "t",
+      IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "private-studio-token",
+    }),
   };
 });
 
@@ -139,6 +145,53 @@ describe("publishStudioAssetToFiles", () => {
     vi.clearAllMocks();
     mocks.activate.mockResolvedValue({ resourceId: "file-9" });
     mocks.put.mockResolvedValue({ url: "https://blob/x.png" });
+  });
+
+  it("streams the committed private Studio object to the existing Drive pathname", async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+    const studioBlobPathname = "projects/project-1/image-studio/job-1-abcdef";
+    mocks.get.mockResolvedValueOnce({ statusCode: 200, stream });
+    mocks.put.mockImplementationOnce(
+      async (_path, body: ReadableStream<Uint8Array>) => {
+        expect(body).toBe(stream);
+        expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(
+          bytes,
+        );
+        return { url: "https://blob/x.png" };
+      },
+    );
+
+    await publishStudioAssetToFiles({
+      ...INPUT,
+      studioBlobPathname,
+      sizeBytes: bytes.byteLength,
+      contentType: "image/png",
+    });
+
+    expect(mocks.get).toHaveBeenCalledWith(
+      studioBlobPathname,
+      expect.objectContaining({
+        access: "private",
+        token: "private-studio-token",
+      }),
+    );
+    expect(mocks.put).toHaveBeenCalledWith(
+      "drive/organizations/org-1/Content Studio/a-purple-robot-logo-00000001.png",
+      stream,
+      expect.objectContaining({ access: "public", addRandomSuffix: false }),
+    );
+    expect(mocks.reserve).toHaveBeenCalledWith(
+      expect.objectContaining({ sizeBytes: 3 }),
+    );
+    expect(mocks.activate).toHaveBeenCalledWith(
+      expect.objectContaining({ sizeBytes: 3 }),
+    );
   });
 
   it("saves a new image in the Content Studio folder, not a Task", async () => {
