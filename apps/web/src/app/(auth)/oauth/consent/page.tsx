@@ -1,4 +1,5 @@
 import { hasCoreApiOAuthScope, isCmoMcpOnlyOAuthScope } from "@sokosumi/utils";
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -91,19 +92,54 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     );
   }
 
+  if (requestsCmoMcpOnly) {
+    return (
+      <div className="container mx-auto max-w-md py-6">
+        <Card className="rounded-[20px] border-[3px] border-neutral-950 bg-white shadow-none dark:border-neutral-100 dark:bg-neutral-950">
+          <CardHeader className="border-b border-neutral-200 pb-5 dark:border-neutral-800">
+            <div className="flex items-start gap-4">
+              <div className="flex size-14 shrink-0 items-center justify-center rounded-full border-2 border-neutral-950 bg-[#F5F5F5] p-1.5">
+                <Image
+                  alt=""
+                  className="size-11 object-contain"
+                  height={44}
+                  priority
+                  src="/images/logos/cmo-cuso-friendly.svg"
+                  width={44}
+                />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <CardTitle className="text-xl font-semibold tracking-[-0.025em]">
+                  {t("cmoTitle")}
+                </CardTitle>
+                <CardDescription className="text-sm leading-snug">
+                  {t("descriptionWithCmoMcp")}
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5 pt-5">
+            <ConsentDetails
+              clientName={client.client_name || client.client_id || client_id}
+              scope={scope}
+              redirectUri={redirectUri}
+              selfRegistered={client.selfRegistered}
+            />
+
+            <ConsentActions cmoBranded oauthQuery={signedOAuthQuery} />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="container mx-auto max-w-md py-8">
       <Card>
         <CardHeader>
-          <CardTitle>
-            {requestsCmoMcpOnly ? t("cmoTitle") : t("title")}
-          </CardTitle>
+          <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            {requestsCoreApi
-              ? t("descriptionWithApi")
-              : requestsCmoMcpOnly
-                ? t("descriptionWithCmoMcp")
-                : t("description")}
+            {requestsCoreApi ? t("descriptionWithApi") : t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">

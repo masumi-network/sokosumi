@@ -10,9 +10,13 @@ import { authClient } from "@/lib/auth/auth.client";
 
 interface ConsentActionsProps {
   oauthQuery?: string;
+  cmoBranded?: boolean;
 }
 
-export function ConsentActions({ oauthQuery }: ConsentActionsProps) {
+export function ConsentActions({
+  oauthQuery,
+  cmoBranded = false,
+}: ConsentActionsProps) {
   const t = useTranslations("App.Account.OAuthConsent.actions");
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [isDenying, setIsDenying] = useState(false);
@@ -77,6 +81,33 @@ export function ConsentActions({ oauthQuery }: ConsentActionsProps) {
 
     toast.error(t("denyError"));
     setIsDenying(false);
+  }
+
+  if (cmoBranded) {
+    return (
+      <div className="space-y-2.5 pt-1">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-full rounded-[6px] border border-neutral-950 bg-white font-semibold text-neutral-950 shadow-[3px_3px_0_#FF51FF] transition-[background-color,transform,box-shadow] duration-75 hover:bg-neutral-100 hover:text-neutral-950 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:shadow-none dark:border-white/55 dark:bg-neutral-950 dark:text-white dark:hover:bg-neutral-900 dark:hover:text-white"
+          onClick={handleAuthorize}
+          loading={isAuthorizing}
+          disabled={isDenying}
+        >
+          {t("authorize")}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-10 w-full rounded-[6px] border border-neutral-300 bg-transparent font-medium text-neutral-700 hover:border-neutral-950 hover:bg-neutral-100 hover:text-neutral-950 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-300 dark:hover:bg-neutral-900 dark:hover:text-white"
+          onClick={handleDeny}
+          loading={isDenying}
+          disabled={isAuthorizing}
+        >
+          {t("deny")}
+        </Button>
+      </div>
+    );
   }
 
   return (
