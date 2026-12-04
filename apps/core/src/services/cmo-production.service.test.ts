@@ -1476,7 +1476,7 @@ describe("advanceCmoProduction", () => {
     );
     const status = await advanceCmoProduction(cuso([post({})]), NOW);
     expect(startTurn).not.toHaveBeenCalled();
-    expect(status.state).not.toBe("running");
+    expect(status.state).toBe("blocked");
     turnCount.mockResolvedValue(0);
     productionLock.free = false;
     await advanceCmoProduction(cuso([post({})]), NOW);
@@ -1595,22 +1595,13 @@ describe("advanceCmoProduction", () => {
 
   it("does not start a production or month-review run while a foreground CHAT turn is active", async () => {
     turnCount.mockImplementation(
-      async (args: {
-        where: {
-          OR?: Array<{ source?: string; parentTurnId?: null }>;
-          source?: string;
-          parentTurnId?: null;
-        };
-      }) =>
-        args.where.OR?.some(
-          (clause) => clause.source === "CHAT" && clause.parentTurnId === null,
-        ) ||
-        (args.where.source === "CHAT" && args.where.parentTurnId === null)
+      async (args: { where: { source?: string; parentTurnId?: null } }) =>
+        args.where.source === "CHAT" && args.where.parentTurnId === null
           ? 1
           : 0,
     );
     const pendingStatus = await advanceCmoProduction(cuso([post({})]), NOW);
-    expect(pendingStatus.state).not.toBe("running");
+    expect(pendingStatus.state).toBe("blocked");
     expect(startTurn).not.toHaveBeenCalled();
 
     const readyStatus = await advanceCmoProduction(
@@ -1685,7 +1676,7 @@ describe("advanceCmoProduction", () => {
           : 0,
     );
     const status = await advanceCmoProduction(cuso([post({})]), NOW);
-    expect(status.state).not.toBe("running");
+    expect(status.state).toBe("blocked");
     expect(startTurn).not.toHaveBeenCalled();
   });
 
