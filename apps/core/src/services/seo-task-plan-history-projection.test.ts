@@ -44,8 +44,12 @@ describe("SEO plan history projection", () => {
           wording: "example wording",
         },
         {
+          action: "Check the battery tab",
+          pageUrl: `${pageUrl}?tab=battery#section`,
+        },
+        {
           action: "Measure title performance",
-          pageUrl: `${pageUrl}?token=private#section`,
+          pageUrl: `${pageUrl}#section`,
         },
       ],
       opaque: "private metadata",
@@ -63,6 +67,7 @@ describe("SEO plan history projection", () => {
       })),
       steps: [
         { action: "a".repeat(200), kind: "content" },
+        { action: "Check the battery tab" },
         { action: "Measure title performance", pageUrl },
       ],
     });
@@ -147,6 +152,20 @@ describe("SEO impact history projection", () => {
     expect(
       projectSeoHistoryVerdict(
         { ...row, verdict: { ...result, changeSource: "cuso_done" } },
+        siteKey,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("drops a measured verdict for a query-bearing page", () => {
+    const queryPage = `${pageUrl}?tab=battery`;
+    expect(
+      projectSeoHistoryVerdict(
+        {
+          ...row,
+          pageUrl: queryPage,
+          verdict: { ...result, pageUrl: queryPage },
+        },
         siteKey,
       ),
     ).toBeUndefined();

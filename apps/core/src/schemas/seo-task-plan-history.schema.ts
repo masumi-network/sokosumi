@@ -34,6 +34,7 @@ export const seoHistoryStepSchema = z.object({
 });
 
 const previousPlan = z.object({
+  /** UTC date of the imported audit's observedAt timestamp. */
   deliveredOn: z.iso.date(),
   source: z.enum(["search_console", "public"]),
   thesis: bounded(limits.thesis).optional(),

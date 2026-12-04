@@ -23,7 +23,7 @@ export function seoHistorySiteKey(value: unknown): string | undefined {
 function sitePage(value: unknown, siteKey: string): string | undefined {
   if (typeof value !== "string" || seoHistorySiteKey(value) !== siteKey) return;
   const url = new URL(value);
-  url.search = "";
+  if (url.search) return;
   url.hash = "";
   return url.href;
 }
