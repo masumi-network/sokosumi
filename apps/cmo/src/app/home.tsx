@@ -61,6 +61,7 @@ import {
   loadPictures,
   loadPieceText,
   loadPlans,
+  loadReferral,
   loadSeo,
   loadState,
   loadTrendBreakouts,
@@ -461,6 +462,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         subscribe: startPlanCheckout.bind(null, projectId, "month"),
         changePlan: changePlan.bind(null, projectId),
         openPortal: openPortal.bind(null, projectId),
+        loadReferral,
         signOut,
       }}
     />

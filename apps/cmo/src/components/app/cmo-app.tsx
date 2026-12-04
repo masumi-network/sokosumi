@@ -6,7 +6,7 @@ import "../onboarding/onboarding.css";
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
-import { ArrowUp, CalendarDays } from "lucide-react";
+import { ArrowUp, CalendarDays, Gift } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
@@ -60,6 +60,11 @@ import type {
 } from "./pages";
 import { cmoPause, PausedBanner } from "./paused";
 import type { PictureActions } from "./pictures-page";
+import {
+  type LoadReferral,
+  type ReferralInfo,
+  ShareDialog,
+} from "./share-dialog";
 import { initial, Sidebar } from "./sidebar";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
 import { TabBar } from "./tab-bar";
@@ -160,6 +165,7 @@ export interface CmoAppActions
   /** Owners and admins: another tier of the interval, and Polar's portal. */
   changePlan: ChangePlan;
   openPortal: OpenPortal;
+  loadReferral?: LoadReferral;
   signOut: () => Promise<void>;
 }
 
@@ -483,6 +489,35 @@ export function CmoApp({
     void actions.markUpgradeSeen(versionId).catch(() => undefined);
   };
 
+  const [shareOpen, setShareOpen] = useState(false);
+  const [referral, setReferral] = useState<ReferralInfo | null>(null);
+  const [referralLoading, setReferralLoading] = useState(false);
+  const [referralError, setReferralError] = useState<string | null>(null);
+
+  const fetchReferral = useCallback(async () => {
+    if (!actions.loadReferral) return;
+    setReferralLoading(true);
+    setReferralError(null);
+    try {
+      const result = await actions.loadReferral();
+      setReferral(result.referral);
+      setReferralError(result.error);
+    } catch {
+      setReferralError("Could not load your share link right now. Try again.");
+    } finally {
+      setReferralLoading(false);
+    }
+  }, [actions]);
+
+  const openShare = actions.loadReferral
+    ? () => {
+        setShareOpen(true);
+        if (!referral && !referralLoading) {
+          void fetchReferral();
+        }
+      }
+    : undefined;
+
   const lead = pageLead(view, overview);
   const outOfCredits =
     strategyApproved(overview) && overview.billing.availableCredits <= 0;
@@ -500,12 +535,23 @@ export function CmoApp({
         email={email}
         image={image}
         signOut={actions.signOut}
+        onShare={openShare}
       />
 
       <main className={view === "chat" ? "main main-chat" : "main"}>
         {/* A phone has no sidebar: the brand's menu sits in a top bar. */}
         <header className="phonebar">
           <BrandMenu overview={overview} view={view} onSelect={go} />
+          {openShare ? (
+            <button
+              type="button"
+              className="button button-small phonebar-share"
+              onClick={openShare}
+            >
+              <Gift size={14} aria-hidden="true" />
+              <span>Share</span>
+            </button>
+          ) : null}
         </header>
         {liveProgress && view !== "today" && view !== "calendar" ? (
           <MonthProgressWidget
@@ -787,6 +833,15 @@ export function CmoApp({
           </div>
         )}
       </main>
+      {shareOpen ? (
+        <ShareDialog
+          referral={referral}
+          loading={referralLoading}
+          error={referralError}
+          onRetry={() => void fetchReferral()}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
       {upgrade ? (
         <UpgradeNotice
           upgrade={upgrade}
