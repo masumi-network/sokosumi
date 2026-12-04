@@ -4,6 +4,9 @@
 @import "tw-animate-css";
 @import "./native-checkbox.css";
 
+@source not "../**/*.test.*";
+@source not "../../e2e";
+
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet
    rendered; see `CHAT_UNREADS_FILTER_BOOT_ATTRIBUTE`. */
