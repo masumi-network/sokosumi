@@ -11,8 +11,8 @@ import {
   scheduleResultsFileName,
   scheduleResultsMarkdown,
 } from "@/app/schedules/utils/schedule-results-document";
-import { taskSchedulePath } from "@/app/tasks/utils/task-schedule-view";
 import { Button } from "@/components/ui/button";
+import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { loadScheduleResults } from "@/lib/actions/task-schedule/results-action";
 import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
 import {
@@ -51,23 +51,19 @@ export function ScheduleResultsDocumentButton({
 
   async function save() {
     const loaded = await loadScheduleResults({ scheduleId });
-    if (!loaded.ok) throw new Error("Could not load the results");
-    if (loaded.value.length === 0) {
-      toast.info(t("resultsNone"));
-      return;
+    if (!loaded.ok) {
+      if (loaded.error.code === CommonErrorCode.UNAUTHORIZED)
+        return void toast.error(t("resultsPrivate"));
+      throw new Error("Could not load the results");
     }
-    const origin = window.location.origin;
+    if (loaded.value.length === 0) return void toast.info(t("resultsNone"));
     const markdown = scheduleResultsMarkdown({
-      scheduleUrl: `${origin}${taskSchedulePath(scheduleId)}`,
-      labels: {
-        openSchedule: t("resultsOpenSchedule"),
-        openTask: t("resultsOpenTask"),
-      },
+      openTaskLabel: t("resultsOpenTask"),
       formatDay: (iso) =>
         format.dateTime(new Date(iso), { dateStyle: "medium" }),
       runs: loaded.value.map(({ taskPath, ...run }) => ({
         ...run,
-        taskUrl: `${origin}${taskPath}`,
+        taskUrl: `${window.location.origin}${taskPath}`,
       })),
     });
     const store = driveStoreForActiveWorkspace(activeOrganizationId);

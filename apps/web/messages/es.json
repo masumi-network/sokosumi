@@ -2704,12 +2704,12 @@
           "endsNever": "Nunca",
           "saveResults": "Guardar resultados como documento",
           "resultsDocumentTitle": "{name} resultados {day}",
-          "resultsOpenSchedule": "Abrir programación",
           "resultsOpenTask": "Abrir tarea",
           "resultsNone": "Ninguna ejecución terminada tiene resultado todavía.",
           "resultsFailed": "No se pudieron guardar los resultados. Inténtalo de nuevo.",
           "resultsNotOpened": "Resultados guardados en Archivos, pero el documento no se pudo abrir.",
-          "openFiles": "Ir a Archivos"
+          "openFiles": "Ir a Archivos",
+          "resultsPrivate": "Las ejecuciones privadas no se guardan en los Archivos compartidos de tu organización."
         },
         "Page": {
           "title": "Programaciones",

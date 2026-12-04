@@ -214,14 +214,21 @@ describe("TaskScheduleDetailPage", () => {
   });
 
   it.each([
-    { status: "COMPLETED", shown: 1 },
-    { status: "READY", shown: 0 },
+    { visibility: "PUBLIC", org: "org-1", shown: 1 },
+    { visibility: "PRIVATE", org: null, shown: 1 },
+    { visibility: "PRIVATE", org: "org-1", shown: 0 },
   ])(
-    "offers to save results as a Document only with a done run ($status)",
-    async ({ status, shown }) => {
-      getScheduleMock.mockResolvedValue({ ...SCHEDULE, projectId: null });
+    "offers to save results once a run exists, even an open one, unless private in an organization ($visibility, $org)",
+    async ({ visibility, org, shown }) => {
+      getSessionMock.mockResolvedValue({
+        session: { activeOrganizationId: org },
+        user: { id: "user-1" },
+      });
+      getScheduleMock.mockResolvedValue({ ...SCHEDULE, visibility });
       listTasksMock.mockResolvedValue({
-        tasks: [{ id: "t1", name: "Report", createdAt: new Date(), status }],
+        tasks: [
+          { id: "t1", name: "Report", createdAt: new Date(), status: "READY" },
+        ],
       });
 
       await renderPage();

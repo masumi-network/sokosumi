@@ -22,6 +22,7 @@ import type {
 } from "@sokosumi/core-client";
 import { TaskStatus } from "@sokosumi/core-client";
 import { coreClient } from "@/lib/clients/core.client";
+import { CoreApiRequestError } from "@/lib/clients/core.request";
 
 interface ListTasksParams {
   status?: TaskStatus | TaskStatus[];
@@ -223,6 +224,20 @@ export const taskService = (() => {
       return result.data;
     } catch {
       return null;
+    }
+  }
+
+  /** A Task, or null when it is gone or hidden from the reader; any other Core failure throws. */
+  async function getReadableTask(taskId: string): Promise<Task | null> {
+    try {
+      return (await coreClient.getTaskById(taskId)).data;
+    } catch (error) {
+      if (
+        error instanceof CoreApiRequestError &&
+        (error.status === 403 || error.status === 404)
+      )
+        return null;
+      throw error;
     }
   }
 
@@ -530,6 +545,7 @@ export const taskService = (() => {
     getWorkspaceCalendarSources,
     listTasks,
     getTaskById,
+    getReadableTask,
     getArchivedTask,
     getTaskWorkspace,
     listTaskEvents,

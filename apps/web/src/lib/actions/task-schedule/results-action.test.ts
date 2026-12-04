@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { listTasksMock, getTaskByIdMock } = vi.hoisted(() => ({
+const { listTasksMock, getReadableTaskMock } = vi.hoisted(() => ({
   listTasksMock: vi.fn(),
-  getTaskByIdMock: vi.fn(),
+  getReadableTaskMock: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth-middleware", () => ({
@@ -16,7 +16,10 @@ vi.mock("@/middleware/auth-middleware", () => ({
 }));
 
 vi.mock("@/lib/services/task.service", () => ({
-  taskService: { listTasks: listTasksMock, getTaskById: getTaskByIdMock },
+  taskService: {
+    listTasks: listTasksMock,
+    getReadableTask: getReadableTaskMock,
+  },
 }));
 
 import { loadScheduleResults } from "./results-action";
@@ -30,18 +33,25 @@ function doneTask(id: string, comment: string | null, overrides = {}) {
     name: `Run ${id}`,
     scheduleId: SCHEDULE_ID,
     status: "COMPLETED",
+    visibility: "PUBLIC",
     events: comment
       ? [
           {
             status: "COMPLETED",
             comment,
             createdAt: new Date("2026-12-04T09:00:00Z"),
-            actor: { type: "coworker", coworker: { name: "Scout" } },
           },
         ]
       : [],
     ...overrides,
   };
+}
+
+function run(scheduleId: string, activeOrganizationId: string | null = null) {
+  return loadScheduleResults({
+    scheduleId,
+    session: { session: { activeOrganizationId } },
+  } as never);
 }
 
 describe("loadScheduleResults", () => {
@@ -62,11 +72,11 @@ describe("loadScheduleResults", () => {
         tasks: [{ id: "b", commentsCount: 2 }],
         pagination: { nextCursor: null },
       });
-    getTaskByIdMock.mockImplementation(async (id: string) =>
+    getReadableTaskMock.mockImplementation(async (id: string) =>
       doneTask(id, `Result ${id}`),
     );
 
-    const result = await loadScheduleResults({ scheduleId: SCHEDULE_ID });
+    const result = await run(SCHEDULE_ID);
 
     expect(listTasksMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -75,7 +85,7 @@ describe("loadScheduleResults", () => {
         cursor: "next",
       }),
     );
-    expect(getTaskByIdMock).toHaveBeenCalledTimes(2);
+    expect(getReadableTaskMock).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       ok: true,
       value: [
@@ -83,14 +93,12 @@ describe("loadScheduleResults", () => {
           taskPath: "/tasks/a",
           name: "Run a",
           finishedAt: "2026-12-04T09:00:00.000Z",
-          by: "Scout",
           result: "Result a",
         },
         {
           taskPath: "/tasks/b",
           name: "Run b",
           finishedAt: "2026-12-04T09:00:00.000Z",
-          by: "Scout",
           result: "Result b",
         },
       ],
@@ -105,7 +113,7 @@ describe("loadScheduleResults", () => {
       })),
       pagination: null,
     });
-    getTaskByIdMock.mockImplementation(async (id: string) =>
+    getReadableTaskMock.mockImplementation(async (id: string) =>
       id === "gone"
         ? null
         : id === "other"
@@ -113,14 +121,49 @@ describe("loadScheduleResults", () => {
           : doneTask(id, null),
     );
 
-    expect(await loadScheduleResults({ scheduleId: SCHEDULE_ID })).toEqual({
+    expect(await run(SCHEDULE_ID)).toEqual({
       ok: true,
       value: [],
     });
   });
 
+  it("fails as a whole when a read fails for a reason other than access", async () => {
+    expectConsole("error", "Failed to load Schedule results");
+    listTasksMock.mockResolvedValue({
+      tasks: [
+        { id: "a", commentsCount: 1 },
+        { id: "b", commentsCount: 1 },
+      ],
+      pagination: null,
+    });
+    getReadableTaskMock
+      .mockResolvedValueOnce(doneTask("a", "Result a"))
+      .mockRejectedValueOnce(new Error("Core down"));
+
+    expect(await run(SCHEDULE_ID)).toEqual({
+      ok: false,
+      error: { code: "INTERNAL_SERVER_ERROR" },
+    });
+  });
+
+  it("refuses private runs in an organization, where Files are shared, but not in a personal workspace", async () => {
+    listTasksMock.mockResolvedValue({
+      tasks: [{ id: "a", commentsCount: 1 }],
+      pagination: null,
+    });
+    getReadableTaskMock.mockResolvedValue(
+      doneTask("a", "Secret", { visibility: "PRIVATE" }),
+    );
+
+    expect(await run(SCHEDULE_ID, "org-1")).toEqual({
+      ok: false,
+      error: { code: "UNAUTHORIZED" },
+    });
+    expect(await run(SCHEDULE_ID, null)).toMatchObject({ ok: true });
+  });
+
   it("refuses an id that is not a uuid", async () => {
-    expect(await loadScheduleResults({ scheduleId: "nope" })).toEqual({
+    expect(await run("nope")).toEqual({
       ok: false,
       error: { code: "BAD_INPUT" },
     });
@@ -131,7 +174,7 @@ describe("loadScheduleResults", () => {
     expectConsole("error", "Failed to load Schedule results");
     listTasksMock.mockRejectedValue(new Error("down"));
 
-    expect(await loadScheduleResults({ scheduleId: SCHEDULE_ID })).toEqual({
+    expect(await run(SCHEDULE_ID)).toEqual({
       ok: false,
       error: { code: "INTERNAL_SERVER_ERROR" },
     });

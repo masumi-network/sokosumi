@@ -47,7 +47,6 @@ const RUN = {
   taskPath: "/tasks/a",
   name: "Weekly scan",
   finishedAt: "2026-12-04T09:00:00.000Z",
-  by: "Scout",
   result: "Three new competitors",
 };
 
@@ -85,7 +84,7 @@ describe("ScheduleResultsDocumentButton", () => {
     expect(file.name).toBe("Weekly scan resultsDocumentTitle.md");
     expect(store).toEqual({ scope: "org", organizationId: "org-1" });
     const text = await file.text();
-    expect(text).toContain(`/schedules/${SCHEDULE_ID}`);
+    expect(text).toContain("[resultsOpenTask](");
     expect(text).toContain("## 4 Dec 2026 · Weekly scan");
     expect(text).toContain("Three new competitors");
   });
@@ -113,6 +112,20 @@ describe("ScheduleResultsDocumentButton", () => {
 
     await waitFor(() =>
       expect(toastInfoMock).toHaveBeenCalledWith("resultsNone"),
+    );
+    expect(uploadDriveFileMock).not.toHaveBeenCalled();
+  });
+
+  it("says private runs stay out of shared Files and saves nothing", async () => {
+    loadScheduleResultsMock.mockResolvedValue({
+      ok: false,
+      error: { code: "UNAUTHORIZED" },
+    });
+
+    clickSave();
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("resultsPrivate"),
     );
     expect(uploadDriveFileMock).not.toHaveBeenCalled();
   });

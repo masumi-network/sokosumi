@@ -3,7 +3,7 @@ import {
   TaskScheduleEndsMode,
   type TaskScheduleRun,
   TaskScheduleState,
-  TaskStatus,
+  TaskVisibility,
 } from "@sokosumi/core-client";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
@@ -243,8 +243,13 @@ async function TaskScheduleDetailContent({
                 <h2 className="text-muted-foreground text-xs font-medium">
                   {t("Detail.createdTasks")}
                 </h2>
-                {createdTasks.tasks.some(
-                  (task) => task.status === TaskStatus.COMPLETED,
+                {/* The action reads every done run and says when none has a
+                    result. A private Schedule's results stay out of an
+                    organization's shared Files. */}
+                {createdTasks.tasks.length > 0 &&
+                !(
+                  activeOrganizationId &&
+                  schedule.visibility === TaskVisibility.PRIVATE
                 ) ? (
                   <ScheduleResultsDocumentButton
                     scheduleId={schedule.id}

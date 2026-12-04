@@ -1,5 +1,6 @@
 "use server";
 
+import { TaskVisibility } from "@sokosumi/core-client";
 import { err, ok, type Result } from "neverthrow";
 import * as z from "zod";
 
@@ -26,7 +27,6 @@ export interface ScheduleRunResultDto {
   taskPath: string;
   name: string;
   finishedAt: string;
-  by: string | null;
   result: string;
 }
 
@@ -58,7 +58,7 @@ async function readTasks(ids: string[]) {
       ...(await Promise.all(
         ids
           .slice(start, start + READS_AT_ONCE)
-          .map((id) => taskService.getTaskById(id)),
+          .map((id) => taskService.getReadableTask(id)),
       )),
     );
   return tasks;
@@ -69,21 +69,28 @@ interface LoadScheduleResultsParameters extends AuthenticatedRequest {
 }
 
 /**
- * Every done Task the Schedule created that has a result, with its newest
- * done comment. Core lists and reads each Task as the reader, so the
- * Document holds nothing the Task pages hide; a Task that is gone or hidden
- * is left out.
+ * Every done Task the Schedule created that has a result. Core lists and
+ * reads each Task as the reader; a Task that is gone or hidden is left out,
+ * and any other failed read fails the whole list, so no result goes missing
+ * silently. The Document lands in the active workspace's Files, which every
+ * organization member reads, so a private run there is refused rather than
+ * copied out.
  */
 export const loadScheduleResults = withSession<
   LoadScheduleResultsParameters,
   ActionResultDto<ScheduleRunResultDto[], ActionError>
->(async ({ scheduleId }) => {
+>(async ({ scheduleId, session }) => {
   if (!z.uuid().safeParse(scheduleId).success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
 
   let loaded: Result<ScheduleRunResultDto[], ActionError>;
   try {
     const tasks = await readTasks(await listDoneTaskIds(scheduleId));
+    if (
+      session.session.activeOrganizationId &&
+      tasks.some((task) => task?.visibility === TaskVisibility.PRIVATE)
+    )
+      return toActionResult(err({ code: CommonErrorCode.UNAUTHORIZED }));
     loaded = ok(
       tasks.flatMap((task) => {
         if (
@@ -99,7 +106,6 @@ export const loadScheduleResults = withSession<
             taskPath: taskHref(task),
             name: task.name,
             finishedAt: result.createdAt,
-            by: result.by,
             result: result.comment,
           },
         ];

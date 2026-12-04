@@ -2704,12 +2704,12 @@
           "endsNever": "Nie",
           "saveResults": "Ergebnisse als Dokument speichern",
           "resultsDocumentTitle": "{name} Ergebnisse {day}",
-          "resultsOpenSchedule": "Zeitplan öffnen",
           "resultsOpenTask": "Task öffnen",
           "resultsNone": "Noch kein abgeschlossener Lauf hat ein Ergebnis.",
           "resultsFailed": "Die Ergebnisse konnten nicht gespeichert werden. Versuche es erneut.",
           "resultsNotOpened": "Ergebnisse in Dateien gespeichert, aber das Dokument ließ sich nicht öffnen.",
-          "openFiles": "Zu Dateien"
+          "openFiles": "Zu Dateien",
+          "resultsPrivate": "Private Läufe bleiben aus den geteilten Dateien deiner Organisation heraus."
         },
         "Page": {
           "title": "Zeitpläne",
