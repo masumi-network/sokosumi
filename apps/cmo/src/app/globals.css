@@ -5255,16 +5255,17 @@ button.week-more {
   line-height: 1.75rem;
 }
 
+/* One slim flat bar: its parts touch at a 2px gap, no line of their own. */
 .month-bar {
   display: flex;
-  gap: 4px;
-  height: 20px;
+  gap: 2px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-mark);
 }
 
 .month-part {
-  min-width: 8px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
+  min-width: 4px;
   transform-origin: left center;
 }
 
@@ -5301,7 +5302,7 @@ button.week-more {
   background: var(--warn);
 }
 .month-planned {
-  background: var(--surface);
+  background: var(--border);
 }
 .month-not-sent {
   background: var(--here);
@@ -6385,6 +6386,15 @@ body:has(.app) > .cookie-panel {
   line-height: 1.25rem;
 }
 
+/* The hairline crosses the card; the words keep the reading measure. */
+.today-month .month-status {
+  max-width: none;
+}
+
+.month-status > span:last-child {
+  max-width: 65ch;
+}
+
 .month + .month-status {
   padding-top: 12px;
   border-top: 1px solid var(--border);
@@ -6394,9 +6404,9 @@ body:has(.app) > .cookie-panel {
   margin-top: 6px;
 }
 
-/* Stopped: a still, neutral dot and a muted bar. */
+/* Stopped: a still yellow dot and a muted bar. */
 [data-paused] > .live-gen-dot {
-  background: var(--surface);
+  background: var(--warn);
   animation: none;
 }
 
