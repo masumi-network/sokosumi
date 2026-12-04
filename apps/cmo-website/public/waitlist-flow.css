@@ -1337,10 +1337,372 @@
   .stage-panel.is-active,
   .tcg-card.is-pop,
   .tcg-card[data-rarity="mythic"],
-  .is-shaking {
+  .is-shaking,
+  .ticket-overlay__rays,
+  .t-star,
+  .t-bit,
+  .ticket-overlay__inner,
+  .paper-ticket__progress-fill.is-running {
     animation: none;
   }
-  .tcg-tilt {
+  .tcg-tilt,
+  .ticket-overlay {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+   Full-page Waitlist Paper-Ticket Celebration Overlay
+   ========================================================================== */
+body.has-ticket-overlay {
+  overflow: hidden;
+}
+
+.ticket-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 28px 18px;
+  background: #ff57df;
+  overflow-x: hidden;
+  overflow-y: auto;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.ticket-overlay[hidden] {
+  display: none;
+}
+
+.ticket-overlay.is-open {
+  opacity: 1;
+}
+
+.ticket-overlay.is-leaving {
+  opacity: 0;
+}
+
+.ticket-overlay__rays {
+  position: absolute;
+  inset: -60vmax;
+  background: repeating-conic-gradient(
+    from 0deg,
+    #ff57df 0deg 10deg,
+    #ff80e8 10deg 20deg
+  );
+  animation: ticket-rays-spin 34s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes ticket-rays-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ticket-overlay__confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.t-star {
+  position: absolute;
+  animation: t-float 4.2s ease-in-out infinite alternate;
+}
+
+.t-star--1 { top: 15%; left: 16%; animation-delay: 0s; transform: rotate(-10deg); }
+.t-star--2 { top: 21%; right: 24%; animation-delay: 0.4s; transform: rotate(12deg); }
+.t-star--3 { top: 48%; left: 11%; animation-delay: 0.8s; transform: rotate(8deg); }
+.t-star--4 { bottom: 16%; left: 26%; animation-delay: 0.2s; transform: rotate(-16deg); }
+.t-star--5 { bottom: 21%; right: 16%; animation-delay: 0.6s; transform: rotate(14deg); }
+.t-star--6 { top: 30%; right: 9%; animation-delay: 1s; transform: rotate(-8deg); }
+
+.t-bit {
+  position: absolute;
+  width: 12px;
+  height: 7px;
+  border: 1.8px solid #000000;
+  border-radius: 2px;
+  animation: t-float 3.6s ease-in-out infinite alternate;
+}
+
+.t-bit--1 { top: 10%; left: 25%; background: #ffffff; transform: rotate(22deg); }
+.t-bit--2 { top: 12%; right: 32%; background: #fde047; transform: rotate(-18deg); }
+.t-bit--3 { top: 38%; left: 24%; background: #000000; transform: rotate(45deg); }
+.t-bit--4 { top: 36%; right: 28%; background: #ffffff; transform: rotate(-30deg); }
+.t-bit--5 { bottom: 32%; left: 18%; background: #fde047; transform: rotate(15deg); }
+.t-bit--6 { bottom: 14%; right: 30%; background: #ffffff; transform: rotate(-25deg); }
+.t-bit--7 { top: 64%; right: 10%; background: #000000; transform: rotate(35deg); }
+.t-bit--8 { bottom: 10%; left: 48%; background: #fde047; transform: rotate(-12deg); }
+
+@keyframes t-float {
+  from {
+    transform: translateY(0) rotate(-6deg);
+  }
+  to {
+    transform: translateY(-10px) rotate(8deg);
+  }
+}
+
+.ticket-overlay__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid #000000;
+  background: #ffffff;
+  color: #000000;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 3px 3px 0 #000000;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ticket-overlay__close:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.ticket-overlay__close:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000000;
+}
+
+.ticket-overlay__inner {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  animation: ticket-pop-in 0.42s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+@keyframes ticket-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ticket-overlay__title {
+  margin: 0;
+  font-size: clamp(2.15rem, 5.2vw, 3.35rem);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px #000000;
+  paint-order: stroke fill;
+  text-shadow: 4px 4px 0 #000000;
+}
+
+.paper-ticket {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+  background: #ffffff;
+  color: #000000;
+  border: 2.5px solid #000000;
+  border-radius: 16px;
+  padding: 18px 24px 20px;
+  box-shadow: 6px 6px 0 #000000;
+  text-align: left;
+  overflow: visible;
+}
+
+.paper-ticket__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #3f3f46;
+}
+
+.paper-ticket__top strong {
+  color: #000000;
+  letter-spacing: 0.04em;
+}
+
+.paper-ticket__no {
+  margin-top: 12px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #000000;
+}
+
+.paper-ticket__num {
+  margin-top: 2px;
+  font-size: clamp(3rem, 9vw, 4.35rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: #000000;
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-ticket__tear {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 18px -24px 14px;
+  height: 24px;
+}
+
+.paper-ticket__dash {
+  flex: 1;
+  border-top: 2px dashed #71717a;
+}
+
+.paper-ticket__notch {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ff57df;
+  border: 2.5px solid #000000;
+}
+
+.paper-ticket__notch--l {
+  left: -13px;
+}
+
+.paper-ticket__notch--r {
+  right: -13px;
+}
+
+.paper-ticket__ahead {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  line-height: 1.15;
+  color: #000000;
+}
+
+.paper-ticket__sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #3f3f46;
+}
+
+.paper-ticket__progress {
+  margin-top: 14px;
+  height: 4px;
+  border-radius: 999px;
+  background: #e4e4e7;
+  overflow: hidden;
+}
+
+.paper-ticket__progress-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #000000;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.paper-ticket__progress-fill.is-running {
+  animation: ticket-progress 4.8s linear forwards;
+}
+
+@keyframes ticket-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ticket-overlay__note {
+  margin: 0;
+  max-width: 470px;
+  padding: 13px 18px;
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #000000;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 #000000;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.ticket-overlay__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ticket-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 2px solid #000000;
+  font: 700 14px/1 var(--font-ui);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ticket-btn--white {
+  background: #ffffff;
+  color: #000000;
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.ticket-btn--black {
+  background: #000000;
+  color: #ffffff;
+  box-shadow: 4px 4px 0 #fde047;
+}
+
+.ticket-btn:hover {
+  transform: translate(-1px, -1px);
+}
+
+.ticket-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000000;
+}
+
+@media (max-width: 640px) {
+  .ticket-overlay__close {
+    top: 12px;
+    right: 12px;
+    width: 38px;
+    height: 38px;
+  }
+  .paper-ticket {
+    padding: 16px 20px 18px;
+  }
+  .paper-ticket__tear {
+    margin: 16px -20px 12px;
+  }
+  .ticket-overlay__actions {
+    width: 100%;
+  }
+  .ticket-btn {
+    flex: 1 1 100%;
   }
 }

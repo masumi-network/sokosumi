@@ -180,7 +180,7 @@ test("shows immediate $0 first month pricing, persists cmo_ref cookie, and point
   assert.equal(h.yearlyBtn.getAttribute("aria-pressed"), "false");
   assert.equal(h.refBanner.hidden, false);
   assert.equal(h.monthlyVipBadge.hidden, false);
-  assert.match(h.refCopy.textContent, /first month is \$0/i);
+  assert.match(h.refCopy.textContent, /First month \$0/i);
 
   assert.equal(h.starter.priceEl.textContent, "$0");
   assert.equal(h.starter.unitEl.textContent, "first month");
@@ -209,18 +209,22 @@ test("shows immediate $0 first month pricing, persists cmo_ref cookie, and point
   assert.match(h.cookieWrites[0], /Domain=\.cmo\.xyz/);
   assert.match(h.cookieWrites[0], /Secure/);
 
-  // Switching to Yearly keeps referral signup URL and clarifies 2 months free
+  // Switching to Yearly keeps $0 first month + 2 + 1 months free
   h.yearlyBtn.click();
   assert.equal(h.yearlyBtn.getAttribute("aria-pressed"), "true");
-  assert.equal(h.starter.priceEl.textContent, "$167");
-  assert.equal(h.starter.unitEl.textContent, "/mo");
-  assert.equal(h.starter.unitEl.classList.contains("pr-card__unit--vip"), false);
+  assert.equal(h.starter.priceEl.textContent, "$0");
+  assert.equal(h.starter.unitEl.textContent, "first month");
+  assert.equal(h.starter.unitEl.classList.contains("pr-card__unit--vip"), true);
+  assert.equal(
+    h.starter.noteEl.textContent,
+    "Then $2,000/yr ($167/mo)2 + 1 months free · Auto-renews, cancel anytime",
+  );
   assert.equal(
     h.starter.ctaEl.getAttribute("href"),
     "https://app.cmo.xyz/signup?ref=cmo_friend42",
   );
-  assert.equal(h.starter.ctaEl.textContent, "Start with 2 months free →");
-  assert.match(h.refCopy.textContent, /Monthly plans/i);
+  assert.equal(h.starter.ctaEl.textContent, "Claim 2 + 1 months free →");
+  assert.match(h.refCopy.textContent, /2 months free on yearly/i);
 });
 
 test("reads existing cmo_ref cookie when returning to /pricing and rejects malformed ?ref values", () => {
