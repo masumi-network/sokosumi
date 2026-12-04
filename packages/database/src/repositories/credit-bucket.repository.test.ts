@@ -374,112 +374,6 @@ describe("creditBucketRepository.sumOrganizationOwnedCreditBalances", () => {
   });
 });
 
-describe("creditBucketRepository.listAvailableBucketsWithBalances", () => {
-  it("returns FIFO-ordered rows with total and remaining cents", async () => {
-    const expiresSoon = new Date("2026-06-01T00:00:00.000Z");
-    const expiresLater = new Date("2026-12-01T00:00:00.000Z");
-    const tx = {
-      $queryRaw: async () => [
-        {
-          totalCents: 100n,
-          remainingCents: 40n,
-          expiresAt: expiresSoon,
-        },
-        {
-          totalCents: 200n,
-          remainingCents: 200n,
-          expiresAt: expiresLater,
-        },
-      ],
-    } as unknown as Prisma.TransactionClient;
-
-    const rows = await creditBucketRepository.listAvailableBucketsWithBalances(
-      "mainnet",
-      "user-1",
-      null,
-      tx,
-    );
-
-    assert.deepEqual(rows, [
-      {
-        totalCents: 100n,
-        remainingCents: 40n,
-        expiresAt: expiresSoon,
-      },
-      {
-        totalCents: 200n,
-        remainingCents: 200n,
-        expiresAt: expiresLater,
-      },
-    ]);
-  });
-
-  it("scopes organization listing without leftover member: matching", async () => {
-    let queryArgs: unknown[] = [];
-    const tx = {
-      $queryRaw: async (...rawArgs: unknown[]) => {
-        queryArgs = rawArgs;
-        return [];
-      },
-    } as unknown as Prisma.TransactionClient;
-
-    await creditBucketRepository.listAvailableBucketsWithBalances(
-      "mainnet",
-      "user-1",
-      "org-1",
-      tx,
-    );
-
-    const values = extractNestedSqlValues(queryArgs);
-    assert.ok(values.includes("org-1"));
-    assert.ok(!values.includes("user-1"));
-    assert.equal(hasMemberPrefixValue(values), false);
-    assert.ok(
-      values.includes(CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD),
-    );
-  });
-});
-
-describe("creditBucketRepository.listProjectBucketsWithBalances", () => {
-  it("lists the organization's Project credits, named by Project", async () => {
-    let queryArgs: unknown[] = [];
-    const row = {
-      totalCents: 1_000_000n,
-      remainingCents: 900_000n,
-      expiresAt: null,
-      projectId: "project-1",
-      projectName: "Acme launch",
-    };
-    const tx = {
-      $queryRaw: async (...rawArgs: unknown[]) => {
-        queryArgs = rawArgs;
-        return [row];
-      },
-    } as unknown as Prisma.TransactionClient;
-
-    const rows = await creditBucketRepository.listProjectBucketsWithBalances(
-      "mainnet",
-      "user-1",
-      "org-1",
-      tx,
-    );
-
-    assert.deepEqual(rows, [row]);
-    const { text, values } = extractNestedSql(queryArgs);
-    assert.ok(values.includes("org-1"));
-    assert.ok(text.includes('cb."projectId" IS NOT NULL'));
-    const [strings, ...parts] = queryArgs as [
-      TemplateStringsArray,
-      ...unknown[],
-    ];
-    const query = Prisma.sql(strings, ...parts).sql;
-    assert.ok(query.includes('p.name AS "projectName"'));
-    assert.ok(
-      query.includes('LEFT JOIN "public"."project" p ON p.id = cb."projectId"'),
-    );
-  });
-});
-
 describe("creditBucketRepository.prepareConsumption (organization scope SQL)", () => {
   it("filters organization consumption without leftover member: matching", async () => {
     let queryArgs: unknown[] = [];
@@ -535,10 +429,15 @@ describe("creditBucketRepository with Project credits", () => {
         preprodOn: true,
       }),
     );
-    await creditBucketRepository.listProjectBucketsWithBalances(
+    await creditBucketRepository.readWalletBucketsForCreditsView(
       "mainnet",
-      "user-1",
-      "org-1",
+      {
+        workspace: "organization",
+        userId: "user-1",
+        organizationId: "org-1",
+        poolAccess: "shared",
+      },
+      { now: new Date("2026-06-01T00:00:00.000Z"), subscriptionPeriod: null },
       tx,
     );
 
@@ -546,6 +445,42 @@ describe("creditBucketRepository with Project credits", () => {
     assert.ok(query.includes('FROM "mainnet"."credit_bucket" cb'));
     assert.ok(query.includes('LEFT JOIN "mainnet"."credit_consumption" cc ON'));
     assert.ok(query.includes('LEFT JOIN "shared"."project" p ON'));
+  });
+
+  it("restricts organization current-period subscription buckets to userId IS NULL in readWalletBucketsForCreditsView", async () => {
+    const { tx, calls } = capturingTx([]);
+    const now = new Date("2026-06-15T00:00:00.000Z");
+
+    await creditBucketRepository.readWalletBucketsForCreditsView(
+      "mainnet",
+      {
+        workspace: "organization",
+        userId: "user-1",
+        organizationId: "org-1",
+        poolAccess: "none",
+      },
+      {
+        now,
+        subscriptionPeriod: {
+          periodStart: new Date("2026-06-01T00:00:00.000Z"),
+          periodEnd: new Date("2026-07-01T00:00:00.000Z"),
+        },
+      },
+      tx,
+    );
+
+    const [strings, ...parts] = calls[0] as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    const fullQuery = Prisma.sql(strings, ...parts);
+    assert.ok(fullQuery.values.includes("org-1"));
+    assert.ok(fullQuery.sql.includes('cb."userId" IS NULL'));
+    assert.ok(
+      fullQuery.values.includes(
+        CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+      ),
+    );
   });
 
   it("chooses the buckets of the Network it is given", async () => {
@@ -632,21 +567,6 @@ describe("creditBucketRepository with Project credits", () => {
     const { values, text } = extractNestedSql(calls[0]);
     assert.ok(values.includes("project-1"));
     assert.ok(text.includes('cb."projectId" IS NULL OR cb."projectId" = '));
-  });
-
-  it("lists a Project's buckets first when given that Project", async () => {
-    const { tx, calls } = capturingTx([]);
-
-    await creditBucketRepository.listAvailableBucketsWithBalances(
-      "mainnet",
-      "user-1",
-      "org-1",
-      tx,
-      { projectId: "project-1" },
-    );
-
-    assert.ok(extractNestedSql(calls[0]).values.includes("project-1"));
-    assert.match(queryText(calls[0]), /ORDER BY \("projectId" IS NULL\) ASC/);
   });
 
   it("reads the Organization pool with a Project's credits when given one", async () => {

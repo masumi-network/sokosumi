@@ -82,6 +82,7 @@ export interface JobContext {
 interface CreateAgentJobInput {
   /** The Network of the hire: its catalog, Job, charge and purchase. */
   scope: NetworkScope;
+  expectedPreprodGeneration?: number | null;
   owner: JobOwnerContext;
   /** Who hires: the owner themselves, or a Coworker or Soko Bot for them. */
   creator: WorkCreator;
@@ -221,6 +222,12 @@ export async function createAgentJobForUser(
   // and price it buys (503 while paused). Mainnet reads nothing.
   const admission = requireOpenPreprod(scope.network);
   const admittedGeneration = admission && (await admission);
+  if (
+    input.expectedPreprodGeneration !== undefined &&
+    admittedGeneration !== input.expectedPreprodGeneration
+  ) {
+    throw resetDuringHire();
+  }
   const hire = await requireAgentForHire(scope, agentInput.agentId, maxCents);
   const { agent, cardanoV2ReadySources, preparedV2Sources } = hire;
   let cost = hire.cost;

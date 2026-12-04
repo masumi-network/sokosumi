@@ -234,6 +234,51 @@ describe("errorHandler", () => {
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    new Error("timeout exceeded when trying to connect"),
+    new Error("Connection terminated due to connection timeout"),
+    new Error("Transaction could not start", {
+      cause: new Error("timeout exceeded when trying to connect"),
+    }),
+    Object.assign(new Error("Timed out fetching a new connection"), {
+      name: "PrismaClientKnownRequestError",
+      code: "P2024",
+    }),
+    Object.assign(
+      new Error(
+        "Prisma call failed:\n\ntimeout exceeded when trying to connect",
+      ),
+      { name: "PrismaClientUnknownRequestError" },
+    ),
+  ])(
+    "answers a database checkout timeout with a retryable 503 ($message)",
+    async (error) => {
+      const app = createApp();
+      app.use(coreEvlogMiddleware());
+      app.get("/v1/fail", () => {
+        throw error;
+      });
+
+      const response = await app.request("/v1/fail");
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("5");
+      expect(await response.json()).toMatchObject({
+        error: "ServiceUnavailable",
+        kind: "database_pool_checkout_timeout",
+        retryAfterSeconds: 5,
+      });
+      expect(captureExceptionMock).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Error),
+        expect.objectContaining({
+          level: "warning",
+          fingerprint: ["database_pool_checkout_timeout"],
+        }),
+      );
+      expect(captureExternalServiceErrorMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("maps Better Auth invalid API key APIError to 401 without Sentry", async () => {
     const app = createApp();
     app.use(coreEvlogMiddleware());

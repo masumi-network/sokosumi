@@ -33,7 +33,7 @@ function entityId(owner: SeoConnectionOwner) {
   return `sokosumi:seo:${owner.workspaceId}:${owner.userId}`;
 }
 async function authConfig(toolkit: string) {
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const configs = await withComposio("auth config", () =>
     composio.authConfigs.list({ toolkit }),
   );

@@ -240,8 +240,9 @@ async function composioAccountLabel(
   }
   if (!value) {
     try {
+      const composio = await getComposio();
       value = identityIn(
-        await getComposio()?.connectedAccounts.get(composioAccountId),
+        await composio?.connectedAccounts.get(composioAccountId),
       );
     } catch {
       value = null;

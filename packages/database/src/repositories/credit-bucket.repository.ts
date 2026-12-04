@@ -6,9 +6,9 @@ import {
 import { creditBucketActivatesAtOrBeforeSql } from "../helpers/credit.js";
 import {
   buildCreditBucketScopeSql,
-  buildEnterprisePoolScopeSql,
   buildOrganizationPoolScopeSql,
   type CreditBucketProjectOption,
+  type CreditBucketScopeContext,
   creditBucketSpendOrderSql,
   resolveCreditBucketScopeContext,
 } from "../helpers/credit-bucket-scope.js";
@@ -36,55 +36,23 @@ export class InsufficientBalanceError extends Error {
   }
 }
 
-/** Per-bucket amounts in cents from listAvailableBucketsWithBalances */
-interface CreditBucketBalanceRow {
+/**
+ * Every active unexpired bucket row a credits view needs (spendable pool,
+ * extra/project/enterprise lists, and current subscription period usage), read
+ * in a single pass over `credit_bucket` and `credit_consumption`.
+ */
+export interface CreditsViewBucketRow {
+  id: string;
   totalCents: bigint;
+  lifetimeUsedCents: bigint;
   remainingCents: bigint;
+  periodUsedCents: bigint;
   expiresAt: Date | null;
-  /** Set on Project credits (ADR 0067); null for the pool. */
+  createdAt: Date;
   projectId: string | null;
   projectName: string | null;
-}
-
-/** Unexpired, active non-subscription buckets with remaining > 0. */
-async function queryBucketBalances(
-  network: TableNetwork,
-  where: Prisma.Sql,
-  orderBy: Prisma.Sql,
-  now: Date,
-  tx: SharedDb,
-): Promise<CreditBucketBalanceRow[]> {
-  return await tx.$queryRaw<CreditBucketBalanceRow[]>`
-    WITH bucket_avail AS (
-      SELECT
-        cb.id,
-        cb.amount,
-        (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available,
-        cb."expiresAt",
-        cb."createdAt",
-        cb."projectId",
-        p.name AS "projectName"
-      FROM ${netTable(network, "credit_bucket")} cb
-      LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
-      LEFT JOIN ${sharedTable("project")} p ON p.id = cb."projectId"
-      WHERE ${where}
-        AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-        AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_PERIOD}
-        AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_TOP_UP}
-      GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt", cb."projectId", p.name
-      HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
-    )
-    SELECT
-      amount AS "totalCents",
-      available AS "remainingCents",
-      "expiresAt",
-      "projectId",
-      "projectName"
-    FROM bucket_avail
-    ${orderBy}
-  `;
+  referenceType: CreditBucketReferenceType | null;
+  userId: string | null;
 }
 
 export const creditBucketRepository = {
@@ -134,68 +102,6 @@ export const creditBucketRepository = {
       now,
       tx,
       network,
-    );
-  },
-
-  /**
-   * Unexpired buckets with remaining > 0. Omits subscription-period buckets
-   * (`referenceType` subscription); those credits live on the subscription
-   * payload. Order: expiresAt ASC NULLS LAST, smallest original `amount`,
-   * then createdAt ASC, then id ASC; a Project's credits come first when
-   * given one. Amounts in cents.
-   */
-  async listAvailableBucketsWithBalances(
-    network: TableNetwork,
-    userId: string | null,
-    organizationId: string | null,
-    tx: SharedDb,
-    options: CreditBucketProjectOption = {},
-  ): Promise<CreditBucketBalanceRow[]> {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    return await queryBucketBalances(
-      network,
-      buildCreditBucketScopeSql(scopeContext, options),
-      creditBucketSpendOrderSql(options.projectId),
-      now,
-      tx,
-    );
-  },
-
-  /**
-   * Every Project's credits in the organization the member can see, as their
-   * own rows named by Project (ADR 0067). Organization balances leave them out.
-   */
-  async listProjectBucketsWithBalances(
-    network: TableNetwork,
-    userId: string | null,
-    organizationId: string,
-    tx: SharedDb,
-  ): Promise<CreditBucketBalanceRow[]> {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    if (
-      scopeContext.workspace !== "organization" ||
-      scopeContext.poolAccess === "none"
-    ) {
-      return [];
-    }
-    return await queryBucketBalances(
-      network,
-      Prisma.sql`cb."organizationId" = ${organizationId} AND cb."projectId" IS NOT NULL`,
-      creditBucketSpendOrderSql(undefined),
-      now,
-      tx,
     );
   },
 
@@ -264,58 +170,124 @@ export const creditBucketRepository = {
     return rows[0] ?? { totalCents: 0n, remainingCents: 0n };
   },
 
-  async listEnterprisePoolBucketsWithBalances(
+  async readWalletBucketsForCreditsView(
     network: TableNetwork,
-    userId: string | null,
-    organizationId: string,
+    scopeContext: CreditBucketScopeContext,
+    options: {
+      now: Date;
+      subscriptionPeriod: { periodStart: Date; periodEnd: Date } | null;
+    },
     tx: SharedDb,
-  ): Promise<
-    Pick<
-      CreditBucketBalanceRow,
-      "totalCents" | "remainingCents" | "expiresAt"
-    >[]
-  > {
-    const now = new Date();
-    const scopeContext = await resolveCreditBucketScopeContext(
-      userId,
-      organizationId,
-      tx,
-      now,
-    );
-    const where = buildEnterprisePoolScopeSql(scopeContext);
-    if (!where) {
+  ): Promise<CreditsViewBucketRow[]> {
+    const { now, subscriptionPeriod } = options;
+
+    if (
+      scopeContext.workspace === "organization" &&
+      scopeContext.poolAccess === "none" &&
+      !subscriptionPeriod
+    ) {
       return [];
     }
 
-    return await tx.$queryRaw<
-      Array<{
-        totalCents: bigint;
-        remainingCents: bigint;
-        expiresAt: Date | null;
-      }>
+    const currentSubPeriodSql = subscriptionPeriod
+      ? scopeContext.workspace === "organization"
+        ? Prisma.sql`
+            cb."referenceType" = ${CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD}
+            AND cb."userId" IS NULL
+            AND cb."expiresAt" > ${subscriptionPeriod.periodStart}
+            AND cb."expiresAt" <= ${subscriptionPeriod.periodEnd}
+            AND cb."createdAt" < ${now}
+          `
+        : Prisma.sql`
+            cb."referenceType" = ${CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD}
+            AND cb."expiresAt" > ${subscriptionPeriod.periodStart}
+            AND cb."expiresAt" <= ${subscriptionPeriod.periodEnd}
+            AND cb."createdAt" < ${now}
+          `
+      : Prisma.sql`FALSE`;
+
+    const ownerWhereSql =
+      scopeContext.workspace === "personal"
+        ? Prisma.sql`cb."userId" = ${scopeContext.userId} AND cb."organizationId" IS NULL`
+        : scopeContext.poolAccess === "none"
+          ? Prisma.sql`cb."organizationId" = ${scopeContext.organizationId} AND (${currentSubPeriodSql})`
+          : Prisma.sql`cb."organizationId" = ${scopeContext.organizationId}`;
+
+    const lifetimeUsedSql = subscriptionPeriod
+      ? Prisma.sql`
+          CASE
+            WHEN (${currentSubPeriodSql}) THEN COALESCE(SUM(cc.amount), 0)::text
+            ELSE '0'
+          END
+        `
+      : Prisma.sql`'0'`;
+
+    const periodUsedSql = subscriptionPeriod
+      ? Prisma.sql`
+          CASE
+            WHEN (${currentSubPeriodSql}) THEN COALESCE(
+              SUM(cc.amount) FILTER (
+                WHERE cc."createdAt" >= ${subscriptionPeriod.periodStart}
+                  AND cc."createdAt" < ${now}
+              ),
+              0
+            )::text
+            ELSE '0'
+          END
+        `
+      : Prisma.sql`'0'`;
+
+    const rows = await tx.$queryRaw<
+      Array<
+        Omit<CreditsViewBucketRow, "lifetimeUsedCents" | "periodUsedCents"> & {
+          lifetimeUsedCents: string;
+          periodUsedCents: string;
+        }
+      >
     >`
       WITH bucket_avail AS (
         SELECT
           cb.id,
           cb.amount,
-          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available,
+          ${lifetimeUsedSql} AS "lifetimeUsedCents",
+          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS "remainingCents",
+          ${periodUsedSql} AS "periodUsedCents",
           cb."expiresAt",
-          cb."createdAt"
+          cb."createdAt",
+          cb."projectId",
+          cb."referenceType",
+          cb."userId"
         FROM ${netTable(network, "credit_bucket")} cb
         LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
-        WHERE ${where}
+        WHERE ${ownerWhereSql}
           AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
           AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt"
-        HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
+        GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt", cb."projectId", cb."referenceType", cb."userId"
+        HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) <> 0
+          OR (${currentSubPeriodSql})
       )
       SELECT
-        amount AS "totalCents",
-        available AS "remainingCents",
-        "expiresAt"
-      FROM bucket_avail
-      ORDER BY "expiresAt" ASC NULLS LAST, amount ASC, "createdAt" ASC, id ASC
+        b.id,
+        b.amount AS "totalCents",
+        b."lifetimeUsedCents",
+        b."remainingCents",
+        b."periodUsedCents",
+        b."expiresAt",
+        b."createdAt",
+        b."projectId",
+        p.name AS "projectName",
+        b."referenceType"::text AS "referenceType",
+        b."userId"
+      FROM bucket_avail b
+      LEFT JOIN ${sharedTable("project")} p ON p.id = b."projectId"
+      ORDER BY b."expiresAt" ASC NULLS LAST, b.amount ASC, b."createdAt" ASC, b.id ASC
     `;
+
+    return rows.map((row) => ({
+      ...row,
+      lifetimeUsedCents: BigInt(row.lifetimeUsedCents),
+      periodUsedCents: BigInt(row.periodUsedCents),
+    }));
   },
 
   /**

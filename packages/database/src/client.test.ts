@@ -132,6 +132,92 @@ describe("createPrismaClient", () => {
     }
   });
 
+  it.each(["COMMIT", "ROLLBACK"] as const)(
+    "runs a transaction's queries one at a time before %s",
+    async (end) => {
+      const pool = new Pool({ connectionString: DATABASE_URL });
+      const connection = Object.assign(new Client(), { release: vi.fn() });
+      vi.spyOn(pool, "connect").mockImplementation(() =>
+        Promise.resolve(connection),
+      );
+      // A connection that refuses a query while another is still running, as
+      // `pg` 9 will; `pg` 8 only warns.
+      let running = false;
+      const statements: string[] = [];
+      const readFailure = new Error("Session relation read failed");
+      vi.spyOn(connection, "query").mockImplementation(((config: unknown) => {
+        if (running) {
+          return Promise.reject(
+            new Error("client.query() while another query runs"),
+          );
+        }
+        running = true;
+        const text =
+          typeof config === "string"
+            ? config
+            : (config as { text: string }).text;
+        statements.push(text);
+        // One user, so Prisma goes on to load each included relation.
+        const field = QUERY_RESULT.fields[0];
+        const result = /FROM "public"."user"/.test(text)
+          ? {
+              ...QUERY_RESULT,
+              fields: [{ ...field, name: "id", dataTypeID: 25 }],
+              rows: [["user-1"]],
+            }
+          : /COUNT/.test(text)
+            ? {
+                ...QUERY_RESULT,
+                fields: [{ ...field, name: "_count$_all", dataTypeID: 20 }],
+                rows: [["0"]],
+              }
+            : { ...QUERY_RESULT, fields: [], rows: [] };
+        return new Promise((resolve, reject) =>
+          setImmediate(() => {
+            running = false;
+            if (
+              end === "ROLLBACK" &&
+              text.includes('FROM "public"."session"') &&
+              !text.includes("COUNT")
+            ) {
+              reject(readFailure);
+            } else {
+              resolve(result);
+            }
+          }),
+        );
+      }) as never);
+      const prisma = createPrismaClient(pool);
+      try {
+        // Prisma loads each relation of an `include` (or `select`) with its own query, all
+        // started together; in a transaction they share the one connection.
+        // A batch of one skips the transaction, so the batch also counts.
+        const transaction = prisma.$transaction([
+          prisma.user.findMany({
+            where: { id: "user-1" },
+            select: { id: true, sessions: true, accounts: true, members: true },
+          }),
+          prisma.session.count(),
+        ]);
+        if (end === "ROLLBACK") {
+          await expect(transaction).rejects.toThrow(readFailure.message);
+        } else {
+          const [users] = await transaction;
+          expect(users).toMatchObject([
+            { id: "user-1", sessions: [], accounts: [], members: [] },
+          ]);
+          expect(statements).toHaveLength(7);
+        }
+        expect(statements[0]).toBe("BEGIN");
+        expect(statements.at(-1)).toBe(end);
+        expect(connection.release).toHaveBeenCalledOnce();
+      } finally {
+        await prisma.$disconnect();
+        await pool.end();
+      }
+    },
+  );
+
   it("reports errors from a connection checked out by a transaction", async () => {
     const pool = new Pool({ connectionString: DATABASE_URL });
     const connection = Object.assign(new Client(), { release: vi.fn() });

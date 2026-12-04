@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import {
   getCurrentAdapter,
   runWithTransaction,
@@ -30,6 +32,7 @@ import mountCoworkerKeyCreate from "@/routes/v1/coworkers/[id]/api-keys/post";
 import mountCoworkerEvents from "@/routes/v1/coworkers/me/events/get";
 import { mountSokoBotApiKeyRoutes } from "@/routes/v1/soko-bots/api-keys";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
+import { envDefaults } from "@/test/env-defaults";
 import { onSplitLayout } from "@/test/split-layout";
 
 const {
@@ -193,10 +196,18 @@ async function expectCreateRefused(
   expect(await response.json()).toMatchObject(error);
 }
 
-function requestWithKey(key: string, verify = authMiddleware) {
+function requestWithKey(
+  key: string,
+  verify = authMiddleware,
+  onReached?: () => void,
+) {
   const app = new Hono<{ Variables: AuthVariables }>();
+  app.onError(errorHandler);
   app.use("*", verify);
-  app.get("/", (c) => c.json(c.var.authContext));
+  app.get("/", (c) => {
+    onReached?.();
+    return c.json(c.var.authContext);
+  });
   return app.request("/", { headers: { authorization: `Bearer ${key}` } });
 }
 
@@ -503,13 +514,157 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
         });
         rows.push({ id: row.id, prefix, start: row.start, network });
 
-        const accepted = await requestWithKey(key);
-        expect(accepted.status).toBe(200);
-        expect(await accepted.json()).toMatchObject({
-          actor: "user",
-          userId: apiKeyUserId,
-          authenticationMethod: "api_key",
+        let reached = false;
+        const accepted = await requestWithKey(key, authMiddleware, () => {
+          reached = true;
         });
+        if (network === "preprod") {
+          expect(accepted.status).toBe(403);
+          expect(await accepted.json()).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+          expect(reached).toBe(false);
+
+          vi.stubEnv("NETWORK", "Preprod");
+          vi.resetModules();
+          try {
+            const { authMiddleware: preprodDeploymentAuth } = await import(
+              "@/middleware/auth"
+            );
+            const preprodAccepted = await requestWithKey(
+              key,
+              preprodDeploymentAuth,
+            );
+            expect(preprodAccepted.status).toBe(200);
+            expect(await preprodAccepted.json()).toEqual({
+              actor: "user",
+              userId: apiKeyUserId,
+              organizationId: null,
+              role: "admin",
+              authenticationMethod: "api_key",
+            });
+          } finally {
+            vi.stubEnv("NETWORK", "Mainnet");
+            vi.resetModules();
+          }
+        } else {
+          expect(accepted.status).toBe(200);
+          expect(await accepted.json()).toMatchObject({
+            actor: "user",
+            userId: apiKeyUserId,
+            authenticationMethod: "api_key",
+          });
+        }
+      }
+
+      const { NETWORK: _defaultNetwork, ...withoutNetwork } = envDefaults;
+      const tsxCli = fileURLToPath(
+        new URL("../../node_modules/tsx/dist/cli.mjs", import.meta.url),
+      );
+      const probeScript = [
+        'import { Hono } from "hono";',
+        'import { getEnv } from "@/config/env";',
+        'import { errorHandler } from "@/helpers/error-handler";',
+        'import prisma from "@/lib/db/prisma";',
+        'import { authMiddleware } from "@/middleware/auth";',
+        "(async () => {",
+        "  const env = getEnv();",
+        '  const keys = JSON.parse(process.env.PROBE_KEYS ?? "[]");',
+        "  const results = [];",
+        "  for (const { prefix, network, key } of keys) {",
+        "    let reached = false;",
+        '    const check = new Hono(); check.onError(errorHandler); check.use("*", authMiddleware);',
+        '    check.get("/", (c) => { reached = true; return c.json(c.get("authContext")); });',
+        '    const res = await check.request("http://localhost/", { headers: { authorization: `Bearer ${key}` } });',
+        "    results.push({ prefix, network, status: res.status, reached, body: await res.json() });",
+        "  }",
+        "  await prisma.$disconnect();",
+        '  process.stdout.write(`PROBE_RESULT:${JSON.stringify({ hasNetworkEnv: "NETWORK" in process.env, network: env.NETWORK, configuredNetwork: env.configuredNetwork ?? null, results })}\\n`);',
+        "})().catch((err) => { process.stderr.write(String(err)); process.exit(1); });",
+      ].join(" ");
+      const absentProbe = await new Promise<{
+        code: number | null;
+        output: string;
+      }>((resolve) => {
+        const child = spawn(process.execPath, [tsxCli, "-e", probeScript], {
+          cwd: fileURLToPath(new URL("../..", import.meta.url)),
+          env: {
+            PATH: process.env.PATH ?? "",
+            ...withoutNetwork,
+            NODE_ENV: "production",
+            SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+            DATABASE_URL: process.env.DATABASE_URL ?? "",
+            ...(process.env.DATABASE_SCHEMA_SHARED
+              ? { DATABASE_SCHEMA_SHARED: process.env.DATABASE_SCHEMA_SHARED }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_MAINNET
+              ? { DATABASE_SCHEMA_MAINNET: process.env.DATABASE_SCHEMA_MAINNET }
+              : {}),
+            ...(process.env.DATABASE_SCHEMA_PREPROD
+              ? { DATABASE_SCHEMA_PREPROD: process.env.DATABASE_SCHEMA_PREPROD }
+              : {}),
+            NETWORK_PREPROD_ENABLED: "false",
+            PROBE_KEYS: JSON.stringify(
+              fixtures.map(({ prefix, network }) => ({
+                prefix,
+                network,
+                key: `${prefix ?? ""}${suffix}`,
+              })),
+            ),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let output = "";
+        child.stdout.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.stderr.on("data", (chunk) => {
+          output += chunk;
+        });
+        child.on("close", (code) => resolve({ code, output }));
+      });
+      expect(absentProbe.code).toBe(0);
+      const probeLine = absentProbe.output
+        .split("\n")
+        .find((line) => line.startsWith("PROBE_RESULT:"));
+      const parsedProbe = JSON.parse(
+        probeLine?.slice("PROBE_RESULT:".length) ?? "{}",
+      ) as {
+        hasNetworkEnv: boolean;
+        network: string;
+        configuredNetwork: string | null;
+        results: Array<{
+          prefix: string | null;
+          network: string;
+          status: number;
+          reached: boolean;
+          body: Record<string, unknown>;
+        }>;
+      };
+      expect(parsedProbe.hasNetworkEnv).toBe(false);
+      expect(parsedProbe.network).toBe("Preprod");
+      expect(parsedProbe.configuredNetwork).toBeNull();
+      expect(parsedProbe.results).toHaveLength(fixtures.length);
+      for (const item of parsedProbe.results) {
+        if (item.network === "preprod") {
+          expect(item.status).toBe(403);
+          expect(item.reached).toBe(false);
+          expect(item.body).toMatchObject({
+            kind: "preprod_off",
+            message: "Preprod is switched off",
+          });
+        } else {
+          expect(item.status).toBe(200);
+          expect(item.reached).toBe(true);
+          expect(item.body).toEqual({
+            actor: "user",
+            userId: apiKeyUserId,
+            organizationId: null,
+            role: "admin",
+            authenticationMethod: "api_key",
+          });
+        }
       }
 
       const response = await listApiKeys(cookie);
@@ -525,6 +680,17 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       for (const key of apiKeys) {
         expect(Object.hasOwn(key, "key")).toBe(false);
       }
+
+      const preprodRow = rows.find((row) => row.network === "preprod");
+      const deleted = await post(
+        "/api-key/delete",
+        { keyId: preprodRow?.id },
+        { cookie },
+      );
+      expect(deleted.status).toBe(200);
+      expect(
+        await prisma.apikey.findUnique({ where: { id: preprodRow?.id } }),
+      ).toBeNull();
     });
 
     it("rejects an unknown API key", async () => {
@@ -533,6 +699,54 @@ describe.runIf(enabled)("Core Better Auth with PostgreSQL", () => {
       expect(rejected.status).toBe(401);
       // Better Auth also catches database errors here. Check the cause of the rejection.
       expect(causeMessage(failures[0]?.cause)).toBe("Invalid API key.");
+    });
+
+    it("returns 401 for an invalid, disabled or banned-owner Preprod API key while Preprod is off", async () => {
+      expectCoreLog("error", "Failed to validate API key:", 2);
+      const preprodLabel = "soko_preprod_";
+      const bannedId = randomUUID();
+      const createdIds: string[] = [];
+      const storePreprod = async (referenceId: string, enabledRow: boolean) => {
+        const value = `${preprodLabel}${randomUUID().replaceAll("-", "")}${"d".repeat(32)}`;
+        const row = await prisma.apikey.create({
+          data: {
+            prefix: preprodLabel,
+            key: keyHash(value),
+            start: value.slice(0, preprodLabel.length + 6),
+            referenceId,
+            enabled: enabledRow,
+            rateLimitEnabled: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+        createdIds.push(row.id);
+        return value;
+      };
+      try {
+        await createApiKeyUser({
+          id: bannedId,
+          email: `banned-${bannedId}@example.test`,
+          name: "Banned Key Owner",
+          role: "user",
+        });
+        await prisma.user.update({
+          where: { id: bannedId },
+          data: { banned: true },
+        });
+        const disabledCandidate = await storePreprod(apiKeyUserId, false);
+        const bannedCandidate = await storePreprod(bannedId, true);
+        for (const candidate of [
+          `${preprodLabel}${randomUUID()}`,
+          disabledCandidate,
+          bannedCandidate,
+        ]) {
+          expect((await requestWithKey(candidate)).status).toBe(401);
+        }
+      } finally {
+        await prisma.apikey.deleteMany({ where: { id: { in: createdIds } } });
+        await prisma.user.deleteMany({ where: { id: bannedId } });
+      }
     });
 
     it(

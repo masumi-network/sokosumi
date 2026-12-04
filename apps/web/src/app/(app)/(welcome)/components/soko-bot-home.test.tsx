@@ -85,7 +85,7 @@ vi.mock("@/app/chat/components/room-composer", () => ({
   },
 }));
 
-import { SokoBotHome } from "./soko-bot-home";
+import { SokoBotHome, SokoBotHomeFeed } from "./soko-bot-home";
 
 const bot = {
   id: "bot-1",
@@ -94,9 +94,10 @@ const bot = {
   avatarImageUrl: null,
 };
 
-function homeProps(
-  overrides: Partial<Parameters<typeof SokoBotHome>[0]> = {},
-): Parameters<typeof SokoBotHome>[0] {
+type HomeProps = Parameters<typeof SokoBotHome>[0] &
+  Omit<Parameters<typeof SokoBotHomeFeed>[0], "bot">;
+
+function homeProps(overrides: Partial<HomeProps> = {}): HomeProps {
   return {
     bot,
     ownerId: "user-1",
@@ -124,10 +125,10 @@ function homeProps(
   };
 }
 
-async function renderHome(
-  overrides: Partial<Parameters<typeof SokoBotHome>[0]> = {},
-) {
-  render(await SokoBotHome(homeProps(overrides)));
+/** The home with its feed in place, as the page puts it once it streams in. */
+async function renderHome(overrides: Partial<HomeProps> = {}) {
+  const props = homeProps(overrides);
+  render(await SokoBotHome({ ...props, feed: await SokoBotHomeFeed(props) }));
 }
 
 describe("SokoBotHome", () => {

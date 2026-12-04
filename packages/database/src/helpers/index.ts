@@ -6,7 +6,9 @@ export {
   getCreditExpiryDate,
 } from "./credit.js";
 export {
+  buildOrganizationCreditBucketScopeContext,
   type CreditBucketProjectOption,
+  type CreditBucketScopeContext,
   hasAssignedOrganizationSeat,
 } from "./credit-bucket-scope.js";
 export {
@@ -61,6 +63,7 @@ export {
   buildJobsPendingLocalRefundWhere,
 } from "./job-sync.js";
 export {
+  buildOrganizationBillingPlanFromRecords,
   type OrganizationBillingPlan,
   resolveOrganizationBillingPlan,
 } from "./organization-billing-plan.js";

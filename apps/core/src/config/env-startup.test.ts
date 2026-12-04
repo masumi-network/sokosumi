@@ -94,6 +94,63 @@ describe("a start that fails the environment check", () => {
   }, 30_000);
 });
 
+describe("deployment NETWORK setting on cold start", () => {
+  const { NETWORK: _defaultNetwork, ...withoutNetwork } = envDefaults;
+  const productionBase = {
+    ...withoutNetwork,
+    NODE_ENV: "production",
+    SOKO_BOT_RUNTIME_ADAPTER: "in-process",
+  };
+  const probeScript = [
+    'import { getEnv } from "@/config/env";',
+    "const env = getEnv();",
+    'process.stdout.write(`RESULT:${JSON.stringify({ hasEnv: "NETWORK" in process.env, network: env.NETWORK, configuredNetwork: env.configuredNetwork ?? null })}\\n`);',
+  ].join(" ");
+
+  it.each([
+    [undefined, "Preprod", null],
+    ["Mainnet", "Mainnet", "Mainnet"],
+    ["Preprod", "Preprod", "Preprod"],
+  ] as const)(
+    "distinguishes NETWORK=%s in a fresh process while keeping the default",
+    async (rawNetwork, expectedNetwork, expectedConfigured) => {
+      const env =
+        rawNetwork === undefined
+          ? productionBase
+          : { ...productionBase, NETWORK: rawNetwork };
+      const { code, output } = await run(
+        process.execPath,
+        [TSX, "-e", probeScript],
+        env,
+      );
+
+      expect(code).toBe(0);
+      const line = output
+        .split("\n")
+        .find((entry) => entry.startsWith("RESULT:"));
+      expect(JSON.parse(line?.slice("RESULT:".length) ?? "{}")).toEqual({
+        hasEnv: rawNetwork !== undefined,
+        network: expectedNetwork,
+        configuredNetwork: expectedConfigured,
+      });
+    },
+    30_000,
+  );
+
+  it.each(["", "Mainnt", "mainnet", "PREPROD"])(
+    "exits with code 1 on invalid NETWORK=%j in a fresh process",
+    async (invalidNetwork) => {
+      const { code } = await start({
+        ...productionBase,
+        NETWORK: invalidNetwork,
+      });
+
+      expect(code).toBe(1);
+    },
+    30_000,
+  );
+});
+
 describe("incomplete production Preprod configuration on cold start", () => {
   it.each([true, false])(
     "delivers one alert only when Preprod was requested (%s)",

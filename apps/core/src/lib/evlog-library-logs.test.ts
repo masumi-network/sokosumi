@@ -45,8 +45,8 @@ async function betterAuthLogger() {
   return (await auth.$context).logger;
 }
 
-function composioLogger() {
-  expect(getComposio()).not.toBeNull();
+async function composioLogger() {
+  expect(await getComposio()).not.toBeNull();
   return composioSdkLogger;
 }
 
@@ -113,7 +113,7 @@ describe("Better Auth's logger", () => {
 describe("the Composio SDK's logger", () => {
   it("inside a request, logs onto the request's wide event, tagged with its source", async () => {
     const warnings = expectCoreLog("warn", "Tool schema is missing");
-    const log = composioLogger();
+    const log = await composioLogger();
 
     await inRequest(() => log.warn("Tool schema is missing a description"));
 
@@ -125,9 +125,9 @@ describe("the Composio SDK's logger", () => {
     });
   });
 
-  it("outside a request, logs a standalone event tagged with its source", () => {
+  it("outside a request, logs a standalone event tagged with its source", async () => {
     const errors = expectCoreLog("error", "Failed to fetch toolkit");
-    const log = composioLogger();
+    const log = await composioLogger();
 
     log.error("Failed to fetch toolkit");
 
@@ -137,7 +137,7 @@ describe("the Composio SDK's logger", () => {
   });
 
   it("logs the multiple connected accounts warning, which Core asks for, as info", async () => {
-    const log = composioLogger();
+    const log = await composioLogger();
 
     await inRequest(() =>
       log.warn(
@@ -160,9 +160,9 @@ describe("the Composio SDK's logger", () => {
     });
   });
 
-  it("keeps every other Composio warning a warning", () => {
+  it("keeps every other Composio warning a warning", async () => {
     const warnings = expectCoreLog("warn", "[Warn:Deprecated]");
-    const log = composioLogger();
+    const log = await composioLogger();
 
     log.warn("[Warn:Deprecated] toolkit versions will be required");
 
@@ -177,7 +177,7 @@ describe("the Composio SDK's logger", () => {
 describe("library messages after the request's event was emitted", () => {
   it("land on a standalone event with the request's id instead of being lost", async () => {
     const warnings = expectCoreLog("warn", "Tool schema is missing");
-    const log = composioLogger();
+    const log = await composioLogger();
     let release: () => void = () => {};
     let afterResponse: Promise<void> | undefined;
     const app = createApp();

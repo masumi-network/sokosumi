@@ -1,4 +1,4 @@
-import type { SokoBotDelegation } from "@sokosumi/database";
+import type { Prisma, SokoBotDelegation } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { hasAdminRole } from "@sokosumi/utils";
@@ -127,11 +127,12 @@ interface WorkspacePreprodAuthRow {
 export async function authorizedPreprodWorkspaces(
   viewer: PreprodTurnViewer | null | undefined,
   workspaceIds: readonly string[],
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ): Promise<Set<string>> {
   const allowed = new Set<string>();
   if (!isPreprodOn() || !viewer || workspaceIds.length === 0) return allowed;
   const uniqueIds = [...new Set(workspaceIds)];
-  const rows = await prisma.$queryRaw<WorkspacePreprodAuthRow[]>`
+  const rows = await db.$queryRaw<WorkspacePreprodAuthRow[]>`
     SELECT
       w."id",
       w."userId" AS "workspaceUserId",

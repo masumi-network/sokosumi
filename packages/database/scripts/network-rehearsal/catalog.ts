@@ -2,6 +2,28 @@ import { createHash } from "node:crypto";
 import type { Client } from "pg";
 import placement from "../../prisma/network-tables.json" with { type: "json" };
 
+import type {
+  Prisma,
+  PrismaClient,
+} from "../../src/generated/prisma/client.js";
+
+type PrismaView = {
+  [M in Prisma.ModelName]: "create" extends keyof PrismaClient[Uncapitalize<M>]
+    ? never
+    : M;
+}[Prisma.ModelName];
+
+export const viewModels = [
+  "TaskVisibleTopic",
+] as const satisfies readonly PrismaView[];
+type ListedView = (typeof viewModels)[number];
+// Both directions matter: every listed model is a view, and every Prisma view is listed.
+const viewNames = new Set<string>(
+  viewModels.map(
+    (model: PrismaView) => placement.shared[model satisfies ListedView],
+  ),
+);
+
 export const networkTables = new Set([
   ...Object.values(placement.network),
   ...placement.networkJoinTables,
@@ -20,6 +42,13 @@ export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
 export class RehearsalError extends Error {}
+
+export function requiredKind(name: string): "table" | "view" | "sequence" {
+  if (placement.sharedSqlOnly.includes(name)) return "sequence";
+  if (viewNames.has(name)) return "view";
+  if (networkTables.has(name) || sharedObjects.has(name)) return "table";
+  throw new RehearsalError(`Unknown placement relation: ${name}.`);
+}
 
 export function sqlState(error: unknown) {
   const code =

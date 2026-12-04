@@ -14,17 +14,23 @@ import {
 } from "vitest";
 import {
   type CatalogObject,
+  networkTables,
   quote,
   readCatalog,
+  requiredKind,
+  sharedObjects,
   userSchemas,
 } from "./catalog.js";
 import {
   applicationRoles,
+  layouts,
+  ledger,
   orphanGate,
   summarizeTable,
   writeSmoke,
 } from "./checks.js";
 import { crossingKeys, move } from "./move.js";
+import { inventory, lockRelations, lockSchemas } from "./placement.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
 
@@ -262,6 +268,143 @@ describe.skipIf(!databaseUrl)(
           .toSorted(),
       );
     }
+
+    // The full placement inventory and public-state cases measured under one second each.
+    describe("public placement bindings", { timeout: 15_000 }, () => {
+      it("matches the required kind and permanent storage of every placement name in public", async () => {
+        await withDatabase(template, async (db) => {
+          const names = [...networkTables, ...sharedObjects].sort();
+          const { rows } = await db.query<{
+            name: string;
+            kind: string;
+            permanent: boolean;
+          }>(`SELECT c.relname AS name, c.relkind AS kind, c.relpersistence = 'p' AS permanent
+          FROM pg_catalog.pg_class c WHERE c.relnamespace = 'public'::regnamespace
+            AND c.relname <> '_prisma_migrations' AND c.relkind NOT IN ('i', 'I')
+            AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend d
+              WHERE d.classid = 'pg_catalog.pg_class'::regclass
+                AND d.objid = c.oid AND d.deptype = 'e')`);
+          expect(rows.map(({ name }) => name).sort()).toEqual(names);
+          const kinds = { table: "r", view: "v", sequence: "S" };
+          for (const { name, kind, permanent } of rows) {
+            expect({ kind, permanent }, name).toEqual({
+              kind: kinds[requiredKind(name)],
+              permanent: true,
+            });
+          }
+          await db.query("BEGIN; SET LOCAL row_security = off");
+          await lockSchemas(db, undefined, ["public"]);
+          const relations = await inventory(
+            db,
+            names.map((name) => ({
+              schema: "public",
+              name,
+              kind: requiredKind(name),
+            })),
+          );
+          await lockRelations(db, relations, "ACCESS EXCLUSIVE");
+          await db.query("ROLLBACK");
+        });
+      });
+
+      // The writer's observable state before and after a refused binding.
+      async function publicState(db: Client, asOf: Date) {
+        expect(await userSchemas(db)).toEqual(["public"]);
+        return {
+          balances: await ledger(db, layouts.public, asOf),
+          rows: (
+            await db.query(`SELECT
+          (SELECT to_jsonb(j) FROM public."Job" j WHERE id = 'fixture-job') AS job,
+          (SELECT jsonb_agg(to_jsonb(h) ORDER BY id) FROM public.history h) AS history,
+          (SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM public._prisma_migrations m) AS ledger,
+          (SELECT "preprodEnabled" FROM public."user" WHERE id = 'fixture-user') AS access,
+          (SELECT to_jsonb(s) FROM public.sync_metadata s WHERE key = 'network-pause:preprod') AS pause`)
+          ).rows,
+        };
+      }
+
+      it.each([
+        ["table", "sequence", "calendar_invalidation_revision_seq"],
+        ["view", "sequence", "calendar_invalidation_revision_seq"],
+        ["table", "view", "task_visible_topic"],
+      ])(
+        "refuses a %s in place of a shared %s",
+        async (replacement, kind, name) => {
+          await withDatabase(template, async (db) => {
+            const asOf = new Date();
+            const before = await publicState(db, asOf);
+            await db.query("BEGIN; SET LOCAL row_security = off");
+            await db.query(`DROP ${kind} public.${quote(name)}`);
+            await db.query(
+              replacement === "view"
+                ? `CREATE VIEW public.${quote(name)} AS SELECT 1 AS id`
+                : `CREATE TABLE public.${quote(name)} (id integer)`,
+            );
+            await expect(
+              inventory(db, [
+                { schema: "public", name, kind: requiredKind(name) },
+              ]),
+            ).rejects.toThrow(`public.${name} is not a ${kind}.`);
+            await db.query("ROLLBACK");
+            expect(await publicState(db, asOf)).toEqual(before);
+          });
+        },
+      );
+
+      it("refuses a damaged OID even when all other fields match", async () => {
+        await withDatabase(template, async (db) => {
+          const asOf = new Date();
+          const before = await publicState(db, asOf);
+          await db.query("BEGIN; SET LOCAL row_security = off");
+          await lockSchemas(db, undefined, ["public"]);
+          const [bound, other] = await inventory(db, [
+            { schema: "public", name: "history" },
+            { schema: "public", name: "Job" },
+          ]);
+          await expect(
+            lockRelations(
+              db,
+              [{ ...bound, oid: other.oid }],
+              "ACCESS EXCLUSIVE",
+            ),
+          ).rejects.toThrow(
+            "public.history is not the relation that was inventoried",
+          );
+          await db.query("ROLLBACK");
+          expect(await publicState(db, asOf)).toEqual(before);
+        });
+      });
+
+      it("requires the recorded public namespace and a transaction that holds it", async () => {
+        const database = await copy(`${prefix}_namespace`);
+        await withDatabase(database, async (db) => {
+          const asOf = new Date();
+          const before = await publicState(db, asOf);
+          await db.query("SET row_security = off");
+          await expect(lockSchemas(db, undefined, ["public"])).rejects.toThrow(
+            "Schema public has no granted lock witness",
+          );
+          await db.query("BEGIN");
+          const bound = await lockSchemas(db, undefined, ["public"]);
+          await db.query("COMMIT");
+          await withDatabase(database, (owner) =>
+            owner.query(
+              "ALTER SCHEMA public RENAME TO original; CREATE SCHEMA public",
+            ),
+          );
+          await db.query("BEGIN");
+          await expect(lockSchemas(db, bound, ["public"])).rejects.toThrow(
+            "Schema public is not the recorded namespace",
+          );
+          await db.query("ROLLBACK");
+          expect(await userSchemas(db)).toEqual(["original", "public"]);
+          await db.query(
+            "DROP SCHEMA public RESTRICT; ALTER SCHEMA original RENAME TO public",
+          );
+          expect(await publicState(db, asOf)).toEqual(before);
+        });
+      });
+    });
 
     it("audits the surviving charge link to its tagged Task event", async () => {
       await withDatabase(template, async (db) => {

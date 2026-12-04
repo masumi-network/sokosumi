@@ -109,10 +109,16 @@ describe("v1 router", () => {
       "true",
     );
     const body = (await response.json()) as {
+      components?: {
+        parameters?: { SokosumiNetwork?: { description?: string } };
+      };
       paths?: Record<string, { get?: { security?: [] } }>;
       servers: Array<{ url: string }>;
     };
     expect(body.servers).toEqual([{ url: "/v1" }]);
+    expect(body.components?.parameters?.SokosumiNetwork?.description).toContain(
+      "while it is off, unless the deployment is configured as Preprod, a Preprod API key gets 403 with `kind: preprod_off` on every operation that authenticates the caller",
+    );
     expect(body.paths?.["/share/{token}"]?.get?.security).toEqual([]);
     expect(
       body.paths?.["/public/newsletters/{publicSlug}"]?.get?.security,

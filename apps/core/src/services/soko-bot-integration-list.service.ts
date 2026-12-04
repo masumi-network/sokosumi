@@ -98,7 +98,7 @@ export async function listSokoBotIntegrationsForBot(
       lastError: null,
     }));
   return {
-    configured: getComposio() !== null,
+    configured: (await getComposio()) !== null,
     integrations: [...connected, ...featured],
   };
 }

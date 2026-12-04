@@ -113,12 +113,39 @@ describe("AuthSessionGuard", () => {
     );
 
     window.history.replaceState({}, "", "/agents?view=grid");
+    // The first probe waits for idle; these cases read it as on mount.
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      callback();
+      return 0;
+    });
+    vi.stubGlobal("cancelIdleCallback", () => {});
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     Reflect.deleteProperty(document, "visibilityState");
+  });
+
+  it("waits for the browser to be idle before its first probe", async () => {
+    const idle: (() => void)[] = [];
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      idle.push(callback);
+      return idle.length;
+    });
+    vi.mocked(authClient.getSession).mockResolvedValue(presentSession);
+
+    render(<AuthSessionGuard />);
+    expect(authClient.getSession).not.toHaveBeenCalled();
+
+    act(() => {
+      for (const callback of idle) callback();
+    });
+    await waitFor(() => {
+      expect(authClient.getSession).toHaveBeenCalledWith({
+        query: { disableCookieCache: true },
+      });
+    });
   });
 
   it("revalidates the session without cookie cache on mount", async () => {

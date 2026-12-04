@@ -39,6 +39,12 @@ const { caller } = vi.hoisted(() => ({
   /** The request's caller, set before the Network scope is built. */
   caller: { current: undefined as unknown },
 }));
+await vi.hoisted(async () => {
+  await (
+    await import("@/test-fixtures/delegation-job-history")
+  ).useDelegationTestCopy();
+});
+
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
   authMiddleware: async (
@@ -1752,8 +1758,8 @@ describe.skipIf(!enabled)(
         await expect(approval.receipts()).resolves.toBe(0);
       });
 
-      it("leaves a Preprod hire awaiting approval until a scoped seller is available", async () => {
-        await writeControl("open", "3");
+      it("keeps a paused Preprod hire available for later member approval", async () => {
+        await writeControl("paused", "3");
         const approval = await seedApproval(await seed());
         await prisma.sokoBotPendingDecision.update({
           where: { id: approval.decision.id },
@@ -1762,7 +1768,10 @@ describe.skipIf(!enabled)(
         await prisma.sokoBotDelegation.delete({
           where: { id: approval.reservation.id },
         });
-        await expect(approval.resolve()).rejects.toMatchObject({ status: 503 });
+        await expect(approval.resolve()).rejects.toMatchObject({
+          status: 503,
+          kind: "preprod_paused",
+        });
         await expect(approval.readDecision()).resolves.toMatchObject({
           status: "PENDING",
         });
@@ -1771,11 +1780,11 @@ describe.skipIf(!enabled)(
 
       // Carbon, #8659 (finding 6): a hire resolved inside its own turn has
       // nobody to answer it later; refused by the seller guard, it ends.
-      it("ends a Preprod hire its own turn resolves while no scoped seller may take it", async () => {
+      it("expires an in-turn hire when Preprod is paused", async () => {
         const { prepareDecision } = await import(
           "./soko-bot-runtime/decision-claim"
         );
-        await writeControl("open", "3");
+        await writeControl("paused", "3");
         const fixture = await seed();
         const { turn, decision } = await seedHireApproval(fixture);
         await prisma.sokoBotPendingDecision.update({
@@ -1790,7 +1799,7 @@ describe.skipIf(!enabled)(
             true,
             false,
           ),
-        ).rejects.toMatchObject({ status: 503 });
+        ).rejects.toMatchObject({ status: 503, kind: "preprod_paused" });
         await expect(
           prisma.sokoBotPendingDecision.findUnique({
             where: { id: decision.id },

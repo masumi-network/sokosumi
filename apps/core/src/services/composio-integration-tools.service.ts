@@ -2,10 +2,6 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  ComposioToolkitNotFoundError,
-  ComposioToolNotFoundError,
-} from "@composio/core";
-import {
   isSokoBotEmailProvider,
   type SokoBotIntegrationProvider,
 } from "@sokosumi/soko-bot";
@@ -65,7 +61,9 @@ export function composioEntityId(sokoBotId: string): string {
   return `sokobot:${sokoBotId}`;
 }
 
-function isComposioMissingResource(error: unknown): boolean {
+async function isComposioMissingResource(error: unknown): Promise<boolean> {
+  const { ComposioToolNotFoundError, ComposioToolkitNotFoundError } =
+    await import("@composio/core");
   return (
     error instanceof ComposioToolNotFoundError ||
     error instanceof ComposioToolkitNotFoundError
@@ -96,7 +94,7 @@ export async function withComposio<T>(
     const status = (error as { status?: unknown } | null)?.status;
     throw new SokoBotIntegrationError(
       `Composio (${what}): ${message}`,
-      isComposioMissingResource(error) ? "NOT_FOUND" : "UPSTREAM",
+      (await isComposioMissingResource(error)) ? "NOT_FOUND" : "UPSTREAM",
       {
         operation: what,
         ...(typeof status === "number" ? { status } : {}),
@@ -105,8 +103,8 @@ export async function withComposio<T>(
   }
 }
 
-export function requireComposio() {
-  const composio = getComposio();
+export async function requireComposio() {
+  const composio = await getComposio();
   if (!composio) {
     throw new SokoBotIntegrationError(
       "Integrations are not configured on this environment",
@@ -176,7 +174,7 @@ export async function listIntegrationTools(
   if (refusal) throw new SokoBotIntegrationError(refusal);
   if (inEvalWorld(integration))
     return listEvalIntegrationTools(integration.provider.id, options);
-  const composio = requireComposio();
+  const composio = await requireComposio();
   const query = options.query?.trim() || undefined;
   const pinnedSlugs = pinnedReadToolSlugs(integration.provider.id, query);
   const [pinned, found] = await withComposio("list tools", () =>
@@ -250,8 +248,8 @@ export async function readIntegrationTool(
     ? evalWorldTool(() =>
         isEvalIntegrationToolReadOnly(integration.provider.id, slug),
       )
-    : await withComposio("describe tool", () =>
-        requireComposio().tools.getRawComposioToolBySlug(slug),
+    : await withComposio("describe tool", async () =>
+        (await requireComposio()).tools.getRawComposioToolBySlug(slug),
       ).then((described) => described.tags?.includes(READ_ONLY_TAG) ?? false);
   if (!readOnly)
     throw new SokoBotIntegrationError(
@@ -491,7 +489,7 @@ export async function executeIntegrationTool(
       );
     }
   }
-  requireComposio();
+  await requireComposio();
   // The SDK refuses `version: "latest"` for manual execution; the REST API
   // accepts it, so call it directly with the same key.
   const data = await withComposio(slug, () =>

@@ -14,6 +14,7 @@ import {
   toolsetOf,
 } from "@/lib/sokosumi-mcp/tools";
 import { MCP_UI_TOOLS, type McpUiTool } from "@/lib/sokosumi-mcp/ui-tools";
+import apiV1 from "@/routes/v1/index";
 
 import mcpRouter from "./index";
 
@@ -219,6 +220,8 @@ const VIEW_RESOURCES = (
 const app = new Hono();
 app.use(requestId());
 app.onError(errorHandler);
+// Core registers the API routes before any MCP handshake can load the server.
+app.route("/v1", apiV1);
 app.route("/mcp", mcpRouter);
 
 const clients: { close(): Promise<void> }[] = [];
