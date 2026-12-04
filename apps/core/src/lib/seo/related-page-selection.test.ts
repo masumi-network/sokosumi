@@ -8,6 +8,9 @@ import { legacyReport } from "@/test-fixtures/project-seo";
 
 import {
   originalSeoAuditPacket,
+  SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS,
+  SEO_AUDIT_RECEIPT_METADATA_KEYS,
+  SEO_AUDIT_REQUEST_METADATA_KEYS,
   selectSeoRelatedPages,
   seoPageComparisonKey,
 } from "./related-page-selection";
@@ -181,6 +184,12 @@ describe("related-page trust boundary", () => {
           dataForSeo: [],
           steps: [],
         },
+        fullAuditRecovery: {
+          version: 1,
+          attempts: 2,
+          recovered: 2,
+          failures: [],
+        },
       }),
     ).toEqual(original);
     expect(() =>
@@ -261,5 +270,26 @@ describe("related-page trust boundary", () => {
       ),
     ).toThrow("frozen page scope");
     expect(originalSeoAuditPacket(request)).toEqual(original);
+  });
+
+  it("shares one metadata key list across stripping and freeze preservation", () => {
+    const preserved = new Set<string>(SEO_AUDIT_FREEZE_PRESERVED_METADATA_KEYS);
+    const receipts = new Set<string>(SEO_AUDIT_RECEIPT_METADATA_KEYS);
+    for (const key of receipts) expect(preserved.has(key)).toBe(false);
+    expect(new Set<string>(SEO_AUDIT_REQUEST_METADATA_KEYS)).toEqual(
+      new Set([...preserved, ...receipts]),
+    );
+    const base = { version: 1, pageUrls: [seed] };
+    const decorated = Object.fromEntries(
+      SEO_AUDIT_REQUEST_METADATA_KEYS.map((key) => [
+        key,
+        key === "automated"
+          ? true
+          : key === "fullAuditChargedAt"
+            ? "2026-12-04T00:00:00.000Z"
+            : { ok: true },
+      ]),
+    );
+    expect(originalSeoAuditPacket({ ...base, ...decorated })).toEqual(base);
   });
 });
