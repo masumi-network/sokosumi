@@ -10011,7 +10011,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(screen.queryByText("Shorten the page title")).toBeNull();
   expect(
     within(screen.getByTestId("seo-plan-remaining")).getByRole("button", {
-      name: "Open Actions (3)",
+      name: "Open actions (3)",
     }),
   ).toBeVisible();
   // The search figures and the chart sit above the plan, outside it.
@@ -10086,7 +10086,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   // Clicking the handoff button opens Actions with First wave pinned above All other recommendations.
   const remaining = await screen.findByTestId("seo-plan-remaining");
   await user.click(
-    within(remaining).getByRole("button", { name: "Open Actions (3)" }),
+    within(remaining).getByRole("button", { name: "Open actions (3)" }),
   );
   await waitFor(() =>
     expect(screen.getByRole("tab", { name: "Actions" })).toHaveAttribute(
@@ -10504,7 +10504,7 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
     ),
   ).toHaveDisplayValue("Why are we holding Authority for now?");
   // Opening Actions reveals every First wave step in the plan's order and numbering.
-  await user.click(card.getByRole("button", { name: "Open Actions (5)" }));
+  await user.click(card.getByRole("button", { name: "Open actions (5)" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -10769,7 +10769,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
     ),
   ).toBeVisible();
   const row = within(handoff).getByRole("button", {
-    name: "Open Actions (49)",
+    name: "Open actions (49)",
   });
   expect(row).toBeVisible();
   expect(screen.queryByText("Recommendation c1")).toBeNull();
@@ -10985,7 +10985,7 @@ it("keeps long audit text available on demand and background refresh below the s
   connection.resolve();
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
   // Full step body text lives inside First wave on the Actions tab.
-  await user.click(card.getByRole("button", { name: "Open Actions (1)" }));
+  await user.click(card.getByRole("button", { name: "Open actions (1)" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   expect(firstWave.getByText(/Today\.$/)).toBeVisible();
 });
@@ -11183,7 +11183,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
     ),
   ).toBeVisible();
   // Open Actions to inspect First wave steps and their copied agent instructions.
-  await user.click(card.getByRole("button", { name: "Open Actions (3)" }));
+  await user.click(card.getByRole("button", { name: "Open actions (3)" }));
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),

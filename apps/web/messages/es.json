@@ -16165,7 +16165,7 @@
           "titleWithMore": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}} other {¿Listo para actuar? # pasos de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}}}",
           "progress": "{done} de {total} pasos de la primera ola completados",
           "waitingOutside": "{breakdown} pendientes fuera de la primera ola",
-          "openActions": "Abrir Acciones ({count})"
+          "openActions": "Abrir acciones ({count})"
         }
       },
       "reportPlan": {

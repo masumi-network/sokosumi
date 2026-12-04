@@ -16165,7 +16165,7 @@
           "titleWithMore": "{firstWave, plural, one {Ready to act? # first-wave move + {more, plural, one {# other recommendation} other {# other recommendations}}} other {Ready to act? # first-wave moves + {more, plural, one {# other recommendation} other {# other recommendations}}}}",
           "progress": "{done} of {total} first-wave moves done",
           "waitingOutside": "{breakdown} waiting outside the first wave",
-          "openActions": "Open Actions ({count})"
+          "openActions": "Open actions ({count})"
         }
       },
       "reportPlan": {
