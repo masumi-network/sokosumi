@@ -16,7 +16,10 @@ if (
     "./check-postgres-scheduling"
   );
   checkPostgresScheduling(
-    relative(fileURLToPath(new URL("../..", import.meta.url)), testPath),
+    relative(
+      fileURLToPath(new URL("../..", import.meta.url)),
+      testPath,
+    ).replaceAll("\\", "/"),
   );
 }
 
