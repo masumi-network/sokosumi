@@ -324,19 +324,39 @@ async function reverseCrossingKeyDecision(): Promise<void> {}
 async function transaction(
   db: Client,
   dryRun: boolean,
+  time: Time,
   run: () => Promise<void>,
 ) {
-  await db.query("BEGIN");
   try {
-    await db.query("SET LOCAL lock_timeout = '5s'");
-    await db.query("SET LOCAL statement_timeout = '5min'");
-    await db.query("SET LOCAL standard_conforming_strings = on");
-    await db.query("SET LOCAL row_security = off");
+    await time("Begin", async () => {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL lock_timeout = '5s'");
+      await db.query("SET LOCAL statement_timeout = '5min'");
+      await db.query("SET LOCAL standard_conforming_strings = on");
+      await db.query("SET LOCAL row_security = off");
+      await step("Rehearsal advisory lock (40, 45)", () =>
+        db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
+      );
+    });
     await run();
-    await db.query(dryRun ? "ROLLBACK" : "COMMIT");
+    if (dryRun) await time("Rollback", () => db.query("ROLLBACK"));
+    else
+      await time("Commit", async () => {
+        if ((await db.query("COMMIT")).command !== "COMMIT")
+          throw new RehearsalError("Commit: transaction rolled back.");
+      });
+  } catch (first) {
+    await time("Rollback", () => db.query("ROLLBACK")).catch(() => {});
+    throw first;
+  }
+}
+
+async function step<T>(label: string, run: () => Promise<T>) {
+  try {
+    return await run();
   } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
+    if (error instanceof RehearsalError) throw error;
+    throw new RehearsalError(`${label}: ${sqlState(error)}.`);
   }
 }
 
@@ -364,13 +384,13 @@ export function matchesMoveMarker(catalog: CatalogObject[], runId: string) {
 
 export async function move(
   db: Client,
-  time: Time,
+  measure: Time,
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
 ) {
-  await transaction(db, mode === "dry-run", async () => {
-    await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
+  const time: Time = (name, run) => step(name, () => measure(name, run));
+  await transaction(db, mode === "dry-run", time, async () => {
     const schemas = await userSchemas(db);
     const expected =
       mode === "rollback"

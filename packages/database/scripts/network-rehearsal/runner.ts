@@ -88,12 +88,26 @@ function connection(config: ClientConfig, readOnly = false) {
       ? "network-rehearsal-lock-sampler"
       : "network-rehearsal",
     connectionTimeoutMillis: 5_000,
-    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000`,
+    query_timeout: 360_000,
+    keepAlive: true,
+    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=0 -c idle_session_timeout=0 -c transaction_timeout=0 -c default_transaction_isolation=read\\ committed`,
   });
   client.on("error", () => {
     // In-flight queries surface the SQLSTATE. Idle errors must not print server messages.
   });
   return client;
+}
+
+async function disconnect(db: Client) {
+  const deadline = globalThis.setTimeout(
+    () => db.connection.stream.destroy(),
+    5_000,
+  );
+  try {
+    await db.end().catch(() => {});
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 async function readOnly<T>(db: Client, run: () => Promise<T>) {
@@ -371,34 +385,44 @@ async function timedMove(
   time: Time,
   mode: "move" | "rollback",
   locks: LockObservation[],
+  checks: Check[],
   log: (message: string) => void,
   runMove: Move,
   runId: string,
 ) {
+  const {
+    rows: [row],
+  } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
   const sampler = connection(config, true);
   const abort = new AbortController();
+  let samplerError: string | undefined;
+  const stopped = (error: unknown) => {
+    samplerError ??= safeError(error);
+  };
+  sampler.on("error", stopped);
+  let sampled: Promise<void> | undefined;
   try {
     await sampler.connect();
     await sampler.query("SET search_path = pg_catalog");
-    const {
-      rows: [row],
-    } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
-    const sampled = sampleLocks(sampler, row.pid, abort.signal, locks).then(
-      () => null,
-      (error: unknown) => safeError(error),
+    sampled = sampleLocks(sampler, row.pid, abort.signal, locks).catch(stopped);
+  } catch (error) {
+    stopped(error);
+  }
+  try {
+    await time(
+      mode === "move" ? "Move transaction" : "Rollback transaction",
+      () => runMove(db, time, mode, log, runId),
     );
-    try {
-      await time(
-        mode === "move" ? "Move transaction" : "Rollback transaction",
-        () => runMove(db, time, mode, log, runId),
-      );
-    } finally {
-      abort.abort();
-      const error = await sampled;
-      if (error) throw new RehearsalError(`Lock sampler: ${error}`);
-    }
   } finally {
-    await sampler.end();
+    abort.abort();
+    await sampled;
+    await disconnect(sampler);
+    if (samplerError)
+      checks.push({
+        name: "Lock sampler stopped",
+        detail: samplerError,
+        pass: false,
+      });
   }
 }
 
@@ -662,7 +686,7 @@ export async function rehearse(
         "NOT CHECKED: Post-move checks require a committed forward rehearsal.",
       );
     } finally {
-      await db.end();
+      await disconnect(db);
     }
     return 0;
   }
@@ -778,6 +802,7 @@ export async function rehearse(
       time,
       reverse ? "rollback" : "move",
       locks,
+      gates,
       log,
       runMove,
       runId,
@@ -910,7 +935,7 @@ export async function rehearse(
   } catch (error) {
     gates.push({ name: stage, pass: false, detail: safeError(error) });
   } finally {
-    await db.end();
+    await disconnect(db);
   }
   const report = renderReport(
     timings,
