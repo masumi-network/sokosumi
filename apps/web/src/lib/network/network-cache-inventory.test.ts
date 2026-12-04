@@ -767,11 +767,14 @@ src/app/(app)/seo/components/seo-action-impact-model.ts#withFreshSeoActionImpact
 src/app/(app)/seo/components/seo-agent-steps.tsx#SeoStepRow|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-analysis-market-model.ts#editSeoAnalysisKeywords|map|Map|1
 src/app/(app)/seo/components/seo-analysis-market-model.ts#initialSeoAnalysisMarket|map|Map|1
+src/app/(app)/seo/components/seo-analysis-market-model.ts#readSeoAnalysisOptions|storage|getItem|1
+src/app/(app)/seo/components/seo-analysis-market-model.ts#saveSeoAnalysisOptions|storage|setItem|1
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|1
 src/app/(app)/seo/components/seo-article-dates-model.ts#seoArticleHistory|map|Map|2
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|1
 src/app/(app)/seo/components/seo-brand-model.ts#seoSiteBrandSplit|map|Map|2
 src/app/(app)/seo/components/seo-focus-pages-model.ts#seoPagesByHost|map|Map|1
+src/app/(app)/seo/components/seo-focus-pages.tsx#SeoFocusPages|map|Map|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-google-connection.tsx#GoogleConnectionStep|query-wrapper|useSeoConnectionStatus|2
 src/app/(app)/seo/components/seo-improve-model.ts#seoCustomerAuditGaps|map|Map|1
