@@ -506,12 +506,10 @@
       pills.forEach((p) => p.classList.toggle("is-active", p === pill));
       if (!pill) {
         detail.classList.remove("is-active");
-        detail.textContent = "";
         return;
       }
       const name = pill.dataset.platform || "";
       const desc = pill.dataset.desc || "";
-      detail.classList.add("is-active");
       detail.textContent = "";
       const strong = document.createElement("span");
       strong.className = "platform-detail__name";
@@ -523,6 +521,7 @@
       const copy = document.createElement("span");
       copy.textContent = desc;
       detail.append(strong, sep, copy);
+      detail.classList.add("is-active");
     }
 
     for (const pill of pills) {
