@@ -4,6 +4,7 @@ import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSeoAskButtonToastOffset } from "@/hooks/effects/use-seo-ask-button-toast-offset";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+import "./seo-ask-button.css";
 
 /** The chat sheet gives the focus back to this button when it closes. */
 export const SEO_ASK_BUTTON_ID = "seo-ask-agent";

@@ -52,6 +52,8 @@ import { useSeoAuditList } from "./use-seo-audit-list";
 
 const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
+/** The dot before a meta part: as wide as the old gap, dot and gap, so the line reads as before. */
+const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center";
 
 /** A link into a workspace warms its chunk on the way to a click, a tap or Enter. */
 const SEO_WORKSPACE_INTENT = {
@@ -216,14 +218,27 @@ export function SeoAuditIndex({
                     {audit.lastCheck || audit.hasActiveCheck ? (
                       <SeoAuditCheckStatus audit={audit} />
                     ) : null}
-                    <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-                      <span>
-                        {t("pages.count", { count: audit.pageCount })}
-                      </span>
-                      <span aria-hidden>·</span>
-                      <span>
-                        {t("audits.created")}{" "}
-                        <SeoDate value={audit.createdAt} />
+                    {/* Each part leads with its dot, and the line starts one dot before the clip: the dot of a
+                        part that opens a line, the first or a wrapped one, falls outside it and never dangles. */}
+                    <p className="text-muted-foreground overflow-hidden text-xs">
+                      <span className="-ms-5 flex flex-wrap">
+                        <span className="flex">
+                          <span aria-hidden className={AUDIT_META_DOT_CLASS}>
+                            ·
+                          </span>
+                          <span>
+                            {t("pages.count", { count: audit.pageCount })}
+                          </span>
+                        </span>
+                        <span className="flex">
+                          <span aria-hidden className={AUDIT_META_DOT_CLASS}>
+                            ·
+                          </span>
+                          <span>
+                            {t("audits.created")}{" "}
+                            <SeoDate value={audit.createdAt} />
+                          </span>
+                        </span>
                       </span>
                     </p>
                   </div>

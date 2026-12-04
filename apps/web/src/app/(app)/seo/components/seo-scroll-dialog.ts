@@ -7,9 +7,10 @@ import type { FocusEvent } from "react";
  * On a screen under 30em tall the header and the footer leave the body too little room, so there the whole dialog
  * scrolls and the footer scrolls with it: one scroll reaches the submit. A media query decides this, not a measured
  * height, so the mode stays the same while the content changes.
+ * A dialog may take the first focus itself, as a place to start from: no outline round all of it.
  */
 export const SEO_SCROLL_DIALOG_CLASS =
-  "app-scrollbar flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto sm:max-w-lg";
+  "app-scrollbar flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-y-auto outline-none sm:max-w-lg";
 
 /**
  * The scrolling body under the dialog header. The 4px inner top keeps a focus ring on its first field in view.
