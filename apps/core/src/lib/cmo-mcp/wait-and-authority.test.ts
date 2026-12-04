@@ -224,7 +224,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         id: "mention-1",
         messageId: "msg-1",
         status: "pending",
-        errorMessage: null,
+        error: null,
         responseMessageId: null,
         responseMessage: null,
       })
@@ -232,7 +232,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         id: "mention-1",
         messageId: "msg-1",
         status: "sent",
-        errorMessage: null,
+        error: null,
         responseMessageId: null,
         responseMessage: null,
       })
@@ -240,7 +240,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         id: "mention-1",
         messageId: "msg-1",
         status: "responded",
-        errorMessage: null,
+        error: null,
         responseMessageId: "reply-1",
         responseMessage: {
           id: "reply-1",

@@ -502,7 +502,7 @@ async function evaluateChatReplyWait(input: {
       id: true,
       messageId: true,
       status: true,
-      errorMessage: true,
+      error: true,
       responseMessageId: true,
       responseMessage: {
         select: {
@@ -553,7 +553,7 @@ async function evaluateChatReplyWait(input: {
       mentionStatus: mention.status,
       responseMessageId: mention.responseMessageId,
       replyPreview,
-      errorMessage: mention.errorMessage ?? null,
+      errorMessage: mention.error ?? null,
     },
     nextAction:
       mention.status === "responded"
