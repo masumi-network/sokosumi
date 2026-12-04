@@ -57,6 +57,20 @@ export function keepKnownThreadUnreadReplyCount(
 }
 
 /**
+ * Carry the message's tags onto a fresher copy that leaves `signal` out (a
+ * Core deployed before live tags). An explicit null still clears them.
+ */
+export function keepKnownSignal(
+  known: ChatRoomMessage | undefined,
+  incoming: ChatRoomMessage,
+): ChatRoomMessage {
+  if (incoming.signal !== undefined || known?.signal == null) {
+    return incoming;
+  }
+  return { ...incoming, signal: known.signal };
+}
+
+/**
  * Set each loaded parent's unread reply count from the reader's unread Thread
  * map. A parent absent from the map has no unread replies.
  *
@@ -132,9 +146,10 @@ export function mergeRoomMessages(
     if (isOutboundLocalMessage(incoming)) {
       continue;
     }
-    const message = keepKnownThreadUnreadReplyCount(
-      byId.get(incoming.id),
-      incoming,
+    const known = byId.get(incoming.id);
+    const message = keepKnownSignal(
+      known,
+      keepKnownThreadUnreadReplyCount(known, incoming),
     );
     // Memoized rows key on object identity; a refresh page re-sends every
     // message, so keep the existing object when nothing in it changed.
