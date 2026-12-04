@@ -17,7 +17,6 @@ import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
 import { subscribeOffer } from "../app/paused";
 import { hostOf } from "../brand-profile";
-import { Logo } from "../logo";
 import { StartOver } from "../start-over";
 import { skipOffer, topUpOffer } from "../top-up";
 import { type AnswerInput, type OnboardingActions } from "./actions";
@@ -209,33 +208,6 @@ export function OnboardingFlow({
 
   return (
     <div className="ob">
-      <header className="ob-top">
-        <Logo />
-        <StepMarkers
-          current={current}
-          reached={reached}
-          open={(index) => {
-            const target = STEPS[index];
-            if (!target) return null;
-            if (index === reached) {
-              return () => {
-                setViewing(null);
-                setHeldSite(false);
-              };
-            }
-            return index < reached && canRevisit(target.id, overview)
-              ? () => setViewing(target.id)
-              : null;
-          }}
-        />
-        <AccountMenu
-          label={hostOf(overview.websiteUrl)}
-          startOver={actions.startOver}
-          subscribed={cusoSubscribed(overview)}
-          signOut={actions.signOut}
-        />
-      </header>
-
       <main className="ob-main" key={step}>
         {step === "site" ? (
           <SiteStep
@@ -363,17 +335,42 @@ export function OnboardingFlow({
       </main>
       {launchCelebrating ? null : (
         <footer className="ob-foot">
+          <StepMarkers
+            current={current}
+            reached={reached}
+            open={(index) => {
+              const target = STEPS[index];
+              if (!target) return null;
+              if (index === reached) {
+                return () => {
+                  setViewing(null);
+                  setHeldSite(false);
+                };
+              }
+              return index < reached && canRevisit(target.id, overview)
+                ? () => setViewing(target.id)
+                : null;
+            }}
+          />
           {step === "checkout" ? null : (
             <p className="ob-small muted">
               You can close this page and come back any time to continue.
             </p>
           )}
-          <StartOver
-            className="button button-ghost button-small"
-            label="Use another website"
-            startOver={actions.startOver}
-            subscribed={cusoSubscribed(overview)}
-          />
+          <div className="ob-foot-actions">
+            <AccountMenu
+              label={hostOf(overview.websiteUrl)}
+              startOver={actions.startOver}
+              subscribed={cusoSubscribed(overview)}
+              signOut={actions.signOut}
+            />
+            <StartOver
+              className="button button-ghost button-small"
+              label="Use another website"
+              startOver={actions.startOver}
+              subscribed={cusoSubscribed(overview)}
+            />
+          </div>
         </footer>
       )}
     </div>

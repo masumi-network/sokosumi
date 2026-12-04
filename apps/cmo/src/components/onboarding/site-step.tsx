@@ -7,7 +7,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { BRAND_SECTIONS } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { hostOf } from "../brand-profile";
-import { CusoAvatar } from "../cuso";
+import { CusoVideo } from "../cuso";
 import { SubmitButton } from "../submit-button";
 import type { SkipSubscription, StartTopUp } from "../top-up";
 import {
@@ -163,7 +163,12 @@ export function SiteStep({
     <section className="ob-site">
       <div className="ob-lead">
         {failed || asked ? (
-          <CusoAvatar pose="needs-you" size={176} />
+          <CusoVideo
+            clip="point"
+            fallback="pointing"
+            alt={`${AGENT_NAME} pointing`}
+            size={176}
+          />
         ) : (
           <CusoScene
             scene="research"

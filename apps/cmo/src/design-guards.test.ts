@@ -832,14 +832,13 @@ describe("Cuso on every page", () => {
 });
 
 describe("hire screen on a phone", () => {
-  it("keeps the label right of Cuso inside the screen's 16px gutter", () => {
+  it("wraps the capability pills cleanly inside the column without overflowing a phone", () => {
     const css = FILES.find(
       (file) => file.rel === "components/onboarding/onboarding.css",
     )?.text;
-    const phone = css?.slice(css.indexOf("The labels would hang off a phone"));
-    const rule = phone?.match(/\.ob-tilt-b\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(rule).toContain("left: auto");
-    expect(rule).toMatch(/right:\s*calc\(16px - \(100vw - 200px\) \/ 2\)/);
+    const rule = css?.match(/\.ob-hire-pills\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("flex-wrap: wrap");
+    expect(rule).toContain("justify-content: center");
   });
 });
 

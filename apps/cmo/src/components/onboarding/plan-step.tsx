@@ -18,7 +18,7 @@ import { formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
 import { ChannelIcon } from "../channel-icon";
-import { CusoAvatar } from "../cuso";
+import { CusoVideo } from "../cuso";
 import { EntrySheet } from "../entry-sheet";
 import { AdsChoice } from "../strategy-core";
 import { outcomeLine } from "../strategy-reveal";
@@ -321,7 +321,12 @@ function Planning({
             now={workNow(steps, checklist) ?? "Getting started"}
           />
         ) : (
-          <CusoAvatar pose="needs-you" size={176} />
+          <CusoVideo
+            clip="point"
+            fallback="pointing"
+            alt={`${AGENT_NAME} pointing`}
+            size={176}
+          />
         )}
         <h1 className="ob-h1">
           {running ? "Writing your strategy" : "Writing stopped"}

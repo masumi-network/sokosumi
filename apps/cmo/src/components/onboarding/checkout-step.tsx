@@ -14,7 +14,7 @@ import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
-import { CusoAvatar } from "../cuso";
+import { CusoVideo } from "../cuso";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
@@ -306,7 +306,12 @@ export function CheckoutStep({
   return (
     <section className="ob-checkout">
       <div className="ob-lead">
-        <CusoAvatar pose="done" size={72} />
+        <CusoVideo
+          clip="correct"
+          fallback="correct"
+          size={72}
+          className="cuso-avatar cuso-avatar-animated"
+        />
         <h1 className="ob-h1">Your strategy is ready.</h1>
         <p className="muted">Pick a plan and I start right away.</p>
         <ul

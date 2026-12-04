@@ -72,6 +72,8 @@
   --strip-foreground: light-dark(#ffffff, #0c0c0c);
   /* Cuso's avatar circle stays light in both themes so his outline reads. */
   --stage: #f5f5f5;
+  /* Animated Cuso sits open on a light canvas and on his light disc in dark mode. */
+  --cuso-stage: light-dark(transparent, #f5f5f5);
   /* Headings: PP Mori SemiBold, pulled tight. */
   --tracking-heading: -0.03em;
   /* Buttons and pickers. */
@@ -350,7 +352,90 @@ button[aria-busy="true"] {
   }
 }
 
-/* The name form. */
+/* The name form: centered, headerless, welcoming, thin-line card with animated Cuso. */
+body:has(.name-setup) > .site-header {
+  display: none;
+}
+
+.name-setup {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  width: 100%;
+  padding: 40px 20px;
+}
+
+.name-setup-inner {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  width: 100%;
+  max-width: 440px;
+}
+
+.name-setup-lead {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.name-setup-lead h1 {
+  font-size: 2.25rem;
+  line-height: 2.375rem;
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
+}
+
+.name-setup-card {
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.name-setup-card .field {
+  gap: 6px;
+}
+
+.name-setup-card .field label {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.name-setup-card .field input {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-button);
+  background: var(--card);
+  box-shadow: none;
+  font-size: 1rem;
+  transition: border-color 120ms;
+}
+
+.name-setup-card .field input:hover {
+  border-color: var(--control-line-strong);
+}
+
+.name-setup-card [role="alert"] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.name-setup-actions {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.name-setup-actions > .button:not(.button-ghost) {
+  width: 100%;
+  min-height: 44px;
+}
+
 .fields {
   display: flex;
   flex-direction: column;
@@ -749,6 +834,49 @@ a.button {
   width: 84%;
   height: 84%;
   object-fit: contain;
+}
+
+/* Animated transparent Cuso stage: open on light, soft rounded pool in dark mode. */
+.cuso-video-stage {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  padding: 10px;
+  border-radius: var(--radius-card);
+  background: var(--cuso-stage);
+}
+
+.cuso-avatar.cuso-avatar-animated {
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--cuso-stage);
+}
+
+.cuso-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.cuso-video-fallback {
+  display: none;
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cuso-video {
+    display: none;
+  }
+
+  .cuso-video-fallback {
+    display: block;
+  }
 }
 
 .status-disc {
