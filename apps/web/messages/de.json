@@ -8686,6 +8686,7 @@
     },
     "Billing": {
       "switchedWorkspace": "Zu {account}-Account gewechselt",
+      "loading": "Abrechnung wird geladen",
       "balanceTitle": "Guthaben",
       "balanceDescriptionPersonal": "Deine aktuellen Credits im persönlichen Account.",
       "balanceDescriptionOrganization": "Aktuelle Credits für {organization}. {purchased, plural, =1 {# gekaufter Seat} other {# gekaufte Seats}}, {assigned, plural, =1 {# zugewiesen} other {# zugewiesen}}, {unused, plural, =1 {# ungenutzt} other {# ungenutzt}}, {members, plural, =1 {# Mitglied} other {# Mitglieder}}.",
@@ -8783,7 +8784,8 @@
       "Errors": {
         "invalidInput": "Bitte gib entweder einen Credit-Betrag oder einen Coupon-Code ein",
         "invalidCredits": "Ungültiger Credit-Betrag",
-        "invalidCoupon": "Ungültiger Coupon",
+        "invalidCoupon": "Dieser Coupon-Code ist ungültig oder abgelaufen",
+        "couponRequired": "Gib einen Coupon-Code ein",
         "unauthenticated": "Bitte melde dich an, um fortzufahren",
         "unauthenticatedAction": "Anmelden",
         "unauthorizedOrganization": "Du bist nicht berechtigt, Credits für diese Organisation zu kaufen",

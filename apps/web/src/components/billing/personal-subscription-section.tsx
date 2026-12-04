@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { upgradePersonalSubscription } from "@/lib/actions/subscription/action";
 import { fireGTMEvent } from "@/lib/gtm-events";
@@ -74,7 +75,13 @@ export function PersonalSubscriptionSection({
       const result = await upgradePersonalSubscription({
         plan,
         returnPath,
-      });
+      })
+        // A dropped connection rejects the action instead of returning an
+        // error; show the general error rather than nothing.
+        .catch((error: unknown) => ({
+          error: toActionRejectionError(error),
+          ok: false as const,
+        }));
 
       if (!result.ok) {
         switch (result.error.code) {

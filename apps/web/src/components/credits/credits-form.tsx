@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useTrackView } from "@/hooks/effects/use-track-view";
 import { purchaseCredits } from "@/lib/actions/credits/action";
+import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { CreditsErrorCode } from "@/lib/actions/errors/error-codes/credits";
 import { fireGTMEvent } from "@/lib/gtm-events";
@@ -155,7 +156,13 @@ export default function CreditsForm({
         organizationId: organization?.id ?? null,
         credits: creditsAmount,
         returnPath,
-      });
+      })
+        // A dropped connection rejects the action instead of returning an
+        // error; show the general error rather than nothing.
+        .catch((error: unknown) => ({
+          error: toActionRejectionError(error),
+          ok: false as const,
+        }));
 
       if (result.ok) {
         fireGTMEvent.beginCheckout();

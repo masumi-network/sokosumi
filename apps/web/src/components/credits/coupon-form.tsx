@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useTrackView } from "@/hooks/effects/use-track-view";
 import { claimFreeCreditsWithCoupon } from "@/lib/actions/credits/action";
+import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { CreditsErrorCode } from "@/lib/actions/errors/error-codes/credits";
 import { fireGTMEvent } from "@/lib/gtm-events";
@@ -38,7 +39,7 @@ const couponFormSchema = (t: IntlTranslation<"App.Credits">) =>
       .string()
       .trim()
       .min(1, {
-        message: t("Errors.invalidCoupon"),
+        message: t("Errors.couponRequired"),
       }),
   });
 
@@ -91,7 +92,13 @@ export default function CouponForm({
               organizationId: organization?.id ?? null,
               couponId: data.coupon,
               returnPath,
-            });
+            })
+              // A dropped connection rejects the action instead of returning an
+              // error; show the general error rather than nothing.
+              .catch((error: unknown) => ({
+                error: toActionRejectionError(error),
+                ok: false as const,
+              }));
 
             if (result.ok) {
               fireGTMEvent.beginCheckout();
@@ -111,7 +118,12 @@ export default function CouponForm({
                 });
                 break;
               case CreditsErrorCode.INVALID_COUPON:
-                toast.error(t("Errors.invalidCoupon"));
+                // On the field, so the reason stays beside the code it is about.
+                form.setError(
+                  "coupon",
+                  { message: t("Errors.invalidCoupon") },
+                  { shouldFocus: true },
+                );
                 break;
               case CommonErrorCode.UNAUTHORIZED:
                 if (organization) {
