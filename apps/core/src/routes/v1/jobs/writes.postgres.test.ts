@@ -535,6 +535,11 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
   vi.stubEnv("PREPROD_PAYMENT_API_KEY", "fixture-preprod-key");
   vi.stubEnv("NETWORK_PREPROD_ENABLED", options.preprodOn ? "true" : "false");
 
+  // The replacement database reuses workspace IDs from the previous world.
+  const { clearServiceplanGrantWorkspaceCacheForTests } = await import(
+    "@sokosumi/database/repositories"
+  );
+  clearServiceplanGrantWorkspaceCacheForTests();
   const { default: shared } = await import("@/lib/db/prisma");
   const { createNetworkScope } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
@@ -975,6 +980,9 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
 
   const core = createCoreApp();
   const app = new Hono().use(requestId()).route("/", core);
+  // Finish Better Auth's OAuth resource seed before recording request SQL.
+  const { auth } = await import("@/lib/auth");
+  await auth.$context;
 
   return {
     app,

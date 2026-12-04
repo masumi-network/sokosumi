@@ -47,10 +47,11 @@
           "bindings": ["$testerBucket", "0"]
         },
         {
-          "sql": "a34e73e2c8e6a9f635bcbf3544c0fa03bca2f65aada2ea41911350aecd1ff3bb",
+          "sql": "95ba4a5d14841a6131294796f152aaf52c4afbeaf05e1275d5a8c9f8370676c9",
           "bindings": [
             "$project",
             "active",
+            "trialing",
             false,
             "2026-10-10 12:00:00",
             "1",

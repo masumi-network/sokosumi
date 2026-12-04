@@ -178,7 +178,12 @@ describe("PR CI drafts", () => {
 // every queued PR times out.
 describe("Merge queue", () => {
   it("runs each workflow behind a required check on merge_group", async () => {
-    for (const file of ["ci.yml", "apple.yml", "conventional-commit.yml"]) {
+    for (const file of [
+      "ci.yml",
+      "apple.yml",
+      "conventional-commit.yml",
+      "network-sql-parity.yml",
+    ]) {
       const yaml = await readRepoFile(".github", "workflows", file);
       assert.match(
         yaml.split(/^jobs:/m)[0],
