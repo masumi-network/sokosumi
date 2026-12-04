@@ -11,7 +11,6 @@ import {
   compareInventory,
   destination,
   equivalent,
-  linkTables,
   objectKey,
   objectName,
   publicCatalog,
@@ -767,17 +766,21 @@ export async function rehearse(
           await db.query("SET LOCAL lock_timeout = '5s'");
           await db.query("SET LOCAL row_security = off");
           const split = await protect(db, "split", moved, time);
-          gates.push(await validatedKeysGate(db));
-          for (const table of linkTables) {
-            gates.push(
-              await linkNetworkCheckGate(
-                db,
-                table,
-                bindLinkRelations(split.relations, table),
-                split.namespaces,
-              ),
-            );
-          }
+          gates.push(
+            await validatedKeysGate(db),
+            await linkNetworkCheckGate(
+              db,
+              "task_event_charge",
+              bindLinkRelations(split.relations, "task_event_charge"),
+              split.namespaces,
+            ),
+            await linkNetworkCheckGate(
+              db,
+              "soko_bot_delegation_job",
+              bindLinkRelations(split.relations, "soko_bot_delegation_job"),
+              split.namespaces,
+            ),
+          );
         } finally {
           await db.query("ROLLBACK");
         }

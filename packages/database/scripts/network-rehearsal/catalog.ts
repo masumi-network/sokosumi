@@ -113,8 +113,61 @@ interface Details {
   defaultSchemaPrivileges?: boolean;
   schemaScoped?: boolean;
 }
+const L_AE = "relation:AccessExclusiveLock" as const;
+const P_NS = "object:AccessShareLock(pg_namespace)" as const;
+const P_EXT = "object:AccessShareLock(pg_extension)" as const;
+type LockName =
+  | typeof L_AE
+  | "object:ExclusiveLock(pg_type)"
+  | "object:AccessExclusiveLock(pg_proc)";
+export type KindRule =
+  | readonly ["locked", LockName, "relation" | "enum" | "function", boolean?]
+  | readonly ["refused"]
+  | readonly [
+      "class2",
+      string,
+      (typeof P_NS | typeof P_EXT)?,
+      boolean?,
+      boolean?,
+    ];
+const L_REL: KindRule = ["locked", L_AE, "relation"];
+const L_PAR: KindRule = ["locked", L_AE, "relation", true];
+const REFUSED: KindRule = ["refused"];
+
+export const catalogKindHolders = {
+  table: L_REL,
+  "partitioned table": REFUSED,
+  view: L_REL,
+  "materialized view": REFUSED,
+  "foreign table": REFUSED,
+  sequence: L_REL,
+  column: L_PAR,
+  "foreign key": L_PAR,
+  constraint: L_PAR,
+  index: L_REL,
+  trigger: L_PAR,
+  policy: L_PAR,
+  rule: L_PAR,
+  enum: ["locked", "object:ExclusiveLock(pg_type)", "enum"],
+  function: ["locked", "object:AccessExclusiveLock(pg_proc)", "function"],
+  extension: ["class2", "extension metadata is class 2", P_EXT],
+  schema: ["class2", "existing schema ACL/owner is class 2", P_NS, true, true],
+  "schema comment": [
+    "class2",
+    "public schema comment is class 2",
+    P_NS,
+    true,
+    true,
+  ],
+  "default privileges": ["class2", "future default privileges are class 2"],
+  "role search paths": ["class2", "role search_path settings are class 2"],
+} as const satisfies Record<string, KindRule>;
+
+export type CatalogBaseKind = keyof typeof catalogKindHolders;
+export type CatalogKind = CatalogBaseKind | `unsupported ${string}`;
+
 export interface CatalogObject {
-  kind: string;
+  kind: CatalogKind;
   schema: string;
   table: string;
   name: string;
@@ -132,7 +185,7 @@ export const objectKey = (row: CatalogIdentity) =>
 export const objectName = (row: CatalogIdentity) =>
   [row.schema, row.table, row.name].filter(Boolean).join(".");
 
-const CATALOG = `
+export const CATALOG_SQL = `
 WITH relations AS (
   SELECT c.*, n.nspname AS schema, e.extname AS extension
   FROM pg_catalog.pg_class c
@@ -321,7 +374,7 @@ export async function readCatalog(
   path = schemas,
 ) {
   await db.query(`SET LOCAL search_path TO ${path.map(quote).join(", ")}`);
-  return (await db.query<CatalogObject>(CATALOG, [schemas])).rows;
+  return (await db.query<CatalogObject>(CATALOG_SQL, [schemas])).rows;
 }
 
 export async function readSplitCatalog(

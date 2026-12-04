@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import {
+  type CatalogBaseKind,
   type CatalogObject,
+  catalogKindHolders,
+  equivalent,
+  type KindRule,
   networkTables,
   qualified,
   quote,
@@ -11,6 +15,7 @@ import {
   requiredKind,
   sharedObjects,
   sqlState,
+  userSchemas,
 } from "./catalog.js";
 
 // Bound checks for the placement record's consumers. Protection comes before
@@ -82,6 +87,47 @@ export interface PlacementBinding<N = Namespaces> {
 
 export interface ProtectedLayout<N = Namespaces> extends PlacementBinding<N> {
   catalog: CatalogObject[];
+}
+
+export function catalogRowHolder(row: CatalogObject, uncommittedMove = false) {
+  const created = (reason: string) => ({
+    category: "created" as const,
+    schema: row.schema,
+    reason,
+  });
+  const refused = (reason: string) => ({
+    category: "refused" as const,
+    reason,
+  });
+  if (row.kind.startsWith("unsupported "))
+    return refused("unsupported catalog kind");
+  const rule: KindRule | undefined =
+    catalogKindHolders[row.kind as CatalogBaseKind];
+  if (!rule) refuse(`Catalog kind ${row.kind} has no declared holder.`);
+  if (rule[0] === "refused") return refused("refused before DDL");
+  if (rule[0] === "locked") {
+    const [, lock, targetClass, parent] = rule;
+    if (uncommittedMove && row.schema === "preprod")
+      return created("created in preprod");
+    return {
+      category: "locked" as const,
+      lock,
+      targetClass,
+      schema: row.schema,
+      name: parent ? row.table : row.name,
+    };
+  }
+  const [, reason, pinLock, schemaNamed, createdIfSplit] = rule;
+  if (uncommittedMove && createdIfSplit && row.schema !== "public")
+    return created("created in move");
+  return {
+    category: "class2" as const,
+    ...(pinLock && { pinLock }),
+    schema: row.schema,
+    name: schemaNamed ? row.schema : row.name,
+    reason,
+    refusalSite: "runner.ts post-commit compareInventory",
+  };
 }
 
 function refuse(reason: string): never {
@@ -299,49 +345,152 @@ export async function lockRelations(
   });
 }
 
+export async function assertUserSchemas(
+  db: Client,
+  expected: readonly string[],
+) {
+  const found = await userSchemas(db);
+  if (!equivalent(found, expected))
+    refuse(
+      `Expected schemas ${expected.join(", ")}. Found ${found.join(", ")}.`,
+    );
+}
+
+type LockTarget = {
+  kind: string;
+  id: string;
+  ddl: string;
+  labels: string[] | null;
+  fp: string;
+  held: boolean;
+};
+
+const NOT_EXT = (cls: string, id: string) =>
+  `NOT EXISTS (SELECT FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.${cls}'::pg_catalog.regclass AND d.objid = ${id} AND d.deptype = 'e')`;
+const REL_AE = `EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'relation' AND l.relation = c.oid AND l.mode = 'AccessExclusiveLock')`;
+
+const LOCK_TARGETS = `
+SELECT * FROM (
+  SELECT 'extension' AS kind, e.extname::text AS id, '' AS ddl, NULL::text[] AS labels, e.oid::text AS fp,
+    EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_extension'::pg_catalog.regclass AND l.objid = e.oid AND l.mode = 'AccessShareLock') AS held
+  FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname = ANY($1::text[])
+  UNION ALL
+  SELECT 'sequence', n.nspname || '.' || c.relname,
+    CASE WHEN own.rel IS NULL THEN pg_catalog.format('ALTER SEQUENCE %I.%I SET SCHEMA %I', n.nspname, c.relname, n.nspname)
+      ELSE pg_catalog.format('ALTER TABLE %I.%I SET SCHEMA %I', own.nsp, own.rel, own.nsp) END,
+    NULL, pg_catalog.md5(pg_catalog.concat_ws('|', c.oid::text, c.relowner::text, c.relacl::text, pg_catalog.obj_description(c.oid, 'pg_class'), pg_catalog.to_jsonb(s)::text, own.nsp, own.rel)), ${REL_AE}
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_sequence s ON s.seqrelid = c.oid
+  LEFT JOIN LATERAL (SELECT ns.nspname AS nsp, t.relname AS rel FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_class t ON t.oid = d.refobjid JOIN pg_catalog.pg_namespace ns ON ns.oid = t.relnamespace
+    WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objid = c.oid AND d.deptype IN ('a', 'i') LIMIT 1) own ON true
+  WHERE n.nspname = ANY($1::text[]) AND c.relkind = 'S' AND ${NOT_EXT("pg_class", "c.oid")}
+  UNION ALL
+  SELECT 'index', n.nspname || '.' || c.relname, pg_catalog.format('ALTER INDEX %I.%I SET TABLESPACE %I', n.nspname, c.relname, coalesce(ts.spcname, 'pg_default')),
+    NULL, pg_catalog.md5(pg_catalog.concat_ws('|', c.oid::text, i.indrelid::text, i.indisvalid::text, i.indisready::text, pg_catalog.obj_description(c.oid, 'pg_class'))), ${REL_AE}
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_index i ON i.indexrelid = c.oid LEFT JOIN pg_catalog.pg_tablespace ts ON ts.oid = c.reltablespace
+  WHERE n.nspname = ANY($1::text[]) AND c.relkind = 'i' AND ${NOT_EXT("pg_class", "c.oid")}
+  UNION ALL
+  SELECT 'function', n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')',
+    pg_catalog.format('ALTER FUNCTION %I.%I(%s) SET SCHEMA %I', n.nspname, p.proname, pg_catalog.oidvectortypes(p.proargtypes), n.nspname),
+    NULL, pg_catalog.md5(pg_catalog.concat_ws('|', p.oid::text, p.prosrc, p.proconfig::text, p.proowner::text, p.proacl::text, pg_catalog.obj_description(p.oid, 'pg_proc'))),
+    EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND l.objid = p.oid AND l.mode = 'AccessExclusiveLock')
+  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = ANY($1::text[]) AND p.prokind = 'f' AND ${NOT_EXT("pg_proc", "p.oid")}
+  UNION ALL
+  SELECT 'enum', n.nspname || '.' || t.typname, pg_catalog.format('%I.%I', n.nspname, t.typname),
+    coalesce(ARRAY(SELECT e.enumlabel::text FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder), '{}'::text[]),
+    pg_catalog.md5(pg_catalog.concat_ws('|', t.oid::text, t.typowner::text, t.typacl::text, pg_catalog.obj_description(t.oid, 'pg_type'))),
+    EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_type'::pg_catalog.regclass AND l.objid = t.oid AND l.mode IN ('ExclusiveLock', 'AccessExclusiveLock'))
+  FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+  WHERE n.nspname = ANY($1::text[]) AND t.typtype = 'e' AND ${NOT_EXT("pg_type", "t.oid")}
+) items ORDER BY kind COLLATE "C", id COLLATE "C"`;
+
+async function lockCatalogObjects(
+  db: Client,
+  schemas: readonly string[],
+  layout: "public" | "split",
+  time: <T>(name: string, run: () => Promise<T>) => Promise<T>,
+) {
+  const { rows: before } = await db.query<LockTarget>(LOCK_TARGETS, [schemas]);
+  for (const row of before) {
+    if (row.kind === "enum" && !row.labels?.length)
+      refuse(`Enum ${row.id} has no labels to pin.`);
+  }
+  await time(`Lock ${layout} catalog objects`, async () => {
+    try {
+      for (const row of before.filter((r) => r.kind === "extension")) {
+        await db.query(
+          "SELECT pg_catalog.pg_get_object_address('extension', ARRAY[$1::text], ARRAY[]::text[])",
+          [row.id],
+        );
+      }
+      const ddl = before
+        .filter((r) => r.ddl && r.kind !== "enum")
+        .map((r) => r.ddl);
+      if (ddl.length) await db.query(ddl.join("; "));
+      for (const row of before.filter((r) => r.kind === "enum")) {
+        const first = `'${row.labels![0].replaceAll("'", "''")}'`;
+        await db.query(
+          `ALTER TYPE ${row.ddl} ADD VALUE IF NOT EXISTS ${first}`,
+        );
+      }
+    } catch (error) {
+      refuse(
+        `Catalog objects in ${layout} cannot be locked: ${sqlState(error)}.`,
+      );
+    }
+  });
+  const { rows: after } = await db.query<LockTarget>(LOCK_TARGETS, [schemas]);
+  if (after.length !== before.length)
+    refuse(`Catalog object count changed during ${layout} lock.`);
+  for (let i = 0; i < before.length; i++) {
+    const { held: _, ...was } = before[i];
+    const { held, ...now } = after[i];
+    if (!held || !equivalent(was, now))
+      refuse(
+        `${before[i].id} is not the ${before[i].kind} that was inventoried.`,
+      );
+  }
+}
+
 function placementRelations(
   schemas: readonly PlacementSchema[],
 ): PlacementRelation[] {
-  const names = [...networkTables, ...sharedObjects].sort();
-  if (!schemas.includes("shared")) {
-    return names.map((name) => ({
-      schema: "public",
+  const toRel =
+    (schema: PlacementSchema) =>
+    (name: string): PlacementRelation => ({
+      schema,
       name,
       kind: requiredKind(name),
-    }));
+    });
+  const ledger: PlacementRelation[] = schemas.includes("public")
+    ? [{ schema: "public", name: "_prisma_migrations", kind: "table" }]
+    : [];
+  if (!schemas.includes("shared")) {
+    return [
+      ...ledger,
+      ...[...networkTables, ...sharedObjects].sort().map(toRel("public")),
+    ];
   }
   return [
-    ...[...sharedObjects].sort().map((name) => ({
-      schema: "shared" as const,
-      name,
-      kind: requiredKind(name),
-    })),
-    ...[...networkTables].sort().flatMap((name) => [
-      { schema: "mainnet" as const, name, kind: requiredKind(name) },
-      { schema: "preprod" as const, name, kind: requiredKind(name) },
-    ]),
+    ...ledger,
+    ...[...sharedObjects].sort().map(toRel("shared")),
+    ...[...networkTables]
+      .sort()
+      .flatMap((n) => [toRel("mainnet")(n), toRel("preprod")(n)]),
   ];
 }
 
-export function protect(
+export async function protect<L extends "public" | "split">(
   db: Client,
-  layout: "public",
-  expected?: PlacementBinding<Partial<Namespaces>>,
-  time?: <T>(name: string, run: () => Promise<T>) => Promise<T>,
-): Promise<ProtectedLayout<Partial<Namespaces>>>;
-export function protect(
-  db: Client,
-  layout: "split",
-  expected?: PlacementBinding<Namespaces>,
-  time?: <T>(name: string, run: () => Promise<T>) => Promise<T>,
-): Promise<ProtectedLayout<Namespaces>>;
-export async function protect(
-  db: Client,
-  layout: "public" | "split",
-  expected?: PlacementBinding<Partial<Namespaces>>,
+  layout: L,
+  expected?: PlacementBinding<
+    L extends "public" ? Partial<Namespaces> : Namespaces
+  >,
   time: <T>(name: string, run: () => Promise<T>) => Promise<T> = (_, run) =>
     run(),
-): Promise<ProtectedLayout<Partial<Namespaces>>> {
+): Promise<
+  ProtectedLayout<L extends "public" ? Partial<Namespaces> : Namespaces>
+> {
   await settled(db);
   const schemas: readonly PlacementSchema[] =
     layout === "public" ? ["public"] : placementSchemas;
@@ -350,24 +499,24 @@ export async function protect(
   const current = await inventory(db, planned);
   let targets: BoundRelation[] = current;
   if (expected) {
-    const byKey = new Map(
-      expected.relations.map((relation) => [label(relation), relation]),
-    );
+    const byKey = new Map(expected.relations.map((r) => [label(r), r]));
     if (
       byKey.size !== planned.length ||
-      planned.some((item) => byKey.get(label(item))?.kind !== item.kind)
+      planned.some((p) => byKey.get(label(p))?.kind !== p.kind)
     )
       refuse("Expected placement relations do not match the layout.");
-    targets = planned.map((item) => byKey.get(label(item))!);
+    targets = planned.map((p) => byKey.get(label(p))!);
   }
   const relations = await time(`Lock ${layout} placement objects`, () =>
     lockRelations(db, targets, "ACCESS EXCLUSIVE"),
   );
+  await lockCatalogObjects(db, schemas, layout, time);
+  await assertUserSchemas(db, [...schemas].sort());
   const catalog =
     schemas.length === 1
       ? await readCatalog(db, [...schemas])
       : await readSplitCatalog(db, schemas);
-  return { namespaces, relations, catalog };
+  return { namespaces, relations, catalog } as never;
 }
 
 /** Per schema, a hash of its tables' names and OIDs: it survives a rewrite and

@@ -20,10 +20,8 @@ import {
   sharedObjects,
   sqlState,
   tableDestination,
-  userSchemas,
 } from "./catalog.js";
 import {
-  type BoundLink,
   bindLinkRelations,
   historyJobTagsGate,
   layouts,
@@ -38,6 +36,7 @@ import {
   validatedKeysGate,
 } from "./checks.js";
 import {
+  assertUserSchemas,
   type PlacementBinding,
   type ProtectedLayout,
   protect,
@@ -319,11 +318,7 @@ async function nativeKeyOrder(db: Client) {
   );
 }
 
-export type CrossingKey = readonly [
-  child: string,
-  columns: readonly string[],
-  parent: string,
-];
+export type CrossingKey = readonly [string, readonly string[], string];
 
 export const crossingKeys = (catalog: CatalogObject[]) =>
   catalog.filter(
@@ -391,8 +386,8 @@ function markerChecksum(catalog: CatalogObject[]) {
           .map((row) => {
             if (row.kind !== "schema" || row.schema !== "public") return row;
             const {
-              acl: _acl,
-              defaultSchemaPrivileges: _def,
+              acl: _a,
+              defaultSchemaPrivileges: _d,
               ...details
             } = row.details;
             return { ...row, details };
@@ -422,16 +417,12 @@ export async function move(
 ): Promise<PlacementBinding | undefined> {
   return transaction(db, mode === "dry-run", async () => {
     await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
-    const schemas = await userSchemas(db);
-    const expected =
+    await assertUserSchemas(
+      db,
       mode === "rollback"
         ? ["mainnet", "preprod", "public", "shared"]
-        : ["public"];
-    if (JSON.stringify(schemas) !== JSON.stringify(expected)) {
-      throw new RehearsalError(
-        `Expected schemas ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
-      );
-    }
+        : ["public"],
+    );
 
     if (mode === "rollback") {
       const split = await time("Protect and read split catalog", () =>
@@ -616,12 +607,6 @@ export async function move(
       const clones = split.filter(
         (row) => row.schema === "preprod" && row.kind === "table",
       );
-      const links = Object.fromEntries(
-        linkTables.map((table) => [
-          table,
-          bindLinkRelations(final.relations, table),
-        ]),
-      ) as Record<(typeof linkTables)[number], BoundLink>;
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
@@ -633,13 +618,13 @@ export async function move(
         await linkNetworkCheckGate(
           db,
           "task_event_charge",
-          links.task_event_charge,
+          bindLinkRelations(final.relations, "task_event_charge"),
           final.namespaces,
         ),
         await linkNetworkCheckGate(
           db,
           "soko_bot_delegation_job",
-          links.soko_bot_delegation_job,
+          bindLinkRelations(final.relations, "soko_bot_delegation_job"),
           final.namespaces,
         ),
         await orphanGate(

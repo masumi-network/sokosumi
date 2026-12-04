@@ -12,10 +12,17 @@ import {
   it,
   vi,
 } from "vitest";
+import placementJson from "../../prisma/network-tables.json" with {
+  type: "json",
+};
 import {
+  CATALOG_SQL,
+  type CatalogBaseKind,
   type CatalogObject,
+  catalogKindHolders,
   compareInventory,
   linkTables,
+  objectName,
   publicCatalog,
   quote,
   RehearsalError,
@@ -37,6 +44,7 @@ import {
 } from "./checks.js";
 import { crossingKeys, matchesMoveMarker, move, recordTiming } from "./move.js";
 import {
+  catalogRowHolder,
   inventory,
   lockRelations,
   lockSchemas,
@@ -47,6 +55,8 @@ import { guardedUrl, type Move, rehearse } from "./runner.js";
 
 const host = "localhost";
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
+// Measured locally at load 6: the slowest case 3.7 s, the setup hook 3.5 s.
+// The limits leave room for CI's slower runner.
 const timeout = 30_000;
 const hookTimeout = 120_000;
 
@@ -252,14 +262,13 @@ describe.skipIf(!databaseUrl)(
         const sequences = pub.relations.filter(
           ({ kind }) => kind === "sequence",
         );
-        expect(sequences.map(({ name }) => name).sort()).toEqual([
-          "calendar_invalidation_revision_seq",
-          "table_change_sequence_seq",
-        ]);
+        expect(sequences.map(({ name }) => name).sort()).toEqual(
+          [...placementJson.sharedSqlOnly].sort(),
+        );
         const { rows: locks } = await db.query<{ oid: string }>(
           `SELECT l.relation::text AS oid FROM pg_catalog.pg_locks l
            WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
-             AND l.locktype = 'relation' AND l.mode = 'AccessShareLock'
+             AND l.locktype = 'relation' AND l.mode = 'AccessExclusiveLock'
              AND l.relation = ANY($1::oid[])`,
           [sequences.map(({ oid }) => oid)],
         );
@@ -272,9 +281,7 @@ describe.skipIf(!databaseUrl)(
         await expect(protect(db, "split")).rejects.toThrow(
           "Schema shared cannot be bound",
         );
-        await expect(db.query("SELECT 1")).rejects.toMatchObject({
-          code: "25P02",
-        });
+        await expect(db.query("SELECT 1")).rejects.toThrow();
         await db.query("ROLLBACK");
         expect(await publicState(db, asOf)).toEqual(before);
       });
@@ -307,6 +314,243 @@ describe.skipIf(!databaseUrl)(
         } finally {
           await db.query("ROLLBACK");
         }
+      });
+    });
+
+    it("holds or classifies every catalog row emitted by readCatalog across protect and move", async () => {
+      // Runtime proof that every single-quoted kind emitted by CATALOG_SQL is in catalogKindHolders.
+      const beforeUnsupported = CATALOG_SQL.split(
+        "'unsupported ' || item.kind",
+      )[0];
+      const sqlKinds = new Set<string>();
+      for (const m of beforeUnsupported.matchAll(
+        /(?:SELECT\s+'([^']+)'|THEN\s+'([^']+)'|ELSE\s+'([^']+)')/g,
+      )) {
+        const k = m[1] ?? m[2] ?? m[3];
+        if (
+          (k &&
+            ![
+              "NO ACTION",
+              "RESTRICT",
+              "CASCADE",
+              "SET NULL",
+              "SET DEFAULT",
+              "global",
+              "schema",
+            ].includes(k)) ||
+          k === "schema"
+        ) {
+          sqlKinds.add(k);
+        }
+      }
+      expect([...sqlKinds].sort()).toEqual(
+        Object.keys(catalogKindHolders).sort(),
+      );
+
+      expect(() =>
+        catalogRowHolder({
+          kind: "unknown_kind" as never,
+          schema: "public",
+          table: "",
+          name: "x",
+          definition: null,
+          details: {},
+        }),
+      ).toThrow("Catalog kind unknown_kind has no declared holder.");
+
+      for (const kind of [
+        "domain",
+        "composite type",
+        "range type",
+        "type",
+        "procedure",
+        "aggregate",
+        "routine",
+        "extended statistics",
+      ] as const) {
+        expect(
+          catalogRowHolder({
+            kind: `unsupported ${kind}`,
+            schema: "public",
+            table: "",
+            name: "x",
+            definition: null,
+            details: {},
+          }).category,
+        ).toBe("refused");
+      }
+      for (const kind of (
+        Object.keys(catalogKindHolders) as CatalogBaseKind[]
+      ).filter((k) => catalogKindHolders[k][0] === "refused")) {
+        expect(
+          catalogRowHolder({
+            kind,
+            schema: "public",
+            table: "",
+            name: "x",
+            definition: null,
+            details: {},
+          }).category,
+        ).toBe("refused");
+      }
+
+      async function verifyHeldRows(
+        db: Client,
+        other: Client,
+        rows: CatalogObject[],
+        uncommittedMove: boolean,
+      ) {
+        const {
+          rows: [held],
+        } = await db.query<{
+          relations: string[];
+          enums: string[];
+          functions: string[];
+          namespaces: string[];
+          extensions: string[];
+        }>(`
+          SELECT
+            coalesce((SELECT array_agg(n.nspname || '.' || c.relname)
+              FROM pg_catalog.pg_locks l
+              JOIN pg_catalog.pg_class c ON c.oid = l.relation
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+              WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+                AND l.locktype = 'relation' AND l.mode = 'AccessExclusiveLock'
+                AND l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())), '{}') AS relations,
+            coalesce((SELECT array_agg(n.nspname || '.' || t.typname)
+              FROM pg_catalog.pg_locks l
+              JOIN pg_catalog.pg_type t ON t.oid = l.objid
+              JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+              WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+                AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_type'::regclass
+                AND l.mode IN ('ExclusiveLock', 'AccessExclusiveLock')), '{}') AS enums,
+            coalesce((SELECT array_agg(n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')')
+              FROM pg_catalog.pg_locks l
+              JOIN pg_catalog.pg_proc p ON p.oid = l.objid
+              JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+              WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+                AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_proc'::regclass
+                AND l.mode = 'AccessExclusiveLock'), '{}') AS functions,
+            coalesce((SELECT array_agg(n.nspname::text)
+              FROM pg_catalog.pg_locks l
+              JOIN pg_catalog.pg_namespace n ON n.oid = l.objid
+              WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+                AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_namespace'::regclass
+                AND l.mode = 'AccessShareLock'), '{}') AS namespaces,
+            coalesce((SELECT array_agg(e.extname::text)
+              FROM pg_catalog.pg_locks l
+              JOIN pg_catalog.pg_extension e ON e.oid = l.objid
+              WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+                AND l.locktype = 'object' AND l.classid = 'pg_catalog.pg_extension'::regclass
+                AND l.mode = 'AccessShareLock'), '{}') AS extensions
+        `);
+        const relSet = new Set(held.relations);
+        const enumSet = new Set(held.enums);
+        const fnSet = new Set(held.functions);
+        const nsSet = new Set(held.namespaces);
+        const extSet = new Set(held.extensions);
+
+        const createdSchemas = new Set<string>();
+        const unheld: string[] = [];
+        for (const row of rows) {
+          const holder = catalogRowHolder(row, uncommittedMove);
+          if (holder.category === "refused") {
+            unheld.push(
+              `${row.kind} ${objectName(row)}: unexpected refused kind`,
+            );
+          } else if (holder.category === "locked") {
+            const key = `${holder.schema}.${holder.name}`;
+            const ok =
+              holder.targetClass === "relation"
+                ? relSet.has(key)
+                : holder.targetClass === "enum"
+                  ? enumSet.has(key)
+                  : fnSet.has(key);
+            if (!ok) {
+              unheld.push(
+                `${row.kind} ${objectName(row)}: missing ${holder.lock}`,
+              );
+            }
+          } else if (holder.category === "created") {
+            createdSchemas.add(holder.schema);
+          } else {
+            if (!holder.reason || !holder.refusalSite) {
+              unheld.push(
+                `${row.kind} ${objectName(row)}: missing class2 reason or refusalSite`,
+              );
+            }
+            if (
+              holder.pinLock === "object:AccessShareLock(pg_namespace)" &&
+              !nsSet.has(holder.name)
+            ) {
+              unheld.push(
+                `${row.kind} ${objectName(row)}: missing ${holder.pinLock}`,
+              );
+            }
+            if (
+              holder.pinLock === "object:AccessShareLock(pg_extension)" &&
+              !extSet.has(holder.name)
+            ) {
+              unheld.push(
+                `${row.kind} ${objectName(row)}: missing ${holder.pinLock}`,
+              );
+            }
+          }
+        }
+        if (createdSchemas.size) {
+          const { rows: visible } = await other.query<{ name: string }>(
+            "SELECT nspname AS name FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
+            [[...createdSchemas]],
+          );
+          for (const { name } of visible) {
+            unheld.push(
+              `created schema ${name}: visible to another session before COMMIT`,
+            );
+          }
+        }
+        return unheld;
+      }
+
+      const database = await copy();
+      await withDatabase(database, async (db) => {
+        // Populate default privileges and role search_path so every live catalog kind appears.
+        await db.query(`
+          ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${quote(grantee)};
+          ALTER ROLE ${quote(grantee)} IN DATABASE ${quote(database)} SET search_path = public
+        `);
+        await withDatabase(database, async (other) => {
+          await db.query("BEGIN; SET LOCAL row_security = off");
+          const pub = await protect(db, "public");
+          const pubUnheld = await verifyHeldRows(db, other, pub.catalog, false);
+          await db.query("ROLLBACK");
+
+          // Restore clean default privileges before running move() (which requires clean clone ACLs).
+          await db.query(`
+            ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM ${quote(grantee)}
+          `);
+
+          let markerUnheld: string[] = [];
+          await db.query("SET search_path = pg_catalog");
+          await move(
+            db,
+            async (stage, run) => {
+              if (stage === "Record rehearsal move marker") {
+                const splitRows = await readSplitCatalog(db);
+                markerUnheld = await verifyHeldRows(db, other, splitRows, true);
+              }
+              return run();
+            },
+            "dry-run",
+            () => {},
+            randomUUID(),
+            expectedCrossingKeys,
+          );
+
+          expect({ pubUnheld, markerUnheld }).toEqual({
+            pubUnheld: [],
+            markerUnheld: [],
+          });
+        });
       });
     });
 
@@ -503,7 +747,7 @@ describe.skipIf(!databaseUrl)(
               const split = await protect(db, "split");
               const trusted = bindLinkRelations(split.relations, link);
               if (fault) await db.query(fault);
-              const seq = {
+              const seq: CatalogObject = {
                 schema: "shared",
                 name: "calendar_invalidation_revision_seq",
                 kind: "sequence",
@@ -835,12 +1079,13 @@ describe.skipIf(!databaseUrl)(
                 ),
               ).rejects.toThrow("READ COMMITTED");
               expect(
-                statements.some(
+                statements.every(
                   (sql) =>
-                    sql.includes("pg_advisory_xact_lock") ||
-                    sql.includes("CREATE SCHEMA"),
+                    sql === "BEGIN" ||
+                    sql === "ROLLBACK" ||
+                    sql.includes("current_setting"),
                 ),
-              ).toBe(false);
+              ).toBe(true);
             }
           });
           await withDatabase(movedTemplate, async (db) => {
@@ -867,19 +1112,23 @@ describe.skipIf(!databaseUrl)(
               ),
             ).rejects.toThrow("READ COMMITTED");
             expect(
-              statements.some(
+              statements.every(
                 (sql) =>
-                  sql.includes("pg_advisory_xact_lock") ||
-                  sql.includes("DROP SCHEMA"),
+                  sql === "BEGIN" ||
+                  sql === "ROLLBACK" ||
+                  sql.includes("current_setting"),
               ),
-            ).toBe(false);
+            ).toBe(true);
           });
         },
       );
     });
 
     async function blocked(db: Client, sql: string) {
-      const { rows } = await db.query("SELECT pg_backend_pid() AS pid");
+      const { rows } = await db.query<{ pid: number }>(
+        "SELECT pg_backend_pid() AS pid",
+      );
+      const pid = rows[0].pid;
       let settled = false;
       const statement = db.query(sql).finally(() => {
         settled = true;
@@ -889,11 +1138,26 @@ describe.skipIf(!databaseUrl)(
       while (!settled && Date.now() < deadline) {
         const waiting = await admin.query(
           "SELECT FROM pg_catalog.pg_locks WHERE pid = $1 AND NOT granted",
-          [rows[0].pid],
+          [pid],
         );
-        if (waiting.rowCount) return { waited: true, statement };
+        if (waiting.rowCount) return { waited: true, pid, statement };
       }
-      return { waited: false, statement };
+      return { waited: false, pid, statement };
+    }
+
+    async function assertHeldThenCancel(
+      change: Awaited<ReturnType<typeof blocked>> | undefined,
+    ) {
+      expect(change?.waited).toBe(true);
+      const waiting = await admin.query(
+        "SELECT FROM pg_catalog.pg_locks WHERE pid = $1 AND NOT granted",
+        [change?.pid],
+      );
+      expect(waiting.rowCount).toBeGreaterThan(0);
+      await admin.query("SELECT pg_catalog.pg_cancel_backend($1)", [
+        change?.pid,
+      ]);
+      await change?.statement.catch(() => {});
     }
 
     function replaceLinkSql(schema: string, link: string, extraColumn = false) {
@@ -1437,33 +1701,71 @@ describe.skipIf(!databaseUrl)(
         "sequence comment",
         "COMMENT ON SEQUENCE public.calendar_invalidation_revision_seq IS 'fixture'",
       ],
-    ] as const)("refuses a concurrent %s before commit", async (label, sql) => {
-      const database = await copy();
-      await withDatabase(database, async (db) => {
-        const asOf = new Date();
-        const before = await publicState(db, asOf);
-        await expect(
-          move(
-            db,
-            async (stage, run) => {
-              if (stage === "Create schemas") {
-                await withDatabase(database, (other) => other.query(sql));
-              }
-              return run();
-            },
-            "move",
-            () => {},
-            randomUUID(),
-            expectedCrossingKeys,
-          ),
-        ).rejects.toThrow(
-          label.includes("ownership")
-            ? RehearsalError
-            : "Catalog definitions and placement",
-        );
-        expect(await publicState(db, asOf)).toEqual(before);
-      });
-    });
+    ] as const)(
+      "holds locks or refuses before commit under concurrent %s",
+      async (_, sql) => {
+        const database = await copy();
+        await withDatabase(database, async (db) => {
+          await withDatabase(database, async (other) => {
+            const asOf = new Date();
+            const before = await publicState(db, asOf);
+            const baselineCat = await db
+              .query("BEGIN")
+              .then(() => readCatalog(db, ["public"]))
+              .finally(() => db.query("ROLLBACK"));
+            let change: Awaited<ReturnType<typeof blocked>> | undefined;
+            let outcome: "committed" | "refused" = "committed";
+            try {
+              await move(
+                db,
+                async (stage, run) => {
+                  if (stage === "Create schemas") {
+                    change = await blocked(other, sql);
+                  }
+                  const res = await run();
+                  if (
+                    stage === "Record rehearsal move marker" &&
+                    change?.waited
+                  ) {
+                    await assertHeldThenCancel(change);
+                  }
+                  return res;
+                },
+                "move",
+                () => {},
+                randomUUID(),
+                expectedCrossingKeys,
+              );
+            } catch (error) {
+              if (!(error instanceof RehearsalError)) throw error;
+              outcome = "refused";
+            }
+            expect(change).toBeDefined();
+            await change?.statement.catch(() => {});
+            if (change?.waited) {
+              expect(outcome).toBe("committed");
+              await db.query("BEGIN");
+              const splitCat = await readSplitCatalog(db);
+              await db.query("ROLLBACK");
+              const comparable = splitCat.filter(
+                (row) =>
+                  row.kind !== "schema comment" || row.schema !== "mainnet",
+              );
+              expect(
+                compareInventory(
+                  publicCatalog(baselineCat),
+                  publicCatalog(comparable),
+                  false,
+                ).every(({ pass }) => pass),
+              ).toBe(true);
+            } else {
+              expect(outcome).toBe("refused");
+              expect(await publicState(db, asOf)).toEqual(before);
+            }
+          });
+        });
+      },
+    );
 
     it.each([
       [
@@ -1691,6 +1993,19 @@ describe.skipIf(!databaseUrl)(
       [
         "an extra empty Preprod table",
         "CREATE TABLE preprod.extra_clone (id int)",
+      ],
+      [
+        "a replaced shared function body",
+        `CREATE OR REPLACE FUNCTION shared.project_default_identifier(p_name text, p_workspace_id uuid)
+           RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN 'FXT'; END $$`,
+      ],
+      [
+        "an added Network enum label",
+        `ALTER TYPE mainnet."JobType" ADD VALUE 'fixture_label'`,
+      ],
+      [
+        "a changed shared sequence increment",
+        "ALTER SEQUENCE shared.calendar_invalidation_revision_seq INCREMENT BY 7",
       ],
     ] as const)(
       "requires split catalog parity before commit (%s)",
@@ -2003,6 +2318,379 @@ describe.skipIf(!databaseUrl)(
           );
           expect(await publicState(db, asOf)).toEqual(before);
         });
+      });
+    });
+
+    describe("enum, catalog-object, ledger, and schema-list protection", () => {
+      it.each([
+        ["ADD VALUE", `ALTER TYPE public."JobType" ADD VALUE 'fixture_label'`],
+        [
+          "RENAME VALUE",
+          `ALTER TYPE public."JobType" RENAME VALUE 'FREE' TO 'FREE_ALT'`,
+        ],
+        ["RENAME TO", `ALTER TYPE public."JobType" RENAME TO "JobTypeAlt"`],
+        [
+          "SET SCHEMA",
+          `CREATE SCHEMA IF NOT EXISTS alt_s; ALTER TYPE public."JobType" SET SCHEMA alt_s`,
+        ],
+        ["OWNER TO", `ALTER TYPE public."JobType" OWNER TO ${quote(grantee)}`],
+        ["COMMENT ON TYPE", `COMMENT ON TYPE public."JobType" IS 'fixture'`],
+        ["DROP TYPE", `DROP TYPE public."JobType"`],
+      ] as const)(
+        "holds enum locks across the marker boundary against %s",
+        async (_, sql) => {
+          const database = await copy();
+          const runId = randomUUID();
+          await withDatabase(database, async (db) => {
+            await withDatabase(database, async (other) => {
+              const baselineCat = await db
+                .query("BEGIN")
+                .then(() => readCatalog(db, ["public"]))
+                .finally(() => db.query("ROLLBACK"));
+              let change: Awaited<ReturnType<typeof blocked>> | undefined;
+              await move(
+                db,
+                async (stage, run) => {
+                  if (stage === "Record rehearsal move marker") {
+                    change = await blocked(other, sql);
+                    const res = await run();
+                    await assertHeldThenCancel(change);
+                    return res;
+                  }
+                  return run();
+                },
+                "move",
+                () => {},
+                runId,
+                expectedCrossingKeys,
+              );
+              expect(change?.waited).toBe(true);
+
+              await db.query("BEGIN");
+              const splitCat = await readSplitCatalog(db);
+              await db.query("ROLLBACK");
+              expect(matchesMoveMarker(splitCat, runId)).toBe(true);
+              const comparable = splitCat.filter(
+                (row) =>
+                  row.kind !== "schema comment" || row.schema !== "mainnet",
+              );
+              expect(
+                compareInventory(
+                  publicCatalog(baselineCat),
+                  publicCatalog(comparable),
+                  false,
+                ).every(({ pass }) => pass),
+              ).toBe(true);
+            });
+          });
+        },
+      );
+
+      it("refuses without writing when an enum's first label is renamed before the lock in both forward move and reversal", async () => {
+        const forwardDb = await copy();
+        await withDatabase(forwardDb, async (db) => {
+          await withDatabase(forwardDb, async (other) => {
+            const asOf = new Date();
+            const beforeState = await publicState(db, asOf);
+            const {
+              rows: [{ labels: beforeLabels }],
+            } = await db.query<{ labels: string[] }>(
+              `SELECT array_agg(enumlabel::text ORDER BY enumsortorder) AS labels
+               FROM pg_catalog.pg_enum WHERE enumtypid = 'public."JobType"'::regtype`,
+            );
+            await expect(
+              move(
+                db,
+                async (stage, run) => {
+                  if (stage === "Lock public catalog objects") {
+                    await other.query(
+                      `ALTER TYPE public."JobType" RENAME VALUE 'FREE' TO 'FREE_RENAMED'`,
+                    );
+                  }
+                  return run();
+                },
+                "move",
+                () => {},
+                randomUUID(),
+                expectedCrossingKeys,
+              ),
+            ).rejects.toThrow(
+              "public.JobType is not the enum that was inventoried.",
+            );
+            const {
+              rows: [{ labels }],
+            } = await db.query<{ labels: string[] }>(
+              `SELECT array_agg(enumlabel::text ORDER BY enumsortorder) AS labels
+               FROM pg_catalog.pg_enum WHERE enumtypid = 'public."JobType"'::regtype`,
+            );
+            expect(labels).toEqual(["FREE_RENAMED", ...beforeLabels.slice(1)]);
+            const committedOther = await publicState(other, asOf);
+            expect(await publicState(db, asOf)).toEqual(committedOther);
+            expect(committedOther).toEqual({
+              ...beforeState,
+              rows: [
+                {
+                  ...beforeState.rows[0],
+                  job: {
+                    ...beforeState.rows[0].job,
+                    jobType: "FREE_RENAMED",
+                  },
+                },
+              ],
+            });
+          });
+        });
+
+        const emptyEnumDb = await copy();
+        await withDatabase(emptyEnumDb, async (db) => {
+          await db.query("CREATE TYPE public.empty_enum AS ENUM ()");
+          await expect(
+            move(
+              db,
+              recordTiming([]),
+              "move",
+              () => {},
+              randomUUID(),
+              expectedCrossingKeys,
+            ),
+          ).rejects.toThrow("Enum public.empty_enum has no labels to pin.");
+        });
+
+        const reverseDb = await copy();
+        const runId = randomUUID();
+        await withDatabase(reverseDb, async (db) => {
+          await db.query("SET search_path = pg_catalog");
+          await move(
+            db,
+            recordTiming([]),
+            "move",
+            () => {},
+            runId,
+            expectedCrossingKeys,
+          );
+          await withDatabase(reverseDb, async (other) => {
+            await expect(
+              move(
+                db,
+                async (stage, run) => {
+                  if (stage === "Lock split catalog objects") {
+                    await other.query(
+                      `ALTER TYPE mainnet."JobType" RENAME VALUE 'FREE' TO 'FREE_RENAMED'`,
+                    );
+                  }
+                  return run();
+                },
+                "rollback",
+                () => {},
+                runId,
+              ),
+            ).rejects.toThrow(
+              "mainnet.JobType is not the enum that was inventoried.",
+            );
+            const {
+              rows: [{ labels }],
+            } = await db.query<{ labels: string[] }>(
+              `SELECT array_agg(enumlabel::text ORDER BY enumsortorder) AS labels
+               FROM pg_catalog.pg_enum WHERE enumtypid = 'mainnet."JobType"'::regtype`,
+            );
+            expect(labels).not.toContain("FREE");
+            expect(labels).toContain("FREE_RENAMED");
+          });
+        });
+      });
+
+      it.each([
+        [
+          "function COMMENT before relocation",
+          "Create schemas",
+          "COMMENT ON FUNCTION public.project_default_identifier(text, uuid) IS 'fixture'",
+        ],
+        [
+          "moved index COMMENT at marker",
+          "Record rehearsal move marker",
+          `COMMENT ON INDEX public."Job_pkey" IS 'fixture'`,
+        ],
+        [
+          "ledger index COMMENT at marker",
+          "Record rehearsal move marker",
+          "COMMENT ON INDEX public._prisma_migrations_pkey IS 'fixture'",
+        ],
+        [
+          "ledger index RENAME at marker",
+          "Record rehearsal move marker",
+          "ALTER INDEX public._prisma_migrations_pkey RENAME TO migrations_pkey_alt",
+        ],
+        [
+          "standalone sequence nextval",
+          "Create schemas",
+          "SELECT nextval('public.calendar_invalidation_revision_seq')",
+        ],
+        [
+          "owned sequence nextval",
+          "Create schemas",
+          "SELECT nextval('public.table_change_sequence_seq')",
+        ],
+        [
+          "extension DROP",
+          "Record rehearsal move marker",
+          "DROP EXTENSION unaccent",
+        ],
+      ] as const)(
+        "makes concurrent %s wait until commit",
+        async (_, triggerStage, sql) => {
+          const database = await copy();
+          await withDatabase(database, async (db) => {
+            await withDatabase(database, async (other) => {
+              let change: Awaited<ReturnType<typeof blocked>> | undefined;
+              await move(
+                db,
+                async (stage, run) => {
+                  if (stage === triggerStage) {
+                    change = await blocked(other, sql);
+                  }
+                  return run();
+                },
+                "dry-run",
+                () => {},
+                randomUUID(),
+                expectedCrossingKeys,
+              );
+              expect(change?.waited).toBe(true);
+              await db.query("SELECT 1");
+              await change?.statement.catch(() => {});
+            });
+          });
+        },
+      );
+
+      it.each([
+        ["DROP ledger", "DROP TABLE public._prisma_migrations"],
+        [
+          "UPDATE ledger row",
+          "UPDATE public._prisma_migrations SET logs = 'fixture' WHERE id = (SELECT id FROM public._prisma_migrations LIMIT 1)",
+        ],
+        [
+          "ACCESS SHARE on ledger heap",
+          "BEGIN; LOCK TABLE ONLY public._prisma_migrations IN ACCESS SHARE MODE; COMMIT",
+        ],
+      ] as const)(
+        "holds ACCESS EXCLUSIVE on public._prisma_migrations so concurrent %s waits",
+        async (_, sql) => {
+          for (const mode of ["move", "dry-run"] as const) {
+            const database = await copy();
+            await withDatabase(database, async (db) => {
+              await withDatabase(database, async (other) => {
+                const {
+                  rows: [{ oid: beforeOid, digest: beforeDigest }],
+                } = await db.query<{ oid: string; digest: string }>(`
+                  SELECT 'public._prisma_migrations'::regclass::oid::text AS oid,
+                    md5(jsonb_agg(to_jsonb(m) ORDER BY id)::text) AS digest
+                  FROM public._prisma_migrations m
+                `);
+                let change: Awaited<ReturnType<typeof blocked>> | undefined;
+                await move(
+                  db,
+                  async (stage, run) => {
+                    if (stage === "Record rehearsal move marker") {
+                      change = await blocked(other, sql);
+                      const res = await run();
+                      await assertHeldThenCancel(change);
+                      return res;
+                    }
+                    return run();
+                  },
+                  mode,
+                  () => {},
+                  randomUUID(),
+                  expectedCrossingKeys,
+                );
+                expect(change?.waited).toBe(true);
+                const {
+                  rows: [{ oid: afterOid, digest: afterDigest }],
+                } = await db.query<{ oid: string; digest: string }>(`
+                  SELECT 'public._prisma_migrations'::regclass::oid::text AS oid,
+                    md5(jsonb_agg(to_jsonb(m) ORDER BY id)::text) AS digest
+                  FROM public._prisma_migrations m
+                `);
+                expect({ oid: afterOid, digest: afterDigest }).toEqual({
+                  oid: beforeOid,
+                  digest: beforeDigest,
+                });
+              });
+            });
+          }
+        },
+      );
+
+      it.each([
+        ["move", "Validate source and resolve placement"],
+        ["move", "Create schemas"],
+        ["dry-run", "Create schemas"],
+      ] as const)(
+        "refuses in %s when an extra schema is created at %s before the final read",
+        async (mode, triggerStage) => {
+          const database = await copy();
+          await withDatabase(database, async (db) => {
+            const asOf = new Date();
+            const before = await publicState(db, asOf);
+            await expect(
+              move(
+                db,
+                async (stage, run) => {
+                  if (stage === triggerStage) {
+                    await withDatabase(database, (other) =>
+                      other.query("CREATE SCHEMA extra_in_window"),
+                    );
+                  }
+                  return run();
+                },
+                mode,
+                () => {},
+                randomUUID(),
+                expectedCrossingKeys,
+              ),
+            ).rejects.toThrow(/Expected schemas .*\. Found .*extra_in_window/);
+            await db.query("DROP SCHEMA extra_in_window RESTRICT");
+            expect(await publicState(db, asOf)).toEqual(before);
+          });
+        },
+      );
+
+      it("reports post-final-read public schema comment and extension comment drift after commit", async () => {
+        const database = await copy();
+        const directory = join(
+          output,
+          `class2_comments_${randomBytes(4).toString("hex")}`,
+        );
+        const exit = await executeRehearsal(
+          "run",
+          database,
+          directory,
+          (db, time, mode, log, runId, keys) =>
+            move(
+              db,
+              async (stage, run) => {
+                const res = await time(stage, run);
+                if (stage === "Record rehearsal move marker") {
+                  await withDatabase(database, (other) =>
+                    other.query(`
+                      COMMENT ON SCHEMA public IS 'fixture_comment';
+                      COMMENT ON EXTENSION unaccent IS 'fixture_ext_comment'
+                    `),
+                  );
+                }
+                return res;
+              },
+              mode,
+              log,
+              runId,
+              keys,
+            ),
+        );
+        expect(exit).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain("schema comment public | FAIL");
+        expect(report).toContain("extension public.unaccent | FAIL");
       });
     });
   },

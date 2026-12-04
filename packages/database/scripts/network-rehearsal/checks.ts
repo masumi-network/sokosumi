@@ -365,10 +365,7 @@ export async function linkNetworkCheckGate(
         networks,
         [bound.mainnet.oid, bound.preprod.oid],
         [namespaces.mainnet, namespaces.preprod],
-        [
-          lockModeName(bound.mainnet.locked),
-          lockModeName(bound.preprod.locked),
-        ],
+        [bound.mainnet, bound.preprod].map((r) => lockModeName(r.locked)),
         parent.table,
         bound.parent.oid,
         namespaces.shared,

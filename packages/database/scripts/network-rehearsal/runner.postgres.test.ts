@@ -565,7 +565,7 @@ describe.skipIf(!databaseUrl)(
          ALTER TABLE mainnet.task_event_charge
            DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
            ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-        /Check link CHECKs under lock \| FAIL \| (?:shared\.taskEvent|mainnet\.task_event_charge) is not the relation that was inventoried\./,
+        /Check link CHECKs under lock \| FAIL \| shared\.taskEvent is not the relation that was inventoried\./,
       ],
       [
         "preprod_link",

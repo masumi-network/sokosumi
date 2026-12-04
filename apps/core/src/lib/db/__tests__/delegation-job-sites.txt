@@ -141,7 +141,10 @@ apps/web/src/app/(app)/personal-assistant/components/chat/message-row.tsx | Turn
 apps/web/src/components/admin/soko-bots/admin-turns-panel.tsx | AdminTurnsPanel | read .delegations
 apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | read .delegations
 apps/web/src/lib/soko-bot/chat-state.ts | toChatTurn | relation delegations
+packages/database/scripts/network-rehearsal/move.ts | move | bindLinkRelations("soko_bot_delegation_job")
 packages/database/scripts/network-rehearsal/move.ts | move | linkNetworkCheckGate("soko_bot_delegation_job")
+packages/database/scripts/network-rehearsal/runner.ts | rehearse | bindLinkRelations("soko_bot_delegation_job")
+packages/database/scripts/network-rehearsal/runner.ts | rehearse | linkNetworkCheckGate("soko_bot_delegation_job")
 packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
 packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
 packages/soko-bot/src/scenarios.ts | evaluateScenario | read .delegations
