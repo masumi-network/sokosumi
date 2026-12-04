@@ -483,7 +483,8 @@ export function CmoApp({
   function send(event: React.FormEvent) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content) return;
+    // Enter waits for the last message like the disabled Send button does.
+    if (!content || sendingNow.current) return;
     setDraft("");
     setSendFailed(false);
     const sentAt = new Date().toISOString();

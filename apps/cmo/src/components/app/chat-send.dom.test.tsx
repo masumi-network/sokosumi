@@ -140,3 +140,19 @@ it("reads the app in one call, and never starts a read while one is still out", 
   });
   expect(loadApp).toHaveBeenCalledTimes(2);
 });
+
+it("takes no second message while one is still sending: Enter waits like the button", async () => {
+  const sending = later<CusoMessage | null>();
+  const sendMessage = vi.fn(() => sending.promise);
+  render(cmoOverview(), { sendMessage });
+
+  type("Post about the launch");
+  const box = type("And one for Friday");
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(box.value).toBe("And one for Friday");
+  expect(thread()).toContain("Post about the launch");
+  expect(thread()).not.toContain("And one for Friday");
+
+  await act(async () => sending.settle(stored));
+  expect(thread()).toContain("Post about the launch");
+});
