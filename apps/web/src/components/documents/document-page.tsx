@@ -44,6 +44,7 @@ import {
   saveDraft,
 } from "@/lib/documents/document-drafts";
 import {
+  documentFolders,
   nextEditionText,
   nextEditionTitle,
 } from "@/lib/documents/next-edition";
@@ -262,7 +263,9 @@ export function DocumentPage(props: Props) {
   const folderOptions = () =>
     ({
       ...store,
-      folder: pathname?.split("/").slice(0, -1).slice(2).join("/") || undefined,
+      folder: pathname
+        ? documentFolders(pathname).join("/") || undefined
+        : undefined,
     }) as Parameters<typeof uploadDriveFile>[1];
 
   const onUpload = useCallback(
@@ -338,9 +341,8 @@ export function DocumentPage(props: Props) {
 
   const folderTrail = useMemo(() => {
     if (!pathname) return [];
-    const parts = pathname.split("/").filter(Boolean);
     // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
-    return parts.slice(2, -1);
+    return documentFolders(pathname);
   }, [pathname]);
 
   const headings = useMemo(() => documentOutline(text), [text]);

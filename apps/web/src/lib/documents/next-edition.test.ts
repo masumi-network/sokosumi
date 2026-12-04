@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { nextEditionText, nextEditionTitle } from "./next-edition";
+import {
+  documentFolders,
+  nextEditionText,
+  nextEditionTitle,
+} from "./next-edition";
 
 const today = new Date(2026, 11, 4);
 
@@ -44,5 +48,15 @@ describe("nextEditionText", () => {
   it("keeps ticked lines inside code fences", () => {
     const text = ["```", "- [x] example", "```"].join("\n");
     expect(nextEditionText(text)).toBe(text);
+  });
+});
+
+describe("documentFolders", () => {
+  it("drops the storage prefix, scope, owner and file name", () => {
+    expect(documentFolders("drive/users/u1/Team/Weekly/Standup.md")).toEqual([
+      "Team",
+      "Weekly",
+    ]);
+    expect(documentFolders("drive/organizations/o1/Standup.md")).toEqual([]);
   });
 });

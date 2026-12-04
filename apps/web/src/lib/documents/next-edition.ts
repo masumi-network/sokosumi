@@ -39,3 +39,14 @@ export function nextEditionText(text: string): string {
   }
   return out.join("\n");
 }
+
+/**
+ * The folders a Drive pathname (`drive/users/{id}/a/b/file.md`) sits in,
+ * without the storage prefix, scope and owner: `["a", "b"]`.
+ */
+export function documentFolders(pathname: string): string[] {
+  return pathname
+    .replace(/^\/?drive\//, "")
+    .split("/")
+    .slice(2, -1);
+}
