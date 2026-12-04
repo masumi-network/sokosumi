@@ -844,19 +844,25 @@ describe.skipIf(!databaseUrl)(
       },
     );
 
-    it("makes a schema rename wait for the reversal", async () => {
-      const { database, source } = await moved("schema_rename");
-      const other = await session(database);
-      let statement: Awaited<ReturnType<typeof queued>> | undefined;
-      const { runMove } = before("Remove empty Preprod", async () => {
-        statement = await queued(other, "ALTER SCHEMA shared RENAME TO zz");
-      });
-      await execute("rollback", database, runMove);
-      expect(statement?.waited).toBe(true);
-      await statement?.done;
-      expect(await within(database, userSchemas)).toEqual(["public"]);
-      expect(await record(database)).toEqual(source);
-    });
+    it.each(["shared", "mainnet", "preprod"])(
+      "makes a rename of schema %s wait for the reversal",
+      async (schema) => {
+        const { database, source } = await moved(`rename_${schema}`);
+        const other = await session(database);
+        let statement: Awaited<ReturnType<typeof queued>> | undefined;
+        const { runMove } = before("Check recorded identity", async () => {
+          statement = await queued(
+            other,
+            `ALTER SCHEMA ${schema} RENAME TO zz`,
+          );
+        });
+        await execute("rollback", database, runMove);
+        expect(statement?.waited).toBe(true);
+        await statement?.done;
+        expect(await within(database, userSchemas)).toEqual(["public"]);
+        expect(await record(database)).toEqual(source);
+      },
+    );
 
     // A recorded table that is outside the three schemas at the first read of
     // the lock set and back at the second holds no lock. Only the second read
