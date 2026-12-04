@@ -11,6 +11,7 @@ describe("getDeveloperNavItems", () => {
 
     expect(items.map((item) => item.key)).toEqual([
       "docs",
+      "cli",
       "oauthClients",
       "apiKeys",
       "coworkers",
@@ -23,6 +24,7 @@ describe("getDeveloperNavItems", () => {
 
     expect(items.map((item) => item.key)).toEqual([
       "docs",
+      "cli",
       "oauthClients",
       "apiKeys",
       "vendors",
@@ -35,6 +37,7 @@ describe("getDeveloperNavItems", () => {
 describe("DEVELOPER_TAB_REDIRECTS", () => {
   it("maps legacy tab query values to routes", () => {
     expect(DEVELOPER_TAB_REDIRECTS.coworkers).toBe("/developer/coworkers");
+    expect(DEVELOPER_TAB_REDIRECTS.cli).toBe("/developer/cli");
     expect(DEVELOPER_TAB_REDIRECTS.mcp).toBe("/connections?tab=mcp");
   });
 });

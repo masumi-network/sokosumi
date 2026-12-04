@@ -51,6 +51,7 @@ import {
 } from "@/lib/actions/soko-bot/action";
 import { startSokoBotConnect } from "@/lib/soko-bot/start-integration-connect";
 import { cn } from "@/lib/utils";
+import { CliCard } from "./cli-card.client";
 import { McpCard } from "./mcp-card.client";
 
 const GROUP_SLUGS = [
@@ -329,6 +330,9 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
         <ul className={AGENT_TILE_GRID_CLASS}>
           <li>
             <McpCard />
+          </li>
+          <li>
+            <CliCard />
           </li>
         </ul>
       </AgentsSection>

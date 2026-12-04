@@ -6,6 +6,7 @@ import {
   OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE_ACCESS,
 } from "@sokosumi/utils";
+import { ArrowUpRight, Check, Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 interface ConsentDetailsProps {
@@ -32,24 +33,85 @@ export function ConsentDetails({
   const unverified = selfRegistered !== false;
   const host = unverified ? readRedirectHost(redirectUri) : null;
   const requestsCmoMcp = hasOAuthScope(scope, OAUTH_SCOPE_CMO_MCP);
+  const requestsOffline = hasOAuthScope(scope, OAUTH_SCOPE_OFFLINE_ACCESS);
   const cmoBranded = isCmoMcpOnlyOAuthScope(scope);
+
+  if (cmoBranded) {
+    return (
+      <div className="space-y-3.5">
+        <div className="border-border bg-muted rounded-xl border px-4 py-3">
+          <p className="text-foreground text-sm font-semibold">{clientName}</p>
+          <p className="text-muted-foreground mt-0.5 text-sm">
+            {t("wantsCmoAccess")}
+          </p>
+          {host ? (
+            <div className="border-border text-muted-foreground mt-2.5 flex items-center gap-1.5 border-t pt-2 text-xs">
+              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 break-all">
+                {t("cmoRedirectHost", { host })}
+              </p>
+            </div>
+          ) : null}
+        </div>
+
+        {unverified ? (
+          <div className="border-border bg-chart-3-quinary flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5">
+            <span
+              aria-hidden="true"
+              className="border-foreground bg-semantic-warning text-semantic-warning-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs leading-none font-bold"
+            >
+              !
+            </span>
+            <p className="text-foreground text-xs leading-relaxed">
+              {t("cmoUnverifiedNotice")}
+            </p>
+          </div>
+        ) : null}
+
+        {requestsCmoMcp || requestsOffline ? (
+          <div className="divide-border border-border divide-y rounded-xl border">
+            {requestsCmoMcp ? (
+              <div className="flex items-start gap-3 px-3.5 py-3">
+                <span
+                  aria-hidden="true"
+                  className="border-foreground bg-semantic-success text-semantic-success-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border"
+                >
+                  <Check className="size-3 stroke-[2.5]" />
+                </span>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {t("cmoMcpAccessNotice")}
+                </p>
+              </div>
+            ) : null}
+            {requestsOffline ? (
+              <div className="flex items-start gap-3 px-3.5 py-3">
+                <span
+                  aria-hidden="true"
+                  className="border-control-border bg-muted text-muted-foreground mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border"
+                >
+                  <Clock className="size-3" />
+                </span>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {t("offlineAccessNotice")}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div>
       <p className="mb-1 font-semibold">{clientName}</p>
-      <p className="text-muted-foreground text-sm">
-        {cmoBranded ? t("wantsCmoAccess") : t("wantsAccess")}
-      </p>
+      <p className="text-muted-foreground text-sm">{t("wantsAccess")}</p>
       {unverified ? (
-        <p className="mt-2 text-sm">
-          {cmoBranded ? t("cmoUnverifiedNotice") : t("unverifiedNotice")}
-        </p>
+        <p className="mt-2 text-sm">{t("unverifiedNotice")}</p>
       ) : null}
       {host ? (
         <p className="text-muted-foreground mt-1 text-sm">
-          {cmoBranded
-            ? t("cmoRedirectHost", { host })
-            : t("redirectHost", { host })}
+          {t("redirectHost", { host })}
         </p>
       ) : null}
       {hasOAuthScope(scope, OAUTH_SCOPE_CORE_API) ? (
@@ -67,7 +129,7 @@ export function ConsentDetails({
           {t("cmoMcpAccessNotice")}
         </p>
       ) : null}
-      {hasOAuthScope(scope, OAUTH_SCOPE_OFFLINE_ACCESS) ? (
+      {requestsOffline ? (
         <p className="text-muted-foreground mt-2 text-sm">
           {t("offlineAccessNotice")}
         </p>

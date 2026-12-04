@@ -85,4 +85,21 @@ describe("ConsentPage", () => {
 
     expect(screen.queryByText(/^redirectHost/)).not.toBeInTheDocument();
   });
+
+  it("renders the CMO.xyz branded consent card for cmo:mcp-only requests", async () => {
+    await renderPage({
+      client_id: "client_1",
+      scope: "openid cmo:mcp offline_access",
+      exp: "1772367377",
+      sig: "abc",
+      redirect_uri: "http://127.0.0.1:64741/callback",
+      ba_param: ["client_id", "scope", "redirect_uri", "exp"],
+    });
+
+    expect(screen.getByText("cmoTitle")).toBeInTheDocument();
+    expect(screen.getByText("descriptionWithCmoMcp")).toBeInTheDocument();
+    expect(
+      screen.getByText('cmoRedirectHost {"host":"127.0.0.1:64741"}'),
+    ).toBeInTheDocument();
+  });
 });

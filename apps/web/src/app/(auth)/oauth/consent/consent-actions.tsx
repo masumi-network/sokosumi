@@ -10,9 +10,13 @@ import { authClient } from "@/lib/auth/auth.client";
 
 interface ConsentActionsProps {
   oauthQuery?: string;
+  cmoBranded?: boolean;
 }
 
-export function ConsentActions({ oauthQuery }: ConsentActionsProps) {
+export function ConsentActions({
+  oauthQuery,
+  cmoBranded = false,
+}: ConsentActionsProps) {
   const t = useTranslations("App.Account.OAuthConsent.actions");
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [isDenying, setIsDenying] = useState(false);
@@ -77,6 +81,33 @@ export function ConsentActions({ oauthQuery }: ConsentActionsProps) {
 
     toast.error(t("denyError"));
     setIsDenying(false);
+  }
+
+  if (cmoBranded) {
+    return (
+      <div className="space-y-2.5 pt-1">
+        <Button
+          type="button"
+          variant="primary"
+          className="border-foreground h-11 w-full rounded-md border font-semibold shadow-none"
+          onClick={handleAuthorize}
+          loading={isAuthorizing}
+          disabled={isDenying}
+        >
+          {t("authorize")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 w-full rounded-md font-medium"
+          onClick={handleDeny}
+          loading={isDenying}
+          disabled={isAuthorizing}
+        >
+          {t("deny")}
+        </Button>
+      </div>
+    );
   }
 
   return (

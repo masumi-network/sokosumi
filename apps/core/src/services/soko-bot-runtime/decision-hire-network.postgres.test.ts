@@ -161,9 +161,19 @@ describe.runIf(
     await world.cleanup();
   });
   afterAll(async () => {
-    await db?.end();
-    await prisma.$disconnect();
-    vi.unstubAllEnvs();
+    try {
+      await prisma.syncMetadata.deleteMany({
+        where: {
+          key: {
+            in: [control.PREPROD_PAUSE_KEY, control.PREPROD_GENERATION_KEY],
+          },
+        },
+      });
+    } finally {
+      await db?.end();
+      await prisma.$disconnect();
+      vi.unstubAllEnvs();
+    }
   });
 
   async function assertEffects(
@@ -220,6 +230,393 @@ describe.runIf(
     expect(receipts).toEqual(disposition ? [{ disposition }] : []);
     return job;
   }
+  it("checks current access after the reservation commits", async () => {
+    const hire = await world.decision("hire_agent");
+    const stamp = control.networkStamp;
+    vi.spyOn(control, "networkStamp").mockImplementationOnce(
+      async (...args) => {
+        const current = await stamp(...args);
+        await revoke();
+        return current;
+      },
+    );
+    await expect(hire.resolve()).rejects.toMatchObject({
+      kind: "preprod_access_required",
+    });
+    expect(ssrfSafeFetch).not.toHaveBeenCalled();
+    expect((await hire.read()).status).toBe("EXPIRED");
+    expect(await hire.reservation()).toMatchObject({
+      outcome: "failed",
+      network: "preprod",
+      preprodGeneration: generation,
+    });
+    await assertEffects(hire, false, "REJECTED");
+  });
+
+  it("retains a dispatched hire when access changes after the final check", async () => {
+    const hire = await world.decision("hire_agent");
+    const create = jobs.createAgentJobForUser;
+    vi.spyOn(jobs, "createAgentJobForUser").mockImplementationOnce((input) =>
+      create({
+        ...input,
+        beforeSellerStart: async () => {
+          await input.beforeSellerStart?.();
+          expect(await hire.reservation()).toMatchObject({
+            outcome: "processing",
+          });
+          await revoke();
+        },
+      }),
+    );
+    await expect(hire.resolve()).rejects.toMatchObject({
+      kind: "preprod_access_required",
+    });
+    expect((await hire.read()).status).toBe("PROCESSING");
+    expect(await hire.reservation()).toMatchObject({
+      outcome: "ambiguous",
+      network: "preprod",
+      preprodGeneration: generation,
+    });
+    await assertEffects(hire, false, "UNKNOWN");
+    expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(["pause", "raise"] as const)(
+    "settles a reserved hire before dispatch on %s",
+    async (event) => {
+      const hire = await world.decision("hire_agent");
+      const gate = control.requirePreprodTurnMayProceed;
+      vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementation(
+        async (...args) => {
+          if ((await hire.reservation())?.outcome === "processing")
+            await { pause, raise }[event]();
+          return gate(...args);
+        },
+      );
+      await expect(hire.resolve()).rejects.toMatchObject({
+        kind: event === "pause" ? "preprod_paused" : "soko_bot_network_stale",
+      });
+      expect((await hire.read()).status).toBe(
+        event === "pause" ? "PENDING" : "EXPIRED",
+      );
+      expect(await hire.reservation()).toMatchObject({
+        outcome: "failed",
+        network: "preprod",
+        preprodGeneration: generation,
+      });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "REJECTED");
+      if (event === "raise") return;
+      vi.mocked(control.requirePreprodTurnMayProceed).mockRestore();
+      await setControl(control.PREPROD_PAUSE_KEY, "open");
+      expect((await hire.resolve()).status).toBe("ACCEPTED");
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+      await assertEffects(hire, true);
+    },
+  );
+  it("keeps a concurrent expiry when it settles a refused reservation", async () => {
+    const hire = await world.decision("hire_agent");
+    const holder = new Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    const pid = (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0]
+      .pid;
+    const gate = control.requirePreprodTurnMayProceed;
+    let expired: Promise<unknown> | undefined;
+    vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementation(
+      async (...args) => {
+        if (!expired && (await hire.reservation())?.outcome === "processing") {
+          await pause();
+          await holder.query("BEGIN");
+          await holder.query(
+            `UPDATE ${shared("soko_bot_pending_decision")} SET status='EXPIRED' WHERE id=$1`,
+            [hire.id],
+          );
+          // The expiry commits once the settling transaction waits for it.
+          expired = waiterOn(db, pid).finally(() => holder.query("COMMIT"));
+        }
+        return gate(...args);
+      },
+    );
+    try {
+      await expect(hire.resolve()).rejects.toMatchObject({
+        kind: "preprod_paused",
+      });
+      expect(expired).toBeDefined();
+      await expired;
+      expect((await hire.read()).status).toBe("EXPIRED");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "REJECTED");
+    } finally {
+      await expired?.catch(() => undefined);
+      await holder.end();
+    }
+  });
+  /**
+   * Commits `change` once the reservation is committed: before the last access
+   * decision's first read, or right after that read.
+   */
+  function atLastAccessDecision(
+    hire: Decision,
+    change: () => Promise<unknown>,
+    when: "before" | "after its first read" = "before",
+  ) {
+    const gate = control.requirePreprodTurnMayProceed;
+    let done = false;
+    vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementation(
+      async (...args) => {
+        if (done || (await hire.reservation())?.outcome !== "processing")
+          return gate(...args);
+        done = true;
+        if (when === "before") await change();
+        const admitted = await gate(...args);
+        if (when !== "before") await change();
+        return admitted;
+      },
+    );
+  }
+  /**
+   * Makes a write that records a refusal fail in the database, and counts the
+   * tries: the receipt's or the reservation's write, every time or only the
+   * first `failures` times, as a constraint or as a serialization failure.
+   */
+  async function refusalSettlementFault({
+    failures = 2 ** 31 - 1,
+    on = "receipt" as "receipt" | "reservation",
+    serialization = false,
+  } = {}) {
+    const counter = shared("refusal_settlement_fault_seq");
+    const passes = shared("refusal_settlement_fault");
+    const [table, untouched] =
+      on === "receipt"
+        ? [shared("soko_bot_tool_call"), `"disposition"::text <> 'REJECTED'`]
+        : [shared("soko_bot_delegation"), `"outcome"::text = 'processing'`];
+    await db.query(`CREATE SEQUENCE ${counter}`);
+    await db.query(
+      `CREATE FUNCTION ${passes}() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+        IF nextval('${counter}') > ${failures} THEN RETURN true; END IF;
+        ${serialization ? "RAISE EXCEPTION 'injected' USING ERRCODE = '40001';" : "RETURN false;"}
+      END $$`,
+    );
+    await db.query(
+      `ALTER TABLE ${table} ADD CONSTRAINT "refusal_settlement_fault" CHECK (${untouched} OR ${passes}()) NOT VALID`,
+    );
+    return {
+      tries: async () => {
+        const { rows } = await db.query(
+          `SELECT last_value::int AS n, is_called FROM ${counter}`,
+        );
+        return rows[0].is_called ? rows[0].n : 0;
+      },
+      clear: async () => {
+        await db.query(
+          `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS "refusal_settlement_fault"`,
+        );
+        await db.query(`DROP FUNCTION IF EXISTS ${passes}()`);
+        await db.query(`DROP SEQUENCE IF EXISTS ${counter}`);
+      },
+    };
+  }
+  type Fault = Awaited<ReturnType<typeof refusalSettlementFault>>;
+  it.each([1, 2])(
+    "answers the refusal when recording it commits after %i failed attempts",
+    async (failures) => {
+      const hire = await world.decision("hire_agent");
+      let fault: Fault | undefined;
+      atLastAccessDecision(hire, async () => {
+        await pause();
+        fault = await refusalSettlementFault({ failures });
+      });
+      try {
+        await expect(hire.resolve()).rejects.toMatchObject({
+          kind: "preprod_paused",
+        });
+      } finally {
+        await fault?.clear();
+      }
+      expect((await hire.read()).status).toBe("PENDING");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
+  it.each([
+    ["the receipt cannot be written", { on: "receipt" }, "ambiguous"],
+    ["the reservation cannot be written", { on: "reservation" }, "processing"],
+    ["every try fails to serialize", { serialization: true }, "ambiguous"],
+  ] as const)(
+    "keeps a refusal's outcome unresolved after three tries when %s",
+    async (_, options, outcome) => {
+      const hire = await world.decision("hire_agent");
+      let fault: Fault | undefined;
+      let tries = 0;
+      atLastAccessDecision(hire, async () => {
+        await pause();
+        fault = await refusalSettlementFault(options);
+      });
+      try {
+        await expect(hire.resolve()).rejects.toThrow(
+          "Pending decision processing outcome is ambiguous",
+        );
+        tries = (await fault?.tries()) ?? 0;
+      } finally {
+        await fault?.clear();
+      }
+      // The reservation fault also meets the last write that marks it.
+      expect(tries).toBeGreaterThan(0);
+      expect(tries).toBeLessThanOrEqual(
+        "on" in options && options.on === "reservation" ? 4 : 3,
+      );
+      expect((await hire.read()).status).toBe("PROCESSING");
+      expect(await hire.reservation()).toMatchObject({ outcome });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      await assertEffects(hire, false, "UNKNOWN");
+    },
+    30_000,
+  );
+  it("takes the last access decision from one moment", async () => {
+    const hire = await world.decision("hire_agent");
+    atLastAccessDecision(hire, revoke, "after its first read");
+    await expect(hire.resolve()).rejects.toMatchObject({
+      kind: "preprod_access_required",
+    });
+    expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+    expect((await hire.read()).status).toBe("PROCESSING");
+    expect(await hire.reservation()).toMatchObject({ outcome: "ambiguous" });
+    await assertEffects(hire, false, "UNKNOWN");
+  });
+  it.each(["network", "attempt", "outcome", "receipt"] as const)(
+    "settles only its own open attempt after a seller rejection (changed %s)",
+    async (changed) => {
+      const hire = await world.decision("hire_agent");
+      let replacement: Awaited<ReturnType<Decision["reservation"]>> | null =
+        null;
+      vi.mocked(ssrfSafeFetch).mockImplementationOnce(async () => {
+        if (changed === "receipt") {
+          await prisma.sokoBotToolCall.updateMany({
+            where: hire.key,
+            data: { disposition: "APPLIED" },
+          });
+        } else {
+          await prisma.sokoBotDelegation.update({
+            where: { turnId_toolCallId: hire.key },
+            data:
+              changed === "network"
+                ? { network: "mainnet" }
+                : changed === "outcome"
+                  ? { outcome: "ambiguous" }
+                  : {
+                      error: serializeSellerReservationMarker(
+                        createSellerReservationMarker(
+                          "hire_agent",
+                          (await hire.read()).proposal,
+                        ),
+                      ),
+                    },
+          });
+        }
+        replacement = await hire.reservation();
+        return new Response(null, { status: 400 });
+      });
+      if (changed === "receipt")
+        expectCoreLog("warn", "A seller's start_job call failed", 1);
+      await expect(hire.resolve()).rejects.toThrow();
+      expect(ssrfSafeFetch).toHaveBeenCalledOnce();
+      if (changed === "receipt") {
+        expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+        await assertEffects(hire, false, "APPLIED");
+        return;
+      }
+      expect(await hire.reservation()).toEqual(replacement);
+      expect((await hire.read()).status).toBe("PROCESSING");
+      await assertEffects(hire, false, "UNKNOWN");
+    },
+  );
+  it.each([false, true])(
+    "requires the acting member's Workspace membership at the last check (platform role %s)",
+    async (platform) => {
+      const org = await organization();
+      const hire = await world.decision("hire_agent");
+      const actor = await prisma.user.create({
+        data: {
+          name: "Acting member",
+          email: world.ids.user + "-acts@example.invalid",
+          emailVerified: true,
+          preprodEnabled: true,
+          ...(platform ? { role: "admin" } : {}),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      const membership = { userId: actor.id, organizationId: org.id };
+      await prisma.member.create({
+        data: { ...membership, role: "member", seatAssignedAt: new Date() },
+      });
+      await prisma.sokoBot.update({
+        where: { id: world.ids.bot },
+        data: { userId: null },
+      });
+      await prisma.sokoBotPendingDecision.update({
+        where: { id: hire.id },
+        data: { requestedByUserId: actor.id },
+      });
+      await prisma.sokoBotTurn.update({
+        where: { id: world.ids.turn },
+        data: { askedByUserId: world.ids.user },
+      });
+      atLastAccessDecision(hire, () =>
+        prisma.member.deleteMany({ where: membership }),
+      );
+      await expect(hire.resolve()).rejects.toMatchObject({
+        kind: "preprod_access_required",
+      });
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      expect((await hire.read()).status).toBe("EXPIRED");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
+  it.each(["membership removed", "role lowered"] as const)(
+    "requires that the approving member may still answer at the last check (%s)",
+    async (change) => {
+      const org = await organization();
+      const approver = await prisma.user.create({
+        data: {
+          name: "Approver",
+          email: world.ids.user + "-answers@example.invalid",
+          emailVerified: true,
+          role: "admin",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      const membership = { userId: approver.id, organizationId: org.id };
+      await prisma.member.create({ data: { ...membership, role: "admin" } });
+      const hire = await world.decision("hire_agent");
+      atLastAccessDecision(hire, () =>
+        change === "role lowered"
+          ? prisma.member.updateMany({
+              where: membership,
+              data: { role: "member" },
+            })
+          : prisma.member.deleteMany({ where: membership }),
+      );
+      await expect(
+        runtime.resolveDecision(
+          approver.id,
+          hire.id,
+          true,
+          true,
+          undefined,
+          scope(),
+        ),
+      ).rejects.toThrow();
+      expect(ssrfSafeFetch).not.toHaveBeenCalled();
+      expect((await hire.read()).status).toBe("PENDING");
+      expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      await assertEffects(hire, false, "REJECTED");
+    },
+  );
   async function organization() {
     const org = await prisma.organization.create({
       data: {
@@ -464,7 +861,7 @@ describe.runIf(
       await assertEffects(hire, false, dispatched ? "UNKNOWN" : null);
     },
   );
-  it.each(["reservation", "seller response"] as const)(
+  it.each(["reservation", "dispatch", "seller response"] as const)(
     "checks the approving member's access at %s",
     async (boundary) => {
       const org = await organization();
@@ -499,6 +896,15 @@ describe.runIf(
             await revokeResolver();
             return value!;
           });
+      } else if (boundary === "dispatch") {
+        const gate = control.requirePreprodTurnMayProceed;
+        vi.spyOn(control, "requirePreprodTurnMayProceed").mockImplementation(
+          async (...args) => {
+            if ((await hire.reservation())?.outcome === "processing")
+              await revokeResolver();
+            return gate(...args);
+          },
+        );
       } else {
         vi.mocked(ssrfSafeFetch).mockImplementationOnce(async (url, init) => {
           await revokeResolver();
@@ -520,7 +926,13 @@ describe.runIf(
         status: dispatched ? "PROCESSING" : "PENDING",
       });
       expect(ssrfSafeFetch).toHaveBeenCalledTimes(dispatched ? 1 : 0);
-      await assertEffects(hire, false, dispatched ? "UNKNOWN" : null);
+      if (boundary === "dispatch")
+        expect(await hire.reservation()).toMatchObject({ outcome: "failed" });
+      await assertEffects(
+        hire,
+        false,
+        dispatched ? "UNKNOWN" : boundary === "dispatch" ? "REJECTED" : null,
+      );
     },
   );
   it("refuses an acting member who lost access while the turn's asker remains entitled", async () => {
