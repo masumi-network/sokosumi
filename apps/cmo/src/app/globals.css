@@ -350,22 +350,14 @@ body:has(.name-setup) > .site-header {
 
 .name-setup {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  place-items: center;
   min-height: 100dvh;
   width: 100%;
-  padding: 20px 20px 40px;
-}
-
-.name-setup-brand {
-  display: flex;
-  justify-content: center;
-  padding-bottom: 16px;
+  padding: 40px 20px;
 }
 
 .name-setup-inner {
-  margin: auto 0;
   display: grid;
   justify-items: center;
   gap: 24px;

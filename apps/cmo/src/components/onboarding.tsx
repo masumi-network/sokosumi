@@ -12,7 +12,6 @@ import { AGENT_NAME } from "../lib/agent";
 import { track } from "../lib/analytics";
 import { AccountMenu } from "./account-menu";
 import { CusoVideo } from "./cuso";
-import { Logo } from "./logo";
 import { StepMarkers } from "./onboarding/step-markers";
 
 const subscribeNoop = () => () => {};
@@ -66,9 +65,6 @@ export function Onboarding({
   const websiteErrorId = errors.websiteUrl ? "ob-website-error" : undefined;
   return (
     <div className="ob">
-      <div className="ob-brand">
-        <Logo lockup="stacked" className="ob-logo" />
-      </div>
       <main className="ob-main ob-main-centered">
         {/* Remounts after each submit (useFocusFirstInvalid). */}
         <form
