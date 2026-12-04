@@ -74,6 +74,7 @@ interface Rendered {
   plans?: CmoSubscriptionPlan[];
   phase?: "choosing" | "confirming";
   plan?: Strategy | null;
+  vipFreeMonth?: boolean;
   onCheckout?: (
     interval: "month" | "year",
     tier: string,
@@ -85,6 +86,7 @@ async function render({
   plans = cmoPlans,
   phase = "choosing",
   plan = null,
+  vipFreeMonth = false,
   onCheckout = async () => ({ url: null, error: null }),
   onShowPlans = () => {},
 }: Rendered = {}) {
@@ -94,6 +96,7 @@ async function render({
         plans={plans}
         phase={phase}
         strategy={plan}
+        vipFreeMonth={vipFreeMonth}
         onCheckout={onCheckout}
         onShowPlans={onShowPlans}
       />,
@@ -348,11 +351,39 @@ describe("CheckoutStep", () => {
     expect(text().split("Cancel any time").length - 1).toBe(1);
   });
 
-  it("says what credits buy in prices, not a count of what a plan makes", async () => {
+  it("omits the per-piece credits breakdown footnote", async () => {
     await render();
-    expect(container.querySelector(".ob-credits-buy")?.textContent).toBe(
-      "Credits pay for everything Cuso makes: a picture costs 1 to 4 credits, a short video about 10 to 15, a talking video about 150 to 250.",
+    expect(container.querySelector(".ob-credits-buy")).toBeNull();
+    expect(text()).not.toContain("Credits pay for everything Cuso makes");
+  });
+
+  it("shows a bold $0 first-month price cut with auto-renewal and cancel-anytime copy for VIP invites", async () => {
+    await render({ vipFreeMonth: true });
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "1 month free",
     );
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "Auto-renews monthly, cancel any time.",
+    );
+    expect(cards()[0]).toContain("$200 a month");
+    expect(cards()[0]).toContain("$0 first month");
+    expect(cards()[0]).toContain("Then $200/mo, auto-renews");
+    expect(cards()[0]).toContain("Cancel any time before renewal");
+    expect(cards()[1]).toContain("$500 a month");
+    expect(cards()[1]).toContain("$0 first month");
+    expect(button("Start Growth for $0 today")).toBeTruthy();
+    const assure = container.querySelector(".ob-assure")?.textContent ?? "";
+    expect(assure).toContain("$0 today, then $500/mo (auto-renews).");
+    expect(assure).toContain("Cancel any time before renewal.");
+    // No duplicate "Cancel any time" line.
+    expect(assure.split("Cancel any time").length - 1).toBe(1);
+
+    // Switching to Yearly clarifies the free first month applies to Monthly plans.
+    await press("Yearly");
+    expect(container.querySelector(".ob-vip-banner")?.textContent).toContain(
+      "Your free first month applies to Monthly plans.",
+    );
+    expect(button("Start Growth for $5,000 a year")).toBeTruthy();
   });
 
   it("sends the person to Polar with the interval and the plan they picked", async () => {
@@ -441,14 +472,13 @@ describe("CheckoutStep", () => {
     expect(includesBlock).toContain("10,000 AI credits a month");
     expect(includesBlock).not.toContain("Yearly saves");
 
-    // Vertical order: plan cards -> Start CTA -> guarantee & legal -> quote -> credits footnote.
+    // Vertical order: plan cards -> Start CTA -> guarantee & legal -> quote.
     const plansEl = container.querySelector(".ob-plan-options");
     const startEl = container.querySelector(".ob-start");
     const assureEl = container.querySelector(".ob-assure");
     const legalEl = container.querySelector(".legal-notice");
     const quoteEl = container.querySelector(".ob-quote");
-    const creditsEl = container.querySelector(".ob-credits-buy");
-    const ordered = [plansEl, startEl, assureEl, legalEl, quoteEl, creditsEl];
+    const ordered = [plansEl, startEl, assureEl, legalEl, quoteEl];
     expect(ordered.every(Boolean)).toBe(true);
     for (let i = 0; i < ordered.length - 1; i += 1) {
       const relation = ordered[i]!.compareDocumentPosition(ordered[i + 1]!);
