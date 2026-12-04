@@ -79,7 +79,8 @@ export function ContactsPresetTabs({
         // Clicking the selected preset again would clear it; keep it.
         if (value) onViewChange(value);
       }}
-      className="justify-start overflow-x-auto"
+      // On a phone the last preset runs past the edge; fade it there.
+      className="justify-start overflow-x-auto scroll-edge-x"
     >
       {CONTACT_PRESET_IDS.map((preset) => (
         <ToggleGroupItem key={preset} value={preset} className="flex-none">
