@@ -108,7 +108,9 @@ describe.runIf(
       data: { preprodEnabled: true },
     });
     await prisma.lock.deleteMany({
-      where: { key: "soko-bot-events-sync" },
+      where: {
+        key: { in: ["soko-bot-events-sync", "preprod:soko-bot-events-sync"] },
+      },
     });
     await db.query(
       `DELETE FROM ${shared("sync_metadata")} WHERE key LIKE '%soko-events-v2%' OR key LIKE 'soko-taskboard-v2:%' OR key IN ('network-pause:preprod', 'network-generation:preprod')`,
@@ -125,6 +127,11 @@ describe.runIf(
   afterAll(async () => {
     vi.unstubAllEnvs();
     try {
+      await prisma.lock.deleteMany({
+        where: {
+          key: { in: ["soko-bot-events-sync", "preprod:soko-bot-events-sync"] },
+        },
+      });
       await db?.query(
         `DELETE FROM ${shared("sync_metadata")} WHERE key LIKE '%soko-events-v2%' OR key LIKE 'soko-taskboard-v2:%' OR key IN ('network-pause:preprod', 'network-generation:preprod')`,
       );
@@ -295,7 +302,7 @@ describe.runIf(
           return { turnId: uuidv7(), status: "RUNNING" } as never;
         });
       try {
-        await new SokoBotEventsSyncService().syncDelegatedWork({
+        await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
           sokoBotId: world.ids.bot,
           abortSignal: new AbortController().signal,
           shouldContinue: () => true,
@@ -434,10 +441,17 @@ describe.runIf(
 
       // Run unscoped syncDelegatedWork while Preprod tables hold ACCESS EXCLUSIVE!
       // Mainnet Task wake AND Mainnet cursor MUST advance without waiting for Preprod!
-      const syncDuringLock = new SokoBotEventsSyncService().syncDelegatedWork({
-        abortSignal: new AbortController().signal,
-        shouldContinue: () => true,
-      });
+      const syncDuringLock = (async () => {
+        const svc = new SokoBotEventsSyncService();
+        await svc.syncDelegatedWork({
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        });
+        await svc.syncPreprodDelegatedWork({
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        });
+      })();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
@@ -482,7 +496,7 @@ describe.runIf(
       startSpy.mockImplementation((args) =>
         recordAndMarkSeen(wakesPhase2, args as never),
       );
-      await new SokoBotEventsSyncService().syncDelegatedWork({
+      await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
         abortSignal: new AbortController().signal,
         shouldContinue: () => true,
       });
@@ -496,6 +510,10 @@ describe.runIf(
       // Third tick wakes neither again!
       wakesPhase2.length = 0;
       await new SokoBotEventsSyncService().syncDelegatedWork({
+        abortSignal: new AbortController().signal,
+        shouldContinue: () => true,
+      });
+      await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
         abortSignal: new AbortController().signal,
         shouldContinue: () => true,
       });
@@ -592,7 +610,7 @@ describe.runIf(
 
       // Bot-scoped scan loops all Preprod-tagged Task pages (> 500 rows) to completion in one call!
       wakes.length = 0;
-      await new SokoBotEventsSyncService().syncDelegatedWork({
+      await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
         sokoBotId: world.ids.bot,
         abortSignal: new AbortController().signal,
         shouldContinue: () => true,
@@ -648,7 +666,7 @@ describe.runIf(
           if (msg.includes(intTask1.task.id)) abortAfterFirstWake = true;
           return { turnId: uuidv7(), status: "RUNNING" } as never;
         });
-        await new SokoBotEventsSyncService().syncDelegatedWork({
+        await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
           abortSignal: new AbortController().signal,
           shouldContinue: () => !abortAfterFirstWake,
         });
@@ -669,7 +687,7 @@ describe.runIf(
           wakes.push(String((args as { message?: string }).message));
           return { turnId: uuidv7(), status: "RUNNING" } as never;
         });
-        await new SokoBotEventsSyncService().syncDelegatedWork({
+        await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
           abortSignal: new AbortController().signal,
           shouldContinue: () => true,
         });
@@ -680,6 +698,10 @@ describe.runIf(
         const offRec = recordStatements();
         try {
           await new SokoBotEventsSyncService().syncDelegatedWork({
+            abortSignal: new AbortController().signal,
+            shouldContinue: () => true,
+          });
+          await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
             abortSignal: new AbortController().signal,
             shouldContinue: () => true,
           });
@@ -922,7 +944,7 @@ describe.runIf(
       });
 
     try {
-      await new SokoBotEventsSyncService().syncDelegatedWork({
+      await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
         sokoBotId: world.ids.bot,
         abortSignal: new AbortController().signal,
         shouldContinue: () => true,
@@ -952,22 +974,35 @@ describe.runIf(
     const cleanups: Array<() => Promise<unknown>> = [];
 
     const runEventsCron = async () => {
-      await prisma.lock.deleteMany({ where: { key: "soko-bot-events-sync" } });
+      await prisma.lock.deleteMany({
+        where: {
+          key: { in: ["soko-bot-events-sync", "preprod:soko-bot-events-sync"] },
+        },
+      });
       const cronApp = new Hono();
       mountSyncEvents(cronApp);
-      const seen = vi.mocked(waitUntil).mock.calls.length;
+      const drain = async () => {
+        let idx = seen;
+        while (idx < vi.mocked(waitUntil).mock.calls.length) {
+          const batch = vi
+            .mocked(waitUntil)
+            .mock.calls.slice(idx)
+            .map(([p]) => p);
+          idx = vi.mocked(waitUntil).mock.calls.length;
+          await Promise.all(batch);
+        }
+      };
+      let seen = vi.mocked(waitUntil).mock.calls.length;
       const res = await cronApp.request("/soko-bot-events", {
         headers: { authorization: "Bearer test-cron-secret" },
       });
-      let idx = seen;
-      while (idx < vi.mocked(waitUntil).mock.calls.length) {
-        const batch = vi
-          .mocked(waitUntil)
-          .mock.calls.slice(idx)
-          .map(([p]) => p);
-        idx = vi.mocked(waitUntil).mock.calls.length;
-        await Promise.all(batch);
-      }
+      await drain();
+      seen = vi.mocked(waitUntil).mock.calls.length;
+      const preRes = await cronApp.request("/preprod/soko-bot-events", {
+        headers: { authorization: "Bearer test-cron-secret" },
+      });
+      await drain();
+      expect(preRes.status).toBe(200);
       return res;
     };
 
@@ -1140,6 +1175,11 @@ describe.runIf(
         const cronResPaused = await runEventsCron();
         expect(cronResPaused.status).toBe(200);
         await new SokoBotEventsSyncService().syncDelegatedWork({
+          sokoBotId: world.ids.bot,
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        });
+        await new SokoBotEventsSyncService().syncPreprodDelegatedWork({
           sokoBotId: world.ids.bot,
           abortSignal: new AbortController().signal,
           shouldContinue: () => true,
@@ -1341,31 +1381,40 @@ describe.runIf(
         return execute.apply(this, args as never);
       });
 
-    const errors = expectCoreLog(
-      "error",
-      "Could not scan Preprod delegated work during Soko Bot events sync",
-      1,
-    );
+    const errors = expectCoreLog("error", "A scheduled sync failed", 1);
 
     try {
-      await prisma.lock.deleteMany({ where: { key: "soko-bot-events-sync" } });
+      await prisma.lock.deleteMany({
+        where: {
+          key: { in: ["soko-bot-events-sync", "preprod:soko-bot-events-sync"] },
+        },
+      });
       const cronApp = new Hono();
       mountSyncEvents(cronApp);
-      const seen = vi.mocked(waitUntil).mock.calls.length;
+      const drainFrom = async (start: number) => {
+        let idx = start;
+        while (idx < vi.mocked(waitUntil).mock.calls.length) {
+          const batch = vi
+            .mocked(waitUntil)
+            .mock.calls.slice(idx)
+            .map(([p]) => p);
+          idx = vi.mocked(waitUntil).mock.calls.length;
+          await Promise.all(batch);
+        }
+      };
+      const seenMain = vi.mocked(waitUntil).mock.calls.length;
       const cronRes = await cronApp.request("/soko-bot-events", {
         headers: { authorization: "Bearer test-cron-secret" },
       });
-      let idx = seen;
-      while (idx < vi.mocked(waitUntil).mock.calls.length) {
-        const batch = vi
-          .mocked(waitUntil)
-          .mock.calls.slice(idx)
-          .map(([p]) => p);
-        idx = vi.mocked(waitUntil).mock.calls.length;
-        await Promise.all(batch);
-      }
+      await drainFrom(seenMain);
+      const seenPreprod = vi.mocked(waitUntil).mock.calls.length;
+      const preprodRes = await cronApp.request("/preprod/soko-bot-events", {
+        headers: { authorization: "Bearer test-cron-secret" },
+      });
+      await drainFrom(seenPreprod);
 
       expect(cronRes.status).toBe(200);
+      expect(preprodRes.status).toBe(200);
       expect(faultInjected).toBe(true);
       expect(wakes.some((m) => m.includes(mainnetTask.task.id))).toBe(true);
       expect(wakes.some((m) => m.includes(preprodTask.task.id))).toBe(false);
@@ -1385,8 +1434,12 @@ describe.runIf(
 
       expect(errors).toHaveLength(1);
       expect(errors[0]?.event).toMatchObject({
-        operation: "soko_bot_events_sync",
-        network: "preprod",
+        operation: "cron_sync",
+        sync: {
+          lockKey: "preprod:soko-bot-events-sync",
+          outcome: "failed",
+          lock: "released",
+        },
         failure: {
           errorName: expect.stringMatching(/Error$/),
         },

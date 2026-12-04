@@ -201,6 +201,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/preprod/soko-bot-events",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/soko-bot-ingest",
       "schedule": "*/15 * * * *"
     },

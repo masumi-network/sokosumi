@@ -65,4 +65,20 @@ export default function mount(app: Hono) {
       { errorDetail: "safe-fields" },
     );
   });
+
+  app.get("/preprod/soko-bot-events", async (c) => {
+    return await handleSyncRequest(
+      c,
+      SOKO_BOT_EVENTS_SYNC_LOCK_KEY,
+      async (context) => {
+        const result = await sokoBotEventsSyncService.syncPreprodDelegatedWork({
+          abortSignal: context.abortSignal,
+          shouldContinue: context.shouldContinue,
+          lease: context.lease,
+        });
+        context.log.set({ result: { delegatedWork: result } });
+      },
+      { network: "preprod", errorDetail: "safe-fields" },
+    );
+  });
 }

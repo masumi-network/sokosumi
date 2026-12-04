@@ -281,6 +281,13 @@ const tick = (sokoBotId?: string) =>
     ...(sokoBotId ? { sokoBotId } : {}),
   });
 
+const preprodTick = (sokoBotId?: string) =>
+  sokoBotEventsSyncService.syncPreprodDelegatedWork({
+    abortSignal: new AbortController().signal,
+    shouldContinue: () => true,
+    ...(sokoBotId ? { sokoBotId } : {}),
+  });
+
 /**
  * The recorder: each input as `startTurn` received it, and the turn with its
  * inbox rows in one transaction. `before` can inject a failure or side effect.
@@ -2033,7 +2040,7 @@ describe.runIf(onSplitLayout)(
       for (const [state, transition] of closed) {
         await transition();
         const recorded = recordStatements();
-        expect(await tick(botId), state).toMatchObject({
+        expect(await preprodTick(botId), state).toMatchObject({
           scanned: 0,
           woken: 0,
           failed: 0,
@@ -2053,7 +2060,7 @@ describe.runIf(onSplitLayout)(
       }
 
       await setControl("open", String(GENERATION));
-      expect(await tick(botId)).toMatchObject({
+      expect(await preprodTick(botId)).toMatchObject({
         scanned: 1,
         woken: 1,
         failed: 0,
@@ -2076,14 +2083,14 @@ describe.runIf(onSplitLayout)(
         lastSeenEventId: preprodJob.eventId,
       });
       starts = [];
-      expect(await tick(botId)).toMatchObject({ woken: 0 });
+      expect(await preprodTick(botId)).toMatchObject({ woken: 0 });
 
       // A new generation leaves the old one's work out of every later tick.
       const job = await createJob("preprod", { name: "Older generation" });
       const older = await delegate(turnId, "preprod", { jobId: job.id });
       const olderBefore = await row(older.id);
       await raisePreprodGeneration();
-      expect(await tick(botId)).toMatchObject({ scanned: 0, woken: 0 });
+      expect(await preprodTick(botId)).toMatchObject({ scanned: 0, woken: 0 });
       expect(starts).toEqual([]);
       expect(await row(older.id)).toEqual(olderBefore);
     });
@@ -2120,7 +2127,10 @@ describe.runIf(onSplitLayout)(
           throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
       });
       for (let index = 0; index < 2; index++)
-        expect(await tick(botId)).toMatchObject({ woken: 0, deferred: 1 });
+        expect(await preprodTick(botId)).toMatchObject({
+          woken: 0,
+          deferred: 1,
+        });
       expect(await rows()).toEqual(before);
 
       vi.restoreAllMocks();
@@ -2131,7 +2141,7 @@ describe.runIf(onSplitLayout)(
       });
       starts = [];
       recordStarts();
-      expect(await tick(botId)).toMatchObject({ woken: 1, failed: 0 });
+      expect(await preprodTick(botId)).toMatchObject({ woken: 1, failed: 0 });
       expect(starts).toHaveLength(1);
       expect(starts[0]?.message).toContain("is now COMPLETED (was RUNNING)");
       expect(await row(sibling.id)).toMatchObject({
@@ -2139,7 +2149,7 @@ describe.runIf(onSplitLayout)(
         lastSeenEventId: siblingJob.eventId,
       });
       starts = [];
-      expect(await tick(botId)).toMatchObject({ woken: 0 });
+      expect(await preprodTick(botId)).toMatchObject({ woken: 0 });
     });
 
     // Astra, #8659: a final refusal for lost access was retried every tick.
@@ -2168,7 +2178,8 @@ describe.runIf(onSplitLayout)(
           );
       });
       const perTick: unknown[] = [];
-      for (let index = 0; index < 4; index++) perTick.push(await tick(botId));
+      for (let index = 0; index < 4; index++)
+        perTick.push(await preprodTick(botId));
       expect(perTick).toEqual([
         expect.objectContaining({ woken: 0, failed: 1 }),
         expect.objectContaining({ woken: 0, failed: 0 }),
@@ -2200,7 +2211,7 @@ describe.runIf(onSplitLayout)(
           CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
         );
       });
-      expect(await tick(botId)).toMatchObject({ woken: 0, failed: 1 });
+      expect(await preprodTick(botId)).toMatchObject({ woken: 0, failed: 1 });
       expect(await row(stale.id)).toEqual(before);
     });
 
@@ -2242,7 +2253,7 @@ describe.runIf(onSplitLayout)(
         .spyOn(sokoBotControlPlane, "reconcileTurn")
         .mockResolvedValue(undefined as never);
       expectCoreLog("error", "", 0);
-      expect(await tick(botId)).toMatchObject({ woken: 1, failed: 0 });
+      expect(await preprodTick(botId)).toMatchObject({ woken: 1, failed: 0 });
       expect(reconcile).toHaveBeenCalledTimes(1);
       expect(await row(pending.id)).toMatchObject({
         lastSeenStatus: "COMPLETED",
