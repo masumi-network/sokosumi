@@ -23,7 +23,7 @@ The live tree is `apps/core/src/`.
 | `services/`                                          | Longer-lived / legacy service modules                                                       |
 | `middleware/`                                        | Auth, org, workspace, coworker context                                                      |
 
-Path aliases: `@/helpers/*`, `@/lib/*`, `@/routes/*`, `@/schemas/*` map to `src/*` (`tsconfig.json`).
+Path alias: `@/*` maps to `src/*` (`tsconfig.json`), so `@/helpers/x` is `src/helpers/x`.
 
 Shared packages:
 
@@ -39,12 +39,13 @@ Read the linked doc before the work its line names:
 
 - **Routes**: adding, changing, or removing a `/v1` or `/sync` cron route; writing a response, an error, a datetime field, or a `GET` a Web page renders → [Core route patterns](../../docs/agents/core-route-patterns.md)
 - **Data access**: opening a transaction, touching a Network model, or writing raw SQL → [Core data access](../../docs/agents/core-data-access.md)
-- **Credits**: converting, charging, refunding, writing off, or granting credits → [Core credits](../../docs/agents/core-credits.md)
+- **Credits and agent pricing**: converting, charging, refunding, writing off, or granting credits; reading agent prices, availability, or payment-rail readiness → [Core credits](../../docs/agents/core-credits.md)
 - **Tests**: writing, fixing, or debugging a Core test → [Core tests](../../docs/agents/core-testing.md)
+- **Shared middleware or helpers**: changing a module every route loads (middleware `OpenAPIHonoWithAuth` mounts, shared `@/helpers`) → [keep heavy imports out](../../docs/agents/core-testing.md#keep-heavy-imports-out-of-every-request-modules)
 - **Logging**: adding or changing a log, warning, error event, or cron event → [Core logging](../../docs/agents/core-logging.md)
 - **Environment**: adding an environment variable, setting up a Core Vercel project, or running a Core script → [Core environment and commands](../../docs/agents/core-environment.md)
-- **External services**: reading Blob files or calling Composio tools → [Core external services](../../docs/agents/core-external-services.md)
-- **Auth**: Better Auth hooks, OAuth clients, CORS, `trustedOrigins`, or rate limits → [Auth](../../docs/agents/auth.md); OAuth provider / first-party sign-up (CMO, `prompt=create`, signed authorize query, user-create hooks): ADRs 0045, 0046, 0052 and the header of `lib/auth-sign-up-conversion.ts`
+- **Files and external services**: returning job or user files (`INPUT` / `OUTPUT` URLs), reading Blob files, or calling Composio tools → [Core external services](../../docs/agents/core-external-services.md)
+- **Auth**: Better Auth hooks, OAuth clients, CORS, `trustedOrigins`, rate limits, or Better Auth ID generation (schema changes to its tables) → [Auth](../../docs/agents/auth.md); OAuth provider / first-party sign-up (CMO, `prompt=create`, signed authorize query, user-create hooks): ADRs 0045, 0046, 0052 and the header of `lib/auth-sign-up-conversion.ts`
 - **Soko Bot turns**: reviewing, debugging, or changing turn startup, cancellation, reconciliation, runtime fences, or watchdog recovery → [the lifecycle reference](docs/soko-bot-turn-lifecycle.md)
 - **Coworkers**: vendor grants or early access → [Coworker integrators](#coworker-integrators)
 
@@ -53,7 +54,7 @@ Read the linked doc before the work its line names:
 - **Auth comes from the class.** Build routers with `OpenAPIHonoWithAuth` from `@/lib/hono`; it applies `authMiddleware` (`src/middleware/auth.ts`) itself, so never add it again with `app.use`.
 - **Responses go through the helpers.** Never call `c.json()`. Return `ok` / `created` / `empty` from `@/helpers/response`; `throw` the `HTTPException` an error helper from `@/helpers/error` returns (a bare call does nothing). Success is `data` + `meta`, errors are `error` + `message` + `meta`, with clear, user-facing messages. A failed Zod schema answers **422**, not 400.
 - **Direct Prisma, Network models through a scope.** New Core data access uses direct Prisma; Network models are reached only through a [Network scope](#network-scope). Shared models use the Core singleton (`import prisma from "@/lib/db/prisma"`) with type-safe includes and flatten helpers. Do not import a default `prisma` from `@sokosumi/database/client` in routes — that module exports `createPrismaClient` (used by `src/lib/db/prisma.ts`, tests, and scripts). Repositories may still appear in legacy services — do not introduce new repository usage in routes.
-- **Transactions.** No interactive `prisma.$transaction(async (tx) => …)` on a read-only GET: pass the default `prisma` (it holds a pool connection and causes **P2028**). Never `Promise.all` queries inside an interactive transaction (#2559). Flows that need `Serializable` use `serializableTransaction()` from `@/lib/db/transaction` and declare the 409.
+- **Transactions.** Default: no interactive `prisma.$transaction(async (tx) => …)` on a read-only GET; pass the default `prisma` (it holds a pool connection and causes **P2028**). When a path does need one: [Core data access](../../docs/agents/core-data-access.md#interactive-transactions-avoid-on-read-only-gets). Never `Promise.all` queries inside an interactive transaction (#2559). Flows that need `Serializable` use `serializableTransaction()` from `@/lib/db/transaction` and declare the 409.
 - **Credits are BigInt cents (base 10^10).** Never expose cents in a request, response, or query parameter; convert at the boundary with `convertCentsToCredits()` / `convertCreditsToCents()` from `@sokosumi/utils`. Debits, refunds, write-offs, and grants each have one entry point ([Core credits](../../docs/agents/core-credits.md)).
 - **Logs go through evlog.** Production code never calls `console` (Biome's `noConsole`); warnings and errors go on the request's wide event or a standalone event ([Core logging](../../docs/agents/core-logging.md)).
 - **Tests set env in `src/test/setup.ts`** and fail on undeclared `console.error` / `console.warn` or warning and error logs ([Core tests](../../docs/agents/core-testing.md)).

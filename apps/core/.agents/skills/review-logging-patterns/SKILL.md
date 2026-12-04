@@ -33,6 +33,8 @@ Review and improve logging patterns in TypeScript/JavaScript codebases. Transfor
 | Drain pipeline            | [references/drain-pipeline.md](references/drain-pipeline.md)                                                    |
 | Audit logs                | [build-audit-logs](../build-audit-logs/SKILL.md) skill + [docs](https://www.evlog.dev/use-cases/audit/overview) |
 
+**Sokosumi Core:** the evlog block lives in [`docs/agents/core-logging.md`](../../../../../docs/agents/core-logging.md), not `apps/core/AGENTS.md`. Run `evlog agents` from `apps/core` with `--no-skills`, then move the regenerated block back there.
+
 ## Audit logs
 
 For security-sensitive actions (auth, billing, admin, data export), use evlog's audit layer: a typed `audit` field on wide events, not a parallel logger. See the **`build-audit-logs`** skill for end-to-end setup (`log.audit`, `withAudit`, denials, `auditEnricher`, `auditOnly`, `signed`, `mockAudit`).
