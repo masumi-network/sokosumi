@@ -15,6 +15,7 @@ export interface OAuthDiscoveryResult {
 
 export interface BrowserOAuthOptions {
   mcpUrl: string;
+  prompt?: "create" | "login";
   fetchImpl?: typeof fetch;
   openUrl?: (url: string) => void;
   onStatus?: (message: string) => void;
@@ -181,10 +182,16 @@ function callbackHtml(title: string, detail: string, ok: boolean): string {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>${title} · CMO.XYZ CLI</title>
   <style>
+    :root { color-scheme: light dark; }
     body { margin:0; min-height:100vh; display:grid; place-items:center; background:#fff; color:#000; font-family:Inter,system-ui,sans-serif; }
-    .card { max-width:420px; padding:28px; border:1px solid #000; border-radius:10px; box-shadow:4px 4px 0 ${accent}; }
+    .card { max-width:420px; padding:28px; border:1px solid #000; border-radius:10px; box-shadow:4px 4px 0 ${accent}; background:#fff; }
     h1 { margin:0 0 8px; font-size:20px; }
     p { margin:0; color:rgba(0,0,0,.68); font-size:14px; line-height:1.5; }
+    @media (prefers-color-scheme: dark) {
+      body { background:#000; color:#fff; }
+      .card { background:#111; border-color:rgba(255,255,255,.28); }
+      p { color:rgba(255,255,255,.72); }
+    }
   </style>
 </head>
 <body>
@@ -252,10 +259,20 @@ export async function runBrowserOAuthLogin(
     authUrl.searchParams.set("code_challenge", codeChallenge);
     authUrl.searchParams.set("code_challenge_method", "S256");
     authUrl.searchParams.set("resource", meta.resource);
+    if (options.prompt) {
+      authUrl.searchParams.set("prompt", options.prompt);
+    }
 
+    const isRegister = options.prompt === "create";
     const codePromise = new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error("Sign-in timed out. Run `cmo login` to try again."));
+        reject(
+          new Error(
+            isRegister
+              ? "Registration timed out. Run `cmo register` to try again."
+              : "Sign-in timed out. Run `cmo login` to try again.",
+          ),
+        );
       }, timeoutMs);
 
       server.on("request", (req, res) => {
@@ -312,7 +329,11 @@ export async function runBrowserOAuthLogin(
       });
     });
 
-    options.onStatus?.(`Opening browser for sign-in:\n${authUrl.toString()}`);
+    options.onStatus?.(
+      isRegister
+        ? `Opening browser to create your CMO.XYZ account and connect this terminal:\n${authUrl.toString()}`
+        : `Opening browser for sign-in:\n${authUrl.toString()}`,
+    );
     openUrl(authUrl.toString());
 
     const code = await codePromise;

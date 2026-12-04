@@ -80,6 +80,7 @@ function cliUsage(): string {
     "Usage:",
     "  cmo                              Launch interactive terminal harness (TUI)",
     '  cmo -p "<message>"               Send a one-shot prompt to Cuso (supports @file.md)',
+    "  cmo register [website] [name]    Create a CMO.XYZ account (browser sign-up + OAuth) or add a brand",
     "  cmo login [--token <token>]      Sign in via browser OAuth 2.1 or agent token",
     "  cmo logout                       Clear stored CMO.XYZ credentials",
     "  cmo status [section]             Show brand status (overview|brand_brain|strategy|calendar|drafts|channels|billing)",
@@ -175,6 +176,19 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
 
     if (subLower === "help") {
       io.stdout(cliUsage());
+      return 0;
+    }
+
+    if (subLower === "register" || subLower === "signup") {
+      const cmdLine =
+        rest.length > 0 ? `/register ${rest.join(" ")}` : "/register";
+      const result = await harness.executeInput(cmdLine, {
+        openUrl: options.openUrl,
+        onStatus: (msg) => {
+          if (!parsed.json) io.stderr(`[cmo] ${msg}`);
+        },
+      });
+      emitResult(result);
       return 0;
     }
 
