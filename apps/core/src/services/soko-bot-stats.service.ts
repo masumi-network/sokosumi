@@ -152,7 +152,7 @@ export async function sokoBotAutomationChecks(
   sokoBotId: string,
 ): Promise<SokoBotDailyStats["checks"]> {
   const now = (await databaseNow()).getTime();
-  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  // Schedules are Mainnet's: the automation checks read Mainnet's schedule tables.
   const scope = createNetworkScope("mainnet");
   const [schedules, integrations, lastSelfStarted] = await Promise.all([
     (

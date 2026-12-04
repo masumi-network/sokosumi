@@ -352,7 +352,7 @@ export class SokoBotIngestSyncService {
       (await isIdleSokoBot(bot.id, now))
     )
       return "skipped";
-    // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+    // Schedules are Mainnet's: the stand-up check reads Mainnet's schedule tables.
     const scope = createNetworkScope("mainnet");
     const hasStandup = await (
       sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb

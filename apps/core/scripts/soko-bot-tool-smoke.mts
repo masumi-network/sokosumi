@@ -136,7 +136,7 @@ await prisma.sokoBotContextSnapshot.create({
   },
 });
 
-// shortcut: the smoke test cleans Mainnet's schedules until 30-5
+// Schedules are Mainnet's: the smoke test cleans Mainnet's schedule tables.
 const mainnet = createNetworkScope("mainnet");
 const mainnetSchedules =
   sharedTxAsNetworkDb(mainnet, mainnet.sharedDb) ?? mainnet.networkDb;

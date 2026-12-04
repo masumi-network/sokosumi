@@ -423,7 +423,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       });
       if (owned.count !== 1) return null;
-      // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+      // Schedules are Mainnet's: a delivery's schedule run is read in Mainnet's tables.
       const scheduleScope = createNetworkScope("mainnet");
       const delivery = !sharedTxAsNetworkDb(scheduleScope, tx)
         ? await readDeliveryOnSplitTx(scheduleScope, tx, id)

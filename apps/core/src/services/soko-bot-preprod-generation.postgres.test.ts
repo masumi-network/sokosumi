@@ -1562,6 +1562,40 @@ describe.skipIf(!enabled)(
         await expect(mentionsOf(fixture)).resolves.toEqual([]);
       });
 
+      // Schedules are Mainnet's: a Preprod turn creates, changes and deletes none.
+      it.each([
+        ["create_schedule", { cronExpression: "0 9 * * *" }],
+        ["update_schedule", { scheduleName: "Check in", enabled: false }],
+        ["delete_schedule", { scheduleName: "Check in" }],
+      ] as const)(
+        "refuses %s from a Preprod runtime turn and writes no schedule on either Network",
+        async (capability, input) => {
+          await writeControl("open", "3");
+          const fixture = await seed();
+          const turn = await seedRuntimeTurn(
+            fixture,
+            ["create_schedule", "update_schedule", "delete_schedule"],
+            "preprod",
+            3,
+          );
+          await expect(
+            runtime.executeTool({
+              sessionId: `session-${turn.id}`,
+              turnId: turn.id,
+              toolCallId: randomUUID(),
+              capability,
+              input: {
+                name: "Check in",
+                timezone: "UTC",
+                prompt: "Check in",
+                ...input,
+              },
+            }),
+          ).rejects.toThrow("Capability is not available on Preprod");
+          await expect(customScheduleCount(fixture.bot.id)).resolves.toBe(0);
+        },
+      );
+
       // 30-3: Preprod's tool list holds at execution, also for an approved
       // decision resumed in PROCESSING; the decision ends there.
       it("refuses a resumed, approved Task decision of a Preprod turn and ends it", async () => {

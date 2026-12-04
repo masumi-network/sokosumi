@@ -2004,7 +2004,7 @@ const SCHEDULE_SOCIAL_AUTHORITY_SELECT = {
   sokoBot: { select: { projectId: true } },
 } as const satisfies Prisma.SokoBotScheduleSelect;
 
-// shortcut: an owner's schedule authority is Mainnet's until 30-5
+// Schedules are Mainnet's: an owner's schedule authority is read in Mainnet's tables.
 function authorityScope() {
   return createNetworkScope("mainnet");
 }

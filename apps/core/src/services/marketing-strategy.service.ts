@@ -514,7 +514,7 @@ export async function planTimeZones(
   projectIds: string[],
   db: Prisma.TransactionClient = prisma,
 ): Promise<Map<string, string>> {
-  // shortcut: CMO and the rhythms read Mainnet's schedules until 30-5
+  // Schedules are Mainnet's: CMO and the rhythms read Mainnet's schedule tables.
   const scope = createNetworkScope("mainnet");
   const net = sharedTxAsNetworkDb(scope, db);
   const schedules = net

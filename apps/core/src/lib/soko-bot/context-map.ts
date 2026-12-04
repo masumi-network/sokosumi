@@ -31,7 +31,7 @@ export async function scheduleKeyOf(turn: {
     turn.clientTurnId ?? "",
   )?.[1];
   if (!scheduleId) return null;
-  // shortcut: every schedule run is Mainnet's until 30-5 runs Preprod's schedules
+  // Schedules are Mainnet's: a turn's schedule is read in Mainnet's tables, whatever the turn's Network.
   const scope = createNetworkScope("mainnet");
   const schedule = await (
     sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb
