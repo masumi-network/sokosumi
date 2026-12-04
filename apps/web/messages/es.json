@@ -14655,7 +14655,8 @@
           "events": "{count, number} eventos de {event} en sesiones de entrada orgánica.",
           "attribution": "Otros cambios pueden influir en el recuento. Compara la misma página y el mismo objetivo en periodos comparables.",
           "weekdayMix": "Algunos días de la semana aparecen con distinta frecuencia en estos periodos. Revisa el patrón por día antes de actuar."
-        }
+        },
+        "compactSaved": "Objetivos: {objective}"
       },
       "manageStatistics": "Conexiones de Google",
       "syncStatistics": "Sincronizar estadísticas",
@@ -15644,7 +15645,7 @@
         "fullAuditCreditsPerRun": "Aproximadamente {credits, plural, =1 {# crédito} other {# créditos}} por ejecución",
         "htmlService": "Este servicio admite comprobaciones de páginas HTML. Los datos de búsqueda y las auditorías completas no están disponibles aquí.",
         "queued": "Comprobación solicitada",
-        "publicLinkScope": "La auditoría sigue automáticamente los enlaces internos del sitio público aprobado y toma una muestra de hasta {limit} URL de destino. No hace falta subir archivos. Con Search Console conectado, Google solo inspecciona URL de la propiedad aprobada.",
+        "publicLinkScope": "Toma una muestra de hasta {limit} enlaces internos por sitio. No hace falta subir archivos. Con Search Console conectado, las inspecciones cubren solo la propiedad aprobada.",
         "customSitemap": "URL pública del sitemap (opcional)",
         "customSitemapHelp": "Usa un sitemap XML público del sitio seleccionado.",
         "importSitemap": "Importar un archivo XML de sitemap (opcional)",
@@ -15680,17 +15681,29 @@
         "fullAuditsPrice": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}} · aproximadamente {credits, plural, =1 {# crédito} other {# créditos}}",
         "focus": {
           "label": "Páginas de enfoque",
-          "help": "Cada página de enfoque recibe su propia auditoría completa. Pagas lo que usa cada auditoría, como mínimo {credits} créditos por auditoría. Las comprobaciones de página son gratis.",
+          "count": "{count} de {max}",
+          "creditEach": "{credits}+ créditos cada una",
           "choose": "Elegir páginas de enfoque",
+          "selectedCount": "{count, plural, =1 {# página de enfoque seleccionada} other {# páginas de enfoque seleccionadas}}",
+          "change": "Cambiar",
           "search": "Buscar páginas",
           "empty": "No se encontró ninguna página.",
-          "limit": "Hasta {count} páginas de enfoque",
+          "fullAuditTag": "Auditoría completa",
+          "addCreditsTag": "+{credits} créditos",
+          "uncheckedFree": "Los hosts sin marcar reciben comprobaciones adicionales gratis",
+          "selectedCounter": "{count} / {max} seleccionadas",
           "remove": "Quitar {page}",
-          "checked": "+ {count, plural, =1 {# página en la comprobación de página gratuita} other {# páginas en la comprobación de página gratuita}}",
+          "additionalLabel": "Comprobaciones adicionales",
+          "additionalCount": "{count, plural, =1 {# página (gratis)} other {# páginas (gratis)}}",
           "status": "Páginas de enfoque: {pages}",
           "show": "Mostrar",
           "hide": "Ocultar"
-        }
+        },
+        "searchConsoleOn": "Search Console activado",
+        "searchConsoleOff": "Search Console desactivado",
+        "approxCredits": "~{credits, plural, =1 {# crédito} other {# créditos}}",
+        "fullAuditsSummary": "{count, plural, =1 {# auditoría completa} other {# auditorías completas}}",
+        "additionalChecksFree": "{count, plural, =1 {# comprobación adicional gratis} other {# comprobaciones adicionales gratis}}"
       },
       "statistics": {
         "title": "Conexiones de Google",

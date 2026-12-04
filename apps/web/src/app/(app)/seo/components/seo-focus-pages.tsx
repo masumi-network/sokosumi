@@ -2,7 +2,7 @@
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { SEO_FULL_AUDIT_CREDITS, SEO_MAX_FOCUS_PAGES } from "@sokosumi/utils";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -82,29 +82,25 @@ export function SeoFocusPages({
     );
     (button && !button.disabled ? button : trigger.current)?.focus();
   }
+  const singleChosen = chosen.length === 1 ? chosen[0] : null;
   return (
-    <div className="space-y-2">
-      <span className="text-sm font-medium" id={`${pickerId}-label`}>
-        {t("label")}
-      </span>
-      <ul ref={chips} className="flex flex-wrap gap-2">
-        {chosen.map((page, index) => (
-          <li
-            key={page.id}
-            title={page.url}
-            className="bg-background text-foreground inline-flex max-w-full items-center rounded-full pl-3 text-sm"
-          >
-            <span className="truncate">{chipName(page)}</span>
-            {/* The last focus page stays: a full audit starts on one. */}
-            <ChipRemoveButton
-              data-page={page.id}
-              aria-label={t("remove", { page: chipName(page) })}
-              disabled={focus.length === 1}
-              onClick={() => remove(index)}
-            />
-          </li>
-        ))}
-      </ul>
+    <div className="bg-muted space-y-2.5 rounded-lg p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="font-medium" id={`${pickerId}-label`}>
+            {t("label")}
+          </span>
+          <span className="text-muted-foreground" aria-hidden="true">
+            ·
+          </span>
+          <span className="text-muted-foreground">
+            {t("count", { count: chosen.length, max: SEO_MAX_FOCUS_PAGES })}
+          </span>
+        </div>
+        <span className="text-muted-foreground text-xs" id={helpId}>
+          {t("creditEach", { credits: SEO_FULL_AUDIT_CREDITS })}
+        </span>
+      </div>
       <span role="status" className="sr-only">
         {chosen.length
           ? t("status", { pages: format.list(chosen.map(chipName)) })
@@ -127,15 +123,34 @@ export function SeoFocusPages({
             // The name says the field and the visible text.
             aria-labelledby={`${pickerId}-label ${pickerId}-choose`}
             aria-describedby={helpId}
-            className="text-muted-foreground w-full min-w-0 justify-between gap-2 font-normal"
+            className={cn(
+              "w-full min-w-0 justify-between gap-2 font-normal",
+              chosen.length ? "text-foreground" : "text-muted-foreground",
+              open && "border-foreground",
+            )}
           >
-            <span className="truncate" id={`${pickerId}-choose`}>
-              {t("choose")}
+            <span
+              className={cn("truncate", chosen.length > 0 && "font-medium")}
+              id={`${pickerId}-choose`}
+              title={singleChosen?.url}
+            >
+              {singleChosen
+                ? chipName(singleChosen)
+                : chosen.length > 1
+                  ? t("selectedCount", { count: chosen.length })
+                  : t("choose")}
             </span>
-            <ChevronsUpDown
-              aria-hidden
-              className="size-4 shrink-0 opacity-50"
-            />
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              {chosen.length > 1 ? (
+                <span className="text-muted-foreground text-xs">
+                  {t("change")}
+                </span>
+              ) : null}
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="text-muted-foreground size-4 shrink-0"
+              />
+            </span>
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -161,13 +176,40 @@ export function SeoFocusPages({
                         }
                         aria-checked={selected}
                         onSelect={() => onToggle(page.id, !selected)}
+                        className="justify-between gap-2"
                       >
-                        <Check
-                          aria-hidden
-                          className={cn("size-4", !selected && "opacity-0")}
-                        />
-                        <span className="truncate">
-                          {nameAmong(page, pages)}
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "inline-flex size-4 shrink-0 items-center justify-center rounded-sm border",
+                              selected
+                                ? "border-foreground bg-foreground text-background"
+                                : "border-input bg-background",
+                            )}
+                          >
+                            {selected ? (
+                              <Check className="text-background size-3" />
+                            ) : null}
+                          </span>
+                          <span
+                            className={cn(
+                              "truncate",
+                              selected && "font-medium",
+                            )}
+                          >
+                            {nameAmong(page, pages)}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="text-muted-foreground shrink-0 text-xs"
+                        >
+                          {selected
+                            ? t("fullAuditTag")
+                            : t("addCreditsTag", {
+                                credits: SEO_FULL_AUDIT_CREDITS,
+                              })}
                         </span>
                       </CommandItem>
                     );
@@ -175,29 +217,68 @@ export function SeoFocusPages({
                 </CommandGroup>
               ))}
             </CommandList>
-            <p className="text-muted-foreground border-t px-3 py-2 text-xs">
-              {t("limit", { count: SEO_MAX_FOCUS_PAGES })}
-            </p>
+            <div className="bg-senary text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-xs">
+              <span>{t("uncheckedFree")}</span>
+              <span>
+                {t("selectedCounter", {
+                  count: chosen.length,
+                  max: SEO_MAX_FOCUS_PAGES,
+                })}
+              </span>
+            </div>
           </Command>
         </PopoverContent>
       </Popover>
-      <p className="text-muted-foreground text-sm" id={helpId}>
-        {t("help", { credits: SEO_FULL_AUDIT_CREDITS })}
-      </p>
+      {chosen.length > 1 ? (
+        <ul ref={chips} className="flex flex-wrap gap-1.5">
+          {chosen.map((page, index) => (
+            <li
+              key={page.id}
+              title={page.url}
+              className="border-border bg-background text-foreground inline-flex max-w-full items-center rounded-md border pl-2.5 text-xs font-medium"
+            >
+              <span className="truncate">{chipName(page)}</span>
+              <ChipRemoveButton
+                data-page={page.id}
+                aria-label={t("remove", { page: chipName(page) })}
+                onClick={() => remove(index)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {plan.pageCheckPages.length ? (
-        <div className="text-muted-foreground text-sm">
-          <span>{t("checked", { count: plan.pageCheckPages.length })}</span>
-          {" · "}
-          <button
-            type="button"
-            className="text-foreground underline-offset-4 hover:underline focus-visible:underline"
-            aria-expanded={showChecked}
-            aria-controls={checkedId}
-            onClick={() => setShowChecked((shown) => !shown)}
+        <div className="border-border border-t pt-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">
+              <span className="text-foreground font-medium">
+                {t("additionalLabel")}
+              </span>
+              {"\u00a0·\u00a0"}
+              {t("additionalCount", { count: plan.pageCheckPages.length })}
+            </span>
+            <button
+              type="button"
+              className="text-foreground inline-flex min-h-10 items-center gap-1 -my-2 px-1 font-medium underline-offset-4 hover:underline focus-visible:underline md:my-0 md:min-h-8 md:px-0"
+              aria-expanded={showChecked}
+              aria-controls={checkedId}
+              onClick={() => setShowChecked((shown) => !shown)}
+            >
+              {t(showChecked ? "hide" : "show")}
+              <ChevronDown
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                  showChecked && "rotate-180",
+                )}
+              />
+            </button>
+          </div>
+          <ul
+            id={checkedId}
+            hidden={!showChecked}
+            className="text-muted-foreground mt-2 space-y-1"
           >
-            {t(showChecked ? "hide" : "show")}
-          </button>
-          <ul id={checkedId} hidden={!showChecked} className="mt-1 space-y-1">
             {plan.pageCheckPages.map((page) => (
               <li key={page.id} className="truncate" title={page.url}>
                 {page.url}
