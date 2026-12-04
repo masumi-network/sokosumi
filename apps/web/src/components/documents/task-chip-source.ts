@@ -1,6 +1,7 @@
 import type { TaskStatus } from "@sokosumi/core-client";
 import { QueriesObserver, type QueryClient } from "@tanstack/react-query";
 import type { TaskCardData } from "@/app/tasks/components/task-card";
+import { RECHECK_EMPTY } from "@/hooks/effects/use-task-link-card-recheck";
 import type { ChatQueryScopeInput } from "@/queries/chat";
 import {
   TASK_LINK_CARD_CONFIRMED_MS,
@@ -42,7 +43,10 @@ export function createTaskChipSource(options: Options): TaskChipSource {
       }
       const observer = new QueriesObserver(
         queryClient,
-        refs.map((ref) => taskLinkCardQuery(scope, ref)),
+        refs.map((ref) => ({
+          ...taskLinkCardQuery(scope, ref),
+          meta: { [RECHECK_EMPTY]: true },
+        })),
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
       const publish = () => {

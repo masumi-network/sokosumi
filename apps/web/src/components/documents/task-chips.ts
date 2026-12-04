@@ -1,4 +1,4 @@
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Extension,
@@ -73,9 +73,8 @@ function urlNodeRef(state: EditorState, node: UrlNode): string | null {
  */
 export function documentTaskRefs(state: EditorState): string[] {
   const refs = new Set<string>();
-  const tree =
-    ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
-  tree.iterate({
+  // What is parsed so far; the watcher scans again as parsing goes on.
+  syntaxTree(state).iterate({
     enter(node) {
       if (refs.size === MAX_TASK_CHIPS) return false;
       if (node.name !== "URL") return;
@@ -148,17 +147,22 @@ export class TaskChipWidget extends WidgetType {
     dot.setAttribute("aria-hidden", "true");
     dot.className = `size-2 shrink-0 rounded-full ${getTaskStatusDotColorClass(chip.status)}`;
     a.append(dot);
-    if (this.named) {
-      // A long name gives way; the status, the point of the chip, never does.
-      const name = document.createElement("span");
-      name.className = "min-w-0 truncate";
-      name.textContent = `${chip.name} ·`;
-      a.append(name);
+    // Names give way; status and due date, the point of the chip, never do.
+    const parts: [string | undefined, boolean][] = [
+      [this.named ? `${chip.name} ·` : undefined, true],
+      [chip.statusLabel, false],
+      [chip.owner && `· ${chip.owner}`, true],
+      [chip.due && `· ${chip.due}`, false],
+    ];
+    for (const [text, shrinks] of parts) {
+      if (!text) continue;
+      const part = document.createElement("span");
+      part.className = shrinks
+        ? "min-w-0 truncate"
+        : "shrink-0 whitespace-nowrap";
+      part.textContent = text;
+      a.append(part);
     }
-    const label = document.createElement("span");
-    label.className = "shrink-0 whitespace-nowrap";
-    label.textContent = state;
-    a.append(label);
     a.onmousedown = (e) => e.preventDefault();
     a.onclick = (e) => {
       // Cmd, Ctrl, Shift or middle click keep the browser's own tab handling.
@@ -201,7 +205,8 @@ export function taskChips(source: TaskChipSource): Extension {
     scan();
     return {
       update(u) {
-        if (!u.docChanged) return;
+        if (!u.docChanged && syntaxTree(u.startState) === syntaxTree(u.state))
+          return;
         clearTimeout(timer);
         timer = setTimeout(scan, RESCAN_MS);
       },

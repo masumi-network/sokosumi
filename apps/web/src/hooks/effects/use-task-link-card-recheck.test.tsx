@@ -11,7 +11,10 @@ import { CHAT_HEALTHY_REFRESH_MS } from "@/components/chat/chat-refresh-schedule
 import { resetChatReadThrottleForTests } from "@/lib/chat/chat-read-throttle";
 import { chatQueryKeys } from "@/queries/chat";
 
-import { useTaskLinkCardRecheck } from "./use-task-link-card-recheck";
+import {
+  RECHECK_EMPTY,
+  useTaskLinkCardRecheck,
+} from "./use-task-link-card-recheck";
 
 let client: QueryClient;
 let hasFocus: ReturnType<typeof vi.spyOn>;
@@ -85,26 +88,28 @@ describe("useTaskLinkCardRecheck", () => {
     view.unmount();
   });
 
-  it("also asks a watched no-card link again when a Document wants it", async () => {
+  it("asks a no-card link again only while a Document watches it", async () => {
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    // A Document watches both links; the one without a card is observed.
-    const observer = new QueryObserver(client, {
-      queryKey: none,
-      queryFn: () => null,
-      staleTime: Number.POSITIVE_INFINITY,
-    });
-    const stop = observer.subscribe(() => {});
-    const doc = renderHook(() => useTaskLinkCardRecheck(true), { wrapper });
+    const view = renderHook(() => useTaskLinkCardRecheck(), { wrapper });
+    const watch = (meta?: Record<string, unknown>) =>
+      new QueryObserver(client, {
+        queryKey: none,
+        queryFn: () => null,
+        staleTime: Number.POSITIVE_INFINITY,
+        meta,
+      }).subscribe(() => {});
 
+    // A chat pane watching the same empty card keeps chat's rule.
+    const chat = watch();
+    await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
+    expect(invalidatedKeys(invalidate).at(-1)).toEqual([shown]);
+
+    const doc = watch({ [RECHECK_EMPTY]: true });
     await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
     expect(invalidatedKeys(invalidate).at(-1)).toEqual([shown, none]);
 
-    // Chat alone keeps its old rule: only shown cards.
-    doc.unmount();
-    const chat = renderHook(() => useTaskLinkCardRecheck(), { wrapper });
-    await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
-    expect(invalidatedKeys(invalidate).at(-1)).toEqual([shown]);
-    chat.unmount();
-    stop();
+    doc();
+    chat();
+    view.unmount();
   });
 });

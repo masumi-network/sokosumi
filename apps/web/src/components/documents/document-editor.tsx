@@ -14,6 +14,7 @@ import {
   Compartment,
   EditorSelection,
   type EditorState,
+  type Extension,
 } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -164,6 +165,7 @@ export default function DocumentEditor(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const mode = useRef(new Compartment());
+  const preview = useRef<Extension>([]);
   const [slash, setSlash] = useState<{
     x: number;
     y: number;
@@ -188,7 +190,7 @@ export default function DocumentEditor(props: Props) {
   );
   // Read by the chip source when a chip is drawn, so words stay current.
   const chipWords = useLatestRef({ tStatus, tDue, formatter, today });
-  useTaskLinkCardRecheck(true);
+  useTaskLinkCardRecheck();
 
   useImperativeHandle(props.handle, () => ({
     get view() {
@@ -259,21 +261,10 @@ export default function DocumentEditor(props: Props) {
     host,
     (parent) => {
       const p = () => latest.current;
-      const state: EditorState = createDocumentState(p().text, [
-        history(),
-        markdown({ base: markdownLanguage, addKeymap: true }),
-        search({ top: true }),
-        EditorView.lineWrapping,
-        placeholder(p().labels.placeholder ?? ""),
-        EditorView.contentAttributes.of({
-          "aria-label": p().labels.editor ?? "Document",
-          spellcheck: "true",
-        }),
-        mode.current.of(
-          p().source ? [sourceTheme, sourceColors] : [livePreview, tableBlocks],
-        ),
-        documentTheme,
-        textOnClose((text) => p().onClose(text)),
+      // Task chips are drawn by the preview, so they watch only while it shows.
+      preview.current = [
+        livePreview,
+        tableBlocks,
         taskChips(
           createTaskChipSource({
             queryClient,
@@ -295,6 +286,22 @@ export default function DocumentEditor(props: Props) {
             },
           }),
         ),
+      ];
+      const state: EditorState = createDocumentState(p().text, [
+        history(),
+        markdown({ base: markdownLanguage, addKeymap: true }),
+        search({ top: true }),
+        EditorView.lineWrapping,
+        placeholder(p().labels.placeholder ?? ""),
+        EditorView.contentAttributes.of({
+          "aria-label": p().labels.editor ?? "Document",
+          spellcheck: "true",
+        }),
+        mode.current.of(
+          p().source ? [sourceTheme, sourceColors] : preview.current,
+        ),
+        documentTheme,
+        textOnClose((text) => p().onClose(text)),
         keymap.of([
           {
             key: "ArrowDown",
@@ -452,9 +459,7 @@ export default function DocumentEditor(props: Props) {
     (view, m) =>
       view.dispatch({
         effects: mode.current.reconfigure(
-          m === "source"
-            ? [sourceTheme, sourceColors]
-            : [livePreview, tableBlocks],
+          m === "source" ? [sourceTheme, sourceColors] : preview.current,
         ),
       }),
     props.source ? "source" : "document",

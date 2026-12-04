@@ -56,6 +56,13 @@ const chip: TaskChip = {
   due: "Due 12 Dec",
 };
 
+/** The chip's words as read, one space between its parts. */
+const chipText = (v: EditorView) =>
+  [...(v.dom.querySelector(".cm-task-chip")?.children ?? [])]
+    .map((c) => c.textContent)
+    .filter(Boolean)
+    .join(" ");
+
 let view: EditorView | null = null;
 afterEach(() => {
   view?.destroy();
@@ -105,9 +112,7 @@ describe("taskChips", () => {
     };
     const v = mount("See [launch page](/tasks/SOK-1) today", source);
     await vi.waitFor(() =>
-      expect(v.dom.querySelector(".cm-task-chip")?.textContent).toBe(
-        "Running · Bo · Due 12 Dec",
-      ),
+      expect(chipText(v)).toBe("Running · Bo · Due 12 Dec"),
     );
     const el = v.dom.querySelector<HTMLAnchorElement>(".cm-task-chip")!;
     expect(el.getAttribute("href")).toBe("/tasks/SOK-1");
@@ -142,9 +147,12 @@ describe("taskChips", () => {
     const parts = [
       ...v.dom.querySelectorAll(".cm-task-chip > span:not([aria-hidden])"),
     ].map((s) => [s.textContent, s.className]);
+    // A long name or owner truncates; status and due date stay whole.
     expect(parts).toEqual([
       ["Write the launch page ·", "min-w-0 truncate"],
-      ["Running · Bo · Due 12 Dec", "shrink-0 whitespace-nowrap"],
+      ["Running", "shrink-0 whitespace-nowrap"],
+      ["· Bo", "min-w-0 truncate"],
+      ["· Due 12 Dec", "shrink-0 whitespace-nowrap"],
     ]);
     expect(v.dom.textContent).not.toContain("/tasks/SOK-1");
   });
@@ -195,4 +203,20 @@ describe("taskChips", () => {
     view = null;
     expect(stop).toHaveBeenCalledTimes(2);
   });
+
+  it("finds a link past the first parse once parsing reaches it, without an edit", async () => {
+    const watch = vi.fn((_refs: string[]) => () => {});
+    // Longer than the first parse slice, inside the parse-ahead window: the
+    // tail is parsed in the background.
+    mount(`${"Some plan text.\n\n".repeat(5_000)}[t](/tasks/SOK-9)`, {
+      watch,
+      open: () => {},
+    });
+    expect(watch.mock.calls[0]?.[0]).toEqual([]);
+    await vi.waitFor(
+      () =>
+        expect(watch).toHaveBeenLastCalledWith(["SOK-9"], expect.any(Function)),
+      { timeout: 15_000 },
+    );
+  }, 20_000);
 });

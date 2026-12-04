@@ -124,16 +124,11 @@ describe("Task link card read", () => {
     expect(await response.json()).toBeNull();
   });
 
-  it("answers null when the session moved to another workspace", async () => {
-    mocks.session.mockResolvedValue({
-      status: "authenticated",
-      session: {
-        user: { id: "u1" },
-        session: { activeOrganizationId: "org-b" },
-      },
-    });
+  it("answers null when the Task read belongs to another workspace", async () => {
+    // The session can switch between the reader's request and Core's answer:
+    // the card is checked against the Task Core returned, not the session.
+    mocks.getTask.mockResolvedValue({ ...task, organizationId: "org-b" });
     expect(await (await card("SOK-12", "?workspace=org-a")).json()).toBeNull();
-    expect(mocks.getTask).not.toHaveBeenCalled();
     expect(
       await (await card("SOK-12", "?workspace=org-b")).json(),
     ).toMatchObject({ id: "task-1" });
