@@ -10,7 +10,6 @@ import {
   ChevronRight,
   Code,
   FileCode,
-  FileText,
   Heading2,
   Image as ImageIcon,
   Italic,
@@ -330,15 +329,15 @@ export function DocumentPage(props: Props) {
 
   return (
     <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] w-full flex-col">
-      <header className="border-border sticky top-0 z-10 border-b bg-background print:hidden">
+      <header className="sticky top-0 z-10 bg-background print:hidden">
         <div
-          className="flex h-12 items-center gap-2 px-2 sm:px-4 transition-opacity duration-150 data-[quiet=true]:opacity-40"
+          className="flex h-12 items-center gap-2 px-0 transition-opacity duration-150 data-[quiet=true]:opacity-40"
           data-quiet={typing || focus}
         >
           <Button
             variant="ghost"
             size="icon"
-            className="-ml-1 size-10 md:size-8"
+            className="-ml-2 size-10 md:size-8"
             aria-label={t("back")}
             onClick={() => router.back()}
           >
@@ -363,10 +362,7 @@ export function DocumentPage(props: Props) {
               </span>
             ))}
           </div>
-          <span
-            className="bg-card-background border-border text-muted-foreground rounded-md border px-2 py-0.5 text-xs"
-            role="status"
-          >
+          <span className="text-muted-foreground text-xs" role="status">
             {label}
           </span>
           <span className="flex-1" />
@@ -460,11 +456,11 @@ export function DocumentPage(props: Props) {
       )}
 
       {save === "readonly" ? null : (
-        <div className="sticky top-12 z-10 flex justify-center bg-background px-2 pt-3 pb-1 print:hidden">
+        <div className="sticky top-12 z-10 bg-background print:hidden">
           <div
             role="toolbar"
             aria-label={t("formatting")}
-            className="bg-card-background border-border inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border px-1.5 py-1 transition-opacity duration-150 data-[quiet=true]:opacity-60"
+            className="-mx-2 flex items-center gap-0.5 overflow-x-auto px-0 py-1 transition-opacity sm:mx-auto sm:max-w-[736px] duration-150 data-[quiet=true]:opacity-40"
             data-quiet={typing}
           >
             {(
@@ -525,33 +521,23 @@ export function DocumentPage(props: Props) {
         </div>
       )}
 
-      <div className="flex flex-1 justify-center gap-12 px-4 pt-8 pb-24 sm:px-8">
+      <div className="flex flex-1 justify-center gap-12 px-0 pt-6 pb-24 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
-          <div className="border-border mb-6 border-b pb-5">
-            <div className="bg-card-background border-border mb-3.5 inline-flex size-9 items-center justify-center rounded-lg border">
-              <FileText className="text-muted-foreground size-4" aria-hidden />
-            </div>
-            <input
-              value={title}
-              readOnly={props.readOnly}
-              placeholder={t("untitled")}
-              aria-label={t("titleLabel")}
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={(e) => void commitTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  editor.current?.focus();
-                }
-              }}
-              className="mb-2 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
-            />
-            <p className="text-muted-foreground flex items-center gap-2 text-xs">
-              <span>{t("words", { count: words })}</span>
-              <span aria-hidden>·</span>
-              <span>{label}</span>
-            </p>
-          </div>
+          <input
+            value={title}
+            readOnly={props.readOnly}
+            placeholder={t("untitled")}
+            aria-label={t("titleLabel")}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={(e) => void commitTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                editor.current?.focus();
+              }
+            }}
+            className="mb-5 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
+          />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (
             <div data-testid="document-read-view" className={READ_VIEW_TYPE}>
@@ -581,7 +567,7 @@ export function DocumentPage(props: Props) {
         {outline && headings.length > 0 && (
           <nav
             aria-label={t("outline")}
-            className="border-border sticky top-28 hidden w-48 shrink-0 self-start space-y-0.5 border-l pl-3 text-muted-foreground text-xs xl:block print:hidden"
+            className="border-border sticky top-24 hidden w-44 shrink-0 self-start space-y-0.5 border-l pl-3 text-muted-foreground text-xs xl:block print:hidden"
           >
             {headings.map((h) => (
               <button

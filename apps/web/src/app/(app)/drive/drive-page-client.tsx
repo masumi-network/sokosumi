@@ -1722,7 +1722,7 @@ function DrivePageWorkspace({
               </>
             )}
             {!isTasksView && isWorkspaceView && (
-              <div className="hidden items-center gap-2 @2xl:flex">
+              <div className="hidden items-center gap-1.5 @2xl:flex">
                 {/* No search field here. The catalog's own is the first thing
                     on the page, directly under the tabs, and two search boxes
                     over one list is the duplication this tab was merged to
@@ -1730,8 +1730,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={openCreateFolderDialog}
                 >
                   <FolderPlus className="size-4" aria-hidden />
@@ -1740,8 +1740,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={createDocument}
                 >
                   <FileText className="size-4" aria-hidden />
@@ -1750,8 +1750,8 @@ function DrivePageWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground gap-1.5"
                   onClick={() => setLinkSheetDialogOpen(true)}
                 >
                   <FileSpreadsheet className="size-4" aria-hidden />

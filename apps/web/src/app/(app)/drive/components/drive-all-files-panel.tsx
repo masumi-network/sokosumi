@@ -711,7 +711,12 @@ export function DriveAllFilesPanel({
 
         <div className="flex items-center gap-2">
           {/* Enter submits on a phone; the button stays where there is room. */}
-          <Button type="submit" className="hidden gap-2 @2xl:inline-flex">
+          <Button
+            type="submit"
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground hidden gap-1.5 @2xl:inline-flex"
+          >
             <Search className="size-4" aria-hidden />
             {t("searchButton")}
           </Button>
@@ -767,7 +772,7 @@ export function DriveAllFilesPanel({
        */}
       <div
         className={cn(
-          "flex flex-wrap items-center gap-2",
+          "flex flex-wrap items-center gap-1",
           isMobile && "hidden",
         )}
         role="group"
@@ -777,7 +782,13 @@ export function DriveAllFilesPanel({
         <Button
           type="button"
           size="sm"
-          variant={filters.typeFamilies.length === 0 ? "secondary" : "outline"}
+          variant="ghost"
+          className={cn(
+            "h-7 rounded-full px-3 text-xs",
+            filters.typeFamilies.length === 0
+              ? "bg-quinary text-foreground font-medium"
+              : "text-muted-foreground hover:text-foreground",
+          )}
           aria-pressed={filters.typeFamilies.length === 0}
           onClick={() => applyFilters({ ...filters, typeFamilies: [] })}
         >
@@ -790,7 +801,13 @@ export function DriveAllFilesPanel({
               key={family}
               type="button"
               size="sm"
-              variant={pressed ? "secondary" : "outline"}
+              variant="ghost"
+              className={cn(
+                "h-7 rounded-full px-3 text-xs",
+                pressed
+                  ? "bg-quinary text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
               aria-pressed={pressed}
               onClick={() =>
                 applyFilters({
@@ -1172,15 +1189,15 @@ export function DriveAllFilesPanel({
            */}
           <div
             className={cn(
-              "bg-card-background rounded-xl",
-              viewMode === "grid" ? "p-3 sm:p-4" : "p-1.5",
+              "bg-card-background rounded-2xl",
+              viewMode === "grid" ? "p-4 sm:p-5" : "p-2",
             )}
           >
             <ul
               className={cn(
                 viewMode === "grid"
-                  ? "grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
-                  : "divide-border bg-background divide-y overflow-hidden rounded-lg border border-border",
+                  ? "grid grid-cols-1 gap-4 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
+                  : "divide-border bg-background divide-y overflow-hidden rounded-xl border border-border",
               )}
             >
               {items.map((item, index) => (
@@ -1189,6 +1206,7 @@ export function DriveAllFilesPanel({
                   item={item}
                   viewMode={viewMode}
                   selected={activeSelectedIds.includes(item.id)}
+                  hasSelection={selectionCount > 0}
                   onToggle={(shiftKey) => toggleRow(index, item.id, shiftKey)}
                   onOpen={
                     // A Markdown or text file opens as a Document: the row's own

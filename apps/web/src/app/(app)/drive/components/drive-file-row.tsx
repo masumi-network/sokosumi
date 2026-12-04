@@ -54,6 +54,8 @@ export interface DriveFileRowProps {
   item: FileResource;
   viewMode: FilesViewMode;
   selected: boolean;
+  /** True when any row in the list is selected, keeping all checkboxes visible. */
+  hasSelection?: boolean;
   onToggle: (shiftKey: boolean) => void;
   /**
    * Open this file beside the list. Omitted, the name is an ordinary link to
@@ -77,6 +79,7 @@ export function DriveFileRow({
   item,
   viewMode,
   selected,
+  hasSelection = false,
   onToggle,
   onOpen,
   onDismissLabel,
@@ -151,7 +154,7 @@ export function DriveFileRow({
     <div
       className={cn(
         "text-muted-foreground flex flex-wrap empty:hidden items-center gap-x-2 gap-y-1 text-xs",
-        viewMode === "grid" ? "border-border mt-auto border-t pt-2.5" : "mt-1",
+        viewMode === "grid" ? "mt-auto pt-2" : "mt-1",
       )}
       data-testid="drive-file-provenance"
     >
@@ -186,19 +189,19 @@ export function DriveFileRow({
     </div>
   );
 
+  const showCheckbox = selected || hasSelection;
+
   if (viewMode === "grid") {
     return (
       <li
         className={cn(
-          "group bg-background border-border hover:bg-card-background-hover relative flex min-h-48 flex-col gap-3 rounded-xl border p-4 transition-colors",
+          "group bg-background border-border hover:bg-card-background-hover relative flex min-h-52 flex-col gap-3 rounded-xl border p-5 transition-colors",
           selected && "ring-ring ring-2",
         )}
       >
         <div className="flex items-start justify-between gap-2">
-          <span className="bg-card-background border-border flex size-8 shrink-0 items-center justify-center rounded-lg border">
-            <span className="size-4 shrink-0">
-              <FileTypeIcon extension={fileExtension(item.displayName)} />
-            </span>
+          <span className="size-5 shrink-0">
+            <FileTypeIcon extension={fileExtension(item.displayName)} />
           </span>
           <Checkbox
             checked={selected}
@@ -207,7 +210,7 @@ export function DriveFileRow({
             onCheckedChange={() => undefined}
             className={cn(
               "mt-0.5 transition-opacity",
-              selected
+              showCheckbox
                 ? "opacity-100"
                 : "sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
             )}
@@ -268,13 +271,18 @@ export function DriveFileRow({
   }
 
   return (
-    <li className="group hover:bg-quinary flex items-start gap-3 px-3.5 py-2.5 transition-colors">
+    <li className="group hover:bg-quinary flex items-start gap-3 px-4 py-3 transition-colors">
       <Checkbox
         checked={selected}
         aria-label={t("selectFile", { name: item.displayName })}
         onClick={(event) => onToggle(event.shiftKey)}
         onCheckedChange={() => undefined}
-        className="mt-1"
+        className={cn(
+          "mt-1 transition-opacity",
+          showCheckbox
+            ? "opacity-100"
+            : "sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100",
+        )}
       />
       <span className="mt-0.5 size-5 shrink-0">
         <FileTypeIcon extension={fileExtension(item.displayName)} />
