@@ -2,8 +2,12 @@ import { performance } from "node:perf_hooks";
 import type { Client } from "pg";
 import {
   type CatalogObject,
+  type Check,
+  compareInventory,
   destination,
   digest,
+  equivalent,
+  linkTables,
   networkEnums,
   networkFunctions,
   networkTables,
@@ -13,25 +17,31 @@ import {
   qualified,
   quote,
   RehearsalError,
-  readCatalog,
-  readSplitCatalog,
   sharedObjects,
   sqlState,
+  tableDestination,
   userSchemas,
 } from "./catalog.js";
 import {
+  type BoundLink,
+  bindLinkRelations,
   historyJobTagsGate,
   layouts,
   linkNetworkCheckGate,
-  linkTables,
   nonemptyPreprodGate,
   orphanGate,
+  requireReadCommitted,
   sokoBotCatchUpGate,
   sokoBotScheduleTagsGate,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import {
+  type PlacementBinding,
+  type ProtectedLayout,
+  protect,
+} from "./placement.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -75,6 +85,7 @@ function moveObjects(catalog: CatalogObject[]) {
   );
 }
 
+// Every function or enum not listed as Network is shared by placement rule.
 function verifyInventory(catalog: CatalogObject[], reverse = false) {
   for (const row of catalog) {
     if (row.kind.startsWith("unsupported ")) {
@@ -112,7 +123,6 @@ function verifyInventory(catalog: CatalogObject[], reverse = false) {
     if (
       !schema ||
       !ddlKinds.has(row.kind) ||
-      (schema === "mainnet" && row.kind !== "table") ||
       (reverse && row.schema !== schema)
     ) {
       throw new RehearsalError(
@@ -309,6 +319,12 @@ async function nativeKeyOrder(db: Client) {
   );
 }
 
+export type CrossingKey = readonly [
+  child: string,
+  columns: readonly string[],
+  parent: string,
+];
+
 export const crossingKeys = (catalog: CatalogObject[]) =>
   catalog.filter(
     (row) =>
@@ -317,23 +333,45 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
         (networkTables.has(row.details.reference.table) ? "mainnet" : "shared"),
   );
 
+export function crossingInventory(
+  before: CatalogObject[],
+  expected: readonly CrossingKey[],
+): Check {
+  const live = crossingKeys(before).map(({ table, details }) =>
+    JSON.stringify([
+      table,
+      details.reference?.sourceColumns,
+      details.reference?.table,
+    ]),
+  );
+  const reviewed = expected.map((key) => JSON.stringify(key));
+  return {
+    name: "Crossing keys match the reviewed Core inventory",
+    pass: equivalent(live.toSorted(), reviewed.toSorted()),
+    detail: `${live.length} catalogued links, ${reviewed.length} reviewed links.`,
+  };
+}
+
 // Ticket 54 will fill these steps after the owner has decided the policy.
 async function applyCrossingKeyDecision(): Promise<void> {}
 async function reverseCrossingKeyDecision(): Promise<void> {}
 
-async function transaction(
+async function transaction<T>(
   db: Client,
   dryRun: boolean,
-  run: () => Promise<void>,
-) {
+  run: () => Promise<T>,
+): Promise<T> {
   await db.query("BEGIN");
   try {
+    await requireReadCommitted(db, "The move");
     await db.query("SET LOCAL lock_timeout = '5s'");
     await db.query("SET LOCAL statement_timeout = '5min'");
     await db.query("SET LOCAL standard_conforming_strings = on");
     await db.query("SET LOCAL row_security = off");
-    await run();
+    await db.query("SET LOCAL quote_all_identifiers = off");
+    const result = await run();
     await db.query(dryRun ? "ROLLBACK" : "COMMIT");
+    return result;
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
@@ -344,9 +382,21 @@ function markerChecksum(catalog: CatalogObject[]) {
   return digest(
     JSON.stringify(
       publicCatalog(
-        catalog.filter(
-          (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
-        ),
+        catalog
+          .filter(
+            (row) =>
+              (row.kind !== "schema comment" || row.schema !== "mainnet") &&
+              row.kind !== "default privileges",
+          )
+          .map((row) => {
+            if (row.kind !== "schema" || row.schema !== "public") return row;
+            const {
+              acl: _acl,
+              defaultSchemaPrivileges: _def,
+              ...details
+            } = row.details;
+            return { ...row, details };
+          }),
       ),
     ),
   );
@@ -368,8 +418,9 @@ export async function move(
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
-) {
-  await transaction(db, mode === "dry-run", async () => {
+  expectedCrossingKeys: readonly CrossingKey[] = [],
+): Promise<PlacementBinding | undefined> {
+  return transaction(db, mode === "dry-run", async () => {
     await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
     const schemas = await userSchemas(db);
     const expected =
@@ -383,23 +434,22 @@ export async function move(
     }
 
     if (mode === "rollback") {
-      const split = await readSplitCatalog(db);
-      if (!matchesMoveMarker(split, runId)) {
+      const split = await time("Protect and read split catalog", () =>
+        protect(db, "split", undefined, time),
+      );
+      if (!matchesMoveMarker(split.catalog, runId)) {
         throw new RehearsalError(
           "Move marker or catalog digest differs from this run. No schemas were reversed.",
         );
       }
-      const originals = split.filter((row) => row.schema !== "preprod");
+      const originals = split.catalog.filter((row) => row.schema !== "preprod");
       verifyInventory(originals, true);
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
       await time("Remove empty Preprod", async () => {
-        const preprod = split.filter((row) => row.schema === "preprod");
+        const preprod = split.catalog.filter((row) => row.schema === "preprod");
         const tables = preprod.filter(({ kind }) => kind === "table");
         const names = tables.map((row) => qualified(row.schema, row.name));
         if (names.length) {
-          await db.query(
-            `LOCK TABLE ${names.join(", ")} IN ACCESS EXCLUSIVE MODE`,
-          );
           for (const name of names) {
             const {
               rows: [row],
@@ -432,18 +482,26 @@ export async function move(
         }
         await db.query("DROP SCHEMA mainnet, shared RESTRICT");
       });
-      return;
+      return undefined;
     }
 
-    const catalog = await time(
+    const source = await time(
       "Validate source and resolve placement",
       async () => {
-        const rows = await readCatalog(db, schemas);
-        verifyInventory(rows);
-        await verifyCloneAccess(db, rows);
-        return rows;
+        const bound = await protect(db, "public", undefined, time);
+        verifyInventory(bound.catalog);
+        await verifyCloneAccess(db, bound.catalog);
+        const crossings = crossingInventory(
+          bound.catalog,
+          expectedCrossingKeys,
+        );
+        if (!crossings.pass) {
+          throw new RehearsalError(`${crossings.name}: ${crossings.detail}`);
+        }
+        return bound;
       },
     );
+    const catalog = source.catalog;
     const objects = moveObjects(catalog);
     const clone = cloneDefinitions(catalog, await nativeKeyOrder(db));
     if (mode === "dry-run") {
@@ -524,45 +582,46 @@ export async function move(
       "Ticket 54 crossing-key decision (pending)",
       applyCrossingKeyDecision,
     );
+    let final!: ProtectedLayout;
     await time("Assert placement and gates before commit", async () => {
-      const split = await readSplitCatalog(db);
-      verifyInventory(
-        split.filter((row) => row.schema !== "preprod"),
-        true,
+      final = await protect(db, "split", undefined, time);
+      const split = final.catalog;
+      const comparable = split.filter(
+        (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
       );
+      const catalogFailures = compareInventory(
+        publicCatalog(source.catalog),
+        publicCatalog(comparable),
+        false,
+      ).filter(({ pass }) => !pass);
+      if (catalogFailures.length) {
+        throw new RehearsalError(
+          catalogFailures
+            .map(({ name, detail }) => `${name}: ${detail}`)
+            .join(" "),
+        );
+      }
+      const finalByKey = new Map(
+        final.relations.map((rel) => [`${rel.schema}.${rel.name}`, rel]),
+      );
+      for (const original of source.relations) {
+        const target = `${tableDestination(original.name)}.${original.name}`;
+        const moved = finalByKey.get(target);
+        if (!moved || moved.oid !== original.oid) {
+          throw new RehearsalError(
+            `Relocated relation ${target} does not have its source OID.`,
+          );
+        }
+      }
       const clones = split.filter(
         (row) => row.schema === "preprod" && row.kind === "table",
       );
-      if (
-        clones.length !== networkTables.size ||
-        clones.some(({ name }) => !networkTables.has(name))
-      ) {
-        throw new RehearsalError(
-          "Preprod table placement differs from network-tables.json.",
-        );
-      }
-      if (
-        split.some(
-          (row) =>
-            row.kind === "schema" && !row.details.defaultSchemaPrivileges,
-        )
-      ) {
-        throw new RehearsalError(
-          "Split schemas differ from the source schema's owner or ACL.",
-        );
-      }
-      const cloneCatalog = split.filter((row) => row.schema === "preprod");
-      if (
-        cloneCatalog.some(
-          (row) =>
-            row.kind !== "schema" &&
-            (row.details.acl || row.details.rowTypeAcl),
-        )
-      ) {
-        throw new RehearsalError(
-          "Default privileges changed the Preprod clone's ACLs.",
-        );
-      }
+      const links = Object.fromEntries(
+        linkTables.map((table) => [
+          table,
+          bindLinkRelations(final.relations, table),
+        ]),
+      ) as Record<(typeof linkTables)[number], BoundLink>;
       const gates = [
         await taskPaymentClaimsGate(db, layouts.split),
         await taskEventTagsGate(db, layouts.split),
@@ -571,11 +630,17 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
-        await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
+        await linkNetworkCheckGate(
+          db,
+          "task_event_charge",
+          links.task_event_charge,
+          final.namespaces,
+        ),
         await linkNetworkCheckGate(
           db,
           "soko_bot_delegation_job",
-          "soko_bot_delegation",
+          links.soko_bot_delegation_job,
+          final.namespaces,
         ),
         await orphanGate(
           db,
@@ -592,10 +657,13 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
+    });
+    await time("Record rehearsal move marker", async () => {
       // This value contains only an opaque hash and a generated UUID.
       await db.query(
-        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
+        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(final.catalog)}'`,
       );
     });
+    return { namespaces: final.namespaces, relations: final.relations };
   });
 }

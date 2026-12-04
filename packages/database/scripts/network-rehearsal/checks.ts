@@ -3,11 +3,20 @@ import { PrismaRaw } from "../../src/client.js";
 import { creditBucketActivatesAtOrBeforeSql } from "../../src/helpers/credit.js";
 import {
   type CatalogObject,
+  type Check,
+  linkNetworkCheck,
+  linkTables,
   qualified,
   quote,
   RehearsalError,
   sqlState,
 } from "./catalog.js";
+import {
+  type LockedRelation,
+  lockModeName,
+  type Namespaces,
+  type PlacementSchema,
+} from "./placement.js";
 import {
   type ProbeSet,
   type ProbeWrite,
@@ -15,12 +24,6 @@ import {
   type TableProbe,
   writeProbes,
 } from "./write-probes.js";
-
-export interface Check {
-  name: string;
-  pass: boolean;
-  detail: string;
-}
 
 export interface Summary {
   count: string;
@@ -230,78 +233,172 @@ export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
 // Ticket 54: each physical link table accepts only its own Network's
 // tag, a fixed literal in its one CHECK. Two tables that accepted a common tag
 // could each hold a link for the same shared event or delegation.
-export const linkTables = [
-  "task_event_charge",
-  "soko_bot_delegation_job",
-] as const;
+export const linkParents = {
+  task_event_charge: {
+    table: "taskEvent",
+    columns: ["taskEventId", "network"],
+    references: ["id", "network"],
+  },
+  soko_bot_delegation_job: {
+    table: "soko_bot_delegation",
+    columns: ["delegationId", "network"],
+    references: ["id", "network"],
+  },
+} as const;
 
-export const linkNetworkCheck = (network: string) =>
-  `CHECK (network = '${network}'::text)`;
+export interface BoundLink {
+  mainnet: LockedRelation;
+  preprod: LockedRelation;
+  parent: LockedRelation;
+}
+
+export function bindLinkRelations(
+  relations: readonly LockedRelation[],
+  table: (typeof linkTables)[number],
+): BoundLink {
+  const find = (schema: PlacementSchema, name: string) => {
+    const found = relations.find(
+      (relation) => relation.schema === schema && relation.name === name,
+    );
+    if (!found)
+      throw new RehearsalError(`Missing locked relation ${schema}.${name}.`);
+    return found;
+  };
+  return {
+    mainnet: find("mainnet", table),
+    preprod: find("preprod", table),
+    parent: find("shared", linkParents[table].table),
+  };
+}
+
+async function setting(db: Client, name: string) {
+  const { rows } = await db.query<{ value: string }>(
+    "SELECT pg_catalog.current_setting($1) AS value",
+    [name],
+  );
+  return rows[0].value;
+}
+
+export async function requireReadCommitted(db: Client, what: string) {
+  if ((await setting(db, "transaction_isolation")) !== "read committed")
+    throw new RehearsalError(`${what} needs READ COMMITTED.`);
+}
+
+// pg_constraint.conenforced exists from PostgreSQL 18. Where the column
+// exists, only an exact boolean true counts.
+export const enforced = (row: string) =>
+  `(NOT (pg_catalog.to_jsonb(${row}) ? 'conenforced')
+    OR pg_catalog.to_jsonb(${row})->'conenforced' = 'true'::jsonb) IS TRUE`;
 
 export async function linkNetworkCheckGate(
   db: Client,
   table: (typeof linkTables)[number],
-  parent: "taskEvent" | "soko_bot_delegation",
+  bound: BoundLink,
+  namespaces: Namespaces,
 ): Promise<Check> {
-  const { rows } = await db.query<{
-    network: string;
-    found: boolean;
+  const networks = ["mainnet", "preprod"] as const;
+  const parent = linkParents[table];
+  await requireReadCommitted(db, `The ${table} CHECK gate`);
+  const pinned = ["search_path", "quote_all_identifiers"] as const;
+  const held = (relation: string, mode: string) =>
+    `${relation}.relkind = 'r' AND EXISTS (SELECT FROM pg_catalog.pg_locks l
+        WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted AND l.locktype = 'relation'
+          AND l.mode = ${mode} AND l.relation = ${relation}.oid
+          AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d
+            WHERE d.datname = pg_catalog.current_database()))`;
+  const named = (relation: string, key: string, parameter: string) =>
+    `(SELECT array_agg(a.attname::text ORDER BY u.position)
+        FROM unnest(${key}) WITH ORDINALITY AS u(attnum, position)
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = ${relation} AND a.attnum = u.attnum)
+      = ${parameter}::text[]`;
+  await db.query("SAVEPOINT link_check_gate");
+  let rows: {
+    network: (typeof networks)[number];
+    oid: string | null;
+    parent: string | null;
+    keyed: boolean;
     definitions: string[];
-    expressions: string[];
-  }>(
-    `
-    SELECT n.network, t.oid IS NOT NULL AS found,
-      coalesce(array_agg(pg_catalog.pg_get_constraintdef(c.oid, true) ORDER BY c.conname)
-        FILTER (WHERE c.oid IS NOT NULL), '{}') AS definitions,
-      coalesce(array_agg(pg_catalog.pg_get_expr(c.conbin, c.conrelid) ORDER BY c.conname)
-        FILTER (WHERE c.oid IS NOT NULL), '{}') AS expressions
-    FROM unnest(ARRAY['mainnet', 'preprod']) AS n(network)
-    LEFT JOIN pg_catalog.pg_class t ON t.relname = $1 AND t.relkind = 'r'
-      AND t.relnamespace = to_regnamespace(n.network)
-    LEFT JOIN pg_catalog.pg_constraint c ON c.conrelid = t.oid AND c.contype = 'c'
-    GROUP BY n.network, t.oid
-    ORDER BY n.network
-  `,
-    [table],
-  );
-  // Every tag a link could carry: the Networks' names and every shared parent's tag.
-  const {
-    rows: [{ tags }],
-  } = await db.query<{ tags: string[] }>(`
-    SELECT array_agg(DISTINCT tag) AS tags FROM (
-      SELECT unnest(ARRAY['mainnet', 'preprod']) AS tag
-      UNION SELECT network FROM ${qualified("shared", parent)} WHERE network IS NOT NULL
-    ) AS candidates
-  `);
-  const accepted = new Map<string, Set<string>>();
-  for (const { network, found, expressions } of rows) {
-    if (!found) continue;
-    // A CHECK refuses only a false result; no CHECK accepts every tag. Each
-    // tag is the table's own row type, so the column's type and collation
-    // decide equality as they do for a write: a nondeterministic collation
-    // can widen a CHECK whose text is unchanged.
-    const { rows: tagRows } = await db.query<{ tag: string }>(
-      `SELECT tag FROM unnest($1::text[]) AS candidates(tag),
-         jsonb_populate_record(NULL::${qualified(network, table)},
-           jsonb_build_object('network', tag)) AS row
-       WHERE ${expressions.map((expression) => `(${expression}) IS NOT FALSE`).join(" AND ") || "true"}`,
-      [tags],
+    valid: boolean;
+    safe: boolean | null;
+  }[];
+  try {
+    const was = [await setting(db, pinned[0]), await setting(db, pinned[1])];
+    await db.query(
+      "SET LOCAL quote_all_identifiers = off; SET LOCAL search_path = pg_catalog",
     );
-    accepted.set(network, new Set(tagRows.map((row) => row.tag)));
+    ({ rows } = await db.query(
+      `
+      SELECT u.network, t.oid::text AS oid, p.oid::text AS parent,
+        EXISTS (SELECT FROM pg_catalog.pg_constraint k
+          WHERE k.contype = 'f' AND k.conrelid = t.oid AND k.confrelid = p.oid
+            AND k.convalidated AND ${enforced("k")}
+            AND ${named("k.conrelid", "k.conkey", "$10")}
+            AND ${named("k.confrelid", "k.confkey", "$11")}) AS keyed,
+        checks.definitions, checks.valid,
+        a.atttypid = 'pg_catalog.text'::pg_catalog.regtype AND coll.collisdeterministic
+          AND NOT checks.foreign_code AS safe
+      FROM unnest($2::text[], $3::oid[], $4::oid[], $5::text[])
+        WITH ORDINALITY AS u(network, bound_oid, bound_ns, bound_mode, ord)
+      LEFT JOIN pg_catalog.pg_class t ON t.oid = u.bound_oid
+        AND t.relname = $1 AND t.relnamespace = u.bound_ns
+        AND ${held("t", "u.bound_mode")}
+      LEFT JOIN pg_catalog.pg_class p ON p.oid = $7::oid
+        AND p.relname = $6 AND p.relnamespace = $8::oid
+        AND ${held("p", "$9")}
+      LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attname = 'network'
+        AND NOT a.attisdropped
+      LEFT JOIN pg_catalog.pg_collation coll ON coll.oid = a.attcollation
+      CROSS JOIN LATERAL (
+        SELECT coalesce(array_agg(pg_catalog.pg_get_constraintdef(c.oid, true) ORDER BY c.conname), '{}') AS definitions,
+          coalesce(bool_and(c.conname = $1 || '_network_check' AND c.convalidated
+            AND ${enforced("c")}), false) AS valid,
+          coalesce(bool_or(EXISTS (SELECT FROM pg_catalog.pg_depend d
+            WHERE d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass AND d.objid = c.oid
+              AND NOT (d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                AND d.refobjid = t.oid))), false) AS foreign_code
+        FROM pg_catalog.pg_constraint c WHERE c.conrelid = t.oid AND c.contype = 'c'
+      ) checks
+      ORDER BY u.ord
+      `,
+      [
+        table,
+        networks,
+        [bound.mainnet.oid, bound.preprod.oid],
+        [namespaces.mainnet, namespaces.preprod],
+        [
+          lockModeName(bound.mainnet.locked),
+          lockModeName(bound.preprod.locked),
+        ],
+        parent.table,
+        bound.parent.oid,
+        namespaces.shared,
+        lockModeName(bound.parent.locked),
+        parent.columns,
+        parent.references,
+      ],
+    ));
+    await db.query(
+      "SELECT pg_catalog.set_config($1, $2, true), pg_catalog.set_config($3, $4, true)",
+      [pinned[0], was[0], pinned[1], was[1]],
+    );
+    await db.query("RELEASE SAVEPOINT link_check_gate");
+  } catch (error) {
+    await db.query("ROLLBACK TO SAVEPOINT link_check_gate").catch(() => {});
+    await db.query("RELEASE SAVEPOINT link_check_gate").catch(() => {});
+    throw error;
   }
-  const [mainnet, preprod] = [accepted.get("mainnet"), accepted.get("preprod")];
+  const found = rows.filter(({ oid }) => oid !== null);
+  const parented = rows.every(({ parent: oid }) => oid !== null);
   const counts = {
-    missing_tables: rows.filter(({ found }) => !found).length,
-    wrong_checks: rows.filter(
-      ({ network, found, definitions }) =>
-        found &&
+    missing_tables: rows.length - found.length + Number(!parented),
+    wrong_checks: found.filter(
+      ({ network, definitions }) =>
         JSON.stringify(definitions) !==
-          JSON.stringify([linkNetworkCheck(network)]),
+        JSON.stringify([linkNetworkCheck(network)]),
     ).length,
-    shared_tags:
-      mainnet && preprod
-        ? [...mainnet].filter((tag) => preprod.has(tag)).length
-        : 0,
+    invalid_checks: found.filter(({ valid }) => !valid).length,
+    unsafe_checks: found.filter(({ safe }) => !safe).length,
+    missing_keys: parented ? found.filter(({ keyed }) => !keyed).length : 0,
   };
   return {
     name: `Each Network's ${table} CHECK accepts only its own tag`,
@@ -341,7 +438,8 @@ export function orphanGate(db: Client, keys: CatalogObject[]) {
   );
 }
 
-export function validatedKeysGate(db: Client) {
+export async function validatedKeysGate(db: Client) {
+  await requireReadCommitted(db, "The foreign key gate");
   return zeroGate(
     db,
     "Native foreign key validation",
@@ -349,7 +447,7 @@ export function validatedKeysGate(db: Client) {
     SELECT count(*) AS invalid_keys FROM pg_catalog.pg_constraint c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
     WHERE c.contype = 'f' AND n.nspname IN ('public', 'shared', 'mainnet', 'preprod')
-      AND (NOT c.convalidated OR NOT coalesce((to_jsonb(c)->>'conenforced')::boolean, true))
+      AND (NOT c.convalidated OR NOT ${enforced("c")})
   `,
   );
 }

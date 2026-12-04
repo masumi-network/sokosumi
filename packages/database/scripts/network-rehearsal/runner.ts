@@ -5,10 +5,13 @@ import { performance } from "node:perf_hooks";
 import { setTimeout } from "node:timers/promises";
 import { Client, type ClientConfig } from "pg";
 import {
+  type CatalogEntry,
   type CatalogObject,
+  type Check,
+  compareInventory,
   destination,
-  digest,
-  networkTables,
+  equivalent,
+  linkTables,
   objectKey,
   objectName,
   publicCatalog,
@@ -22,13 +25,11 @@ import {
 } from "./catalog.js";
 import {
   applicationRoles,
-  type Check,
+  bindLinkRelations,
   historyJobTagsGate,
   layouts,
   ledger,
-  linkNetworkCheck,
   linkNetworkCheckGate,
-  linkTables,
   type Membership,
   membershipCheck,
   nonemptyPreprodGate,
@@ -49,6 +50,8 @@ import {
 } from "./checks.js";
 import { rehearsalDestination } from "./destination.js";
 import {
+  type CrossingKey,
+  crossingInventory,
   crossingKeys,
   matchesMoveMarker,
   move,
@@ -56,21 +59,16 @@ import {
   type Time,
   type Timing,
 } from "./move.js";
+import { type PlacementBinding, protect } from "./placement.js";
 import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
-type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
-export { taskPaymentClaimsGate };
+export { type Check, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
-type CrossingKey = readonly [
-  child: string,
-  columns: readonly string[],
-  parent: string,
-];
 
 function safeError(error: unknown): string {
   if (error instanceof RehearsalError) return error.message;
@@ -96,8 +94,13 @@ function connection(config: ClientConfig, readOnly = false) {
   return client;
 }
 
-async function readOnly<T>(db: Client, run: () => Promise<T>) {
-  await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+// Report evidence only: every write or lock-bound check runs in its own READ COMMITTED transaction.
+async function readOnly<T>(
+  db: Client,
+  run: () => Promise<T>,
+  isolation: "REPEATABLE READ" | "READ COMMITTED" = "REPEATABLE READ",
+) {
+  await db.query(`BEGIN ISOLATION LEVEL ${isolation} READ ONLY`);
   try {
     await db.query("SET LOCAL row_security = off");
     return await run();
@@ -149,106 +152,6 @@ async function metrics(
     balances: await ledger(db, layout, asOf),
     states: await statusCounts(db, layout),
   };
-}
-
-function equivalent(expected: unknown, actual: unknown) {
-  return JSON.stringify(expected) === JSON.stringify(actual);
-}
-
-function compareInventory(
-  before: CatalogEntry[],
-  after: CatalogEntry[],
-  reverse: boolean,
-): Check[] {
-  const found = new Map(after.map((row) => [objectKey(row), row]));
-  const checks: Check[] = [];
-  for (const row of before) {
-    const schema = reverse ? row.schema : destination(row);
-    const targetSchemas = reverse
-      ? [schema]
-      : row.kind === "schema"
-        ? ["public", "shared", "mainnet", "preprod"]
-        : schema === "mainnet"
-          ? [schema, "preprod"]
-          : [schema];
-    for (const target of targetSchemas) {
-      // Preprod's link CHECKs name Preprod: these are the clone
-      // definitions that differ from Mainnet's.
-      const ownLiteral =
-        !reverse &&
-        target === "preprod" &&
-        row.kind === "constraint" &&
-        linkTables.some(
-          (table) =>
-            row.table === table && row.name === `${table}_network_check`,
-        );
-      const ref = row.details.reference;
-      const owner = row.details.ownedBy;
-      const parentSchema = (name: string, original: string) =>
-        !reverse && original === "public"
-          ? target === "preprod" && networkTables.has(name)
-            ? "preprod"
-            : tableDestination(name)
-          : original;
-      const expected = {
-        ...row,
-        schema: target,
-        details: {
-          ...row.details,
-          ...(owner && {
-            ownedBy: {
-              ...owner,
-              schema: parentSchema(owner.table, owner.schema),
-            },
-          }),
-          ...(ref && {
-            reference: { ...ref, schema: parentSchema(ref.table, ref.schema) },
-          }),
-        },
-        crossesSchemas: ref
-          ? target !== parentSchema(ref.table, ref.schema)
-          : undefined,
-      };
-      const key = objectKey(expected);
-      const actual = found.get(key);
-      found.delete(key);
-      if (ownLiteral)
-        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
-      if (!equivalent(expected, actual)) {
-        const difference = actual
-          ? Object.keys(expected)
-              .filter(
-                (field) =>
-                  !equivalent(
-                    expected[field as keyof CatalogEntry],
-                    actual[field as keyof CatalogEntry],
-                  ),
-              )
-              .join(", ")
-          : "missing";
-        checks.push({
-          name: `${row.kind} ${objectName(expected)}`,
-          pass: false,
-          detail: `${objectName(row)} → ${objectName(expected)}: ${difference}.`,
-        });
-      }
-    }
-  }
-  for (const row of found.values()) {
-    checks.push({
-      name: `${row.kind} ${objectName(row)}`,
-      pass: false,
-      detail: "Unexpected catalog object.",
-    });
-  }
-  return [
-    {
-      name: "Catalog definitions and placement",
-      pass: !checks.length,
-      detail: `${before.length} original objects, ${after.length} observed objects, ${checks.length} differences.`,
-    },
-    ...checks,
-  ];
 }
 
 function compareMetrics(
@@ -374,9 +277,11 @@ async function timedMove(
   log: (message: string) => void,
   runMove: Move,
   runId: string,
-) {
+  expectedCrossingKeys: readonly CrossingKey[],
+): Promise<PlacementBinding | undefined> {
   const sampler = connection(config, true);
   const abort = new AbortController();
+  let result: PlacementBinding | undefined;
   try {
     await sampler.connect();
     await sampler.query("SET search_path = pg_catalog");
@@ -388,9 +293,9 @@ async function timedMove(
       (error: unknown) => safeError(error),
     );
     try {
-      await time(
+      result = await time(
         mode === "move" ? "Move transaction" : "Rollback transaction",
-        () => runMove(db, time, mode, log, runId),
+        () => runMove(db, time, mode, log, runId, expectedCrossingKeys),
       );
     } finally {
       abort.abort();
@@ -400,6 +305,7 @@ async function timedMove(
   } finally {
     await sampler.end();
   }
+  return result;
 }
 
 function cell(value: unknown) {
@@ -587,25 +493,6 @@ function parseArguments(args: string[]): Arguments {
   return { mode, hosts, directory, roles: [...roles] };
 }
 
-function crossingInventory(
-  before: CatalogObject[],
-  expected: readonly CrossingKey[],
-): Check {
-  const live = crossingKeys(before).map(({ table, details }) =>
-    JSON.stringify([
-      table,
-      details.reference?.sourceColumns,
-      details.reference?.table,
-    ]),
-  );
-  const reviewed = expected.map((key) => JSON.stringify(key));
-  return {
-    name: "Crossing keys match the reviewed Core inventory",
-    pass: equivalent(live.toSorted(), reviewed.toSorted()),
-    detail: `${live.length} catalogued links, ${reviewed.length} reviewed links.`,
-  };
-}
-
 function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
   const native = new Set(
     after.filter((row) => row.kind === "foreign key").map(objectKey),
@@ -656,7 +543,7 @@ export async function rehearse(
     try {
       await db.connect();
       await db.query("SET search_path = pg_catalog");
-      await runMove(db, time, mode, log, randomUUID());
+      await runMove(db, time, mode, log, randomUUID(), expectedCrossingKeys);
       log("Dry-run DDL and transaction gates completed and were rolled back.");
       log(
         "NOT CHECKED: Post-move checks require a committed forward rehearsal.",
@@ -749,11 +636,17 @@ export async function rehearse(
             await historyJobTagsGate(db, layouts.public),
             await sokoBotCatchUpGate(db, layouts.public),
             await orphanGate(db, crossingKeys(before)),
-            await validatedKeysGate(db),
             crossingInventory(before, expectedCrossingKeys),
           );
         });
       });
+      await readOnly(
+        db,
+        async () => {
+          gates.push(await validatedKeysGate(db));
+        },
+        "READ COMMITTED",
+      );
       await writeJson(join(directory, "baseline.json"), {
         databaseChecksum,
         runId,
@@ -772,7 +665,7 @@ export async function rehearse(
     const baselineMetrics = beforeMetrics;
 
     stage = reverse ? "Reverse move" : "Move schemas";
-    await timedMove(
+    const moved = await timedMove(
       db,
       pgConfig,
       time,
@@ -781,6 +674,7 @@ export async function rehearse(
       log,
       runMove,
       runId,
+      expectedCrossingKeys,
     );
     const phase = reverse ? "rollback" : "after";
     await readOnly(db, async () => {
@@ -853,13 +747,6 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await linkNetworkCheckGate(db, "task_event_charge", "taskEvent"),
-            await linkNetworkCheckGate(
-              db,
-              "soko_bot_delegation_job",
-              "soko_bot_delegation",
-            ),
-            await validatedKeysGate(db),
             await orphanGate(
               db,
               after.filter(
@@ -872,6 +759,30 @@ export async function rehearse(
         });
       }
     });
+    if (!reverse) {
+      stage = "Check link CHECKs under lock";
+      await time(stage, async () => {
+        await db.query("BEGIN");
+        try {
+          await db.query("SET LOCAL lock_timeout = '5s'");
+          await db.query("SET LOCAL row_security = off");
+          const split = await protect(db, "split", moved, time);
+          gates.push(await validatedKeysGate(db));
+          for (const table of linkTables) {
+            gates.push(
+              await linkNetworkCheckGate(
+                db,
+                table,
+                bindLinkRelations(split.relations, table),
+                split.namespaces,
+              ),
+            );
+          }
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+    }
     if (
       !reverse &&
       [...catalogChecks, ...comparisons, ...gates].every(({ pass }) => pass)

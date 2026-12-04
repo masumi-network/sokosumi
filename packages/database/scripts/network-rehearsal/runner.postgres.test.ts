@@ -549,12 +549,12 @@ describe.skipIf(!databaseUrl)(
         "wrong_literal",
         `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check,
           ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet')`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0/,
       ],
       [
         "missing_check",
         "ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0/,
       ],
       [
         "widening_collation",
@@ -565,7 +565,7 @@ describe.skipIf(!databaseUrl)(
          ALTER TABLE mainnet.task_event_charge
            DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
            ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
-        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, shared_tags = 1/,
+        /Check link CHECKs under lock \| FAIL \| (?:shared\.taskEvent|mainnet\.task_event_charge) is not the relation that was inventoried\./,
       ],
       [
         "preprod_link",
@@ -610,12 +610,12 @@ describe.skipIf(!databaseUrl)(
         "job_wrong_literal",
         `ALTER TABLE preprod.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check,
           ADD CONSTRAINT soko_bot_delegation_job_network_check CHECK (network = 'mainnet')`,
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 0, unsafe_checks = 0/,
       ],
       [
         "job_missing_check",
         "ALTER TABLE mainnet.soko_bot_delegation_job DROP CONSTRAINT soko_bot_delegation_job_network_check",
-        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+        /Each Network's soko_bot_delegation_job CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, invalid_checks = 1, unsafe_checks = 0/,
       ],
       [
         "nonempty_job_clone",
@@ -633,7 +633,7 @@ describe.skipIf(!databaseUrl)(
         const database = await copy(`${prefix}_${kind.toLowerCase()}`);
         const directory = join(output, kind);
         let injected = false;
-        const corruptMove: Move = (db, time, mode, log, runId) =>
+        const corruptMove: Move = (db, time, mode, log, runId, keys) =>
           move(
             new Proxy(db, {
               get(target, key, receiver) {
@@ -653,6 +653,7 @@ describe.skipIf(!databaseUrl)(
             mode,
             log,
             runId,
+            keys,
           );
         expect(await execute("run", database, directory, corruptMove)).toBe(1);
         expect(injected).toBe(true);
@@ -686,7 +687,7 @@ describe.skipIf(!databaseUrl)(
       await prepareSmokeFixture(database);
       const directory = join(output, "preprod-schedule-commit");
       let injected = false;
-      const corruptMove: Move = (db, time, mode, log, runId) =>
+      const corruptMove: Move = (db, time, mode, log, runId, keys) =>
         move(
           new Proxy(db, {
             get(target, key, receiver) {
@@ -709,6 +710,7 @@ describe.skipIf(!databaseUrl)(
           mode,
           log,
           runId,
+          keys,
         );
       expect(await execute("run", database, directory, corruptMove)).toBe(1);
       expect(injected).toBe(true);
@@ -969,8 +971,8 @@ describe.skipIf(!databaseUrl)(
     describe("role memberships", () => {
       const grant = (database: string, sql: string, runMove = false) => {
         if (!runMove) return withDatabase(database, (db) => db.query(sql));
-        const injected: Move = async (db, time, mode, log, runId) => {
-          const result = await move(db, time, mode, log, runId);
+        const injected: Move = async (db, time, mode, log, runId, keys) => {
+          const result = await move(db, time, mode, log, runId, keys);
           await db.query(sql);
           return result;
         };

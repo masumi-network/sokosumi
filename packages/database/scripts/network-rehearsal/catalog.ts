@@ -43,6 +43,20 @@ export const digest = (value: string) =>
 
 export class RehearsalError extends Error {}
 
+export interface Check {
+  name: string;
+  pass: boolean;
+  detail: string;
+}
+
+export const linkTables = [
+  "task_event_charge",
+  "soko_bot_delegation_job",
+] as const;
+
+export const linkNetworkCheck = (network: string) =>
+  `CHECK (network = '${network}'::text)`;
+
 export function requiredKind(name: string): "table" | "view" | "sequence" {
   if (placement.sharedSqlOnly.includes(name)) return "sequence";
   if (viewNames.has(name)) return "view";
@@ -310,10 +324,20 @@ export async function readCatalog(
   return (await db.query<CatalogObject>(CATALOG, [schemas])).rows;
 }
 
-export async function readSplitCatalog(db: Client) {
+export async function readSplitCatalog(
+  db: Client,
+  schemas: readonly string[] = ["public", "shared", "mainnet", "preprod"],
+) {
+  const main = ["mainnet", "shared", "public"].filter((schema) =>
+    schemas.includes(schema),
+  );
+  const preprod = schemas.filter((schema) => schema === "preprod");
+  const preprodPath = ["preprod", "shared", "public"].filter((schema) =>
+    schemas.includes(schema),
+  );
   return [
-    ...(await readCatalog(db, ["mainnet", "shared", "public"])),
-    ...(await readCatalog(db, ["preprod"], ["preprod", "shared", "public"])),
+    ...(main.length ? await readCatalog(db, main) : []),
+    ...(preprod.length ? await readCatalog(db, preprod, preprodPath) : []),
   ].sort((a, b) => {
     const left = objectKey(a);
     const right = objectKey(b);
@@ -358,6 +382,108 @@ export function publicCatalog(rows: CatalogObject[]) {
       ? row.schema !== row.details.reference.schema
       : undefined,
   }));
+}
+
+export type CatalogEntry = ReturnType<typeof publicCatalog>[number];
+
+export function equivalent(expected: unknown, actual: unknown) {
+  return JSON.stringify(expected) === JSON.stringify(actual);
+}
+
+export function compareInventory(
+  before: CatalogEntry[],
+  after: CatalogEntry[],
+  reverse: boolean,
+): Check[] {
+  const found = new Map(after.map((row) => [objectKey(row), row]));
+  const checks: Check[] = [];
+  for (const row of before) {
+    const schema = reverse ? row.schema : destination(row);
+    const targetSchemas = reverse
+      ? [schema]
+      : row.kind === "schema"
+        ? ["public", "shared", "mainnet", "preprod"]
+        : schema === "mainnet"
+          ? [schema, "preprod"]
+          : [schema];
+    for (const target of targetSchemas) {
+      // Preprod's link CHECKs name Preprod: these are the clone
+      // definitions that differ from Mainnet's.
+      const ownLiteral =
+        !reverse &&
+        target === "preprod" &&
+        row.kind === "constraint" &&
+        linkTables.some(
+          (table) =>
+            row.table === table && row.name === `${table}_network_check`,
+        );
+      const ref = row.details.reference;
+      const owner = row.details.ownedBy;
+      const parentSchema = (name: string, original: string) =>
+        !reverse && original === "public"
+          ? target === "preprod" && networkTables.has(name)
+            ? "preprod"
+            : tableDestination(name)
+          : original;
+      const expected = {
+        ...row,
+        schema: target,
+        details: {
+          ...row.details,
+          ...(owner && {
+            ownedBy: {
+              ...owner,
+              schema: parentSchema(owner.table, owner.schema),
+            },
+          }),
+          ...(ref && {
+            reference: { ...ref, schema: parentSchema(ref.table, ref.schema) },
+          }),
+        },
+        crossesSchemas: ref
+          ? target !== parentSchema(ref.table, ref.schema)
+          : undefined,
+      };
+      const key = objectKey(expected);
+      const actual = found.get(key);
+      found.delete(key);
+      if (ownLiteral)
+        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
+      if (!equivalent(expected, actual)) {
+        const difference = actual
+          ? Object.keys(expected)
+              .filter(
+                (field) =>
+                  !equivalent(
+                    expected[field as keyof CatalogEntry],
+                    actual[field as keyof CatalogEntry],
+                  ),
+              )
+              .join(", ")
+          : "missing";
+        checks.push({
+          name: `${row.kind} ${objectName(expected)}`,
+          pass: false,
+          detail: `${objectName(row)} → ${objectName(expected)}: ${difference}.`,
+        });
+      }
+    }
+  }
+  for (const row of found.values()) {
+    checks.push({
+      name: `${row.kind} ${objectName(row)}`,
+      pass: false,
+      detail: "Unexpected catalog object.",
+    });
+  }
+  return [
+    {
+      name: "Catalog definitions and placement",
+      pass: !checks.length,
+      detail: `${before.length} original objects, ${after.length} observed objects, ${checks.length} differences.`,
+    },
+    ...checks,
+  ];
 }
 
 export async function userSchemas(db: Client) {

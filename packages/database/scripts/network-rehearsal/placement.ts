@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import {
+  type CatalogObject,
+  networkTables,
   qualified,
   quote,
   RehearsalError,
-  type requiredKind,
+  readCatalog,
+  readSplitCatalog,
+  requiredKind,
+  sharedObjects,
   sqlState,
 } from "./catalog.js";
 
@@ -65,6 +70,19 @@ const lockModes = {
   "ACCESS EXCLUSIVE": "AccessExclusiveLock",
 } as const;
 export type LockMode = keyof typeof lockModes;
+
+export function lockModeName(mode: LockMode): string | null {
+  return Object.hasOwn(lockModes, mode) ? lockModes[mode] : null;
+}
+
+export interface PlacementBinding<N = Namespaces> {
+  namespaces: N;
+  relations: LockedRelation[];
+}
+
+export interface ProtectedLayout<N = Namespaces> extends PlacementBinding<N> {
+  catalog: CatalogObject[];
+}
 
 function refuse(reason: string): never {
   throw new RehearsalError(reason);
@@ -279,6 +297,77 @@ export async function lockRelations(
     // What was read under the locks, not what the caller brought.
     return { ...now, locked: now.kind === "sequence" ? "ACCESS SHARE" : mode };
   });
+}
+
+function placementRelations(
+  schemas: readonly PlacementSchema[],
+): PlacementRelation[] {
+  const names = [...networkTables, ...sharedObjects].sort();
+  if (!schemas.includes("shared")) {
+    return names.map((name) => ({
+      schema: "public",
+      name,
+      kind: requiredKind(name),
+    }));
+  }
+  return [
+    ...[...sharedObjects].sort().map((name) => ({
+      schema: "shared" as const,
+      name,
+      kind: requiredKind(name),
+    })),
+    ...[...networkTables].sort().flatMap((name) => [
+      { schema: "mainnet" as const, name, kind: requiredKind(name) },
+      { schema: "preprod" as const, name, kind: requiredKind(name) },
+    ]),
+  ];
+}
+
+export function protect(
+  db: Client,
+  layout: "public",
+  expected?: PlacementBinding<Partial<Namespaces>>,
+  time?: <T>(name: string, run: () => Promise<T>) => Promise<T>,
+): Promise<ProtectedLayout<Partial<Namespaces>>>;
+export function protect(
+  db: Client,
+  layout: "split",
+  expected?: PlacementBinding<Namespaces>,
+  time?: <T>(name: string, run: () => Promise<T>) => Promise<T>,
+): Promise<ProtectedLayout<Namespaces>>;
+export async function protect(
+  db: Client,
+  layout: "public" | "split",
+  expected?: PlacementBinding<Partial<Namespaces>>,
+  time: <T>(name: string, run: () => Promise<T>) => Promise<T> = (_, run) =>
+    run(),
+): Promise<ProtectedLayout<Partial<Namespaces>>> {
+  await settled(db);
+  const schemas: readonly PlacementSchema[] =
+    layout === "public" ? ["public"] : placementSchemas;
+  const namespaces = await lockSchemas(db, expected?.namespaces, schemas);
+  const planned = placementRelations(schemas);
+  const current = await inventory(db, planned);
+  let targets: BoundRelation[] = current;
+  if (expected) {
+    const byKey = new Map(
+      expected.relations.map((relation) => [label(relation), relation]),
+    );
+    if (
+      byKey.size !== planned.length ||
+      planned.some((item) => byKey.get(label(item))?.kind !== item.kind)
+    )
+      refuse("Expected placement relations do not match the layout.");
+    targets = planned.map((item) => byKey.get(label(item))!);
+  }
+  const relations = await time(`Lock ${layout} placement objects`, () =>
+    lockRelations(db, targets, "ACCESS EXCLUSIVE"),
+  );
+  const catalog =
+    schemas.length === 1
+      ? await readCatalog(db, [...schemas])
+      : await readSplitCatalog(db, schemas);
+  return { namespaces, relations, catalog };
 }
 
 /** Per schema, a hash of its tables' names and OIDs: it survives a rewrite and
