@@ -3,21 +3,13 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useRef,
-  useState,
-  useTransition,
-} from "react";
+import { type KeyboardEvent, useRef, useState, useTransition } from "react";
 import { useTabFallbackFocus } from "../../hooks/effects/use-tab-fallback-focus";
 import { AGENT_NAME } from "../../lib/agent";
-import { channelLabel } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import { formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
-import { ChannelIcon } from "../channel-icon";
 import { CusoVideo } from "../cuso";
 import { EntrySheet } from "../entry-sheet";
 import { AdsChoice } from "../strategy-core";
@@ -731,13 +723,8 @@ export function PlanReview({
       ) : null}
 
       <div className="ob-plan-body" hidden={replanning !== null}>
-        {/* The goal alone: the long sentence repeated it (owner, 2026-11-23). */}
-        <GoalBlock
-          label="The goal"
-          headline
-          goal={goal}
-          facts={goalFacts(strategy)}
-        />
+        {/* The goal alone: Who, offer and channels live in the Strategy Deck below. */}
+        <GoalBlock label="The goal" headline goal={goal} />
 
         <StrategyDeck
           overview={overview}
@@ -1063,29 +1050,4 @@ export function PlanReview({
 function firstClause(text: string): string {
   const clause = text.split(/[,;.]/)[0]?.trim() ?? text;
   return clause || text;
-}
-
-/** Who, what and where, from whatever the plan fills in; no post counts (owner, 2026-11-23). */
-function goalFacts(strategy: Strategy): { term: string; value: ReactNode }[] {
-  const who =
-    strategy.focus?.segment ?? strategy.idea?.who ?? strategy.audience;
-  const offer =
-    strategy.offer?.what ?? strategy.idea?.offer ?? strategy.ladder?.core.what;
-  const where =
-    strategy.channels.length > 0 ? (
-      <span className="ob-goal-networks">
-        {strategy.channels.map(({ channel }) => (
-          <span key={channel} title={channelLabel(channel)}>
-            <ChannelIcon channel={channel} size={16} />
-            <span className="sr-only">{channelLabel(channel)}</span>
-          </span>
-        ))}
-      </span>
-    ) : null;
-  const facts: { term: string; value: ReactNode }[] = [
-    { term: "Who", value: who },
-    { term: "The offer", value: offer },
-    { term: "Where", value: where },
-  ];
-  return facts.filter((fact) => Boolean(fact.value));
 }
