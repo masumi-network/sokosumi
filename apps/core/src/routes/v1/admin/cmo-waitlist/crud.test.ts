@@ -35,6 +35,8 @@ const FULL_COLUMNS = [
   { id: "c_invav", name: "Inviter Avatar", position: 12 },
   { id: "c_vipnote", name: "VIP Note", position: 13 },
   { id: "c_claimed", name: "Claimed User ID", position: 14 },
+  { id: "c_referrer", name: "Referrer User ID", position: 15 },
+  { id: "c_rewarded", name: "Referral Rewarded Order ID", position: 16 },
 ];
 
 const {
