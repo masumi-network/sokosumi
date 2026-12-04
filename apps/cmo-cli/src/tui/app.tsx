@@ -42,13 +42,20 @@ const CMO_LOGO_LINES: ReadonlyArray<{ cmo: string; xyz: string }> = [
   },
 ];
 
-const QUICK_COMMANDS: ReadonlyArray<{ cmd: string; hint: string }> = [
+const QUICK_COMMANDS_AUTHED: ReadonlyArray<{ cmd: string; hint: string }> = [
   { cmd: "/status", hint: "brand overview" },
   { cmd: "/brand", hint: "Brand Brain" },
   { cmd: "/plan", hint: "strategy" },
   { cmd: "/calendar", hint: "schedule" },
   { cmd: "/seo", hint: "SEO audit" },
   { cmd: "/competitors", hint: "ad intel" },
+  { cmd: "/help", hint: "all commands" },
+];
+
+const QUICK_COMMANDS_ANON: ReadonlyArray<{ cmd: string; hint: string }> = [
+  { cmd: "/register", hint: "create account + OAuth" },
+  { cmd: "/login", hint: "sign in via OAuth" },
+  { cmd: "/plans", hint: "view plans" },
   { cmd: "/help", hint: "all commands" },
 ];
 
@@ -274,17 +281,19 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
             <Text dimColor>
               {authed
                 ? "Ask Cuso anything, attach local files with @file.md, or run a command:"
-                : "Type /login to sign in via browser OAuth, or /plans to inspect plans."}
+                : "Type /register to create an account, /login to sign in, or /plans to inspect plans."}
             </Text>
             <Box marginTop={1} flexWrap="wrap" gap={2}>
-              {QUICK_COMMANDS.map((item) => (
-                <Text key={item.cmd}>
-                  <Text bold color={IRIS}>
-                    {item.cmd}
-                  </Text>{" "}
-                  <Text dimColor>{item.hint}</Text>
-                </Text>
-              ))}
+              {(authed ? QUICK_COMMANDS_AUTHED : QUICK_COMMANDS_ANON).map(
+                (item) => (
+                  <Text key={item.cmd}>
+                    <Text bold color={IRIS}>
+                      {item.cmd}
+                    </Text>{" "}
+                    <Text dimColor>{item.hint}</Text>
+                  </Text>
+                ),
+              )}
             </Box>
           </Box>
         </Box>

@@ -118,8 +118,10 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   },
   {
     name: "/register",
-    usage: "/register <website> [name]",
-    description: "Create a new Cuso for a website",
+    aliases: ["/signup"],
+    usage: "/register [website] [name]",
+    description:
+      "Create a CMO.XYZ account (browser registration + OAuth) or add a brand",
   },
   {
     name: "/context",
@@ -290,9 +292,11 @@ export class CmoHarness {
 
   async loginWithBrowser(
     callbacks: HarnessCallbacks = {},
+    options: { prompt?: "create" | "login" } = {},
   ): Promise<CusoProjectSummary[]> {
     const authRecord = await runBrowserOAuthLogin({
       mcpUrl: this.mcpUrl,
+      prompt: options.prompt,
       fetchImpl: this.fetchImpl,
       openUrl: callbacks.openUrl,
       onStatus: callbacks.onStatus,
@@ -304,6 +308,12 @@ export class CmoHarness {
     };
     await saveCmoConfig(this.config, this.configStore);
     return this.syncProjects(callbacks);
+  }
+
+  async registerWithBrowser(
+    callbacks: HarnessCallbacks = {},
+  ): Promise<CusoProjectSummary[]> {
+    return this.loginWithBrowser(callbacks, { prompt: "create" });
   }
 
   async logout(): Promise<void> {
@@ -642,15 +652,29 @@ export class CmoHarness {
         data: chosen,
       };
     }
-    if (cmd === "/register") {
+    if (cmd === "/register" || cmd === "/signup") {
       const parts = rest.split(/\s+/).filter(Boolean);
       const websiteUrl = parts[0];
       const businessName = parts.slice(1).join(" ") || undefined;
       if (!websiteUrl) {
+        const cusos = await this.registerWithBrowser(callbacks);
+        const text =
+          cusos.length > 0
+            ? formatCusoList(cusos, this.activeProjectId)
+            : "Account connected to CMO.XYZ!\nNext: run /register <website-url> [brand-name] to create your first Cuso, or finish setup at https://app.cmo.xyz.";
         return {
           kind: "system",
-          text: "Usage: /register <website-url> [business-name]",
+          title: "Registered & Connected",
+          text,
+          data: {
+            authenticated: true,
+            activeProjectId: this.activeProjectId,
+            cusos,
+          },
         };
+      }
+      if (!this.isAuthenticated) {
+        await this.registerWithBrowser(callbacks);
       }
       const args: Record<string, unknown> = {
         websiteUrl,
@@ -658,6 +682,7 @@ export class CmoHarness {
       };
       callbacks.onToolStart?.("cuso_register", args);
       const res = await this.client.callTool("cuso_register", args);
+      await this.syncProjects(callbacks).catch(() => undefined);
       return {
         kind: "tool",
         toolName: "cuso_register",
