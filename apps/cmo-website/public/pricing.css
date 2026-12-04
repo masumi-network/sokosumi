@@ -1,7 +1,7 @@
 /* CMO.XYZ · /pricing page (built on home.css thin-line UI system) */
 
 .pr-hero {
-  padding: 36px 0 36px;
+  padding-block: 36px;
   text-align: center;
 }
 
@@ -433,7 +433,7 @@
 
 /* Sections */
 .pr-section {
-  padding: 36px 0;
+  padding-block: 36px;
 }
 
 .pr-h2 {
@@ -746,7 +746,7 @@
 
 @media (max-width: 640px) {
   .pr-hero {
-    padding: 20px 0 24px;
+    padding-block: 20px 24px;
   }
   .pr-hero-cuso {
     width: 96px;
