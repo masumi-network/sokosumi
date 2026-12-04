@@ -69,6 +69,7 @@ describe("cmoLockedProjectId on the projects router", () => {
         "DELETE /:id/star",
         "DELETE /:id/tasks/:taskId",
         "POST /",
+        "POST /:id/email/templates/preview",
         "POST /:id/hide",
         "POST /:id/newsletter/issues/preview",
         "POST /:id/social-connections/:connectionId/statistics/refresh",
