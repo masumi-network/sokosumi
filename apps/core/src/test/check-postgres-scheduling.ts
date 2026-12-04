@@ -1,10 +1,12 @@
 import { Client } from "pg";
-import { afterAll, expect } from "vitest";
+import { expect } from "vitest";
 import postgresScheduling from "./postgres-scheduling.json" with {
   type: "json",
 };
 
-export function checkPostgresScheduling(file: string): void {
+export function checkPostgresScheduling(
+  file: string,
+): (() => void) | undefined {
   if (
     postgresScheduling.serial.includes(file) ||
     postgresScheduling.parallel.includes(file)
@@ -32,11 +34,11 @@ export function checkPostgresScheduling(file: string): void {
     }
     return Reflect.apply(query, this, args);
   };
-  afterAll(() => {
+  return () => {
     Client.prototype.query = query;
     expect(
       usesSerializable,
       `Unclassified Serializable PostgreSQL suite ${file}. Add it to the serial or parallel list in src/test/postgres-scheduling.json after reviewing its lock usage.`,
     ).toBe(false);
-  });
+  };
 }

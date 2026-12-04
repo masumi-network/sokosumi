@@ -1,7 +1,7 @@
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installConsoleGuard } from "@sokosumi/utils/test-console";
-import { expect, vi } from "vitest";
+import { afterAll, expect, vi } from "vitest";
 import { installCoreLogDrain } from "./core-log";
 import { envDefaults } from "./env-defaults";
 import { installWaitUntilDrain } from "./wait-until";
@@ -15,12 +15,13 @@ if (
   const { checkPostgresScheduling } = await import(
     "./check-postgres-scheduling"
   );
-  checkPostgresScheduling(
+  const checkScheduling = checkPostgresScheduling(
     relative(
       fileURLToPath(new URL("../..", import.meta.url)),
       testPath,
     ).replaceAll("\\", "/"),
   );
+  if (checkScheduling) afterAll(checkScheduling);
 }
 
 for (const [key, value] of Object.entries(envDefaults)) {
