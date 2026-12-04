@@ -281,6 +281,7 @@ export function originalSeoAuditPacket(value: unknown) {
     searchConsoleAccess: _access,
     fullAuditCost: _cost,
     fullAuditCostDetail: _costDetail,
+    fullAuditRecovery: _recovery,
     pendingFullAuditCost: _pendingCost,
     fullAuditChargedAt: _chargedAt,
     fullAuditBillingContext: _billing,

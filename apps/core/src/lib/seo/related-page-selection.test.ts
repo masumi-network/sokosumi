@@ -181,6 +181,12 @@ describe("related-page trust boundary", () => {
           dataForSeo: [],
           steps: [],
         },
+        fullAuditRecovery: {
+          version: 1,
+          attempts: 2,
+          recovered: 2,
+          failures: [],
+        },
       }),
     ).toEqual(original);
     expect(() =>

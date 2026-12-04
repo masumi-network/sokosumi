@@ -122,7 +122,11 @@ export function freezeSeoTaskRelatedIndexing(
         fullAuditBillingContext: z.json().optional(),
         fullAuditCost: z.json().optional(),
         pendingFullAuditCost: z.json().optional(),
+        fullAuditRecovery: z.json().optional(),
+        fullAuditCostDetail: z.json().optional(),
+        fullAuditChargedAt: z.string().optional(),
         batch: z.json().optional(),
+        automated: z.boolean().optional(),
       })
       .parse(analysis.request);
     if (
@@ -211,6 +215,18 @@ export function freezeSeoTaskRelatedIndexing(
             searchConsoleAccess: stored.searchConsoleAccess,
           }),
           ...(stored.batch !== undefined && { batch: stored.batch }),
+          ...(stored.automated !== undefined && {
+            automated: stored.automated,
+          }),
+          ...(stored.fullAuditRecovery !== undefined && {
+            fullAuditRecovery: stored.fullAuditRecovery,
+          }),
+          ...(stored.fullAuditCostDetail !== undefined && {
+            fullAuditCostDetail: stored.fullAuditCostDetail,
+          }),
+          ...(stored.fullAuditChargedAt !== undefined && {
+            fullAuditChargedAt: stored.fullAuditChargedAt,
+          }),
           relatedIndexingSelection: {
             version: 1,
             seedPageUrls: pageUrls,
