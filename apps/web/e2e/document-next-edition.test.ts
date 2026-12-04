@@ -96,7 +96,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await shot(page, size, "1-document");
 
       await page.getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name: "Start next edition" }).click();
+      await page.getByRole("menuitem", { name: /^Start next edition/ }).click();
       await page.waitForURL(
         (url) => url.href !== first && /\/documents\//.test(url.href),
       );

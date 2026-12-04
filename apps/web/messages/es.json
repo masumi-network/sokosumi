@@ -11245,6 +11245,8 @@
       "nextEdition": "Empezar la siguiente edición",
       "nextEditionDone": "Siguiente edición creada. Las tareas marcadas se quedan en {name}.",
       "nextEditionFailed": "No se pudo empezar la siguiente edición",
+      "nextEditionHint": "Las tareas marcadas se quedan en esta",
+      "nextEditionNotReady": "Siguiente edición guardada en Archivos. Podrás abrirla desde allí en un momento.",
       "copied": "Copiado",
       "words": "{count, plural, one {# palabra} other {# palabras}}",
       "hint": "Escribe / para comandos. Selecciona texto para dar formato.",

@@ -4,6 +4,8 @@ import {
   patchDriveFilesRename,
   putDriveResourcesByIdContent,
 } from "@sokosumi/core-client";
+import { driveFolderPathFromSourceId } from "@sokosumi/utils";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bold,
   ChevronLeft,
@@ -44,15 +46,11 @@ import {
   saveDraft,
 } from "@/lib/documents/document-drafts";
 import {
-  documentFolders,
-  nextEditionText,
-  nextEditionTitle,
-} from "@/lib/documents/next-edition";
-import {
   isDriveFileUploadDuplicate,
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
+import { invalidateDrive } from "@/queries/drive";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
 import { documentOutline } from "./document-outline";
@@ -140,6 +138,9 @@ export function DocumentPage(props: Props) {
     setConflictState(v);
   };
   const [share, setShare] = useState(false);
+  const [startingEdition, setStartingEdition] = useState(false);
+  const starting = useRef(false);
+  const queryClient = useQueryClient();
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
   );
@@ -263,9 +264,7 @@ export function DocumentPage(props: Props) {
   const folderOptions = () =>
     ({
       ...store,
-      folder: pathname
-        ? documentFolders(pathname).join("/") || undefined
-        : undefined,
+      folder: (pathname && driveFolderPathFromSourceId(pathname)) || undefined,
     }) as Parameters<typeof uploadDriveFile>[1];
 
   const onUpload = useCallback(
@@ -281,9 +280,16 @@ export function DocumentPage(props: Props) {
 
   /** A copy beside this one, dated today, without the ticked to-dos. */
   async function startNextEdition() {
-    const base = nextEditionTitle(title, new Date());
-    const body = nextEditionText(getText());
+    if (starting.current) return;
+    starting.current = true;
+    setStartingEdition(true);
     try {
+      // The parser is the editor's: loaded on use, not with the read view.
+      const { nextEditionText, nextEditionTitle } = await import(
+        "@/lib/documents/next-edition"
+      );
+      const base = nextEditionTitle(title, new Date());
+      const body = nextEditionText(getText());
       for (let n = 1; ; n++) {
         const name = `${n === 1 ? base : `${base} ${n}`}${ext}`;
         try {
@@ -291,6 +297,12 @@ export function DocumentPage(props: Props) {
             new File([body], name, { type: "text/markdown" }),
             folderOptions(),
           );
+          void invalidateDrive(queryClient, store);
+          if (!r.resourceId) {
+            // Stored, but not ready to open: say where it is, never upload again.
+            toast.error(t("nextEditionNotReady"));
+            return;
+          }
           toast.success(t("nextEditionDone", { name: title }));
           router.push(`/documents/${r.resourceId}`);
           return;
@@ -300,6 +312,9 @@ export function DocumentPage(props: Props) {
       }
     } catch {
       toast.error(t("nextEditionFailed"));
+    } finally {
+      starting.current = false;
+      setStartingEdition(false);
     }
   }
 
@@ -340,9 +355,10 @@ export function DocumentPage(props: Props) {
   }
 
   const folderTrail = useMemo(() => {
-    if (!pathname) return [];
     // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
-    return documentFolders(pathname);
+    return (
+      (pathname && driveFolderPathFromSourceId(pathname)?.split("/")) || []
+    );
   }, [pathname]);
 
   const headings = useMemo(() => documentOutline(text), [text]);
@@ -424,8 +440,16 @@ export function DocumentPage(props: Props) {
                 {t("outline")}
               </DropdownMenuItem>
               {props.readOnly || !pathname ? null : (
-                <DropdownMenuItem onSelect={() => void startNextEdition()}>
-                  {t("nextEdition")}
+                <DropdownMenuItem
+                  disabled={startingEdition}
+                  onSelect={() => void startNextEdition()}
+                >
+                  <span className="flex flex-col">
+                    {t("nextEdition")}
+                    <span className="text-muted-foreground text-xs">
+                      {t("nextEditionHint")}
+                    </span>
+                  </span>
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />

@@ -1,3 +1,5 @@
+import { markdownLanguage } from "@codemirror/lang-markdown";
+
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
 
 function isoDay(day: Date): string {
@@ -13,40 +15,52 @@ export function nextEditionTitle(title: string, today: Date): string {
     : `${title.trim()} ${day}`;
 }
 
-const TICKED = /^(\s*)[-*+] \[[xX]\]\s/;
-const indent = (line: string) => /^\s*/.exec(line)![0].length;
+const indentOf = (line: string) => /^ */.exec(line)![0].length;
 
 /**
- * The next edition's text: ticked to-dos, and whatever is indented under
- * them, stay behind in this edition. Everything else carries over.
+ * The next edition's text: each ticked to-do's own line stays behind in this
+ * edition. What sits under it (open sub-to-dos, notes) carries over, moved up
+ * to the ticked item's place. Read with the editor's Markdown parser, so
+ * to-dos in code blocks stay text and numbered to-dos count too. Never empty:
+ * Files does not store a zero-byte file.
  */
 export function nextEditionText(text: string): string {
-  const out: string[] = [];
-  let fence = false;
-  let dropUnder: number | null = null;
-  for (const line of text.split("\n")) {
-    if (dropUnder !== null) {
-      if (line.trim() !== "" && indent(line) > dropUnder) continue;
-      dropUnder = null;
-    }
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    const ticked = fence ? null : TICKED.exec(line);
-    if (ticked) {
-      dropUnder = ticked[1]!.length;
-      continue;
-    }
-    out.push(line);
+  const lines = text.split("\n");
+  const starts: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    starts.push(at);
+    at += line.length + 1;
   }
-  return out.join("\n");
-}
+  const lineAt = (pos: number) => {
+    let i = 0;
+    while (i + 1 < starts.length && starts[i + 1]! <= pos) i++;
+    return i;
+  };
+  const dropped = new Set<number>();
+  const dedent = lines.map(() => 0);
 
-/**
- * The folders a Drive pathname (`drive/users/{id}/a/b/file.md`) sits in,
- * without the storage prefix, scope and owner: `["a", "b"]`.
- */
-export function documentFolders(pathname: string): string[] {
-  return pathname
-    .replace(/^\/?drive\//, "")
-    .split("/")
-    .slice(2, -1);
+  markdownLanguage.parser.parse(text).iterate({
+    enter(node) {
+      if (node.name !== "ListItem") return;
+      const marker = node.node.getChild("Task")?.getChild("TaskMarker");
+      if (!marker || !/x/i.test(text.slice(marker.from, marker.to))) return;
+      const first = lineAt(node.from);
+      const last = lineAt(node.to - 1);
+      dropped.add(first);
+      const children = lines
+        .slice(first + 1, last + 1)
+        .filter((l) => l.trim() !== "")
+        .map(indentOf);
+      if (children.length === 0) return;
+      const itemIndent = node.from - starts[first]!;
+      const shift = Math.max(0, Math.min(...children) - itemIndent);
+      for (let i = first + 1; i <= last; i++) dedent[i]! += shift;
+    },
+  });
+
+  const kept = lines.flatMap((line, i) =>
+    dropped.has(i) ? [] : [line.slice(Math.min(dedent[i]!, indentOf(line)))],
+  );
+  return kept.join("\n") || "\n";
 }

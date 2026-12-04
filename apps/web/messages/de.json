@@ -11245,6 +11245,8 @@
       "nextEdition": "Nächste Ausgabe beginnen",
       "nextEditionDone": "Nächste Ausgabe begonnen. Erledigte To-dos bleiben in {name}.",
       "nextEditionFailed": "Die nächste Ausgabe konnte nicht begonnen werden",
+      "nextEditionHint": "Erledigte To-dos bleiben in dieser",
+      "nextEditionNotReady": "Nächste Ausgabe in Dateien gespeichert. Sie lässt sich gleich dort öffnen.",
       "copied": "Kopiert",
       "words": "{count, plural, one {# Wort} other {# Wörter}}",
       "hint": "Tippe / für Befehle. Markiere Text zum Formatieren.",
