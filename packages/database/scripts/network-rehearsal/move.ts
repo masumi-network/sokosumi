@@ -9,7 +9,6 @@ import {
   networkTables,
   objectKey,
   objectName,
-  publicCatalog,
   qualified,
   quote,
   RehearsalError,
@@ -32,6 +31,7 @@ import {
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import { lockSchemas, lockSplitRelations } from "./placement.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -340,26 +340,113 @@ async function transaction(
   }
 }
 
-function markerChecksum(catalog: CatalogObject[]) {
-  return digest(
-    JSON.stringify(
-      publicCatalog(
-        catalog.filter(
-          (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
-        ),
-      ),
-    ),
+const splitSchemas = ["shared", "mainnet", "preprod"];
+
+// What the reversal acts on, and so all the marker records: which object
+// (catalog and OID) sits in which schema under which name. A definition, a
+// label, an ACL or a comment is not identity: it goes back as it is now.
+const IDENTITY = `
+SELECT d.classid::pg_catalog.regclass::text AS catalog, d.objid::text AS oid, n.nspname::text AS schema,
+  coalesce(i.name, (SELECT pg_catalog.quote_ident(p.proname) FROM pg_catalog.pg_proc p
+    WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND p.oid = d.objid), i.identity) AS name,
+  i.type, i.identity, pg_catalog.pg_describe_object(d.classid, d.objid, d.objsubid) AS described,
+  EXISTS (SELECT FROM pg_catalog.pg_depend o WHERE o.classid = d.classid AND o.objid = d.objid
+    AND o.objsubid = 0 AND o.deptype IN ('a', 'i')) AS follows
+FROM pg_catalog.pg_namespace n
+JOIN pg_catalog.pg_depend d ON d.refclassid = 'pg_catalog.pg_namespace'::pg_catalog.regclass
+  AND d.refobjid = n.oid
+CROSS JOIN LATERAL pg_catalog.pg_identify_object(d.classid, d.objid, d.objsubid) i
+WHERE n.nspname = ANY($1::text[])
+UNION ALL
+SELECT 'pg_namespace', n.oid::text, n.nspname::text, n.nspname::text, 'schema',
+  pg_catalog.quote_ident(n.nspname), 'schema ' || n.nspname, false
+FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($1::text[])`;
+
+interface Identified {
+  catalog: string;
+  oid: string;
+  schema: string;
+  name: string;
+  type: string | null;
+  identity: string | null;
+  described: string | null;
+  /** An owned sequence: it moves with its table. */
+  follows: boolean;
+}
+type Role = "created" | "moved";
+type Entry = [
+  role: Role,
+  catalog: string,
+  oid: string,
+  schema: string,
+  name: string,
+];
+
+const identify = async (db: Client) =>
+  (await db.query<Identified>(IDENTITY, [splitSchemas])).rows;
+
+async function writeMarker(db: Client, runId: string) {
+  const entries = (await identify(db)).map(
+    ({ catalog, oid, schema, name }): Entry => [
+      schema === "preprod" || catalog === "pg_namespace" ? "created" : "moved",
+      catalog,
+      oid,
+      schema,
+      name,
+    ],
+  );
+  const record = JSON.stringify(
+    entries.map((entry) => JSON.stringify(entry)).sort(),
+  );
+  // An opaque hash, a generated UUID and catalog names: no row data.
+  await db.query(
+    `COMMENT ON SCHEMA mainnet IS '${`network-rehearsal-v2:${runId}:${digest(record)}:${record}`.replaceAll("'", "''")}'`,
   );
 }
 
-export function matchesMoveMarker(catalog: CatalogObject[], runId: string) {
-  const marker = catalog.find(
-    (row) => row.kind === "schema comment" && row.schema === "mainnet",
+/**
+ * Reads this run's marker and proves that every object it records is still
+ * that object, in its schema under its name, and that the three schemas hold
+ * nothing else. Refuses otherwise, naming each object. Under the reversal's
+ * locks it is its proof; elsewhere it is true at its own statement only.
+ */
+export async function recordedIdentity(db: Client, runId: string) {
+  const {
+    rows: [marker],
+  } = await db.query<{ description: string }>(
+    `SELECT d.description FROM pg_catalog.pg_description d
+     JOIN pg_catalog.pg_namespace n ON n.oid = d.objoid AND n.nspname = 'mainnet'
+     WHERE d.classoid = 'pg_catalog.pg_namespace'::pg_catalog.regclass AND d.objsubid = 0`,
   );
-  return (
-    marker?.definition ===
-    `network-rehearsal-v1:${runId}:${markerChecksum(catalog)}`
+  const [, run, checksum, record] =
+    /^network-rehearsal-v2:([^:]*):([^:]*):(.*)$/s.exec(
+      marker?.description ?? "",
+    ) ?? [];
+  if (run !== runId || !record || checksum !== digest(record))
+    throw new RehearsalError(
+      "Move marker differs from this run. No schemas were reversed.",
+    );
+  const recorded = new Map(
+    (JSON.parse(record) as string[])
+      .map((entry) => JSON.parse(entry) as Entry)
+      .map((entry) => [`${entry[1]} ${entry[2]}`, entry]),
   );
+  const refusals: string[] = [];
+  const objects = (await identify(db)).flatMap((row) => {
+    const entry = recorded.get(`${row.catalog} ${row.oid}`);
+    recorded.delete(`${row.catalog} ${row.oid}`);
+    if (!entry) refusals.push(`${row.described} is not in the move record`);
+    else if (entry[3] !== row.schema || entry[4] !== row.name || !row.identity)
+      refusals.push(`recorded ${entry[3]}.${entry[4]} is now ${row.described}`);
+    return entry ? [{ ...row, role: entry[0] }] : [];
+  });
+  for (const [, , , schema, name] of recorded.values())
+    refusals.push(`recorded ${schema}.${name} is missing`);
+  if (refusals.length)
+    throw new RehearsalError(
+      `Recorded identity differs: ${refusals.sort().join("; ")}. No schemas were reversed.`,
+    );
+  return objects;
 }
 
 export async function move(
@@ -371,68 +458,73 @@ export async function move(
 ) {
   await transaction(db, mode === "dry-run", async () => {
     await db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)");
-    const schemas = await userSchemas(db);
-    const expected =
-      mode === "rollback"
-        ? ["mainnet", "preprod", "public", "shared"]
-        : ["public"];
-    if (JSON.stringify(schemas) !== JSON.stringify(expected)) {
-      throw new RehearsalError(
-        `Expected schemas ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
-      );
-    }
-
     if (mode === "rollback") {
-      const split = await readSplitCatalog(db);
-      if (!matchesMoveMarker(split, runId)) {
-        throw new RehearsalError(
-          "Move marker or catalog digest differs from this run. No schemas were reversed.",
-        );
-      }
-      const originals = split.filter((row) => row.schema !== "preprod");
-      verifyInventory(originals, true);
+      // No precondition on anything else: drift elsewhere does not block
+      // the way back.
+      await db.query("SET LOCAL search_path = pg_catalog");
+      await time("Lock split layout", async () => {
+        await lockSchemas(db);
+        await lockSplitRelations(db, splitSchemas);
+      });
+      const recorded = await time("Check recorded identity", () =>
+        recordedIdentity(db, runId),
+      );
+      const statement = async (label: string, sql: string) => {
+        try {
+          await db.query(sql);
+        } catch (error) {
+          throw new RehearsalError(`${label}: ${sqlState(error)}.`);
+        }
+      };
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
       await time("Remove empty Preprod", async () => {
-        const preprod = split.filter((row) => row.schema === "preprod");
-        const tables = preprod.filter(({ kind }) => kind === "table");
-        const names = tables.map((row) => qualified(row.schema, row.name));
-        if (names.length) {
-          await db.query(
-            `LOCK TABLE ${names.join(", ")} IN ACCESS EXCLUSIVE MODE`,
+        const preprod = recorded.filter(
+          (row) => row.role === "created" && row.catalog !== "pg_namespace",
+        );
+        const tables = preprod.filter(({ type }) => type === "table");
+        for (const { identity } of tables) {
+          const {
+            rows: [row],
+          } = await db.query<{ occupied: boolean }>(
+            `SELECT EXISTS (SELECT FROM ONLY ${identity}) AS occupied`,
           );
-          for (const name of names) {
-            const {
-              rows: [row],
-            } = await db.query<{ occupied: boolean }>(
-              `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
-            );
-            if (row.occupied)
-              throw new RehearsalError(`Rollback requires empty ${name}.`);
-          }
-          await db.query(`DROP TABLE ${names.join(", ")} RESTRICT`);
+          if (row.occupied)
+            throw new RehearsalError(`Rollback requires empty ${identity}.`);
         }
-        for (const kind of ["function", "enum"]) {
-          const objects = preprod.filter((row) => row.kind === kind);
-          if (objects.length) {
-            await db.query(
-              `DROP ${ddlKinds.get(kind)} ${objects.map(objectIdentifier).join(", ")} RESTRICT`,
+        for (const type of ["table", "function", "type"]) {
+          const names = preprod
+            .filter((row) => row.type === type)
+            .map(({ identity }) => identity);
+          if (names.length)
+            await statement(
+              `Drop Preprod ${type}s`,
+              `DROP ${type.toUpperCase()} ${names.join(", ")} RESTRICT`,
             );
-          }
         }
-        await db.query("DROP SCHEMA preprod RESTRICT");
+        await statement("Drop preprod", "DROP SCHEMA preprod RESTRICT");
       });
       await time("Restore public objects", async () => {
-        for (const row of originals.filter(
-          (row) =>
-            row.schema !== "public" &&
-            ddlKinds.has(row.kind) &&
-            !row.details.ownedBy,
-        )) {
-          await db.query(setSchema(row, "public"));
+        for (const row of recorded) {
+          // By the name the identity check read: a name changed since fails
+          // here and rolls everything back.
+          if (row.role === "moved" && !row.follows)
+            await statement(
+              `Move ${row.described} back`,
+              `ALTER ${row.type?.toUpperCase()} ${row.identity} SET SCHEMA public`,
+            );
         }
-        await db.query("DROP SCHEMA mainnet, shared RESTRICT");
+        await statement(
+          "Drop mainnet and shared",
+          "DROP SCHEMA mainnet, shared RESTRICT",
+        );
       });
       return;
+    }
+    const schemas = await userSchemas(db);
+    if (JSON.stringify(schemas) !== JSON.stringify(["public"])) {
+      throw new RehearsalError(
+        `Expected schemas public. Found ${schemas.join(", ")}.`,
+      );
     }
 
     const catalog = await time(
@@ -592,10 +684,7 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
-      // This value contains only an opaque hash and a generated UUID.
-      await db.query(
-        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
-      );
+      await writeMarker(db, runId);
     });
   });
 }

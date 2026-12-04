@@ -360,3 +360,47 @@ export async function boundCounts(
     .filter(({ count }) => count !== "0")
     .map(({ key, count }) => ({ key, count: Number(count) }));
 }
+
+const SPLIT_RELATIONS = `
+SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS name,
+  CASE WHEN c.relkind <> 'S'
+      THEN pg_catalog.format('LOCK TABLE ONLY %I.%I IN ACCESS EXCLUSIVE MODE', n.nspname, c.relname)
+    WHEN own.rel IS NULL
+      THEN pg_catalog.format('ALTER SEQUENCE %I.%I SET SCHEMA %I', n.nspname, c.relname, n.nspname)
+    ELSE pg_catalog.format('ALTER TABLE %I.%I SET SCHEMA %I', n.nspname, own.rel, n.nspname) END AS lock,
+  EXISTS (SELECT ${HELD} AND l.granted AND l.locktype = 'relation' AND l.relation = c.oid
+    AND l.mode = 'AccessExclusiveLock') AS held
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN LATERAL (SELECT t.relname AS rel FROM pg_catalog.pg_depend d
+  JOIN pg_catalog.pg_class t ON t.oid = d.refobjid
+  WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objid = c.oid
+    AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+    AND d.deptype IN ('a', 'i') AND c.relkind = 'S' LIMIT 1) own ON true
+WHERE c.relkind IN ('r', 'p', 'v', 'S') AND (n.nspname = ANY($1::text[])
+  OR (n.nspname = 'public' AND c.relname = '_prisma_migrations'))
+ORDER BY n.nspname, c.relname`;
+
+/**
+ * The reversal's data locks, by catalog: ACCESS EXCLUSIVE on every table, view
+ * and sequence the given schemas hold now, and on the migration ledger. No
+ * shape is refused: a moved table goes back with whatever it has become.
+ * LOCK TABLE refuses a sequence, so one is locked by moving it (or the table
+ * that owns it) into the schema it is in, which writes nothing. The set is
+ * read again after the last lock: a relation without a granted lock refuses.
+ */
+export async function lockSplitRelations(db: Client, schemas: string[]) {
+  await settled(db);
+  const targets = () =>
+    db.query<{ name: string; lock: string; held: boolean }>(SPLIT_RELATIONS, [
+      schemas,
+    ]);
+  for (const { name, lock } of (await targets()).rows) {
+    try {
+      await db.query(lock);
+    } catch (error) {
+      refuse(`${name} cannot be locked: ${sqlState(error)}.`);
+    }
+  }
+  for (const { name, held } of (await targets()).rows)
+    if (!held) refuse(`${name} has no granted lock witness.`);
+}

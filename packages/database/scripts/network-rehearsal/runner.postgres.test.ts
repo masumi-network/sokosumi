@@ -1075,40 +1075,33 @@ describe.skipIf(!databaseUrl)(
       });
     }, 30_000);
 
-    it.each([
-      ["foreign", "COMMENT ON SCHEMA mainnet IS NULL"],
-      ["drift", 'GRANT SELECT ON shared."user" TO PUBLIC'],
-    ])(
-      "refuses a reverse with %s catalog evidence",
-      async (kind, fault) => {
-        const database = await copy(`${prefix}_${kind}`);
-        await prepareSmokeFixture(database);
-        const directory = join(output, kind);
-        expect(await execute("run", database, directory)).toBe(0);
-        if (kind === "foreign") {
-          // The fixture must reappear at the same URL with a different database
-          // OID. Keep the original as the template and account for both names
-          // in cleanup even if creating its replacement fails.
-          const original = `${prefix}_original`;
-          databases.add(original);
-          await admin.query(
-            `ALTER DATABASE ${quote(database)} RENAME TO ${quote(original)}`,
-          );
-          await copy(database, original);
-        }
-        await withDatabase(database, (db) => db.query(fault));
-        expect(await execute("rollback", database, directory)).toBe(1);
-        expect(
-          await readFile(join(directory, "rollback-report.md"), "utf8"),
-        ).toContain("Move marker or catalog digest differs");
-        expect(await withDatabase(database, userSchemas)).toEqual([
-          "mainnet",
-          "preprod",
-          "public",
-          "shared",
-        ]);
-      },
-      15_000,
-    );
+    it("refuses a reverse whose marker is not this run's", async () => {
+      const database = await copy(`${prefix}_foreign`);
+      await prepareSmokeFixture(database);
+      const directory = join(output, "foreign");
+      expect(await execute("run", database, directory)).toBe(0);
+      // The fixture must reappear at the same URL with a different database
+      // OID. Keep the original as the template and account for both names
+      // in cleanup even if creating its replacement fails.
+      const original = `${prefix}_original`;
+      databases.add(original);
+      await admin.query(
+        `ALTER DATABASE ${quote(database)} RENAME TO ${quote(original)}`,
+      );
+      await copy(database, original);
+      await withDatabase(database, (db) =>
+        db.query("COMMENT ON SCHEMA mainnet IS NULL"),
+      );
+      expect(await execute("rollback", database, directory)).toBe(1);
+      expect(
+        await readFile(join(directory, "rollback-report.md"), "utf8"),
+      ).toContain("Move marker differs from this run");
+      expect(await withDatabase(database, userSchemas)).toEqual([
+        "mainnet",
+        "preprod",
+        "public",
+        "shared",
+      ]);
+    }, 15_000);
   },
 );

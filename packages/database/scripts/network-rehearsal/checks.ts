@@ -3,6 +3,8 @@ import { PrismaRaw } from "../../src/client.js";
 import { creditBucketActivatesAtOrBeforeSql } from "../../src/helpers/credit.js";
 import {
   type CatalogObject,
+  linkNetworkCheck,
+  linkTables,
   qualified,
   quote,
   RehearsalError,
@@ -16,10 +18,14 @@ import {
   writeProbes,
 } from "./write-probes.js";
 
+export { linkNetworkCheck, linkTables };
+
 export interface Check {
   name: string;
   pass: boolean;
   detail: string;
+  /** After a reversal: it decides the way back. Any other difference is drift. */
+  wayBack?: true;
 }
 
 export interface Summary {
@@ -226,17 +232,6 @@ export function sokoBotCatchUpGate(db: Client, { shared, mainnet }: Layout) {
   `,
   );
 }
-
-// Ticket 54: each physical link table accepts only its own Network's
-// tag, a fixed literal in its one CHECK. Two tables that accepted a common tag
-// could each hold a link for the same shared event or delegation.
-export const linkTables = [
-  "task_event_charge",
-  "soko_bot_delegation_job",
-] as const;
-
-export const linkNetworkCheck = (network: string) =>
-  `CHECK (network = '${network}'::text)`;
 
 export async function linkNetworkCheckGate(
   db: Client,

@@ -6,6 +6,7 @@ import type {
   Prisma,
   PrismaClient,
 } from "../../src/generated/prisma/client.js";
+import type { Check } from "./checks.js";
 
 type PrismaView = {
   [M in Prisma.ModelName]: "create" extends keyof PrismaClient[Uncapitalize<M>]
@@ -358,6 +359,119 @@ export function publicCatalog(rows: CatalogObject[]) {
       ? row.schema !== row.details.reference.schema
       : undefined,
   }));
+}
+
+export type CatalogEntry = ReturnType<typeof publicCatalog>[number];
+
+// Ticket 54: each physical link table accepts only its own Network's
+// tag, a fixed literal in its one CHECK. Two tables that accepted a common tag
+// could each hold a link for the same shared event or delegation.
+export const linkTables = [
+  "task_event_charge",
+  "soko_bot_delegation_job",
+] as const;
+
+export const linkNetworkCheck = (network: string) =>
+  `CHECK (network = '${network}'::text)`;
+
+export function equivalent(expected: unknown, actual: unknown) {
+  return JSON.stringify(expected) === JSON.stringify(actual);
+}
+
+export function compareInventory(
+  before: CatalogEntry[],
+  after: CatalogEntry[],
+  reverse: boolean,
+): Check[] {
+  const found = new Map(after.map((row) => [objectKey(row), row]));
+  const checks: Check[] = [];
+  for (const row of before) {
+    const schema = reverse ? row.schema : destination(row);
+    const targetSchemas = reverse
+      ? [schema]
+      : row.kind === "schema"
+        ? ["public", "shared", "mainnet", "preprod"]
+        : schema === "mainnet"
+          ? [schema, "preprod"]
+          : [schema];
+    for (const target of targetSchemas) {
+      // Preprod's link CHECKs name Preprod: these are the clone
+      // definitions that differ from Mainnet's.
+      const ownLiteral =
+        !reverse &&
+        target === "preprod" &&
+        row.kind === "constraint" &&
+        linkTables.some(
+          (table) =>
+            row.table === table && row.name === `${table}_network_check`,
+        );
+      const ref = row.details.reference;
+      const owner = row.details.ownedBy;
+      const parentSchema = (name: string, original: string) =>
+        !reverse && original === "public"
+          ? target === "preprod" && networkTables.has(name)
+            ? "preprod"
+            : tableDestination(name)
+          : original;
+      const expected = {
+        ...row,
+        schema: target,
+        details: {
+          ...row.details,
+          ...(owner && {
+            ownedBy: {
+              ...owner,
+              schema: parentSchema(owner.table, owner.schema),
+            },
+          }),
+          ...(ref && {
+            reference: { ...ref, schema: parentSchema(ref.table, ref.schema) },
+          }),
+        },
+        crossesSchemas: ref
+          ? target !== parentSchema(ref.table, ref.schema)
+          : undefined,
+      };
+      const key = objectKey(expected);
+      const actual = found.get(key);
+      found.delete(key);
+      if (ownLiteral)
+        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
+      if (!equivalent(expected, actual)) {
+        const difference = actual
+          ? Object.keys(expected)
+              .filter(
+                (field) =>
+                  !equivalent(
+                    expected[field as keyof CatalogEntry],
+                    actual[field as keyof CatalogEntry],
+                  ),
+              )
+              .join(", ")
+          : "missing";
+        checks.push({
+          name: `${row.kind} ${objectName(expected)}`,
+          pass: false,
+          detail: `${objectName(row)} → ${objectName(expected)}: ${difference}.`,
+        });
+      }
+    }
+  }
+  for (const row of found.values()) {
+    checks.push({
+      name: `${row.kind} ${objectName(row)}`,
+      pass: false,
+      detail: "Unexpected catalog object.",
+    });
+  }
+  return [
+    {
+      name: "Catalog definitions and placement",
+      pass: !checks.length,
+      detail: `${before.length} original objects, ${after.length} observed objects, ${checks.length} differences.`,
+    },
+    ...checks,
+  ];
 }
 
 export async function userSchemas(db: Client) {

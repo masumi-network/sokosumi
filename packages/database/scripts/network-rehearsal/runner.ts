@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout } from "node:timers/promises";
 import { Client, type ClientConfig } from "pg";
 import {
+  type CatalogEntry,
   type CatalogObject,
+  compareInventory,
   destination,
-  digest,
-  networkTables,
+  equivalent,
   objectKey,
   objectName,
   publicCatalog,
@@ -26,9 +27,7 @@ import {
   historyJobTagsGate,
   layouts,
   ledger,
-  linkNetworkCheck,
   linkNetworkCheckGate,
-  linkTables,
   type Membership,
   membershipCheck,
   nonemptyPreprodGate,
@@ -50,8 +49,8 @@ import {
 import { rehearsalDestination } from "./destination.js";
 import {
   crossingKeys,
-  matchesMoveMarker,
   move,
+  recordedIdentity,
   recordTiming,
   type Time,
   type Timing,
@@ -59,7 +58,6 @@ import {
 import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
-type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
 export { taskPaymentClaimsGate };
@@ -151,106 +149,6 @@ async function metrics(
   };
 }
 
-function equivalent(expected: unknown, actual: unknown) {
-  return JSON.stringify(expected) === JSON.stringify(actual);
-}
-
-function compareInventory(
-  before: CatalogEntry[],
-  after: CatalogEntry[],
-  reverse: boolean,
-): Check[] {
-  const found = new Map(after.map((row) => [objectKey(row), row]));
-  const checks: Check[] = [];
-  for (const row of before) {
-    const schema = reverse ? row.schema : destination(row);
-    const targetSchemas = reverse
-      ? [schema]
-      : row.kind === "schema"
-        ? ["public", "shared", "mainnet", "preprod"]
-        : schema === "mainnet"
-          ? [schema, "preprod"]
-          : [schema];
-    for (const target of targetSchemas) {
-      // Preprod's link CHECKs name Preprod: these are the clone
-      // definitions that differ from Mainnet's.
-      const ownLiteral =
-        !reverse &&
-        target === "preprod" &&
-        row.kind === "constraint" &&
-        linkTables.some(
-          (table) =>
-            row.table === table && row.name === `${table}_network_check`,
-        );
-      const ref = row.details.reference;
-      const owner = row.details.ownedBy;
-      const parentSchema = (name: string, original: string) =>
-        !reverse && original === "public"
-          ? target === "preprod" && networkTables.has(name)
-            ? "preprod"
-            : tableDestination(name)
-          : original;
-      const expected = {
-        ...row,
-        schema: target,
-        details: {
-          ...row.details,
-          ...(owner && {
-            ownedBy: {
-              ...owner,
-              schema: parentSchema(owner.table, owner.schema),
-            },
-          }),
-          ...(ref && {
-            reference: { ...ref, schema: parentSchema(ref.table, ref.schema) },
-          }),
-        },
-        crossesSchemas: ref
-          ? target !== parentSchema(ref.table, ref.schema)
-          : undefined,
-      };
-      const key = objectKey(expected);
-      const actual = found.get(key);
-      found.delete(key);
-      if (ownLiteral)
-        expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
-      if (!equivalent(expected, actual)) {
-        const difference = actual
-          ? Object.keys(expected)
-              .filter(
-                (field) =>
-                  !equivalent(
-                    expected[field as keyof CatalogEntry],
-                    actual[field as keyof CatalogEntry],
-                  ),
-              )
-              .join(", ")
-          : "missing";
-        checks.push({
-          name: `${row.kind} ${objectName(expected)}`,
-          pass: false,
-          detail: `${objectName(row)} → ${objectName(expected)}: ${difference}.`,
-        });
-      }
-    }
-  }
-  for (const row of found.values()) {
-    checks.push({
-      name: `${row.kind} ${objectName(row)}`,
-      pass: false,
-      detail: "Unexpected catalog object.",
-    });
-  }
-  return [
-    {
-      name: "Catalog definitions and placement",
-      pass: !checks.length,
-      detail: `${before.length} original objects, ${after.length} observed objects, ${checks.length} differences.`,
-    },
-    ...checks,
-  ];
-}
-
 function compareMetrics(
   before: Metrics,
   after: Metrics,
@@ -273,6 +171,7 @@ function compareMetrics(
       const actual = after.tables[target];
       const pass = equivalent(expected, actual);
       checks.push({
+        ...(reverse && destination(row) !== "public" && { wayBack: true }),
         name: `Rows and checksum ${target}`,
         pass,
         detail: !actual
@@ -298,6 +197,7 @@ function compareMetrics(
       const checksum = (value: typeof expected) =>
         value && "checksum" in value ? ` (checksum ${value.checksum})` : "";
       checks.push({
+        ...(reverse && { wayBack: true }),
         name,
         pass: equivalent(expected, actual),
         detail: `Count ${expected?.count ?? "missing"}${checksum(expected)} → ${actual?.count ?? "missing"}${checksum(actual)}.`,
@@ -381,6 +281,9 @@ async function timedMove(
     await sampler.connect();
     await sampler.query("SET search_path = pg_catalog");
     const {
+      rows: [{ pid: samplerPid }],
+    } = await sampler.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const {
       rows: [row],
     } = await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     const sampled = sampleLocks(sampler, row.pid, abort.signal, locks).then(
@@ -397,6 +300,7 @@ async function timedMove(
       const error = await sampled;
       if (error) throw new RehearsalError(`Lock sampler: ${error}`);
     }
+    return samplerPid;
   } finally {
     await sampler.end();
   }
@@ -482,15 +386,27 @@ function renderReport(
   triggerCatalog: CatalogObject[],
   smokeEvidence: Map<string, TriggerProbeEvidence> | undefined,
   historyRan: boolean,
+  reverse: boolean,
 ) {
-  const pass = [...foreignKeys, ...comparisons, ...gates].every(
-    ({ pass }) => pass,
-  );
+  const all = [...foreignKeys, ...comparisons, ...gates];
+  const pass = all.every(({ pass }) => pass);
+  const drift = all.filter(({ pass, wayBack }) => !pass && !wayBack);
   const longest = locks
     .toSorted((a, b) => b.last - b.first - (a.last - a.first))
     .slice(0, 10);
   return [
     `# Network rehearsal — ${pass ? "PASS" : "FAIL"}\n`,
+    ...(reverse
+      ? [
+          // Two verdicts: reopening on the old layout with drift is the
+          // operator's decision.
+          `## Way back: ${wayBackPassed(all) ? "PASS" : "FAIL"}\n`,
+          checkTable(all.filter(({ wayBack }) => wayBack)),
+          `\n## Drift: ${drift.length} differences\n`,
+          checkTable(drift),
+          "",
+        ]
+      : []),
     "## Phase timings\n",
     table(
       ["Phase", "Milliseconds"],
@@ -542,6 +458,10 @@ function renderReport(
     "",
   ].join("\n");
 }
+
+const wayBackPassed = (checks: Check[]) =>
+  checks.some(({ wayBack }) => wayBack) &&
+  checks.every(({ pass, wayBack }) => pass || !wayBack);
 
 async function writeJson(path: string, value: unknown) {
   await writeFile(path, JSON.stringify(value, null, 2) + "\n", {
@@ -669,9 +589,17 @@ export async function rehearse(
 
   const reverse = mode === "rollback";
   if (!reverse) await mkdir(directory, { mode: 0o700 });
+  // A reversal may be asked for again (it refused, or its check could not be
+  // proven): each attempt keeps its own evidence.
+  const earlier = reverse
+    ? (await readdir(directory)).filter((name) =>
+        /^rollback-report(\.\d+)?\.md$/.test(name),
+      ).length
+    : 0;
+  const attempt = earlier ? `.${earlier + 1}` : "";
   const filename = join(
     directory,
-    reverse ? "rollback-report.md" : "report.md",
+    reverse ? `rollback-report${attempt}.md` : "report.md",
   );
   // Reserve the report before any mutation. A retry cannot overwrite
   // earlier evidence or reverse a database without a place for its verdict.
@@ -772,17 +700,59 @@ export async function rehearse(
     const baselineMetrics = beforeMetrics;
 
     stage = reverse ? "Reverse move" : "Move schemas";
-    await timedMove(
-      db,
-      pgConfig,
-      time,
-      reverse ? "rollback" : "move",
-      locks,
-      log,
-      runMove,
-      runId,
-    );
+    // A reversal that committed while its check could not be proven is not
+    // reversed again: asked again on the old layout, only the check runs.
+    let sampler: number | undefined;
+    if (
+      !reverse ||
+      (await userSchemas(db)).some((schema) =>
+        ["shared", "mainnet", "preprod"].includes(schema),
+      )
+    )
+      sampler = await timedMove(
+        db,
+        pgConfig,
+        time,
+        reverse ? "rollback" : "move",
+        locks,
+        log,
+        runMove,
+        runId,
+      );
     const phase = reverse ? "rollback" : "after";
+    if (reverse) {
+      stage = "Check for other client sessions";
+      // The server ends a backend some time after its client has gone. The
+      // sampler is this run's own session: give it five seconds to leave.
+      const deadline = performance.now() + 5_000;
+      while (
+        sampler &&
+        performance.now() < deadline &&
+        (
+          await db.query(
+            "SELECT FROM pg_catalog.pg_stat_activity WHERE pid = $1",
+            [sampler],
+          )
+        ).rowCount
+      )
+        await setTimeout(10);
+      // Before the snapshot: a session still connected may hold a write that
+      // lands after it. One that ended before this statement is in the
+      // snapshot. A session whose type this role cannot see counts.
+      const {
+        rows: [{ others }],
+      } = await db.query<{ others: number }>(
+        `SELECT count(*)::int AS others FROM pg_catalog.pg_stat_activity
+         WHERE datname = pg_catalog.current_database() AND pid <> pg_catalog.pg_backend_pid()
+           AND coalesce(backend_type, 'client backend') = 'client backend'`,
+      );
+      gates.push({
+        wayBack: true,
+        name: "No other client session during the check",
+        pass: !others,
+        detail: `${others} other client sessions. Ask for the rollback again once they are gone: only this check runs.`,
+      });
+    }
     await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
@@ -797,14 +767,43 @@ export async function rehearse(
             ),
           ];
       await writeJson(
-        join(directory, `catalog.${phase}.json`),
+        join(directory, `catalog.${phase}${attempt}.json`),
         publicCatalog(after),
       );
+      // The marker is the mover's own write: the identity check below reads
+      // it, the comparison with the baseline leaves it out.
       const comparable = reverse
         ? after
         : after.filter(
             (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
           );
+      if (reverse) {
+        const schemas = await userSchemas(db);
+        const expected = baselineCatalog
+          .filter(({ kind }) => kind === "schema")
+          .map(({ schema }) => schema);
+        const found = new Set(after.map(objectKey));
+        const missing = baselineCatalog.filter(
+          (row) =>
+            !row.table &&
+            destination(row) !== "public" &&
+            !found.has(objectKey(row)),
+        );
+        gates.push(
+          {
+            wayBack: true,
+            name: "Schemas are the baseline's",
+            pass: equivalent(schemas, expected.toSorted()),
+            detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
+          },
+          {
+            wayBack: true,
+            name: "Every moved object is in public under its name",
+            pass: !missing.length,
+            detail: `Missing: ${missing.map(objectName).join(", ") || "none"}.`,
+          },
+        );
+      }
       catalogChecks.push(
         ...compareInventory(
           baselineCatalog,
@@ -813,11 +812,14 @@ export async function rehearse(
         ),
       );
       if (!reverse) {
+        const identity = await recordedIdentity(db, runId).then(
+          (objects) => `${objects.length} recorded objects.`,
+          (error: unknown) => error,
+        );
         catalogChecks.push(...fkChecks(before, after), {
-          name: "Recorded move marker and catalog digest",
-          pass: matchesMoveMarker(after, runId),
-          detail:
-            "The marker must identify this rehearsal and its committed catalog.",
+          name: "Recorded move marker and identity",
+          pass: typeof identity === "string",
+          detail: typeof identity === "string" ? identity : safeError(identity),
         });
       }
 
@@ -825,7 +827,10 @@ export async function rehearse(
       const afterMetrics = await time(stage, () =>
         metrics(db, after, phase, asOf, log),
       );
-      await writeJson(join(directory, `metrics.${phase}.json`), afterMetrics);
+      await writeJson(
+        join(directory, `metrics.${phase}${attempt}.json`),
+        afterMetrics,
+      );
       comparisons.push(
         ...compareMetrics(
           baselineMetrics,
@@ -908,7 +913,13 @@ export async function rehearse(
       historyRan = plans.length > 0;
     }
   } catch (error) {
-    gates.push({ name: stage, pass: false, detail: safeError(error) });
+    gates.push({
+      // A reversal that stopped has not shown the way back.
+      ...(reverse && { wayBack: true }),
+      name: stage,
+      pass: false,
+      detail: safeError(error),
+    });
   } finally {
     await db.end();
   }
@@ -921,6 +932,7 @@ export async function rehearse(
     triggerCatalog,
     smokeEvidence,
     historyRan,
+    reverse,
   );
   await writeFile(filename, report, { mode: 0o600 });
   const failures = [...catalogChecks, ...comparisons, ...gates].filter(
@@ -928,6 +940,10 @@ export async function rehearse(
   );
   for (const failure of failures)
     log(`FAIL ${failure.name} — ${failure.detail}`);
+  if (reverse)
+    log(
+      `Way back: ${wayBackPassed([...comparisons, ...gates]) ? "PASS" : "FAIL"}. Drift: ${failures.filter(({ wayBack }) => !wayBack).length} differences.`,
+    );
   log(`${failures.length ? "FAIL" : "PASS"} — ${filename}`);
   return Number(failures.length > 0);
 }
