@@ -84,6 +84,7 @@ describe("CouponForm", () => {
 
     expect(await screen.findByText("Errors.invalidCoupon")).toBeInTheDocument();
     expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveFocus();
     expect(toast.error).not.toHaveBeenCalled();
   });
 

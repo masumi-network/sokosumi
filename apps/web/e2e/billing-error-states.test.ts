@@ -50,6 +50,8 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .getByText("This coupon code isn't valid or has expired")
         .waitFor();
       assert.equal(await code.getAttribute("aria-invalid"), "true");
+      // Focus returns to the field, so the reason under it is read out.
+      assert.ok(await code.evaluate((el) => el === document.activeElement));
 
       await page.getByRole("tab", { name: "Subscription" }).click();
       await context.setOffline(true);

@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { BillingLoadingStatus } from "@/components/billing/billing-loading-status";
 import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -10,13 +11,7 @@ export default async function BillingLoading() {
 
   return (
     <div className="min-h-full w-full">
-      <div
-        aria-busy="true"
-        aria-live="polite"
-        className={cn(HOLDER_CLASS, "space-y-6 p-3")}
-        role="status"
-      >
-        <span className="sr-only">{t("loading")}</span>
+      <div className={cn(HOLDER_CLASS, "space-y-6 p-3")}>
         <div aria-hidden className="space-y-6">
           <div className="bg-card flex flex-wrap items-start justify-between gap-4 rounded-xl border p-6">
             <div className="space-y-2">
@@ -42,6 +37,9 @@ export default async function BillingLoading() {
             ))}
           </div>
         </div>
+        {/* After the bones: sr-only takes no space, and as the first child it
+            would still push the bones down by the stack's gap. */}
+        <BillingLoadingStatus label={t("loading")} />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl/server", () => ({
@@ -7,12 +8,21 @@ vi.mock("next-intl/server", () => ({
 }));
 
 describe("BillingLoading", () => {
-  it("announces loading while the billing page loads", async () => {
+  it("mounts an empty status, then fills it so it is announced", async () => {
     const { default: BillingLoading } = await import("./loading");
-    render(await BillingLoading());
+    const element = await BillingLoading();
 
+    // First paint: the live region exists but says nothing yet.
+    const html = renderToString(element);
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("App.Billing.loading");
+
+    await act(async () => {
+      render(element);
+    });
     const status = screen.getByRole("status");
-    expect(status).toHaveAttribute("aria-busy", "true");
     expect(status).toHaveTextContent("App.Billing.loading");
+    // The status is not inside a busy subtree that would hold it back.
+    expect(status.closest("[aria-busy='true']")).toBeNull();
   });
 });

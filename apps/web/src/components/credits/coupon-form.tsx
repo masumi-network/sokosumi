@@ -149,7 +149,9 @@ export default function CouponForm({
                       type="text"
                       placeholder={t("couponPlaceholder")}
                       autoComplete="off"
-                      disabled={isSubmitting}
+                      // Read-only, not disabled: a rejected code moves focus
+                      // back here while the submit is still settling.
+                      readOnly={isSubmitting}
                       {...field}
                     />
                   </FormControl>
