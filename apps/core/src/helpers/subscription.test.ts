@@ -1,4 +1,9 @@
-import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
+import {
+  CreditBucketReferenceType,
+  EnterpriseContractStatus,
+  type Prisma,
+} from "@sokosumi/database";
+import type { CreditsViewBucketRow } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,60 +14,29 @@ import {
 } from "@/lib/credits/funding";
 import type { NetworkScope } from "@/lib/db/network-scope";
 
-const getCreditsMock = vi.fn();
-
 const {
-  resolveActiveSubscriptionByReferenceIdMock,
-  getLatestSubscriptionByReferenceIdMock,
-  listAvailableBucketsWithBalancesMock,
-  listEnterprisePoolBucketsWithBalancesMock,
-  listProjectBucketsWithBalancesMock,
-  resolveOrganizationBillingPlanMock,
-  getEnterpriseContractBillingSummaryMock,
+  getMemberByUserIdAndOrganizationIdMock,
+  readWalletBucketsForCreditsViewMock,
+  resolveActiveAndLatestSubscriptionByReferenceIdMock,
 } = vi.hoisted(() => ({
-  listProjectBucketsWithBalancesMock: vi.fn(),
-  resolveActiveSubscriptionByReferenceIdMock: vi.fn(),
-  getLatestSubscriptionByReferenceIdMock: vi.fn(),
-  listAvailableBucketsWithBalancesMock: vi.fn(),
-  listEnterprisePoolBucketsWithBalancesMock: vi.fn(),
-  resolveOrganizationBillingPlanMock: vi.fn(),
-  getEnterpriseContractBillingSummaryMock: vi.fn(),
-}));
-
-vi.mock("@/lib/credits/balance", () => ({
-  getCredits: (...args: unknown[]) => getCreditsMock(...args),
+  getMemberByUserIdAndOrganizationIdMock: vi.fn(),
+  readWalletBucketsForCreditsViewMock: vi.fn(),
+  resolveActiveAndLatestSubscriptionByReferenceIdMock: vi.fn(),
 }));
 
 vi.mock("@sokosumi/database/repositories", () => ({
-  subscriptionRepository: {
-    resolveActiveSubscriptionByReferenceId: (...args: unknown[]) =>
-      resolveActiveSubscriptionByReferenceIdMock(...args),
-    getLatestSubscriptionByReferenceId: (...args: unknown[]) =>
-      getLatestSubscriptionByReferenceIdMock(...args),
-  },
   creditBucketRepository: {
-    listAvailableBucketsWithBalances: (...args: unknown[]) =>
-      listAvailableBucketsWithBalancesMock(...args),
-    listEnterprisePoolBucketsWithBalances: (...args: unknown[]) =>
-      listEnterprisePoolBucketsWithBalancesMock(...args),
-    listProjectBucketsWithBalances: (...args: unknown[]) =>
-      listProjectBucketsWithBalancesMock(...args),
+    readWalletBucketsForCreditsView: (...args: unknown[]) =>
+      readWalletBucketsForCreditsViewMock(...args),
   },
-}));
-
-vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@sokosumi/database/helpers")>();
-  return {
-    ...actual,
-    resolveOrganizationBillingPlan: (...args: unknown[]) =>
-      resolveOrganizationBillingPlanMock(...args),
-  };
-});
-
-vi.mock("@/helpers/enterprise-contract-summary", () => ({
-  getEnterpriseContractBillingSummary: (...args: unknown[]) =>
-    getEnterpriseContractBillingSummaryMock(...args),
+  memberRepository: {
+    getMemberByUserIdAndOrganizationId: (...args: unknown[]) =>
+      getMemberByUserIdAndOrganizationIdMock(...args),
+  },
+  subscriptionRepository: {
+    resolveActiveAndLatestSubscriptionByReferenceId: (...args: unknown[]) =>
+      resolveActiveAndLatestSubscriptionByReferenceIdMock(...args),
+  },
 }));
 
 function createSubscriptionRecord(
@@ -94,11 +68,23 @@ interface PeriodBucketFixture {
 }
 
 function createTransactionClient(params?: {
+  activeContract?: {
+    id: string;
+    organizationId: string;
+    activatedAt: Date;
+    centsPerMonth: bigint;
+    periodCount: number;
+    seats: number;
+    status: EnterpriseContractStatus;
+  } | null;
   buckets?: PeriodBucketFixture[];
+  contractPeriods?: Array<{ periodEnd: Date; periodStart: Date }>;
   totalCents?: bigint | null;
   usedCents?: bigint | null;
 }): {
+  findFirstEnterpriseContract: ReturnType<typeof vi.fn>;
   findManyBuckets: ReturnType<typeof vi.fn>;
+  findManyContractPeriods: ReturnType<typeof vi.fn>;
   groupByConsumptions: ReturnType<typeof vi.fn>;
   tx: Prisma.TransactionClient;
 } {
@@ -134,9 +120,17 @@ function createTransactionClient(params?: {
         bucketId: bucket.id,
       }));
     });
+  const findFirstEnterpriseContract = vi
+    .fn()
+    .mockResolvedValue(params?.activeContract ?? null);
+  const findManyContractPeriods = vi
+    .fn()
+    .mockResolvedValue(params?.contractPeriods ?? []);
 
   return {
+    findFirstEnterpriseContract,
     findManyBuckets,
+    findManyContractPeriods,
     groupByConsumptions,
     tx: {
       creditBucket: {
@@ -144,6 +138,12 @@ function createTransactionClient(params?: {
       },
       creditConsumption: {
         groupBy: groupByConsumptions,
+      },
+      enterpriseContract: {
+        findFirst: findFirstEnterpriseContract,
+      },
+      enterpriseContractPeriod: {
+        findMany: findManyContractPeriods,
       },
     } as unknown as Prisma.TransactionClient,
   };
@@ -592,54 +592,78 @@ describe("getCurrentSubscriptionCredits", () => {
   });
 });
 
+function createWalletBucketRow(
+  overrides: Partial<CreditsViewBucketRow> & {
+    totalCents: bigint;
+    remainingCents: bigint;
+  },
+): CreditsViewBucketRow {
+  const used = overrides.totalCents - overrides.remainingCents;
+  return {
+    id: "bucket_1",
+    lifetimeUsedCents: used,
+    periodUsedCents: used,
+    expiresAt: null,
+    createdAt: new Date("2025-01-01T00:00:00.000Z"),
+    projectId: null,
+    projectName: null,
+    referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+    userId: null,
+    ...overrides,
+  };
+}
+
 describe("buildCreditsPayload", () => {
   beforeEach(() => {
-    resolveActiveSubscriptionByReferenceIdMock.mockReset();
-    getLatestSubscriptionByReferenceIdMock.mockReset();
-    listAvailableBucketsWithBalancesMock.mockReset();
-    listEnterprisePoolBucketsWithBalancesMock.mockReset();
-    listAvailableBucketsWithBalancesMock.mockResolvedValue([]);
-    listEnterprisePoolBucketsWithBalancesMock.mockResolvedValue([]);
-    listProjectBucketsWithBalancesMock.mockReset();
-    listProjectBucketsWithBalancesMock.mockResolvedValue([]);
-    resolveOrganizationBillingPlanMock.mockResolvedValue({
-      mode: "self_serve",
-      plan: "starter",
-      purchasedSeats: 1,
-      cancelAtPeriodEnd: false,
-      periodEnd: null,
+    resolveActiveAndLatestSubscriptionByReferenceIdMock.mockReset();
+    readWalletBucketsForCreditsViewMock.mockReset();
+    getMemberByUserIdAndOrganizationIdMock.mockReset();
+    resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+      active: null,
+      latest: null,
     });
-    getEnterpriseContractBillingSummaryMock.mockReset();
+    readWalletBucketsForCreditsViewMock.mockResolvedValue([]);
+    getMemberByUserIdAndOrganizationIdMock.mockResolvedValue({
+      id: "member_1",
+      seatAssignedAt: new Date("2025-01-01T00:00:00.000Z"),
+    });
   });
 
-  it("uses the latest active subscription when one exists", async () => {
+  it("uses the latest active subscription and reads wallet buckets in a single pass", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2025-01-15T12:00:00.000Z"));
 
-      getCreditsMock.mockResolvedValue(25);
       const periodStart = new Date("2025-01-01T00:00:00.000Z");
       const periodEnd = new Date("2025-02-01T00:00:00.000Z");
       const activeSubscription = createSubscriptionRecord({
         periodEnd,
         periodStart,
       });
-      resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(
-        activeSubscription,
-      );
+      resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+        active: activeSubscription,
+        latest: activeSubscription,
+      });
 
-      const { findManyBuckets, groupByConsumptions, tx } =
-        createTransactionClient({
+      const { tx } = createTransactionClient();
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "sub_bucket",
           totalCents: convertCreditsToCents(10),
-          usedCents: convertCreditsToCents(4),
-        });
-
-      listAvailableBucketsWithBalancesMock.mockResolvedValue([
-        {
+          remainingCents: convertCreditsToCents(6),
+          lifetimeUsedCents: convertCreditsToCents(4),
+          periodUsedCents: convertCreditsToCents(4),
+          expiresAt: periodEnd,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: "user_1",
+        }),
+        createWalletBucketRow({
+          id: "extra_bucket",
           totalCents: convertCreditsToCents(19),
           remainingCents: convertCreditsToCents(19),
           expiresAt: null,
-        },
+          userId: "user_1",
+        }),
       ]);
 
       await expect(
@@ -698,21 +722,19 @@ describe("buildCreditsPayload", () => {
         },
       });
 
-      expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
+      expect(
+        resolveActiveAndLatestSubscriptionByReferenceIdMock,
+      ).toHaveBeenCalledTimes(1);
+      expect(readWalletBucketsForCreditsViewMock).toHaveBeenCalledTimes(1);
+      expect(readWalletBucketsForCreditsViewMock).toHaveBeenCalledWith(
         "mainnet",
-        "user_1",
-        null,
-        tx,
-        { projectId: undefined },
-      );
-
-      expect(resolveActiveSubscriptionByReferenceIdMock).toHaveBeenCalledWith(
-        "user_1",
+        { workspace: "personal", userId: "user_1" },
+        {
+          now: new Date("2025-01-15T12:00:00.000Z"),
+          subscriptionPeriod: { periodStart, periodEnd },
+        },
         tx,
       );
-      expect(getLatestSubscriptionByReferenceIdMock).not.toHaveBeenCalled();
-      expect(findManyBuckets).toHaveBeenCalledTimes(1);
-      expect(groupByConsumptions).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -723,30 +745,37 @@ describe("buildCreditsPayload", () => {
     try {
       vi.setSystemTime(new Date("2025-01-15T12:00:00.000Z"));
 
-      getCreditsMock.mockResolvedValue(25);
       const periodStart = new Date("2025-01-01T00:00:00.000Z");
       const periodEnd = new Date("2025-02-01T00:00:00.000Z");
-      resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-      getLatestSubscriptionByReferenceIdMock.mockResolvedValue(
-        createSubscriptionRecord({
-          periodEnd,
-          periodStart,
-          status: "canceled",
-        }),
-      );
+      const canceledSubscription = createSubscriptionRecord({
+        periodEnd,
+        periodStart,
+        status: "canceled",
+      });
+      resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+        active: null,
+        latest: canceledSubscription,
+      });
 
-      const { findManyBuckets, groupByConsumptions, tx } =
-        createTransactionClient({
+      const { tx } = createTransactionClient();
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "sub_bucket",
           totalCents: convertCreditsToCents(10),
-          usedCents: convertCreditsToCents(4),
-        });
-
-      listAvailableBucketsWithBalancesMock.mockResolvedValue([
-        {
+          remainingCents: convertCreditsToCents(6),
+          lifetimeUsedCents: convertCreditsToCents(4),
+          periodUsedCents: convertCreditsToCents(4),
+          expiresAt: periodEnd,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: "user_1",
+        }),
+        createWalletBucketRow({
+          id: "extra_bucket",
           totalCents: convertCreditsToCents(19),
           remainingCents: convertCreditsToCents(19),
           expiresAt: null,
-        },
+          userId: "user_1",
+        }),
       ]);
 
       await expect(
@@ -805,56 +834,37 @@ describe("buildCreditsPayload", () => {
         },
       });
 
-      expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
-        "mainnet",
-        "user_1",
-        null,
-        tx,
-        { projectId: undefined },
-      );
-
-      expect(resolveActiveSubscriptionByReferenceIdMock).toHaveBeenCalledWith(
-        "user_1",
-        tx,
-      );
-      expect(getLatestSubscriptionByReferenceIdMock).toHaveBeenCalledWith(
-        "user_1",
-        tx,
-      );
-      expect(findManyBuckets).toHaveBeenCalledTimes(1);
-      expect(groupByConsumptions).toHaveBeenCalledTimes(2);
+      expect(
+        resolveActiveAndLatestSubscriptionByReferenceIdMock,
+      ).toHaveBeenCalledTimes(1);
+      expect(readWalletBucketsForCreditsViewMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("maps credit bucket rows into extra.buckets", async () => {
+  it("maps credit bucket rows into extra.buckets with single org context resolution", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2025-01-15T12:00:00.000Z"));
 
-      getCreditsMock.mockResolvedValue(10);
-      resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-      getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
-
       const expiresAt = new Date("2026-03-01T00:00:00.000Z");
-      listAvailableBucketsWithBalancesMock.mockResolvedValue([
-        {
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "b1",
           totalCents: convertCreditsToCents(20),
           remainingCents: convertCreditsToCents(7.5),
           expiresAt,
-        },
-        {
+        }),
+        createWalletBucketRow({
+          id: "b2",
           totalCents: convertCreditsToCents(5),
           remainingCents: convertCreditsToCents(5),
           expiresAt: null,
-        },
+        }),
       ]);
 
-      const { tx } = createTransactionClient({
-        totalCents: 0n,
-        usedCents: 0n,
-      });
+      const { findFirstEnterpriseContract, tx } = createTransactionClient();
 
       await expect(
         buildCreditsPayload({
@@ -865,7 +875,7 @@ describe("buildCreditsPayload", () => {
         }),
       ).resolves.toEqual({
         scope: "organization",
-        spendable: 10,
+        spendable: 12.5,
         enterprise: null,
         subscription: null,
         extra: {
@@ -881,32 +891,54 @@ describe("buildCreditsPayload", () => {
           enterprise: null,
         },
         credits: {
-          buffer: 10,
+          buffer: 12.5,
           subscription: null,
-          total: 10,
+          total: 12.5,
         },
       });
 
-      expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
-        "mainnet",
-        "user_1",
-        "org_1",
-        tx,
-        { projectId: undefined },
-      );
+      // Regression guard: org context and buckets each resolve once, not 4-5 times.
+      expect(findFirstEnterpriseContract).toHaveBeenCalledTimes(1);
+      expect(
+        resolveActiveAndLatestSubscriptionByReferenceIdMock,
+      ).toHaveBeenCalledTimes(1);
+      expect(getMemberByUserIdAndOrganizationIdMock).toHaveBeenCalledTimes(1);
+      expect(readWalletBucketsForCreditsViewMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("reads Project credits with the pool for a Project", async () => {
-    // Cuso's overview and context packet: his Project's credits count.
-    getCreditsMock.mockResolvedValue(10);
-    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
+  it("reads Project credits with the pool for a Project and places them first", async () => {
+    const { tx } = createTransactionClient();
+    readWalletBucketsForCreditsViewMock.mockResolvedValue([
+      createWalletBucketRow({
+        id: "pool_bucket",
+        totalCents: convertCreditsToCents(5),
+        remainingCents: convertCreditsToCents(5),
+        expiresAt: null,
+        projectId: null,
+        projectName: null,
+      }),
+      createWalletBucketRow({
+        id: "proj_bucket",
+        totalCents: convertCreditsToCents(10),
+        remainingCents: convertCreditsToCents(10),
+        expiresAt: null,
+        projectId: "project_1",
+        projectName: "Acme launch",
+      }),
+      createWalletBucketRow({
+        id: "other_proj_bucket",
+        totalCents: convertCreditsToCents(99),
+        remainingCents: convertCreditsToCents(99),
+        expiresAt: null,
+        projectId: "project_2",
+        projectName: "Other",
+      }),
+    ]);
 
-    await buildCreditsPayload({
+    const payload = await buildCreditsPayload({
       userId: null,
       organizationId: "org_1",
       referenceId: "org_1",
@@ -914,45 +946,42 @@ describe("buildCreditsPayload", () => {
       scope: billingScope(tx),
     });
 
-    const scope = { projectId: "project_1" };
-    expect(getCreditsMock).toHaveBeenCalledWith(
-      billingScope(tx),
-      null,
-      "org_1",
-      tx,
-      scope,
-    );
-    expect(listAvailableBucketsWithBalancesMock).toHaveBeenCalledWith(
-      "mainnet",
-      null,
-      "org_1",
-      tx,
-      scope,
-    );
+    expect(payload.spendable).toBe(15);
+    expect(payload.extra.credits).toEqual({
+      total: 15,
+      remaining: 15,
+      used: 0,
+    });
+    expect(payload.extra.buckets).toEqual([
+      {
+        total: 10,
+        remaining: 10,
+        expiresAt: null,
+        project: { id: "project_1", name: "Acme launch" },
+      },
+      { total: 5, remaining: 5, expiresAt: null },
+    ]);
   });
 
   it("lists Project credits as their own rows, named by Project, outside the organization's totals", async () => {
-    getCreditsMock.mockResolvedValue(5);
-    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
-    listAvailableBucketsWithBalancesMock.mockResolvedValue([
-      {
+    const { tx } = createTransactionClient();
+    readWalletBucketsForCreditsViewMock.mockResolvedValue([
+      createWalletBucketRow({
+        id: "pool_bucket",
         totalCents: convertCreditsToCents(5),
         remainingCents: convertCreditsToCents(5),
         expiresAt: null,
         projectId: null,
         projectName: null,
-      },
-    ]);
-    listProjectBucketsWithBalancesMock.mockResolvedValue([
-      {
+      }),
+      createWalletBucketRow({
+        id: "proj_bucket",
         totalCents: convertCreditsToCents(10_000),
         remainingCents: convertCreditsToCents(9_000),
         expiresAt: null,
         projectId: "project_1",
         projectName: "Acme launch",
-      },
+      }),
     ]);
 
     const payload = await buildCreditsPayload({
@@ -962,12 +991,6 @@ describe("buildCreditsPayload", () => {
       scope: billingScope(tx),
     });
 
-    expect(listProjectBucketsWithBalancesMock).toHaveBeenCalledWith(
-      "mainnet",
-      "user_1",
-      "org_1",
-      tx,
-    );
     expect(payload.extra.buckets).toEqual([
       { total: 5, remaining: 5, expiresAt: null },
       {
@@ -981,56 +1004,61 @@ describe("buildCreditsPayload", () => {
     expect(payload.spendable).toBe(5);
   });
 
-  it("lists no other Project's credits when read for a Project", async () => {
-    getCreditsMock.mockResolvedValue(10);
-    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    const { tx } = createTransactionClient({ totalCents: 0n, usedCents: 0n });
-
-    await buildCreditsPayload({
-      userId: null,
-      organizationId: "org_1",
-      referenceId: "org_1",
-      projectId: "project_1",
-      scope: billingScope(tx),
-    });
-
-    expect(listProjectBucketsWithBalancesMock).not.toHaveBeenCalled();
-  });
-
-  it("excludes enterprise pool remaining from credits.buffer", async () => {
+  it("excludes enterprise pool remaining from credits.buffer and exposes the enterprise wallet", async () => {
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date("2025-01-15T12:00:00.000Z"));
+      vi.setSystemTime(new Date("2026-07-15T12:00:00.000Z"));
 
-      getCreditsMock.mockResolvedValue(100);
-      const periodStart = new Date("2025-01-01T00:00:00.000Z");
-      const periodEnd = new Date("2025-02-01T00:00:00.000Z");
-      resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(
-        createSubscriptionRecord({
-          periodEnd,
-          periodStart,
-        }),
-      );
-
-      const { tx } = createTransactionClient({
-        totalCents: convertCreditsToCents(10),
-        usedCents: convertCreditsToCents(4),
+      const periodStart = new Date("2026-07-01T00:00:00.000Z");
+      const periodEnd = new Date("2026-08-01T00:00:00.000Z");
+      const activatedAt = new Date("2026-07-01T00:00:00.000Z");
+      const endsAt = new Date("2027-06-30T23:59:59.999Z");
+      const activeSub = createSubscriptionRecord({ periodStart, periodEnd });
+      resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+        active: activeSub,
+        latest: activeSub,
       });
 
-      listAvailableBucketsWithBalancesMock.mockResolvedValue([
-        {
+      const { findFirstEnterpriseContract, findManyContractPeriods, tx } =
+        createTransactionClient({
+          activeContract: {
+            id: "contract_1",
+            organizationId: "org_1",
+            activatedAt,
+            centsPerMonth: convertCreditsToCents(60_000),
+            periodCount: 12,
+            seats: 10,
+            status: EnterpriseContractStatus.active,
+          },
+          contractPeriods: [{ periodStart, periodEnd }],
+        });
+
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "sub_bucket",
+          totalCents: convertCreditsToCents(10),
+          remainingCents: convertCreditsToCents(6),
+          lifetimeUsedCents: convertCreditsToCents(4),
+          periodUsedCents: convertCreditsToCents(4),
+          expiresAt: periodEnd,
+          createdAt: periodStart,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: null,
+        }),
+        createWalletBucketRow({
+          id: "extra_bucket",
           totalCents: convertCreditsToCents(20),
           remainingCents: convertCreditsToCents(15),
           expiresAt: null,
-        },
-      ]);
-      listEnterprisePoolBucketsWithBalancesMock.mockResolvedValue([
-        {
+          referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+        }),
+        createWalletBucketRow({
+          id: "ent_bucket",
           totalCents: convertCreditsToCents(50),
           remainingCents: convertCreditsToCents(30),
           expiresAt: null,
-        },
+          referenceType: CreditBucketReferenceType.ENTERPRISE_PERIOD,
+        }),
       ]);
 
       const payload = await buildCreditsPayload({
@@ -1041,8 +1069,7 @@ describe("buildCreditsPayload", () => {
       });
 
       expect(payload.scope).toBe("organization");
-      expect(payload.spendable).toBe(100);
-      expect(payload.enterprise).toBeNull();
+      expect(payload.spendable).toBe(51);
       expect(payload.extra.enterprise).toEqual({
         credits: {
           total: 50,
@@ -1057,74 +1084,94 @@ describe("buildCreditsPayload", () => {
           },
         ],
       });
-      expect(payload.credits.buffer).toBe(64);
-      expect(payload.credits.total).toBe(100);
+      expect(payload.enterprise).toEqual({
+        activatedAt,
+        buckets: [{ expiresAt: null, remaining: 30, total: 50 }],
+        credits: { remaining: 30, total: 50, used: 20 },
+        currentPeriodEnd: periodEnd,
+        endsAt,
+        isConsumable: true,
+        monthlyCredits: 60_000,
+        nextActivationAt: null,
+        purchasedSeats: 10,
+      });
+      expect(payload.credits.buffer).toBe(15);
+      expect(payload.credits.total).toBe(51);
+      expect(findFirstEnterpriseContract).toHaveBeenCalledTimes(1);
+      expect(findManyContractPeriods).toHaveBeenCalledTimes(1);
+      expect(readWalletBucketsForCreditsViewMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("exposes the enterprise contract on the top-level enterprise wallet", async () => {
-    getCreditsMock.mockResolvedValue(100);
-    resolveActiveSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    getLatestSubscriptionByReferenceIdMock.mockResolvedValue(null);
-    resolveOrganizationBillingPlanMock.mockResolvedValue({
-      mode: "enterprise_contract",
-      plan: "enterprise",
-      purchasedSeats: 10,
-      activatedAt: new Date("2026-07-01T00:00:00.000Z"),
-      endsAt: new Date("2027-07-01T00:00:00.000Z"),
-      isConsumable: true,
-    });
-    const activatedAt = new Date("2026-07-01T00:00:00.000Z");
-    const endsAt = new Date("2027-07-01T00:00:00.000Z");
-    getEnterpriseContractBillingSummaryMock.mockResolvedValue({
-      activatedAt,
-      endsAt,
-      currentPeriodEnd: null,
-      isConsumable: true,
-      monthlyCredits: 60_000,
-      nextActivationAt: null,
-      poolRemainingCredits: 30,
-      purchasedSeats: 10,
-    });
-    listEnterprisePoolBucketsWithBalancesMock.mockResolvedValue([
-      {
-        totalCents: convertCreditsToCents(50),
-        remainingCents: convertCreditsToCents(30),
-        expiresAt: null,
-      },
-    ]);
+  it("excludes seat-level subscription buckets (non-null userId) from organization spendable and subscription credits", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-07-15T12:00:00.000Z"));
 
-    const { tx } = createTransactionClient();
-    const payload = await buildCreditsPayload({
-      organizationId: "org_1",
-      referenceId: "org_1",
-      scope: billingScope(tx),
-      userId: "user_1",
-    });
+      const periodStart = new Date("2026-07-01T00:00:00.000Z");
+      const periodEnd = new Date("2026-08-01T00:00:00.000Z");
+      const activeSub = createSubscriptionRecord({
+        plan: "pro",
+        periodStart,
+        periodEnd,
+      });
+      resolveActiveAndLatestSubscriptionByReferenceIdMock.mockResolvedValue({
+        active: activeSub,
+        latest: activeSub,
+      });
 
-    expect(payload.spendable).toBe(100);
-    expect(payload.enterprise).toEqual({
-      activatedAt,
-      buckets: [
-        {
+      const { tx } = createTransactionClient();
+      readWalletBucketsForCreditsViewMock.mockResolvedValue([
+        createWalletBucketRow({
+          id: "org_sub_bucket",
+          totalCents: convertCreditsToCents(40),
+          remainingCents: convertCreditsToCents(30),
+          lifetimeUsedCents: convertCreditsToCents(10),
+          periodUsedCents: convertCreditsToCents(10),
+          expiresAt: periodEnd,
+          createdAt: periodStart,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: null,
+        }),
+        createWalletBucketRow({
+          id: "seat_level_sub_bucket",
+          totalCents: convertCreditsToCents(12),
+          remainingCents: convertCreditsToCents(12),
+          lifetimeUsedCents: 0n,
+          periodUsedCents: 0n,
+          expiresAt: periodEnd,
+          createdAt: periodStart,
+          referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
+          userId: "user_1",
+        }),
+        createWalletBucketRow({
+          id: "org_topup_bucket",
+          totalCents: convertCreditsToCents(15),
+          remainingCents: convertCreditsToCents(15),
           expiresAt: null,
-          remaining: 30,
-          total: 50,
-        },
-      ],
-      credits: {
+          referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+          userId: null,
+        }),
+      ]);
+
+      const payload = await buildCreditsPayload({
+        userId: "user_1",
+        organizationId: "org_1",
+        referenceId: "org_1",
+        scope: billingScope(tx),
+      });
+
+      expect(payload.spendable).toBe(45);
+      expect(payload.subscription?.credits).toEqual({
+        total: 40,
+        used: 10,
         remaining: 30,
-        total: 50,
-        used: 20,
-      },
-      currentPeriodEnd: null,
-      endsAt,
-      isConsumable: true,
-      monthlyCredits: 60_000,
-      nextActivationAt: null,
-      purchasedSeats: 10,
-    });
+      });
+      expect(payload.credits.buffer).toBe(15);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

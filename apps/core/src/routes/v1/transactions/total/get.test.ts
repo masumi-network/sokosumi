@@ -82,6 +82,32 @@ describe("GET /transactions/total", () => {
     });
   });
 
+  it("returns unfiltered workspace totals", async () => {
+    prismaQueryRawMock.mockResolvedValue([
+      { count: 12n, net: 50_000_000_000n },
+    ]);
+
+    const response = await createApp().request("/total?scope=workspace");
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ credits: 5, count: 12, network: "mainnet" });
+  });
+
+  it("returns projectId-scoped totals", async () => {
+    prismaQueryRawMock.mockResolvedValue([{ count: 3n, net: 20_000_000_000n }]);
+    const projectId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+
+    const response = await createApp().request(
+      `/total?scope=workspace&projectId=${projectId}`,
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ credits: 2, count: 3, network: "mainnet" });
+    expect(JSON.stringify(boundValues())).toContain(projectId);
+  });
+
   it("refuses a Task the member may not open without reading the ledger", async () => {
     taskFindFirstMock.mockResolvedValue(null);
 
