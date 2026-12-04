@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as config from "@/config/env";
 import * as notifications from "@/helpers/billing-notifications";
 import * as control from "@/helpers/preprod-control";
+import { createRefusedNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { sokoBotRuntimeService } from "@/services/soko-bot-runtime.service";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
@@ -80,6 +82,46 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
                 where: { turnId_toolCallId: decision.key },
               }),
             ).toMatchObject({ disposition: "APPLIED", targetId: id });
+            const request = createRefusedNetworkScope(
+              new Error("Preprod request scope"),
+            );
+            await prisma.sokoBotPendingDecision.update({
+              where: { id: decision.id },
+              data: { status: "PROCESSING", resultingEntityId: null },
+            });
+            const recovery = recordStatements();
+            const recovered = await sokoBotRuntimeService
+              .resolveDecision(
+                world.ids.user,
+                decision.id,
+                true,
+                true,
+                undefined,
+                request,
+              )
+              .finally(recovery.restore);
+            await inspect(recovery, "mainnet");
+            expect(recovered).toMatchObject({
+              status: "ACCEPTED",
+              resultingEntityId: id,
+            });
+            const pending = await world.decision(tool);
+            const rejection = recordStatements();
+            const rejected = await sokoBotRuntimeService
+              .resolveDecision(
+                world.ids.user,
+                pending.id,
+                false,
+                true,
+                undefined,
+                request,
+              )
+              .finally(rejection.restore);
+            await inspect(rejection, "mainnet");
+            expect(rejected).toMatchObject({
+              status: "REJECTED",
+              resultingEntityId: null,
+            });
             if (isHire) {
               expect(
                 await world.scope.networkDb.job.findUnique({

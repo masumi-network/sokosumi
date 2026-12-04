@@ -198,6 +198,10 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
       },
     );
     async function selectPreprodTurn() {
+      await prisma.user.update({
+        where: { id: world.ids.user },
+        data: { preprodEnabled: true },
+      });
       const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
       const saved = await prisma.syncMetadata.findMany({
         where: { key: { in: keys } },
@@ -466,10 +470,6 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
             outcome: "failed",
             network: "mainnet",
           },
-        });
-        await prisma.user.update({
-          where: { id: world.ids.user },
-          data: { preprodEnabled: true },
         });
         await expect(hire.resolve()).rejects.toMatchObject({
           kind: "soko_bot_network_stale",
