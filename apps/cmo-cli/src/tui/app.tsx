@@ -15,6 +15,43 @@ import {
 const IRIS = "#FF51FF";
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
+const CMO_LOGO_LINES: ReadonlyArray<{ cmo: string; xyz: string }> = [
+  {
+    cmo: " ██████╗ ███╗   ███╗  ██████╗ ",
+    xyz: "      ██╗  ██╗ ██╗   ██╗ ███████╗",
+  },
+  {
+    cmo: "██╔════╝ ████╗ ████║ ██╔═══██╗",
+    xyz: "      ╚██╗██╔╝ ╚██╗ ██╔╝ ╚══███╔╝",
+  },
+  {
+    cmo: "██║      ██╔████╔██║ ██║   ██║",
+    xyz: "       ╚███╔╝   ╚████╔╝    ███╔╝ ",
+  },
+  {
+    cmo: "██║      ██║╚██╔╝██║ ██║   ██║",
+    xyz: "       ██╔██╗    ╚██╔╝    ███╔╝  ",
+  },
+  {
+    cmo: "╚██████╗ ██║ ╚═╝ ██║ ╚██████╔╝",
+    xyz: "  ██╗ ██╔╝ ██╗    ██║    ███████╗",
+  },
+  {
+    cmo: " ╚═════╝ ╚═╝     ╚═╝  ╚═════╝ ",
+    xyz: "  ╚═╝ ╚═╝  ╚═╝    ╚═╝    ╚══════╝",
+  },
+];
+
+const QUICK_COMMANDS: ReadonlyArray<{ cmd: string; hint: string }> = [
+  { cmd: "/status", hint: "brand overview" },
+  { cmd: "/brand", hint: "Brand Brain" },
+  { cmd: "/plan", hint: "strategy" },
+  { cmd: "/calendar", hint: "schedule" },
+  { cmd: "/seo", hint: "SEO audit" },
+  { cmd: "/competitors", hint: "ad intel" },
+  { cmd: "/help", hint: "all commands" },
+];
+
 interface TranscriptEntry {
   id: string;
   role: "user" | "cuso" | "tool" | "system" | "error";
@@ -51,16 +88,8 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
     harness.activeBusinessName ?? harness.activeProjectId ?? "",
   );
   const [authed, setAuthed] = useState(harness.isAuthenticated);
-  const [entries, setEntries] = useState<TranscriptEntry[]>(() => [
-    {
-      id: "welcome",
-      role: "system",
-      title: "Ready",
-      text: harness.isAuthenticated
-        ? "Connected to CMO.XYZ. Ask Cuso anything, attach local files with @file.md, or type /help."
-        : "Not signed in yet. Type /login to connect your CMO.XYZ account, or /plans to inspect plans.",
-    },
-  ]);
+  const [entries, setEntries] = useState<TranscriptEntry[]>([]);
+  const showWelcome = entries.length === 0;
 
   useEffect(() => {
     if (!busy) return;
@@ -206,81 +235,140 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
 
   return (
     <Box flexDirection="column" paddingX={1} paddingY={1}>
-      {/* Top Banner */}
-      <Box
-        borderStyle="round"
-        borderColor={IRIS}
-        paddingX={1}
-        justifyContent="space-between"
-      >
-        <Box gap={2}>
-          <Text bold color={IRIS}>
-            CMO.XYZ
-          </Text>
-          <Text dimColor>Cuso CLI Harness</Text>
-        </Box>
-        <Box gap={2}>
-          {activeBrand ? (
-            <Text bold>{activeBrand}</Text>
-          ) : (
-            <Text dimColor>No brand selected</Text>
-          )}
-          <Text color={authed ? "green" : "yellow"}>
-            {authed ? "● connected" : "○ signed out"}
-          </Text>
-        </Box>
-      </Box>
+      {showWelcome ? (
+        /* Full ASCII Welcome Screen */
+        <Box
+          flexDirection="column"
+          borderStyle="round"
+          borderColor={IRIS}
+          paddingX={2}
+          paddingY={1}
+          marginBottom={1}
+        >
+          <Box flexDirection="column" marginBottom={1}>
+            {CMO_LOGO_LINES.map((line, idx) => (
+              <Box key={idx}>
+                <Text bold>{line.cmo}</Text>
+                <Text bold color={IRIS}>
+                  {line.xyz}
+                </Text>
+              </Box>
+            ))}
+          </Box>
 
-      <Box marginTop={0} marginBottom={1} paddingX={1}>
-        <Text dimColor>
-          cwd: {cwd} · endpoint: {harness.mcpUrl}
-        </Text>
-      </Box>
+          <Box justifyContent="space-between" marginBottom={1}>
+            <Text dimColor>Your AI CMO in the terminal · powered by Cuso</Text>
+            <Box gap={2}>
+              {activeBrand ? (
+                <Text bold>{activeBrand}</Text>
+              ) : (
+                <Text dimColor>No brand selected</Text>
+              )}
+              <Text color={authed ? "green" : "yellow"}>
+                {authed ? "● connected" : "○ signed out"}
+              </Text>
+            </Box>
+          </Box>
+
+          <Box flexDirection="column" gap={0}>
+            <Text dimColor>
+              {authed
+                ? "Ask Cuso anything, attach local files with @file.md, or run a command:"
+                : "Type /login to sign in via browser OAuth, or /plans to inspect plans."}
+            </Text>
+            <Box marginTop={1} flexWrap="wrap" gap={2}>
+              {QUICK_COMMANDS.map((item) => (
+                <Text key={item.cmd}>
+                  <Text bold color={IRIS}>
+                    {item.cmd}
+                  </Text>{" "}
+                  <Text dimColor>{item.hint}</Text>
+                </Text>
+              ))}
+            </Box>
+          </Box>
+        </Box>
+      ) : (
+        /* Compact Top Header once conversation begins */
+        <>
+          <Box
+            borderStyle="round"
+            borderColor={IRIS}
+            paddingX={1}
+            justifyContent="space-between"
+          >
+            <Box gap={2}>
+              <Text bold color={IRIS}>
+                CMO.XYZ
+              </Text>
+              <Text dimColor>Cuso CLI</Text>
+            </Box>
+            <Box gap={2}>
+              {activeBrand ? (
+                <Text bold>{activeBrand}</Text>
+              ) : (
+                <Text dimColor>No brand selected</Text>
+              )}
+              <Text color={authed ? "green" : "yellow"}>
+                {authed ? "● connected" : "○ signed out"}
+              </Text>
+            </Box>
+          </Box>
+
+          <Box marginTop={0} marginBottom={1} paddingX={1}>
+            <Text dimColor>
+              cwd: {cwd} · endpoint: {harness.mcpUrl}
+            </Text>
+          </Box>
+        </>
+      )}
 
       {/* Transcript */}
-      <Box flexDirection="column" gap={1} marginBottom={1}>
-        {entries.map((entry) => {
-          const badgeColor =
-            entry.role === "user"
-              ? "cyan"
-              : entry.role === "cuso"
-                ? IRIS
-                : entry.role === "tool"
-                  ? "green"
-                  : entry.role === "error"
-                    ? "red"
-                    : "gray";
-          const label =
-            entry.role === "user"
-              ? "You"
-              : entry.title ||
-                (entry.role === "cuso"
-                  ? "Cuso"
-                  : entry.role === "error"
-                    ? "Error"
-                    : "System");
+      {entries.length > 0 ? (
+        <Box flexDirection="column" gap={1} marginBottom={1}>
+          {entries.map((entry) => {
+            const badgeColor =
+              entry.role === "user"
+                ? "cyan"
+                : entry.role === "cuso"
+                  ? IRIS
+                  : entry.role === "tool"
+                    ? "green"
+                    : entry.role === "error"
+                      ? "red"
+                      : "gray";
+            const label =
+              entry.role === "user"
+                ? "You"
+                : entry.title ||
+                  (entry.role === "cuso"
+                    ? "Cuso"
+                    : entry.role === "error"
+                      ? "Error"
+                      : "System");
 
-          return (
-            <Box key={entry.id} flexDirection="column" paddingX={1}>
-              <Box gap={1}>
-                <Text bold color={badgeColor}>
-                  {entry.role === "user" ? ">" : "●"} {label}
-                </Text>
-                {entry.attachments && entry.attachments.length > 0 ? (
-                  <Text dimColor>
-                    (attached: {entry.attachments.join(", ")})
+            return (
+              <Box key={entry.id} flexDirection="column" paddingX={1}>
+                <Box gap={1}>
+                  <Text bold color={badgeColor}>
+                    {entry.role === "user" ? ">" : "●"} {label}
                   </Text>
-                ) : null}
+                  {entry.attachments && entry.attachments.length > 0 ? (
+                    <Text dimColor>
+                      (attached: {entry.attachments.join(", ")})
+                    </Text>
+                  ) : null}
+                </Box>
+                <Box paddingLeft={2}>
+                  <Text color={entry.role === "error" ? "red" : undefined}>
+                    {entry.text}
+                  </Text>
+                </Box>
               </Box>
-              <Box paddingLeft={2}>
-                <Text color={entry.role === "error" ? "red" : undefined}>
-                  {entry.text}
-                </Text>
-              </Box>
-            </Box>
-          );
-        })}
-      </Box>
+            );
+          })}
+        </Box>
+      ) : null}
 
       {/* Active Spinner */}
       {busy ? (

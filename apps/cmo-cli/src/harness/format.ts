@@ -81,6 +81,25 @@ export function formatPlans(data: unknown): string {
   return `CMO.XYZ Plans:\n${lines.join("\n")}`;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function clip(text: string, max = 160): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 3)}...` : clean;
+}
+
 export function formatStatusSummary(section: string, data: unknown): string {
   if (!data || typeof data !== "object") return String(data ?? "");
   const obj = data as Record<string, unknown>;
@@ -93,15 +112,220 @@ export function formatStatusSummary(section: string, data: unknown): string {
     if (obj.subscriptionActive !== undefined) {
       lines.push(`Plan:     ${obj.subscriptionActive ? "Active" : "Inactive"}`);
     }
+    const counts = asRecord(obj.counts);
+    if (counts) {
+      const parts: string[] = [];
+      for (const [k, v] of Object.entries(counts)) {
+        if (typeof v === "number") parts.push(`${k}: ${v}`);
+      }
+      if (parts.length > 0) lines.push(`Counts:   ${parts.join(" · ")}`);
+    }
+    const pending = asArray(obj.pendingActions);
+    if (pending.length > 0) {
+      lines.push("", "Pending:");
+      for (const item of pending.slice(0, 6)) {
+        const rec = asRecord(item);
+        const label =
+          str(rec?.title) ||
+          str(rec?.summary) ||
+          str(rec?.action) ||
+          (typeof item === "string" ? item : "");
+        if (label) lines.push(`  • ${clip(label, 110)}`);
+      }
+    }
     if (obj.nextAction) {
-      lines.push(`\nNext: ${String(obj.nextAction)}`);
+      lines.push("", `Next: ${String(obj.nextAction)}`);
     }
     if (lines.length > 0) {
-      return `${lines.join("\n")}\n\n${formatJsonCompact(obj, 30)}`;
+      return lines.join("\n");
     }
   }
 
+  if (section === "brand_brain") {
+    const brain = asRecord(obj.brandBrain) ?? obj;
+    const lines: string[] = [];
+    const fields: ReadonlyArray<[string, string]> = [
+      ["businessName", "Brand"],
+      ["tagline", "Tagline"],
+      ["positioning", "Positioning"],
+      ["valueProposition", "Value Prop"],
+      ["tone", "Tone"],
+      ["voice", "Voice"],
+      ["targetAudience", "Audience"],
+      ["icp", "ICP"],
+    ];
+    for (const [key, label] of fields) {
+      const val = str(brain[key]);
+      if (val) lines.push(`${(label + ":").padEnd(13)} ${clip(val, 220)}`);
+    }
+    const pillars = asArray(brain.contentPillars ?? brain.pillars);
+    if (pillars.length > 0) {
+      lines.push("", "Pillars:");
+      for (const p of pillars.slice(0, 8)) {
+        const rec = asRecord(p);
+        const name = str(rec?.name) || str(rec?.title) || str(p);
+        const desc = str(rec?.description);
+        if (name) {
+          lines.push(`  • ${name}${desc ? ` — ${clip(desc, 100)}` : ""}`);
+        }
+      }
+    }
+    if (lines.length > 0) return lines.join("\n");
+  }
+
+  if (section === "strategy") {
+    const strat = asRecord(obj.strategy) ?? obj;
+    const lines: string[] = [];
+    if (str(strat.title)) lines.push(`Strategy: ${str(strat.title)}`);
+    if (str(strat.summary)) lines.push(clip(str(strat.summary), 280));
+    const goals = asArray(strat.goals ?? strat.objectives);
+    if (goals.length > 0) {
+      lines.push("", "Goals:");
+      for (const g of goals.slice(0, 8)) {
+        const rec = asRecord(g);
+        const text = str(rec?.title) || str(rec?.goal) || str(g);
+        if (text) lines.push(`  • ${clip(text, 120)}`);
+      }
+    }
+    const channels = asArray(strat.channels);
+    if (channels.length > 0) {
+      lines.push("", "Channels:");
+      for (const ch of channels.slice(0, 8)) {
+        const rec = asRecord(ch);
+        const name = str(rec?.channel) || str(rec?.name) || str(ch);
+        const cadence = str(rec?.cadence) || str(rec?.frequency);
+        if (name) {
+          lines.push(`  • ${name}${cadence ? ` (${cadence})` : ""}`);
+        }
+      }
+    }
+    if (lines.length > 0) return lines.join("\n");
+  }
+
+  if (section === "calendar" || section === "drafts") {
+    const items = asArray(
+      obj.items ?? obj.posts ?? obj.drafts ?? obj.calendar ?? obj.entries,
+    );
+    if (items.length === 0) {
+      return section === "drafts"
+        ? "No drafts awaiting review right now."
+        : "No upcoming calendar entries scheduled yet.";
+    }
+    const lines = items.slice(0, 15).map((item) => {
+      const rec = asRecord(item);
+      if (!rec) return `  • ${clip(String(item), 110)}`;
+      const when = (
+        str(rec.scheduledFor) ||
+        str(rec.scheduledAt) ||
+        str(rec.publishAt) ||
+        str(rec.date)
+      ).slice(0, 16);
+      const platform = str(rec.platform) || str(rec.channel) || "post";
+      const status = str(rec.status);
+      const title =
+        str(rec.title) ||
+        str(rec.hook) ||
+        str(rec.caption) ||
+        str(rec.content) ||
+        "(untitled)";
+      const meta = [when, platform, status].filter(Boolean).join(" · ");
+      return `  • [${meta}] ${clip(title, 96)}`;
+    });
+    if (items.length > 15) {
+      lines.push(`  ... (${items.length - 15} more)`);
+    }
+    return lines.join("\n");
+  }
+
+  if (section === "channels") {
+    const channels = asArray(obj.channels ?? obj.accounts ?? obj.connections);
+    if (channels.length === 0) {
+      return "No social or ad channels connected yet.";
+    }
+    return channels
+      .map((ch) => {
+        const rec = asRecord(ch);
+        if (!rec) return `  • ${String(ch)}`;
+        const platform = str(rec.platform) || str(rec.provider) || "channel";
+        const handle =
+          str(rec.handle) || str(rec.accountName) || str(rec.name) || "";
+        const status =
+          rec.connected === true
+            ? "connected"
+            : rec.connected === false
+              ? "disconnected"
+              : str(rec.status);
+        return `  • ${platform.padEnd(14)} ${handle}${status ? ` (${status})` : ""}`.trimEnd();
+      })
+      .join("\n");
+  }
+
   return formatJsonCompact(obj, 48);
+}
+
+export function formatSeoSummary(data: unknown): string {
+  const obj = asRecord(data);
+  if (!obj) return formatJsonCompact(data, 48);
+  const lines: string[] = [];
+  if (obj.score !== undefined) lines.push(`SEO Score: ${String(obj.score)}`);
+  if (str(obj.summary)) lines.push(clip(str(obj.summary), 260));
+  const issues = asArray(obj.issues ?? obj.findings ?? obj.suggestions);
+  if (issues.length > 0) {
+    lines.push("", `Findings (${issues.length}):`);
+    for (const item of issues.slice(0, 10)) {
+      const rec = asRecord(item);
+      const sev = str(rec?.severity) || str(rec?.priority);
+      const title =
+        str(rec?.title) ||
+        str(rec?.message) ||
+        str(rec?.suggestion) ||
+        str(item);
+      if (title) {
+        lines.push(`  • ${sev ? `[${sev}] ` : ""}${clip(title, 110)}`);
+      }
+    }
+  }
+  return lines.length > 0 ? lines.join("\n") : formatJsonCompact(obj, 48);
+}
+
+export function formatCompetitorsSummary(data: unknown): string {
+  const obj = asRecord(data);
+  if (!obj) return formatJsonCompact(data, 48);
+  const list = asArray(obj.competitors ?? obj.items);
+  if (list.length === 0) {
+    return "No competitors tracked yet. Ask Cuso to research your competitors.";
+  }
+  const lines = list.slice(0, 12).map((item) => {
+    const rec = asRecord(item);
+    if (!rec) return `  • ${String(item)}`;
+    const name = str(rec.name) || str(rec.domain) || "(competitor)";
+    const url = str(rec.websiteUrl) || str(rec.url);
+    const note = str(rec.summary) || str(rec.positioning) || str(rec.notes);
+    return `  • ${name}${url ? ` (${url})` : ""}${note ? ` — ${clip(note, 90)}` : ""}`;
+  });
+  return `Tracked Competitors (${list.length}):\n${lines.join("\n")}`;
+}
+
+export function formatTrendsSummary(data: unknown): string {
+  const obj = asRecord(data);
+  if (!obj) return formatJsonCompact(data, 48);
+  const list = asArray(obj.trends ?? obj.breakouts ?? obj.items);
+  if (list.length === 0) {
+    return "No breakout trends detected right now.";
+  }
+  const lines = list.slice(0, 12).map((item) => {
+    const rec = asRecord(item);
+    if (!rec) return `  • ${String(item)}`;
+    const topic = str(rec.topic) || str(rec.title) || str(rec.keyword);
+    const score =
+      rec.growth !== undefined
+        ? String(rec.growth)
+        : rec.score !== undefined
+          ? String(rec.score)
+          : "";
+    return `  • ${topic || clip(JSON.stringify(rec), 90)}${score ? ` (${score})` : ""}`;
+  });
+  return `Breakout Trends (${list.length}):\n${lines.join("\n")}`;
 }
 
 export function formatChatHistory(messages: ChatHistoryMessage[]): string {

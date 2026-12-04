@@ -23,11 +23,14 @@ import {
   type ChatHistoryMessage,
   type CusoProjectSummary,
   formatChatHistory,
+  formatCompetitorsSummary,
   formatCusoList,
   formatJsonCompact,
   formatPlans,
+  formatSeoSummary,
   formatStatusSummary,
   formatToolsList,
+  formatTrendsSummary,
 } from "./format.js";
 
 export interface SlashCommandSpec {
@@ -712,7 +715,7 @@ export class CmoHarness {
         kind: "tool",
         toolName: "cuso_seo_read",
         title: "SEO Audit",
-        text: formatJsonCompact(res.data ?? res.text),
+        text: formatSeoSummary(res.data ?? res.text),
         data: res.data,
       };
     }
@@ -727,7 +730,7 @@ export class CmoHarness {
         kind: "tool",
         toolName: "cuso_competitors_read",
         title: "Competitors",
-        text: formatJsonCompact(res.data ?? res.text),
+        text: formatCompetitorsSummary(res.data ?? res.text),
         data: res.data,
       };
     }
@@ -742,7 +745,7 @@ export class CmoHarness {
         kind: "tool",
         toolName: "cuso_trends_breakouts",
         title: "Breakout Trends",
-        text: formatJsonCompact(res.data ?? res.text),
+        text: formatTrendsSummary(res.data ?? res.text),
         data: res.data,
       };
     }
