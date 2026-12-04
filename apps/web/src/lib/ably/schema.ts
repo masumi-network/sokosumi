@@ -85,8 +85,8 @@ const chatMessageSignalEventSchema = z.object({
   tags: z.array(chatSignalTagSchema),
   probabilities: z.partialRecord(chatSignalTagSchema, z.number()),
   addressedUserIds: z.array(z.string()),
-  commitmentDueAt: z.string().nullable(),
-  loopClosedAt: z.string().nullable(),
+  commitmentDueAt: z.iso.datetime().nullable(),
+  loopClosedAt: z.iso.datetime().nullable(),
   loopTaskId: z.string().nullable(),
   correctedTags: z.array(chatSignalTagSchema),
 });

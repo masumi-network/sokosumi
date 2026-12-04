@@ -86,6 +86,23 @@ describe("chatRoomMessageEventDataSchema", () => {
     expect(row?.signal?.tags).toEqual(["commitment"]);
   });
 
+  it("keeps a message's open loop when an update carries a date that is not one", () => {
+    const [tagged] = applyUpdate(
+      [hydrateChatRoomMessageFromRealtime(baseMessage)],
+      { eventType: "update", message: { ...baseMessage, signal } },
+    );
+    const [row] = applyUpdate([tagged], {
+      eventType: "update",
+      message: {
+        ...baseMessage,
+        content: "edited",
+        signal: { ...signal, loopClosedAt: "soon" },
+      },
+    });
+    expect(row?.content).toBe("edited");
+    expect(row?.signal?.loopClosedAt).toBeNull();
+  });
+
   it("replaces a live placeholder with its completed result cards", () => {
     const resultPreviews = [
       {
