@@ -17,17 +17,31 @@ import {
 } from "./dialog";
 
 /** Opened from a plain button's handler, like the New Task wizard. */
-function OpenedFromCode({ keepOpener = true }: { keepOpener?: boolean }) {
+function OpenedFromCode({
+  keepOpener = true,
+  focusOnClose,
+}: {
+  keepOpener?: boolean;
+  /** The caller's own destination, focused without `preventDefault`. */
+  focusOnClose?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
+      <h2 id="task-list" tabIndex={-1}>
+        Tasks
+      </h2>
       {keepOpener || !open ? (
         <button type="button" onClick={() => setOpen(true)}>
           Start a task
         </button>
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={() => {
+            if (focusOnClose) document.getElementById(focusOnClose)?.focus();
+          }}
+        >
           <DialogTitle>New task</DialogTitle>
           <input aria-label="Task name" />
         </DialogContent>
@@ -51,19 +65,33 @@ describe("DialogContent", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
-  it("leaves focus to Radix when the opener is gone", async () => {
+  // A flow that removes its opener names where focus goes instead.
+  it("keeps the caller's destination when the opener is gone", async () => {
     const user = userEvent.setup();
-    render(<OpenedFromCode keepOpener={false} />);
+    render(<OpenedFromCode keepOpener={false} focusOnClose="task-list" />);
 
     await user.click(screen.getByRole("button", { name: "Start a task" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
     await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      expect(screen.getByRole("heading", { name: "Tasks" })).toHaveFocus(),
     );
+  });
+
+  // Callers that focus their own target without `preventDefault` keep it.
+  it("never overrides focus the caller moved on close", async () => {
+    const user = userEvent.setup();
+    render(<OpenedFromCode focusOnClose="task-list" />);
+
+    await user.click(screen.getByRole("button", { name: "Start a task" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    const heading = screen.getByRole("heading", { name: "Tasks" });
+    await waitFor(() => expect(heading).toHaveFocus());
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(document.activeElement).toBe(document.body);
+    expect(heading).toHaveFocus();
   });
 
   // Safari leaves focus where it was when a button is clicked; Radix must

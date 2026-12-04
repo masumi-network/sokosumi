@@ -69,18 +69,17 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("heading", { level: 1, name: "Agents" }).waitFor();
 
       // The first Tab stop skips the workspace, rail, sidebar and header.
-      // First in Tab order: no focusable element comes before it.
-      const skipLink = page.getByRole("link", { name: "Skip to main content" });
+      // A fresh page: the first Tab lands on the skip link.
+      await page.reload();
+      await page.getByRole("heading", { level: 1, name: "Agents" }).waitFor();
+      const focusBefore = await focusedName(page);
+      await page.keyboard.press("Tab");
       assert.equal(
-        await skipLink.evaluate((link) => {
-          const tabbable = document.querySelectorAll(
-            'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
-          );
-          return Array.from(tabbable).indexOf(link);
-        }),
-        0,
+        await focusedName(page),
+        "A:Skip to main content",
+        `focus before Tab: ${focusBefore}`,
       );
-      await skipLink.focus();
+      const skipLink = page.getByRole("link", { name: "Skip to main content" });
       const box = await skipLink.boundingBox();
       assert.ok(box && box.width > 24, "the skip link shows when focused");
       await shot("0-skip-link");
@@ -90,6 +89,14 @@ for (const { name: size, ...viewport } of PROJECTS) {
         "app-main",
       );
       assert.equal(new URL(page.url()).hash, "", "no hash entry is pushed");
+      // The next Tab continues inside main, not back in the chrome.
+      await page.keyboard.press("Tab");
+      assert.ok(
+        await page.evaluate(
+          () => document.activeElement?.closest("main#app-main") != null,
+        ),
+        `Tab after the skip lands in main, not on ${await focusedName(page)}`,
+      );
 
       await page
         .getByRole("main")

@@ -59,7 +59,8 @@ function DialogContent({
   // Radix returns focus on close only to a `DialogTrigger`. Most dialogs here
   // open from code (a button handler, a route, the New Task wizard), so focus
   // fell to <body>. Without a trigger, remember what had focus when the dialog
-  // opened and return there, unless the caller already moved focus itself.
+  // opened and return there, unless the caller's `onCloseAutoFocus` prevents
+  // the default or moves focus itself.
   const openerRef = React.useRef<HTMLElement | null>(null)
 
   return (
@@ -88,10 +89,15 @@ function DialogContent({
           onOpenAutoFocus?.(event)
         }}
         onCloseAutoFocus={(event) => {
+          const focusBefore = document.activeElement
           onCloseAutoFocus?.(event)
           const opener = openerRef.current
           openerRef.current = null
-          if (event.defaultPrevented || !opener?.isConnected) return
+          // A caller that focused its own target, with or without
+          // `preventDefault`, keeps it.
+          const callerMovedFocus = document.activeElement !== focusBefore
+          if (event.defaultPrevented || callerMovedFocus || !opener?.isConnected)
+            return
           event.preventDefault()
           opener.focus()
         }}
