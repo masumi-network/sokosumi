@@ -1,7 +1,9 @@
 /* The floating agent button stands over the row end under it. A control reached with Tab or scrolled into view
    stops above the button, not under it: the same room as SEO_ASK_BUTTON_CLEARANCE_CLASS, the button's bottom
-   offset, its height and a 0.75rem gap. `main[data-app-main]` is the app's scroll container. */
-main[data-app-main]:has(#seo-ask-agent) {
+   offset, its height and a 0.75rem gap. `main[data-app-main]` is the app's scroll container. The root marker comes
+   from the button's effect, not a `:has()` on its id: a route that Activity hides keeps the button in the DOM.
+   `:where()` keeps the rule weaker than the preview toolbar's, whose room is larger. */
+:where([data-seo-ask-button]) main[data-app-main] {
   scroll-padding-block-end: calc(
     max(0.75rem, env(safe-area-inset-bottom)) +
     3.25rem
@@ -9,7 +11,7 @@ main[data-app-main]:has(#seo-ask-agent) {
 }
 
 @media (width >= 40rem) {
-  main[data-app-main]:has(#seo-ask-agent) {
+  :where([data-seo-ask-button]) main[data-app-main] {
     scroll-padding-block-end: 5rem;
   }
 }

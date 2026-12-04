@@ -54,6 +54,9 @@ const SAVED_AUDITS_TITLE_ID = "seo-saved-audits";
 const AUDIT_ROW_CLASS = "flex min-w-0 items-center gap-3 p-4";
 /** The dot before a meta part: as wide as the old gap, dot and gap, so the line reads as before. */
 const AUDIT_META_DOT_CLASS = "w-5 shrink-0 text-center";
+/** A meta part shrinks with the column and its words break before the clip can cut them. */
+const AUDIT_META_PART_CLASS = "flex min-w-0";
+const AUDIT_META_TEXT_CLASS = "min-w-0 [overflow-wrap:anywhere]";
 
 /** A link into a workspace warms its chunk on the way to a click, a tap or Enter. */
 const SEO_WORKSPACE_INTENT = {
@@ -212,7 +215,13 @@ export function SeoAuditIndex({
               const description = (
                 <>
                   <SearchCheck className="size-5 shrink-0" aria-hidden />
-                  <div className="min-w-0 flex-1 space-y-2">
+                  {/* An archived row keeps room for its text: Restore goes under it when the row is narrow. */}
+                  <div
+                    className={cn(
+                      "flex-1 space-y-2",
+                      archived ? "min-w-40" : "min-w-0",
+                    )}
+                  >
                     <h3 className="font-medium break-words">{audit.name}</h3>
                     {/* The newest check leads: it is why the reader comes back to an audit. */}
                     {audit.lastCheck || audit.hasActiveCheck ? (
@@ -222,19 +231,19 @@ export function SeoAuditIndex({
                         part that opens a line, the first or a wrapped one, falls outside it and never dangles. */}
                     <p className="text-muted-foreground overflow-hidden text-xs">
                       <span className="-ms-5 flex flex-wrap">
-                        <span className="flex">
+                        <span className={AUDIT_META_PART_CLASS}>
                           <span aria-hidden className={AUDIT_META_DOT_CLASS}>
                             ·
                           </span>
-                          <span>
+                          <span className={AUDIT_META_TEXT_CLASS}>
                             {t("pages.count", { count: audit.pageCount })}
                           </span>
                         </span>
-                        <span className="flex">
+                        <span className={AUDIT_META_PART_CLASS}>
                           <span aria-hidden className={AUDIT_META_DOT_CLASS}>
                             ·
                           </span>
-                          <span>
+                          <span className={AUDIT_META_TEXT_CLASS}>
                             {t("audits.created")}{" "}
                             <SeoDate value={audit.createdAt} />
                           </span>
@@ -248,7 +257,7 @@ export function SeoAuditIndex({
                 <li key={audit.id}>
                   {archived ? (
                     <div className={cn(HOLDER_ITEM_CLASS, "space-y-2")}>
-                      <div className={AUDIT_ROW_CLASS}>
+                      <div className={cn(AUDIT_ROW_CLASS, "flex-wrap")}>
                         {description}
                         <Button
                           variant="outline"
