@@ -298,6 +298,31 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
 
+  apps/cmo-cli:
+    dependencies:
+      ink:
+        specifier: 8.0.0
+        version: 8.0.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(patch_hash=d14378a9df5ca8f61fa97e60148940093ce4e918f76d7f11c3a5d0b49d3c7bf4)(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4(patch_hash=0304ee00e0a71180f28fba037c600e5b536cb2519b8ad09e353d08c0f99396ba))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.2)(tsx@4.23.15)(yaml@2.9.1))
+
   apps/cmo-website:
     devDependencies:
       vitest:

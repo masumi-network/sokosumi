@@ -1,0 +1,36 @@
+{
+  "name": "@cmo-xyz/cli",
+  "version": "0.1.0",
+  "description": "Interactive terminal agent harness and CLI for CMO.XYZ (Cuso)",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "cmo": "dist/bin/cmo.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "cmo": "pnpm build && node dist/bin/cmo.js",
+    "dev": "tsx bin/cmo.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:quick": "vitest run --since-last-run",
+    "test:ci": "vitest run"
+  },
+  "engines": {
+    "node": "26.x"
+  },
+  "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
