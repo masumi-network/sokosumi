@@ -745,6 +745,22 @@ describe("GET /workspaces/calendar", () => {
     expect(taskScheduleOccurrenceFindManyMock).not.toHaveBeenCalled();
   });
 
+  it("reads a page of up to 1000 entries, so Web opens a view in one read", async () => {
+    const response = await requestCalendar(
+      createApp(),
+      `from=${FROM}&to=${TO}&limit=1000`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(taskScheduleOccurrenceFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 1001 }),
+    );
+    expect(
+      (await requestCalendar(createApp(), `from=${FROM}&to=${TO}&limit=1001`))
+        .status,
+    ).toBe(422);
+  });
+
   it("rejects a Project outside the workspace", async () => {
     projectFindFirstMock.mockResolvedValue(null);
 

@@ -73104,7 +73104,7 @@ export type GetProjectsByIdCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 100)
+         * Number of items to return (max 1000)
          */
         limit?: number;
     };
@@ -126997,7 +126997,7 @@ export type GetWorkspacesCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 100)
+         * Number of items to return (max 1000)
          */
         limit?: number;
     };

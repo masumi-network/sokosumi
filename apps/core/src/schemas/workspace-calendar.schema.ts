@@ -123,9 +123,11 @@ const workspaceCalendarQueryObjectSchema = z.object({
       description:
         "Owner or admin only: read connected-calendar meetings as this organization member sees them. Shows less, never more.",
     }),
+  // The cursor carries the last entry's id, and a meeting's id holds the
+  // provider's event id: up to 1024 characters for Google Calendar.
   cursor: z
     .string()
-    .max(512)
+    .max(4096)
     .optional()
     .openapi({
       param: { name: "cursor", in: "query" },
@@ -135,11 +137,11 @@ const workspaceCalendarQueryObjectSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(LIMITS.MAX_PAGINATION_LIMIT)
+    .max(LIMITS.CALENDAR_MAX_PAGE_LIMIT)
     .default(LIMITS.DEFAULT_PAGINATION_LIMIT)
     .openapi({
       param: { name: "limit", in: "query" },
-      description: `Number of items to return (max ${LIMITS.MAX_PAGINATION_LIMIT})`,
+      description: `Number of items to return (max ${LIMITS.CALENDAR_MAX_PAGE_LIMIT})`,
       example: LIMITS.DEFAULT_PAGINATION_LIMIT,
     }),
 });

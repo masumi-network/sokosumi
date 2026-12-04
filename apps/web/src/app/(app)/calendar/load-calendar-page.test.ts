@@ -65,6 +65,8 @@ vi.mock("@/lib/helpers/project-filter-options", () => ({
     getProjectFilterOptionsMock(projectId),
 }));
 
+import { CoreApiRequestError } from "@/lib/clients/core.request";
+
 import {
   calendarRangeDays,
   loadWorkspaceCalendarPage,
@@ -185,7 +187,7 @@ describe("loadWorkspaceCalendarPage", () => {
         "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
       from: new Date("2026-11-30T00:00:00Z"),
       to: new Date("2026-12-07T00:00:00Z"),
-      limit: 100,
+      limit: 1000,
     });
     expect(query.collapse).toBeUndefined();
     expect(page.view).toBe("week");
@@ -196,6 +198,82 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(page.projectOptions.map((option) => option.id)).toEqual([
       "project-1",
     ]);
+  });
+
+  it("reads the entries beside the sources and the team, not after them", async () => {
+    let releaseSources: () => void = () => undefined;
+    const sources = await getWorkspaceCalendarSourcesMock();
+    getWorkspaceCalendarSourcesMock.mockReturnValue(
+      new Promise((resolve) => {
+        releaseSources = () => resolve(sources);
+      }),
+    );
+    const page = loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1),
+      );
+    } finally {
+      releaseSources();
+      await page.catch(() => undefined);
+    }
+    expect((await page).items).toHaveLength(1);
+  });
+
+  it("falls back to Core's old page size when Core refuses the larger one", async () => {
+    getWorkspaceCalendarMock
+      .mockRejectedValueOnce(
+        new CoreApiRequestError(
+          "Key: limit - Too big: expected number to be <=100",
+          { status: 422 },
+        ),
+      )
+      .mockResolvedValueOnce({
+        items: [run("a", "2026-12-01T09:00:00Z")],
+        pagination: { nextCursor: "c2" },
+      })
+      .mockResolvedValueOnce({
+        items: [run("b", "2026-12-02T09:00:00Z")],
+        pagination: { nextCursor: null },
+      });
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+    });
+    expect(
+      getWorkspaceCalendarMock.mock.calls.map(([query]) => query.limit),
+    ).toEqual([1000, 100, 100]);
+    expect(page.items.map((item) => item.id)).toEqual(["a", "b"]);
+  });
+
+  it("passes on any other refusal", async () => {
+    getWorkspaceCalendarMock.mockRejectedValue(
+      new CoreApiRequestError("Key: to - to must be after from", {
+        status: 422,
+      }),
+    );
+    await expect(
+      loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
+      }),
+    ).rejects.toThrow("to must be after from");
+    expect(
+      getWorkspaceCalendarMock.mock.calls.every(
+        ([query]) => query.limit === 1000,
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects a date it cannot place before starting any Core read", async () => {
+    getWorkspaceCalendarSourcesMock.mockRejectedValue(new Error("Core down"));
+    await expect(
+      loadWorkspaceCalendarPage({
+        searchParams: Promise.resolve({ view: "month", date: "2026-00-01" }),
+      }),
+    ).rejects.toThrow();
+    expect(getWorkspaceCalendarSourcesMock).not.toHaveBeenCalled();
+    expect(getProjectByIdMock).not.toHaveBeenCalled();
   });
 
   it("folds runs per day for the Month and stitches a day Core split across pages", async () => {
