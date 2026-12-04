@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
+import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
 import { badRequest, conflict, notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -9,6 +10,7 @@ import {
   type AdminCmoWaitlistList,
   type AdminCmoWaitlistStatus,
 } from "@/schemas/admin-cmo-waitlist.schema";
+import { emitProjectEmailEvent } from "@/services/email-events.service";
 
 const SHARE_X_BOOST = 50;
 const REFERRAL_BOOST = 25;
@@ -225,8 +227,37 @@ async function loadTableAndEnsureColumns(ensureMissing: boolean) {
 
   return {
     tableId: table.id,
+    projectId: table.projectId ?? null,
+    workspaceId: table.workspaceId ?? null,
     cols: mapColumnsByName(columns),
   };
+}
+
+function fireWaitlistEmailEvent(params: {
+  projectId: string | null;
+  workspaceId: string | null;
+  event: string;
+  email: string | null | undefined;
+  name?: string | null;
+  idempotencyKey: string;
+  data: Record<string, unknown>;
+}): void {
+  const email = params.email?.trim().toLowerCase();
+  if (!params.projectId || !params.workspaceId || !email) return;
+  const scope = {
+    projectId: params.projectId,
+    workspaceId: params.workspaceId,
+  };
+  waitUntil(
+    emitProjectEmailEvent(scope, {
+      event: params.event,
+      email,
+      ...(params.name ? { name: params.name } : {}),
+      idempotencyKey: params.idempotencyKey,
+      data: params.data,
+      dispatchImmediately: true,
+    }).catch(() => undefined),
+  );
 }
 
 function parseRows(
@@ -407,7 +438,8 @@ export async function createAdminCmoWaitlistEntry(input: {
     throw badRequest("Email is required");
   }
   const website = normalizeWebsiteInput(input.website);
-  const { tableId, cols } = await loadTableAndEnsureColumns(true);
+  const { tableId, projectId, workspaceId, cols } =
+    await loadTableAndEnsureColumns(true);
 
   const existingRows = await prisma.tableRow.findMany({
     where: { tableId, archivedAt: null },
@@ -457,6 +489,41 @@ export async function createAdminCmoWaitlistEntry(input: {
   if (!entry) {
     throw notFound("Created waitlist entry could not be resolved");
   }
+  if (entry.status === "vip_invited" && entry.email) {
+    fireWaitlistEmailEvent({
+      projectId,
+      workspaceId,
+      event: "cmo.waitlist.vip_invited",
+      email: entry.email,
+      name: entry.name,
+      idempotencyKey: `cmo.waitlist.vip_invited:${entry.id}:${entry.vipToken ?? "initial"}`,
+      data: {
+        vipToken: entry.vipToken,
+        vipInviteUrl: entry.vipInviteUrl,
+        inviterName: entry.invitedBy,
+        inviterRole: entry.inviterRole,
+        vipNote: entry.vipNote,
+        referralUrl: entry.referralUrl,
+        referralCode: entry.referralCode,
+        website: entry.website,
+      },
+    });
+  } else if (entry.status === "waitlist" && entry.email) {
+    fireWaitlistEmailEvent({
+      projectId,
+      workspaceId,
+      event: "cmo.waitlist.joined",
+      email: entry.email,
+      name: entry.name,
+      idempotencyKey: `cmo.waitlist.joined:${entry.id}`,
+      data: {
+        position: entry.position,
+        referralUrl: entry.referralUrl,
+        referralCode: entry.referralCode,
+        website: entry.website,
+      },
+    });
+  }
   return entry;
 }
 
@@ -474,7 +541,8 @@ export async function updateAdminCmoWaitlistEntry(
     generateVipToken?: boolean | undefined;
   },
 ): Promise<AdminCmoWaitlistEntry> {
-  const { tableId, cols } = await loadTableAndEnsureColumns(true);
+  const { tableId, projectId, workspaceId, cols } =
+    await loadTableAndEnsureColumns(true);
   const row = await prisma.tableRow.findFirst({
     where: { id: rowId, tableId, archivedAt: null },
     select: { id: true, values: true, createdAt: true, updatedAt: true },
@@ -482,6 +550,11 @@ export async function updateAdminCmoWaitlistEntry(
   if (!row) {
     throw notFound("Waitlist entry not found");
   }
+
+  const previousStatus = parseStatus(
+    readStr(valuesObject(row.values), cols.Status),
+  );
+  const previousVipToken = readStr(valuesObject(row.values), cols["VIP Token"]);
 
   const nextValues: Record<string, Prisma.InputJsonValue | null> = {
     ...(valuesObject(row.values) as Record<
@@ -540,6 +613,30 @@ export async function updateAdminCmoWaitlistEntry(
   if (!updated) {
     throw notFound("Updated waitlist entry not found");
   }
+  const promotedToVip =
+    updated.status === "vip_invited" &&
+    (previousStatus !== "vip_invited" ||
+      (updated.vipToken !== null && updated.vipToken !== previousVipToken));
+  if (promotedToVip && updated.email) {
+    fireWaitlistEmailEvent({
+      projectId,
+      workspaceId,
+      event: "cmo.waitlist.vip_invited",
+      email: updated.email,
+      name: updated.name,
+      idempotencyKey: `cmo.waitlist.vip_invited:${updated.id}:${updated.vipToken ?? "promoted"}`,
+      data: {
+        vipToken: updated.vipToken,
+        vipInviteUrl: updated.vipInviteUrl,
+        inviterName: updated.invitedBy,
+        inviterRole: updated.inviterRole,
+        vipNote: updated.vipNote,
+        referralUrl: updated.referralUrl,
+        referralCode: updated.referralCode,
+        website: updated.website,
+      },
+    });
+  }
   return updated;
 }
 
@@ -574,7 +671,8 @@ export async function redeemCmoVipInvite(
     throw badRequest("Missing invitation token");
   }
 
-  const { tableId, cols } = await loadTableAndEnsureColumns(true);
+  const { tableId, projectId, workspaceId, cols } =
+    await loadTableAndEnsureColumns(true);
   const rows = await prisma.tableRow.findMany({
     where: { tableId, archivedAt: null },
     select: { id: true, values: true, createdAt: true, updatedAt: true },
@@ -607,13 +705,15 @@ export async function redeemCmoVipInvite(
   if (cols.Status) {
     nextValues[cols.Status] = "registered";
   }
+  let resolvedEmail = match.email;
   if (cols.Email && !match.email) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { email: true },
     });
     if (user?.email) {
-      nextValues[cols.Email] = user.email.trim().toLowerCase();
+      resolvedEmail = user.email.trim().toLowerCase();
+      nextValues[cols.Email] = resolvedEmail;
     }
   }
 
@@ -624,6 +724,22 @@ export async function redeemCmoVipInvite(
       version: { increment: 1 },
     },
   });
+
+  if (resolvedEmail) {
+    fireWaitlistEmailEvent({
+      projectId,
+      workspaceId,
+      event: "cmo.waitlist.registered",
+      email: resolvedEmail,
+      name: match.name,
+      idempotencyKey: `cmo.waitlist.registered:${match.id}:${userId}`,
+      data: {
+        userId,
+        vipToken: match.vipToken,
+        website: match.website,
+      },
+    });
+  }
 
   return { redeemed: true, alreadyClaimed: false };
 }

@@ -11197,6 +11197,446 @@ export type ProjectDesignMdWrite = {
     extractionId?: string | null;
 };
 
+export type EmailTemplate = {
+    id: string;
+    newsletterId: string;
+    projectId: string;
+    workspaceId: string;
+    key: string;
+    name: string;
+    category: EmailTemplateCategory;
+    triggerEvent: string | null;
+    subjectTemplate: string;
+    previewTextTemplate: string | null;
+    template: NewsletterTemplate;
+    content: EmailTemplateContent;
+    status: EmailTemplateStatus;
+    approvedByUserId: string | null;
+    approvedAt: Date | null;
+    revision: number;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const EmailTemplateCategory = { TRANSACTIONAL: 'TRANSACTIONAL', MARKETING: 'MARKETING' } as const;
+
+export type EmailTemplateCategory = typeof EmailTemplateCategory[keyof typeof EmailTemplateCategory];
+
+export const NewsletterTemplate = {
+    TEXT: 'TEXT',
+    IMAGES: 'IMAGES',
+    BUTTONS: 'BUTTONS'
+} as const;
+
+export type NewsletterTemplate = typeof NewsletterTemplate[keyof typeof NewsletterTemplate];
+
+export type EmailTemplateContent = Array<{
+    type: 'heading';
+    text: string;
+    level: 1 | 2;
+} | {
+    type: 'text';
+    text: string;
+} | {
+    type: 'image';
+    url: string;
+    alt: string;
+    href?: string;
+    width?: number;
+    align?: 'left' | 'center' | 'right';
+} | {
+    type: 'button';
+    label: string;
+    url: string;
+} | {
+    type: 'divider';
+} | {
+    type: 'columns';
+    columns: Array<{
+        text: string;
+        imageUrl?: string;
+        alt?: string;
+    }>;
+} | {
+    type: 'spacer';
+    size: 'sm' | 'md' | 'lg';
+} | {
+    type: 'social';
+    links: Array<{
+        network: 'website' | 'x' | 'linkedin' | 'instagram' | 'facebook' | 'youtube' | 'tiktok';
+        url: string;
+    }>;
+} | {
+    type: 'footer';
+    text: string;
+}>;
+
+export const EmailTemplateStatus = {
+    DRAFT: 'DRAFT',
+    NEEDS_APPROVAL: 'NEEDS_APPROVAL',
+    APPROVED: 'APPROVED',
+    ARCHIVED: 'ARCHIVED'
+} as const;
+
+export type EmailTemplateStatus = typeof EmailTemplateStatus[keyof typeof EmailTemplateStatus];
+
+export type CreateEmailTemplateRequest = {
+    key: string;
+    name: string;
+    category?: EmailTemplateCategory;
+    triggerEvent?: string | null;
+    subjectTemplate: string;
+    previewTextTemplate?: string | null;
+    template?: NewsletterTemplate;
+    content: EmailTemplateContent;
+    status?: EmailTemplateStatus;
+};
+
+export type PreviewEmailTemplateResponse = {
+    subject: string;
+    previewText: string | null;
+    html: string;
+    text: string;
+    variables: Array<string>;
+};
+
+export type PreviewEmailTemplateRequest = {
+    templateId?: string;
+    subjectTemplate?: string;
+    previewTextTemplate?: string | null;
+    template?: NewsletterTemplate;
+    content?: EmailTemplateContent;
+    category?: EmailTemplateCategory;
+    brand?: NewsletterBrand;
+    variables?: EmailVariablesRecord;
+};
+
+export type NewsletterBrand = {
+    logoUrl?: string;
+    primaryColor?: string;
+    accentColor?: string;
+    fontFamily?: string;
+    footerText?: string;
+    backgroundColor?: string;
+    buttonTextColor?: string;
+    buttonShape?: 'square' | 'rounded' | 'pill';
+    headerImageUrl?: string;
+    headerAlign?: 'left' | 'center';
+    spacing?: 'compact' | 'normal' | 'roomy';
+    signupForm?: {
+        accentColor?: string;
+        buttonTextColor?: string;
+        buttonShape?: 'square' | 'rounded' | 'pill';
+        headerAlign?: 'left' | 'center';
+        spacing?: 'compact' | 'normal' | 'roomy';
+    };
+};
+
+export type EmailVariablesRecord = {
+    [key: string]: unknown;
+};
+
+export type PatchEmailTemplateRequest = {
+    name?: string;
+    category?: EmailTemplateCategory;
+    triggerEvent?: string | null;
+    subjectTemplate?: string;
+    previewTextTemplate?: string | null;
+    template?: NewsletterTemplate;
+    content?: EmailTemplateContent;
+    status?: EmailTemplateStatus;
+    revision?: number;
+};
+
+export type TestSendEmailTemplateResponse = {
+    sent: number;
+    recipients: Array<string>;
+    providerMessageIds: Array<string>;
+    subject: string;
+};
+
+export type TestSendEmailTemplateRequest = {
+    to: string | Array<string>;
+    variables?: EmailVariablesRecord;
+};
+
+export type EmailSequence = {
+    id: string;
+    newsletterId: string;
+    projectId: string;
+    workspaceId: string;
+    key: string;
+    name: string;
+    description: string | null;
+    status: EmailSequenceStatus;
+    triggerType: EmailTriggerType;
+    triggerConfig: EmailSequenceTriggerConfig;
+    stopConditions: Array<EmailSequenceStopCondition>;
+    quietHours: EmailSequenceQuietHours;
+    approvedByUserId: string | null;
+    approvedAt: Date | null;
+    revision: number;
+    stepCount?: number;
+    activeEnrollmentCount?: number;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const EmailSequenceStatus = {
+    DRAFT: 'DRAFT',
+    NEEDS_APPROVAL: 'NEEDS_APPROVAL',
+    ACTIVE: 'ACTIVE',
+    PAUSED: 'PAUSED',
+    ARCHIVED: 'ARCHIVED'
+} as const;
+
+export type EmailSequenceStatus = typeof EmailSequenceStatus[keyof typeof EmailSequenceStatus];
+
+export const EmailTriggerType = {
+    MANUAL: 'MANUAL',
+    EVENT: 'EVENT',
+    TABLE_ROW_CREATED: 'TABLE_ROW_CREATED',
+    TABLE_ROW_UPDATED: 'TABLE_ROW_UPDATED',
+    SUBSCRIBER_ADDED: 'SUBSCRIBER_ADDED'
+} as const;
+
+export type EmailTriggerType = typeof EmailTriggerType[keyof typeof EmailTriggerType];
+
+export type EmailSequenceTriggerConfig = {
+    event?: string;
+    tableId?: string;
+    column?: string;
+    equals?: string | number | boolean;
+    [key: string]: unknown;
+};
+
+export type EmailSequenceStopCondition = {
+    event?: string;
+    events?: Array<string>;
+    tableColumn?: string;
+    in?: Array<string | number | boolean>;
+    [key: string]: unknown;
+};
+
+export type EmailSequenceQuietHours = {
+    startHour: number;
+    endHour: number;
+    timezone: string;
+} | null;
+
+export type EmailSequenceDetail = EmailSequence & {
+    steps: Array<EmailSequenceStep>;
+    enrollmentCounts: {
+        ACTIVE: number;
+        COMPLETED: number;
+        EXITED: number;
+        PAUSED: number;
+        FAILED: number;
+    };
+};
+
+export type EmailSequenceStep = {
+    id: string;
+    sequenceId: string;
+    position: number;
+    delayMinutes: number;
+    templateId: string;
+    templateKey?: string;
+    templateName?: string;
+    templateStatus?: EmailTemplateStatus;
+    condition: EmailSequenceStepCondition;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export type EmailSequenceStepCondition = {
+    ifNotClickedStep?: number;
+    ifNotOpenedStep?: number;
+    ifFieldEmpty?: string;
+    ifFieldEquals?: {
+        field: string;
+        value: string | number | boolean | null;
+    };
+    [key: string]: unknown;
+} | null;
+
+export type CreateEmailSequenceRequest = {
+    key: string;
+    name: string;
+    description?: string | null;
+    triggerType?: EmailTriggerType;
+    triggerConfig?: EmailSequenceTriggerConfig;
+    stopConditions?: Array<EmailSequenceStopCondition>;
+    quietHours?: EmailSequenceQuietHours;
+    status?: EmailSequenceStatus;
+    steps?: Array<EmailSequenceStepInput>;
+};
+
+export type EmailSequenceStepInput = {
+    delayMinutes?: number;
+    templateId: string;
+    condition?: EmailSequenceStepCondition;
+};
+
+export type PatchEmailSequenceRequest = {
+    name?: string;
+    description?: string | null;
+    triggerType?: EmailTriggerType;
+    triggerConfig?: EmailSequenceTriggerConfig;
+    stopConditions?: Array<EmailSequenceStopCondition>;
+    quietHours?: EmailSequenceQuietHours;
+    status?: EmailSequenceStatus;
+    revision?: number;
+};
+
+export type SetEmailSequenceStepsRequest = {
+    steps: Array<EmailSequenceStepInput>;
+};
+
+export type EmailEnrollment = {
+    id: string;
+    sequenceId: string;
+    subscriberId: string;
+    subscriberEmail: string;
+    subscriberName: string | null;
+    status: EmailEnrollmentStatus;
+    currentStepPosition: number;
+    nextRunAt: Date | null;
+    contextData: EmailVariablesRecord;
+    exitReason: string | null;
+    completedAt: Date | null;
+    exitedAt: Date | null;
+    lastError: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export const EmailEnrollmentStatus = {
+    ACTIVE: 'ACTIVE',
+    COMPLETED: 'COMPLETED',
+    EXITED: 'EXITED',
+    PAUSED: 'PAUSED',
+    FAILED: 'FAILED'
+} as const;
+
+export type EmailEnrollmentStatus = typeof EmailEnrollmentStatus[keyof typeof EmailEnrollmentStatus];
+
+export type CreateEmailEnrollmentRequest = {
+    email: string;
+    name?: string | null;
+    contextData?: EmailVariablesRecord;
+};
+
+export type ExitEmailEnrollmentRequest = {
+    reason?: string;
+};
+
+export type EmitEmailEventResponse = {
+    event: string;
+    subscriberId: string;
+    subscriberStatus: 'PENDING' | 'ACTIVE' | 'UNSUBSCRIBED' | 'BOUNCED';
+    queuedDeliveries: Array<{
+        deliveryId: string;
+        templateId: string;
+        templateKey: string;
+        status: EmailDeliveryStatus;
+    }>;
+    enrolledSequences: Array<{
+        enrollmentId: string;
+        sequenceId: string;
+        sequenceKey: string;
+        nextRunAt: Date | null;
+    }>;
+    exitedEnrollments: number;
+};
+
+export const EmailDeliveryStatus = {
+    QUEUED: 'QUEUED',
+    SENT: 'SENT',
+    SKIPPED: 'SKIPPED',
+    FAILED: 'FAILED'
+} as const;
+
+export type EmailDeliveryStatus = typeof EmailDeliveryStatus[keyof typeof EmailDeliveryStatus];
+
+export type EmitEmailEventRequest = {
+    event: string;
+    email: string;
+    name?: string | null;
+    idempotencyKey: string;
+    data?: EmailVariablesRecord;
+    dispatchImmediately?: boolean;
+};
+
+export type EmailAutomationAnalytics = {
+    from: string;
+    to: string;
+    totals: {
+        queued: number;
+        sent: number;
+        skipped: number;
+        failed: number;
+        delivered: number;
+        uniqueOpens: number;
+        uniqueClicks: number;
+        bounces: number;
+        complaints: number;
+        openRate: number;
+        clickRate: number;
+    };
+    templates: Array<{
+        queued: number;
+        sent: number;
+        skipped: number;
+        failed: number;
+        delivered: number;
+        uniqueOpens: number;
+        uniqueClicks: number;
+        bounces: number;
+        complaints: number;
+        openRate: number;
+        clickRate: number;
+        templateId: string;
+        key: string;
+        name: string;
+        category: EmailTemplateCategory;
+        status: EmailTemplateStatus;
+    }>;
+    sequences: Array<{
+        sequenceId: string;
+        key: string;
+        name: string;
+        status: EmailSequenceStatus;
+        enrollments: {
+            total: number;
+            active: number;
+            completed: number;
+            exited: number;
+            paused: number;
+            failed: number;
+        };
+        steps: Array<{
+            queued: number;
+            sent: number;
+            skipped: number;
+            failed: number;
+            delivered: number;
+            uniqueOpens: number;
+            uniqueClicks: number;
+            bounces: number;
+            complaints: number;
+            openRate: number;
+            clickRate: number;
+            stepId: string;
+            position: number;
+            delayMinutes: number;
+            templateId: string;
+            templateKey: string;
+            templateName: string;
+        }>;
+    }>;
+};
+
 export type WorkspaceCalendarEntry = {
     scheduledAt: Date;
     originalScheduledAt?: Date | null;
@@ -11620,27 +12060,6 @@ export type Newsletter = {
     updatedAt: Date;
 };
 
-export type NewsletterBrand = {
-    logoUrl?: string;
-    primaryColor?: string;
-    accentColor?: string;
-    fontFamily?: string;
-    footerText?: string;
-    backgroundColor?: string;
-    buttonTextColor?: string;
-    buttonShape?: 'square' | 'rounded' | 'pill';
-    headerImageUrl?: string;
-    headerAlign?: 'left' | 'center';
-    spacing?: 'compact' | 'normal' | 'roomy';
-    signupForm?: {
-        accentColor?: string;
-        buttonTextColor?: string;
-        buttonShape?: 'square' | 'rounded' | 'pill';
-        headerAlign?: 'left' | 'center';
-        spacing?: 'compact' | 'normal' | 'roomy';
-    };
-};
-
 export type NewsletterAnalytics = {
     from: string;
     to: string;
@@ -11728,14 +12147,6 @@ export type NewsletterIssue = {
     createdAt: Date;
     updatedAt: Date;
 };
-
-export const NewsletterTemplate = {
-    TEXT: 'TEXT',
-    IMAGES: 'IMAGES',
-    BUTTONS: 'BUTTONS'
-} as const;
-
-export type NewsletterTemplate = typeof NewsletterTemplate[keyof typeof NewsletterTemplate];
 
 export type NewsletterContent = Array<{
     type: 'heading';
@@ -72962,6 +73373,2521 @@ export type PostProjectsByIdDesignMdFromOrganizationResponses = {
 };
 
 export type PostProjectsByIdDesignMdFromOrganizationResponse = PostProjectsByIdDesignMdFromOrganizationResponses[keyof PostProjectsByIdDesignMdFromOrganizationResponses];
+
+export type GetProjectsByIdEmailTemplatesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        cursor?: string;
+        /**
+         * Number of items to return (max 100)
+         */
+        limit?: number;
+        category?: EmailTemplateCategory;
+        status?: EmailTemplateStatus;
+        search?: string;
+    };
+    url: '/projects/{id}/email/templates';
+};
+
+export type GetProjectsByIdEmailTemplatesErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailTemplatesError = GetProjectsByIdEmailTemplatesErrors[keyof GetProjectsByIdEmailTemplatesErrors];
+
+export type GetProjectsByIdEmailTemplatesResponses = {
+    /**
+     * Email templates
+     */
+    200: {
+        data: Array<EmailTemplate>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailTemplatesResponse = GetProjectsByIdEmailTemplatesResponses[keyof GetProjectsByIdEmailTemplatesResponses];
+
+export type PostProjectsByIdEmailTemplatesData = {
+    body: CreateEmailTemplateRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates';
+};
+
+export type PostProjectsByIdEmailTemplatesErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesError = PostProjectsByIdEmailTemplatesErrors[keyof PostProjectsByIdEmailTemplatesErrors];
+
+export type PostProjectsByIdEmailTemplatesResponses = {
+    /**
+     * Email template created
+     */
+    201: {
+        data: EmailTemplate;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesResponse = PostProjectsByIdEmailTemplatesResponses[keyof PostProjectsByIdEmailTemplatesResponses];
+
+export type PostProjectsByIdEmailTemplatesPreviewData = {
+    body: PreviewEmailTemplateRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates/preview';
+};
+
+export type PostProjectsByIdEmailTemplatesPreviewErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesPreviewError = PostProjectsByIdEmailTemplatesPreviewErrors[keyof PostProjectsByIdEmailTemplatesPreviewErrors];
+
+export type PostProjectsByIdEmailTemplatesPreviewResponses = {
+    /**
+     * Rendered email template preview
+     */
+    200: {
+        data: PreviewEmailTemplateResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesPreviewResponse = PostProjectsByIdEmailTemplatesPreviewResponses[keyof PostProjectsByIdEmailTemplatesPreviewResponses];
+
+export type DeleteProjectsByIdEmailTemplatesByTemplateIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        templateId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates/{templateId}';
+};
+
+export type DeleteProjectsByIdEmailTemplatesByTemplateIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteProjectsByIdEmailTemplatesByTemplateIdError = DeleteProjectsByIdEmailTemplatesByTemplateIdErrors[keyof DeleteProjectsByIdEmailTemplatesByTemplateIdErrors];
+
+export type DeleteProjectsByIdEmailTemplatesByTemplateIdResponses = {
+    /**
+     * Email template deleted
+     */
+    204: void;
+};
+
+export type DeleteProjectsByIdEmailTemplatesByTemplateIdResponse = DeleteProjectsByIdEmailTemplatesByTemplateIdResponses[keyof DeleteProjectsByIdEmailTemplatesByTemplateIdResponses];
+
+export type GetProjectsByIdEmailTemplatesByTemplateIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        templateId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates/{templateId}';
+};
+
+export type GetProjectsByIdEmailTemplatesByTemplateIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailTemplatesByTemplateIdError = GetProjectsByIdEmailTemplatesByTemplateIdErrors[keyof GetProjectsByIdEmailTemplatesByTemplateIdErrors];
+
+export type GetProjectsByIdEmailTemplatesByTemplateIdResponses = {
+    /**
+     * Email template
+     */
+    200: {
+        data: EmailTemplate;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailTemplatesByTemplateIdResponse = GetProjectsByIdEmailTemplatesByTemplateIdResponses[keyof GetProjectsByIdEmailTemplatesByTemplateIdResponses];
+
+export type PatchProjectsByIdEmailTemplatesByTemplateIdData = {
+    body: PatchEmailTemplateRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        templateId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates/{templateId}';
+};
+
+export type PatchProjectsByIdEmailTemplatesByTemplateIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchProjectsByIdEmailTemplatesByTemplateIdError = PatchProjectsByIdEmailTemplatesByTemplateIdErrors[keyof PatchProjectsByIdEmailTemplatesByTemplateIdErrors];
+
+export type PatchProjectsByIdEmailTemplatesByTemplateIdResponses = {
+    /**
+     * Email template updated
+     */
+    200: {
+        data: EmailTemplate;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchProjectsByIdEmailTemplatesByTemplateIdResponse = PatchProjectsByIdEmailTemplatesByTemplateIdResponses[keyof PatchProjectsByIdEmailTemplatesByTemplateIdResponses];
+
+export type PostProjectsByIdEmailTemplatesByTemplateIdTestSendData = {
+    body: TestSendEmailTemplateRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        templateId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/templates/{templateId}/test-send';
+};
+
+export type PostProjectsByIdEmailTemplatesByTemplateIdTestSendErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesByTemplateIdTestSendError = PostProjectsByIdEmailTemplatesByTemplateIdTestSendErrors[keyof PostProjectsByIdEmailTemplatesByTemplateIdTestSendErrors];
+
+export type PostProjectsByIdEmailTemplatesByTemplateIdTestSendResponses = {
+    /**
+     * Test email sent
+     */
+    200: {
+        data: TestSendEmailTemplateResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailTemplatesByTemplateIdTestSendResponse = PostProjectsByIdEmailTemplatesByTemplateIdTestSendResponses[keyof PostProjectsByIdEmailTemplatesByTemplateIdTestSendResponses];
+
+export type GetProjectsByIdEmailSequencesData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        cursor?: string;
+        /**
+         * Number of items to return (max 100)
+         */
+        limit?: number;
+        status?: EmailSequenceStatus;
+        triggerType?: EmailTriggerType;
+        search?: string;
+    };
+    url: '/projects/{id}/email/sequences';
+};
+
+export type GetProjectsByIdEmailSequencesErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesError = GetProjectsByIdEmailSequencesErrors[keyof GetProjectsByIdEmailSequencesErrors];
+
+export type GetProjectsByIdEmailSequencesResponses = {
+    /**
+     * Email sequences
+     */
+    200: {
+        data: Array<EmailSequence>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesResponse = GetProjectsByIdEmailSequencesResponses[keyof GetProjectsByIdEmailSequencesResponses];
+
+export type PostProjectsByIdEmailSequencesData = {
+    body: CreateEmailSequenceRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences';
+};
+
+export type PostProjectsByIdEmailSequencesErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesError = PostProjectsByIdEmailSequencesErrors[keyof PostProjectsByIdEmailSequencesErrors];
+
+export type PostProjectsByIdEmailSequencesResponses = {
+    /**
+     * Email sequence created
+     */
+    201: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesResponse = PostProjectsByIdEmailSequencesResponses[keyof PostProjectsByIdEmailSequencesResponses];
+
+export type DeleteProjectsByIdEmailSequencesBySequenceIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}';
+};
+
+export type DeleteProjectsByIdEmailSequencesBySequenceIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteProjectsByIdEmailSequencesBySequenceIdError = DeleteProjectsByIdEmailSequencesBySequenceIdErrors[keyof DeleteProjectsByIdEmailSequencesBySequenceIdErrors];
+
+export type DeleteProjectsByIdEmailSequencesBySequenceIdResponses = {
+    /**
+     * Email sequence deleted
+     */
+    204: void;
+};
+
+export type DeleteProjectsByIdEmailSequencesBySequenceIdResponse = DeleteProjectsByIdEmailSequencesBySequenceIdResponses[keyof DeleteProjectsByIdEmailSequencesBySequenceIdResponses];
+
+export type GetProjectsByIdEmailSequencesBySequenceIdData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}';
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdError = GetProjectsByIdEmailSequencesBySequenceIdErrors[keyof GetProjectsByIdEmailSequencesBySequenceIdErrors];
+
+export type GetProjectsByIdEmailSequencesBySequenceIdResponses = {
+    /**
+     * Email sequence
+     */
+    200: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdResponse = GetProjectsByIdEmailSequencesBySequenceIdResponses[keyof GetProjectsByIdEmailSequencesBySequenceIdResponses];
+
+export type PatchProjectsByIdEmailSequencesBySequenceIdData = {
+    body: PatchEmailSequenceRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}';
+};
+
+export type PatchProjectsByIdEmailSequencesBySequenceIdErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchProjectsByIdEmailSequencesBySequenceIdError = PatchProjectsByIdEmailSequencesBySequenceIdErrors[keyof PatchProjectsByIdEmailSequencesBySequenceIdErrors];
+
+export type PatchProjectsByIdEmailSequencesBySequenceIdResponses = {
+    /**
+     * Email sequence updated
+     */
+    200: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PatchProjectsByIdEmailSequencesBySequenceIdResponse = PatchProjectsByIdEmailSequencesBySequenceIdResponses[keyof PatchProjectsByIdEmailSequencesBySequenceIdResponses];
+
+export type PutProjectsByIdEmailSequencesBySequenceIdStepsData = {
+    body: SetEmailSequenceStepsRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}/steps';
+};
+
+export type PutProjectsByIdEmailSequencesBySequenceIdStepsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutProjectsByIdEmailSequencesBySequenceIdStepsError = PutProjectsByIdEmailSequencesBySequenceIdStepsErrors[keyof PutProjectsByIdEmailSequencesBySequenceIdStepsErrors];
+
+export type PutProjectsByIdEmailSequencesBySequenceIdStepsResponses = {
+    /**
+     * Email sequence steps replaced
+     */
+    200: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutProjectsByIdEmailSequencesBySequenceIdStepsResponse = PutProjectsByIdEmailSequencesBySequenceIdStepsResponses[keyof PutProjectsByIdEmailSequencesBySequenceIdStepsResponses];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdActivateData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}/activate';
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdActivateErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdActivateError = PostProjectsByIdEmailSequencesBySequenceIdActivateErrors[keyof PostProjectsByIdEmailSequencesBySequenceIdActivateErrors];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdActivateResponses = {
+    /**
+     * Email sequence activated
+     */
+    200: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdActivateResponse = PostProjectsByIdEmailSequencesBySequenceIdActivateResponses[keyof PostProjectsByIdEmailSequencesBySequenceIdActivateResponses];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdPauseData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}/pause';
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdPauseErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdPauseError = PostProjectsByIdEmailSequencesBySequenceIdPauseErrors[keyof PostProjectsByIdEmailSequencesBySequenceIdPauseErrors];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdPauseResponses = {
+    /**
+     * Email sequence paused
+     */
+    200: {
+        data: EmailSequenceDetail;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdPauseResponse = PostProjectsByIdEmailSequencesBySequenceIdPauseResponses[keyof PostProjectsByIdEmailSequencesBySequenceIdPauseResponses];
+
+export type GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: {
+        cursor?: string;
+        /**
+         * Number of items to return (max 100)
+         */
+        limit?: number;
+        status?: EmailEnrollmentStatus;
+    };
+    url: '/projects/{id}/email/sequences/{sequenceId}/enrollments';
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsError = GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors[keyof GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors];
+
+export type GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses = {
+    /**
+     * Email sequence enrollments
+     */
+    200: {
+        data: Array<EmailEnrollment>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponse = GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses[keyof GetProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsData = {
+    body: CreateEmailEnrollmentRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}/enrollments';
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsError = PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors[keyof PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsErrors];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses = {
+    /**
+     * Subscriber enrolled in sequence
+     */
+    201: {
+        data: EmailEnrollment;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponse = PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses[keyof PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsResponses];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitData = {
+    body: ExitEmailEnrollmentRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+        sequenceId: string;
+        enrollmentId: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/sequences/{sequenceId}/enrollments/{enrollmentId}/exit';
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitError = PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitErrors[keyof PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitErrors];
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitResponses = {
+    /**
+     * Enrollment exited
+     */
+    200: {
+        data: EmailEnrollment;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitResponse = PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitResponses[keyof PostProjectsByIdEmailSequencesBySequenceIdEnrollmentsByEnrollmentIdExitResponses];
+
+export type PostProjectsByIdEmailEventsData = {
+    body: EmitEmailEventRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/email/events';
+};
+
+export type PostProjectsByIdEmailEventsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailEventsError = PostProjectsByIdEmailEventsErrors[keyof PostProjectsByIdEmailEventsErrors];
+
+export type PostProjectsByIdEmailEventsResponses = {
+    /**
+     * Email event processed
+     */
+    200: {
+        data: EmitEmailEventResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostProjectsByIdEmailEventsResponse = PostProjectsByIdEmailEventsResponses[keyof PostProjectsByIdEmailEventsResponses];
+
+export type GetProjectsByIdEmailAnalyticsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        from?: string;
+        to?: string;
+        sequenceId?: string;
+        templateId?: string;
+    };
+    url: '/projects/{id}/email/analytics';
+};
+
+export type GetProjectsByIdEmailAnalyticsErrors = {
+    /**
+     * Bad Request - invalid coworker context headers, or `context_organization_required`: the context user has no personal workspace, so send `X-Context-Organization-Id`
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailAnalyticsError = GetProjectsByIdEmailAnalyticsErrors[keyof GetProjectsByIdEmailAnalyticsErrors];
+
+export type GetProjectsByIdEmailAnalyticsResponses = {
+    /**
+     * Email automation analytics
+     */
+    200: {
+        data: EmailAutomationAnalytics;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdEmailAnalyticsResponse = GetProjectsByIdEmailAnalyticsResponses[keyof GetProjectsByIdEmailAnalyticsResponses];
 
 export type GetProjectsByIdCalendarData = {
     body?: never;

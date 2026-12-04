@@ -44307,6 +44307,1900 @@ export const ProjectDesignMdWriteSchema = {
     ]
 } as const;
 
+export const EmailTemplateSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        newsletterId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        key: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        category: {
+            $ref: '#/components/schemas/EmailTemplateCategory'
+        },
+        triggerEvent: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        subjectTemplate: {
+            type: 'string'
+        },
+        previewTextTemplate: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/EmailTemplateContent'
+        },
+        status: {
+            $ref: '#/components/schemas/EmailTemplateStatus'
+        },
+        approvedByUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        approvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'newsletterId',
+        'projectId',
+        'workspaceId',
+        'key',
+        'name',
+        'category',
+        'triggerEvent',
+        'subjectTemplate',
+        'previewTextTemplate',
+        'template',
+        'content',
+        'status',
+        'approvedByUserId',
+        'approvedAt',
+        'revision',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const EmailTemplateCategorySchema = {
+    type: 'string',
+    enum: [
+        'TRANSACTIONAL',
+        'MARKETING'
+    ]
+} as const;
+
+export const NewsletterTemplateSchema = {
+    type: 'string',
+    enum: [
+        'TEXT',
+        'IMAGES',
+        'BUTTONS'
+    ]
+} as const;
+
+export const EmailTemplateContentSchema = {
+    type: 'array',
+    items: {
+        oneOf: [
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'heading'
+                        ]
+                    },
+                    text: {
+                        type: 'string',
+                        maxLength: 1000
+                    },
+                    level: {
+                        anyOf: [
+                            {
+                                type: 'number',
+                                enum: [
+                                    1
+                                ]
+                            },
+                            {
+                                type: 'number',
+                                enum: [
+                                    2
+                                ]
+                            }
+                        ]
+                    }
+                },
+                required: [
+                    'type',
+                    'text',
+                    'level'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'text'
+                        ]
+                    },
+                    text: {
+                        type: 'string',
+                        maxLength: 100000
+                    }
+                },
+                required: [
+                    'type',
+                    'text'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'image'
+                        ]
+                    },
+                    url: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    alt: {
+                        type: 'string',
+                        maxLength: 1000
+                    },
+                    href: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    },
+                    width: {
+                        type: 'integer',
+                        minimum: 10,
+                        maximum: 100
+                    },
+                    align: {
+                        type: 'string',
+                        enum: [
+                            'left',
+                            'center',
+                            'right'
+                        ]
+                    }
+                },
+                required: [
+                    'type',
+                    'url',
+                    'alt'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'button'
+                        ]
+                    },
+                    label: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200
+                    },
+                    url: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 2048
+                    }
+                },
+                required: [
+                    'type',
+                    'label',
+                    'url'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'divider'
+                        ]
+                    }
+                },
+                required: [
+                    'type'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'columns'
+                        ]
+                    },
+                    columns: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                text: {
+                                    type: 'string',
+                                    maxLength: 20000
+                                },
+                                imageUrl: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 2048
+                                },
+                                alt: {
+                                    type: 'string',
+                                    maxLength: 1000
+                                }
+                            },
+                            required: [
+                                'text'
+                            ]
+                        },
+                        minItems: 2,
+                        maxItems: 3
+                    }
+                },
+                required: [
+                    'type',
+                    'columns'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'spacer'
+                        ]
+                    },
+                    size: {
+                        type: 'string',
+                        enum: [
+                            'sm',
+                            'md',
+                            'lg'
+                        ]
+                    }
+                },
+                required: [
+                    'type',
+                    'size'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'social'
+                        ]
+                    },
+                    links: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                network: {
+                                    type: 'string',
+                                    enum: [
+                                        'website',
+                                        'x',
+                                        'linkedin',
+                                        'instagram',
+                                        'facebook',
+                                        'youtube',
+                                        'tiktok'
+                                    ]
+                                },
+                                url: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 2048
+                                }
+                            },
+                            required: [
+                                'network',
+                                'url'
+                            ]
+                        },
+                        minItems: 1,
+                        maxItems: 8
+                    }
+                },
+                required: [
+                    'type',
+                    'links'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'footer'
+                        ]
+                    },
+                    text: {
+                        type: 'string',
+                        maxLength: 5000
+                    }
+                },
+                required: [
+                    'type',
+                    'text'
+                ]
+            }
+        ]
+    },
+    maxItems: 200
+} as const;
+
+export const EmailTemplateStatusSchema = {
+    type: 'string',
+    enum: [
+        'DRAFT',
+        'NEEDS_APPROVAL',
+        'APPROVED',
+        'ARCHIVED'
+    ]
+} as const;
+
+export const CreateEmailTemplateRequestSchema = {
+    type: 'object',
+    properties: {
+        key: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 120,
+            pattern: '^[a-z0-9][a-z0-9._-]*$/i'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        category: {
+            $ref: '#/components/schemas/EmailTemplateCategory'
+        },
+        triggerEvent: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 160,
+            pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+        },
+        subjectTemplate: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        previewTextTemplate: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/EmailTemplateContent'
+        },
+        status: {
+            $ref: '#/components/schemas/EmailTemplateStatus'
+        }
+    },
+    required: [
+        'key',
+        'name',
+        'subjectTemplate',
+        'content'
+    ]
+} as const;
+
+export const PreviewEmailTemplateResponseSchema = {
+    type: 'object',
+    properties: {
+        subject: {
+            type: 'string'
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        html: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        variables: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'subject',
+        'previewText',
+        'html',
+        'text',
+        'variables'
+    ]
+} as const;
+
+export const PreviewEmailTemplateRequestSchema = {
+    type: 'object',
+    properties: {
+        templateId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        subjectTemplate: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        previewTextTemplate: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/EmailTemplateContent'
+        },
+        category: {
+            $ref: '#/components/schemas/EmailTemplateCategory'
+        },
+        brand: {
+            $ref: '#/components/schemas/NewsletterBrand'
+        },
+        variables: {
+            $ref: '#/components/schemas/EmailVariablesRecord'
+        }
+    }
+} as const;
+
+export const NewsletterBrandSchema = {
+    type: 'object',
+    properties: {
+        logoUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        primaryColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        accentColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        fontFamily: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        footerText: {
+            type: 'string',
+            maxLength: 5000
+        },
+        backgroundColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        buttonTextColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        buttonShape: {
+            type: 'string',
+            enum: [
+                'square',
+                'rounded',
+                'pill'
+            ]
+        },
+        headerImageUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        headerAlign: {
+            type: 'string',
+            enum: [
+                'left',
+                'center'
+            ]
+        },
+        spacing: {
+            type: 'string',
+            enum: [
+                'compact',
+                'normal',
+                'roomy'
+            ]
+        },
+        signupForm: {
+            type: 'object',
+            properties: {
+                accentColor: {
+                    type: 'string',
+                    pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+                },
+                buttonTextColor: {
+                    type: 'string',
+                    pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+                },
+                buttonShape: {
+                    type: 'string',
+                    enum: [
+                        'square',
+                        'rounded',
+                        'pill'
+                    ]
+                },
+                headerAlign: {
+                    type: 'string',
+                    enum: [
+                        'left',
+                        'center'
+                    ]
+                },
+                spacing: {
+                    type: 'string',
+                    enum: [
+                        'compact',
+                        'normal',
+                        'roomy'
+                    ]
+                }
+            }
+        }
+    }
+} as const;
+
+export const EmailVariablesRecordSchema = {
+    type: 'object',
+    additionalProperties: {},
+    default: {}
+} as const;
+
+export const PatchEmailTemplateRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        category: {
+            $ref: '#/components/schemas/EmailTemplateCategory'
+        },
+        triggerEvent: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 160,
+            pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+        },
+        subjectTemplate: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300
+        },
+        previewTextTemplate: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/EmailTemplateContent'
+        },
+        status: {
+            $ref: '#/components/schemas/EmailTemplateStatus'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        }
+    }
+} as const;
+
+export const TestSendEmailTemplateResponseSchema = {
+    type: 'object',
+    properties: {
+        sent: {
+            type: 'integer',
+            minimum: 0
+        },
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'email'
+            }
+        },
+        providerMessageIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        subject: {
+            type: 'string'
+        }
+    },
+    required: [
+        'sent',
+        'recipients',
+        'providerMessageIds',
+        'subject'
+    ]
+} as const;
+
+export const TestSendEmailTemplateRequestSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'array',
+                    items: {
+                        type: 'string'
+                    },
+                    minItems: 1,
+                    maxItems: 5
+                }
+            ]
+        },
+        variables: {
+            $ref: '#/components/schemas/EmailVariablesRecord'
+        }
+    },
+    required: [
+        'to'
+    ]
+} as const;
+
+export const EmailSequenceSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        newsletterId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        key: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/EmailSequenceStatus'
+        },
+        triggerType: {
+            $ref: '#/components/schemas/EmailTriggerType'
+        },
+        triggerConfig: {
+            $ref: '#/components/schemas/EmailSequenceTriggerConfig'
+        },
+        stopConditions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/EmailSequenceStopCondition'
+            }
+        },
+        quietHours: {
+            $ref: '#/components/schemas/EmailSequenceQuietHours'
+        },
+        approvedByUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        approvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        stepCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        activeEnrollmentCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'newsletterId',
+        'projectId',
+        'workspaceId',
+        'key',
+        'name',
+        'description',
+        'status',
+        'triggerType',
+        'triggerConfig',
+        'stopConditions',
+        'quietHours',
+        'approvedByUserId',
+        'approvedAt',
+        'revision',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const EmailSequenceStatusSchema = {
+    type: 'string',
+    enum: [
+        'DRAFT',
+        'NEEDS_APPROVAL',
+        'ACTIVE',
+        'PAUSED',
+        'ARCHIVED'
+    ]
+} as const;
+
+export const EmailTriggerTypeSchema = {
+    type: 'string',
+    enum: [
+        'MANUAL',
+        'EVENT',
+        'TABLE_ROW_CREATED',
+        'TABLE_ROW_UPDATED',
+        'SUBSCRIBER_ADDED'
+    ]
+} as const;
+
+export const EmailSequenceTriggerConfigSchema = {
+    type: 'object',
+    properties: {
+        event: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160,
+            pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+        },
+        tableId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        column: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        equals: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'number'
+                },
+                {
+                    type: 'boolean'
+                }
+            ]
+        }
+    },
+    additionalProperties: {}
+} as const;
+
+export const EmailSequenceStopConditionSchema = {
+    type: 'object',
+    properties: {
+        event: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160,
+            pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+        },
+        events: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 160,
+                pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+            },
+            minItems: 1,
+            maxItems: 20
+        },
+        tableColumn: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        in: {
+            type: 'array',
+            items: {
+                anyOf: [
+                    {
+                        type: 'string'
+                    },
+                    {
+                        type: 'number'
+                    },
+                    {
+                        type: 'boolean'
+                    }
+                ]
+            }
+        }
+    },
+    additionalProperties: {}
+} as const;
+
+export const EmailSequenceQuietHoursSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        startHour: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 23
+        },
+        endHour: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 23
+        },
+        timezone: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        }
+    },
+    required: [
+        'startHour',
+        'endHour',
+        'timezone'
+    ]
+} as const;
+
+export const EmailSequenceDetailSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/EmailSequence'
+        },
+        {
+            type: 'object',
+            properties: {
+                steps: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/EmailSequenceStep'
+                    }
+                },
+                enrollmentCounts: {
+                    type: 'object',
+                    properties: {
+                        ACTIVE: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        COMPLETED: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        EXITED: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        PAUSED: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        FAILED: {
+                            type: 'integer',
+                            minimum: 0
+                        }
+                    },
+                    required: [
+                        'ACTIVE',
+                        'COMPLETED',
+                        'EXITED',
+                        'PAUSED',
+                        'FAILED'
+                    ]
+                }
+            },
+            required: [
+                'steps',
+                'enrollmentCounts'
+            ]
+        }
+    ]
+} as const;
+
+export const EmailSequenceStepSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        sequenceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        position: {
+            type: 'integer',
+            minimum: 0
+        },
+        delayMinutes: {
+            type: 'integer',
+            minimum: 0
+        },
+        templateId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        templateKey: {
+            type: 'string'
+        },
+        templateName: {
+            type: 'string'
+        },
+        templateStatus: {
+            $ref: '#/components/schemas/EmailTemplateStatus'
+        },
+        condition: {
+            $ref: '#/components/schemas/EmailSequenceStepCondition'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'sequenceId',
+        'position',
+        'delayMinutes',
+        'templateId',
+        'condition',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const EmailSequenceStepConditionSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        ifNotClickedStep: {
+            type: 'integer',
+            minimum: 0
+        },
+        ifNotOpenedStep: {
+            type: 'integer',
+            minimum: 0
+        },
+        ifFieldEmpty: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        ifFieldEquals: {
+            type: 'object',
+            properties: {
+                field: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                value: {
+                    anyOf: [
+                        {
+                            type: 'string'
+                        },
+                        {
+                            type: 'number'
+                        },
+                        {
+                            type: 'boolean'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                }
+            },
+            required: [
+                'field',
+                'value'
+            ]
+        }
+    },
+    additionalProperties: {}
+} as const;
+
+export const CreateEmailSequenceRequestSchema = {
+    type: 'object',
+    properties: {
+        key: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 120,
+            pattern: '^[a-z0-9][a-z0-9._-]*$/i'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2000
+        },
+        triggerType: {
+            $ref: '#/components/schemas/EmailTriggerType'
+        },
+        triggerConfig: {
+            $ref: '#/components/schemas/EmailSequenceTriggerConfig'
+        },
+        stopConditions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/EmailSequenceStopCondition'
+            },
+            default: []
+        },
+        quietHours: {
+            $ref: '#/components/schemas/EmailSequenceQuietHours'
+        },
+        status: {
+            $ref: '#/components/schemas/EmailSequenceStatus'
+        },
+        steps: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/EmailSequenceStepInput'
+            },
+            maxItems: 50
+        }
+    },
+    required: [
+        'key',
+        'name'
+    ]
+} as const;
+
+export const EmailSequenceStepInputSchema = {
+    type: 'object',
+    properties: {
+        delayMinutes: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 525600,
+            default: 0
+        },
+        templateId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        condition: {
+            $ref: '#/components/schemas/EmailSequenceStepCondition'
+        }
+    },
+    required: [
+        'templateId'
+    ]
+} as const;
+
+export const PatchEmailSequenceRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2000
+        },
+        triggerType: {
+            $ref: '#/components/schemas/EmailTriggerType'
+        },
+        triggerConfig: {
+            $ref: '#/components/schemas/EmailSequenceTriggerConfig'
+        },
+        stopConditions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/EmailSequenceStopCondition'
+            }
+        },
+        quietHours: {
+            $ref: '#/components/schemas/EmailSequenceQuietHours'
+        },
+        status: {
+            $ref: '#/components/schemas/EmailSequenceStatus'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        }
+    }
+} as const;
+
+export const SetEmailSequenceStepsRequestSchema = {
+    type: 'object',
+    properties: {
+        steps: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/EmailSequenceStepInput'
+            },
+            maxItems: 50
+        }
+    },
+    required: [
+        'steps'
+    ]
+} as const;
+
+export const EmailEnrollmentSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        sequenceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        subscriberId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        subscriberEmail: {
+            type: 'string',
+            format: 'email'
+        },
+        subscriberName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/EmailEnrollmentStatus'
+        },
+        currentStepPosition: {
+            type: 'integer',
+            minimum: 0
+        },
+        nextRunAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        contextData: {
+            $ref: '#/components/schemas/EmailVariablesRecord'
+        },
+        exitReason: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        completedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        exitedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        lastError: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'sequenceId',
+        'subscriberId',
+        'subscriberEmail',
+        'subscriberName',
+        'status',
+        'currentStepPosition',
+        'nextRunAt',
+        'contextData',
+        'exitReason',
+        'completedAt',
+        'exitedAt',
+        'lastError',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const EmailEnrollmentStatusSchema = {
+    type: 'string',
+    enum: [
+        'ACTIVE',
+        'COMPLETED',
+        'EXITED',
+        'PAUSED',
+        'FAILED'
+    ]
+} as const;
+
+export const CreateEmailEnrollmentRequestSchema = {
+    type: 'object',
+    properties: {
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        contextData: {
+            $ref: '#/components/schemas/EmailVariablesRecord'
+        }
+    },
+    required: [
+        'email'
+    ]
+} as const;
+
+export const ExitEmailEnrollmentRequestSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 300,
+            default: 'manual_exit'
+        }
+    }
+} as const;
+
+export const EmitEmailEventResponseSchema = {
+    type: 'object',
+    properties: {
+        event: {
+            type: 'string'
+        },
+        subscriberId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        subscriberStatus: {
+            type: 'string',
+            enum: [
+                'PENDING',
+                'ACTIVE',
+                'UNSUBSCRIBED',
+                'BOUNCED'
+            ]
+        },
+        queuedDeliveries: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    deliveryId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    templateId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    templateKey: {
+                        type: 'string'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/EmailDeliveryStatus'
+                    }
+                },
+                required: [
+                    'deliveryId',
+                    'templateId',
+                    'templateKey',
+                    'status'
+                ]
+            }
+        },
+        enrolledSequences: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    enrollmentId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    sequenceId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    sequenceKey: {
+                        type: 'string'
+                    },
+                    nextRunAt: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    }
+                },
+                required: [
+                    'enrollmentId',
+                    'sequenceId',
+                    'sequenceKey',
+                    'nextRunAt'
+                ]
+            }
+        },
+        exitedEnrollments: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'event',
+        'subscriberId',
+        'subscriberStatus',
+        'queuedDeliveries',
+        'enrolledSequences',
+        'exitedEnrollments'
+    ]
+} as const;
+
+export const EmailDeliveryStatusSchema = {
+    type: 'string',
+    enum: [
+        'QUEUED',
+        'SENT',
+        'SKIPPED',
+        'FAILED'
+    ]
+} as const;
+
+export const EmitEmailEventRequestSchema = {
+    type: 'object',
+    properties: {
+        event: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 160,
+            pattern: '^[a-z0-9][a-z0-9._:-]*$/i'
+        },
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        data: {
+            $ref: '#/components/schemas/EmailVariablesRecord'
+        },
+        dispatchImmediately: {
+            type: 'boolean',
+            default: true
+        }
+    },
+    required: [
+        'event',
+        'email',
+        'idempotencyKey'
+    ]
+} as const;
+
+export const EmailAutomationAnalyticsSchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        totals: {
+            type: 'object',
+            properties: {
+                queued: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                sent: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                skipped: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                failed: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                delivered: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                uniqueOpens: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                uniqueClicks: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                bounces: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                complaints: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                openRate: {
+                    type: 'number'
+                },
+                clickRate: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'queued',
+                'sent',
+                'skipped',
+                'failed',
+                'delivered',
+                'uniqueOpens',
+                'uniqueClicks',
+                'bounces',
+                'complaints',
+                'openRate',
+                'clickRate'
+            ]
+        },
+        templates: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    queued: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    sent: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    skipped: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    failed: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    delivered: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    uniqueOpens: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    uniqueClicks: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    bounces: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    complaints: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    openRate: {
+                        type: 'number'
+                    },
+                    clickRate: {
+                        type: 'number'
+                    },
+                    templateId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    key: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    category: {
+                        $ref: '#/components/schemas/EmailTemplateCategory'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/EmailTemplateStatus'
+                    }
+                },
+                required: [
+                    'queued',
+                    'sent',
+                    'skipped',
+                    'failed',
+                    'delivered',
+                    'uniqueOpens',
+                    'uniqueClicks',
+                    'bounces',
+                    'complaints',
+                    'openRate',
+                    'clickRate',
+                    'templateId',
+                    'key',
+                    'name',
+                    'category',
+                    'status'
+                ]
+            }
+        },
+        sequences: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    sequenceId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    key: {
+                        type: 'string'
+                    },
+                    name: {
+                        type: 'string'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/EmailSequenceStatus'
+                    },
+                    enrollments: {
+                        type: 'object',
+                        properties: {
+                            total: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            active: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            completed: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            exited: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            paused: {
+                                type: 'integer',
+                                minimum: 0
+                            },
+                            failed: {
+                                type: 'integer',
+                                minimum: 0
+                            }
+                        },
+                        required: [
+                            'total',
+                            'active',
+                            'completed',
+                            'exited',
+                            'paused',
+                            'failed'
+                        ]
+                    },
+                    steps: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                queued: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                sent: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                skipped: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                failed: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                delivered: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                uniqueOpens: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                uniqueClicks: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                bounces: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                complaints: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                openRate: {
+                                    type: 'number'
+                                },
+                                clickRate: {
+                                    type: 'number'
+                                },
+                                stepId: {
+                                    type: 'string',
+                                    format: 'uuid'
+                                },
+                                position: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                delayMinutes: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                templateId: {
+                                    type: 'string',
+                                    format: 'uuid'
+                                },
+                                templateKey: {
+                                    type: 'string'
+                                },
+                                templateName: {
+                                    type: 'string'
+                                }
+                            },
+                            required: [
+                                'queued',
+                                'sent',
+                                'skipped',
+                                'failed',
+                                'delivered',
+                                'uniqueOpens',
+                                'uniqueClicks',
+                                'bounces',
+                                'complaints',
+                                'openRate',
+                                'clickRate',
+                                'stepId',
+                                'position',
+                                'delayMinutes',
+                                'templateId',
+                                'templateKey',
+                                'templateName'
+                            ]
+                        }
+                    }
+                },
+                required: [
+                    'sequenceId',
+                    'key',
+                    'name',
+                    'status',
+                    'enrollments',
+                    'steps'
+                ]
+            }
+        }
+    },
+    required: [
+        'from',
+        'to',
+        'totals',
+        'templates',
+        'sequences'
+    ]
+} as const;
+
 export const WorkspaceCalendarEntrySchema = {
     allOf: [
         {
@@ -45817,106 +47711,6 @@ export const NewsletterSchema = {
     ]
 } as const;
 
-export const NewsletterBrandSchema = {
-    type: 'object',
-    properties: {
-        logoUrl: {
-            type: 'string',
-            maxLength: 2048,
-            format: 'uri'
-        },
-        primaryColor: {
-            type: 'string',
-            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-        },
-        accentColor: {
-            type: 'string',
-            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-        },
-        fontFamily: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 200
-        },
-        footerText: {
-            type: 'string',
-            maxLength: 5000
-        },
-        backgroundColor: {
-            type: 'string',
-            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-        },
-        buttonTextColor: {
-            type: 'string',
-            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-        },
-        buttonShape: {
-            type: 'string',
-            enum: [
-                'square',
-                'rounded',
-                'pill'
-            ]
-        },
-        headerImageUrl: {
-            type: 'string',
-            maxLength: 2048,
-            format: 'uri'
-        },
-        headerAlign: {
-            type: 'string',
-            enum: [
-                'left',
-                'center'
-            ]
-        },
-        spacing: {
-            type: 'string',
-            enum: [
-                'compact',
-                'normal',
-                'roomy'
-            ]
-        },
-        signupForm: {
-            type: 'object',
-            properties: {
-                accentColor: {
-                    type: 'string',
-                    pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-                },
-                buttonTextColor: {
-                    type: 'string',
-                    pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
-                },
-                buttonShape: {
-                    type: 'string',
-                    enum: [
-                        'square',
-                        'rounded',
-                        'pill'
-                    ]
-                },
-                headerAlign: {
-                    type: 'string',
-                    enum: [
-                        'left',
-                        'center'
-                    ]
-                },
-                spacing: {
-                    type: 'string',
-                    enum: [
-                        'compact',
-                        'normal',
-                        'roomy'
-                    ]
-                }
-            }
-        }
-    }
-} as const;
-
 export const NewsletterAnalyticsSchema = {
     type: 'object',
     properties: {
@@ -46298,15 +48092,6 @@ export const NewsletterIssueSchema = {
         'lastError',
         'createdAt',
         'updatedAt'
-    ]
-} as const;
-
-export const NewsletterTemplateSchema = {
-    type: 'string',
-    enum: [
-        'TEXT',
-        'IMAGES',
-        'BUTTONS'
     ]
 } as const;
 

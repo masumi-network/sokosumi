@@ -31,6 +31,8 @@ interface NewsletterEmailProps {
     content: NewsletterBlock[];
   };
   unsubscribeUrl: string;
+  /** Set to false for strictly transactional emails that omit newsletter unsubscribe chrome. */
+  showUnsubscribe?: boolean;
   locale?: string;
 }
 
@@ -44,13 +46,18 @@ type NewsletterRenderProps =
 function safeUrl(
   value: string | undefined,
   allowHttp = false,
+  allowMailto = false,
 ): string | undefined {
   if (!value) return undefined;
   try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || (allowHttp && protocol === "http:")
-      ? value
-      : undefined;
+    const { protocol, pathname } = new URL(value);
+    if (protocol === "https:" || (allowHttp && protocol === "http:")) {
+      return value;
+    }
+    if (allowMailto && protocol === "mailto:" && pathname.trim().length > 0) {
+      return value;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -167,7 +174,7 @@ function renderBlock(block: NewsletterBlock, style: BlockStyle): ReactNode {
       return href ? <Link href={href}>{image}</Link> : image;
     }
     case "button": {
-      const href = safeUrl(block.url);
+      const href = safeUrl(block.url, false, true);
       return href ? (
         <Section style={{ padding: "16px 0" }}>
           <Button
@@ -331,7 +338,7 @@ export async function renderNewsletterEmail(props: NewsletterRenderProps) {
           ))}
           <Hr style={{ borderColor: LIGHT_PALETTE.hairline }} />
           <Text>{newsletter.name}</Text>
-          {props.mode !== "web" ? (
+          {props.mode !== "web" && props.showUnsubscribe !== false ? (
             <Text>{t("newsletter.why", { name: newsletter.name })}</Text>
           ) : null}
           {brand.footerText ? (
@@ -341,7 +348,7 @@ export async function renderNewsletterEmail(props: NewsletterRenderProps) {
             <Link href={safeUrl(props.subscribeUrl, true)}>
               {t("newsletter.subscribe")}
             </Link>
-          ) : (
+          ) : props.showUnsubscribe !== false ? (
             <Link
               href={
                 props.unsubscribeUrl === "#"
@@ -351,7 +358,7 @@ export async function renderNewsletterEmail(props: NewsletterRenderProps) {
             >
               {t("newsletter.unsubscribe")}
             </Link>
-          )}
+          ) : null}
         </Container>
       </Body>
     </Html>,

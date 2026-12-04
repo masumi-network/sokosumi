@@ -46,6 +46,54 @@ enum NewsletterEventType {
   CONFIRMED
 }
 
+enum EmailTemplateCategory {
+  TRANSACTIONAL
+  MARKETING
+}
+
+enum EmailTemplateStatus {
+  DRAFT
+  NEEDS_APPROVAL
+  APPROVED
+  ARCHIVED
+}
+
+enum EmailSequenceStatus {
+  DRAFT
+  NEEDS_APPROVAL
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum EmailTriggerType {
+  MANUAL
+  EVENT
+  TABLE_ROW_CREATED
+  TABLE_ROW_UPDATED
+  SUBSCRIBER_ADDED
+}
+
+enum EmailEnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  EXITED
+  PAUSED
+  FAILED
+}
+
+enum EmailDeliveryKind {
+  TRANSACTIONAL
+  SEQUENCE
+}
+
+enum EmailDeliveryStatus {
+  QUEUED
+  SENT
+  SKIPPED
+  FAILED
+}
+
 model Newsletter {
   id        String   @id(map: "newsletter_pkey") @default(uuid(7)) @db.Uuid
   createdAt DateTime @default(now())
@@ -72,9 +120,12 @@ model Newsletter {
   welcomeBody         String?
   publicSlug          String  @unique(map: "newsletter_publicSlug_key")
 
-  issues      NewsletterIssue[]
-  subscribers NewsletterSubscriber[]
-  events      NewsletterEvent[]
+  issues          NewsletterIssue[]
+  subscribers     NewsletterSubscriber[]
+  events          NewsletterEvent[]
+  emailTemplates  EmailTemplate[]
+  emailSequences  EmailSequence[]
+  emailDeliveries EmailDelivery[]
 
   @@index([workspaceId], map: "newsletter_workspaceId_idx")
   @@index([contactListId], map: "newsletter_contactListId_idx")
@@ -162,8 +213,10 @@ model NewsletterSubscriber {
   /// A later confirmation can recover an interrupted send after this lease expires.
   welcomeLeaseExpiresAt DateTime?
 
-  sends  NewsletterSend[]
-  events NewsletterEvent[]
+  sends            NewsletterSend[]
+  events           NewsletterEvent[]
+  emailEnrollments EmailEnrollment[]
+  emailDeliveries  EmailDelivery[]
 
   @@unique([newsletterId, email], map: "newsletter_subscriber_newsletterId_email_key")
   @@index([newsletterId, status], map: "newsletter_subscriber_newsletterId_status_idx")
@@ -218,6 +271,9 @@ model NewsletterEvent {
   sendId String?         @db.Uuid
   send   NewsletterSend? @relation(fields: [sendId], references: [id], onDelete: SetNull, map: "newsletter_event_sendId_fkey")
 
+  deliveryId String?        @db.Uuid
+  delivery   EmailDelivery? @relation(fields: [deliveryId], references: [id], onDelete: SetNull, map: "newsletter_event_deliveryId_fkey")
+
   type            NewsletterEventType
   url             String?
   bounceType      String?
@@ -229,7 +285,198 @@ model NewsletterEvent {
   @@index([issueId, type], map: "newsletter_event_issueId_type_idx")
   @@index([subscriberId], map: "newsletter_event_subscriberId_idx")
   @@index([sendId], map: "newsletter_event_sendId_idx")
+  @@index([deliveryId], map: "newsletter_event_deliveryId_idx")
   @@map("newsletter_event")
+}
+
+model EmailTemplate {
+  id        String   @id(map: "email_template_pkey") @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  newsletterId String     @db.Uuid
+  newsletter   Newsletter @relation(fields: [newsletterId], references: [id], onDelete: Cascade, map: "email_template_newsletterId_fkey")
+
+  projectId String  @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Restrict, map: "email_template_projectId_fkey")
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "email_template_workspaceId_fkey")
+
+  key                 String
+  name                String
+  category            EmailTemplateCategory @default(TRANSACTIONAL)
+  /// Optional event name that triggers this template when emitted (e.g. "cmo.waitlist.vip_invited").
+  triggerEvent        String?
+  subjectTemplate     String
+  previewTextTemplate String?
+  template            String                @default("TEXT")
+  /// Ordered React Email JSON block array supporting {{variable}} interpolation.
+  content             Json                  @default("[]")
+
+  status           EmailTemplateStatus @default(DRAFT)
+  approvedByUserId String?
+  approvedAt       DateTime?
+  revision         Int                 @default(0)
+
+  creatorUserId     String?
+  creatorCoworkerId String?
+  creatorSokoBotId  String? @db.Uuid
+
+  sequenceSteps EmailSequenceStep[]
+  deliveries    EmailDelivery[]
+
+  @@unique([newsletterId, key], map: "email_template_newsletterId_key_key")
+  @@index([projectId, status], map: "email_template_projectId_status_idx")
+  @@index([newsletterId, category, status], map: "email_template_newsletterId_category_status_idx")
+  @@index([newsletterId, triggerEvent, status], map: "email_template_newsletterId_triggerEvent_status_idx")
+  @@index([workspaceId], map: "email_template_workspaceId_idx")
+  @@map("email_template")
+}
+
+model EmailSequence {
+  id        String   @id(map: "email_sequence_pkey") @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  newsletterId String     @db.Uuid
+  newsletter   Newsletter @relation(fields: [newsletterId], references: [id], onDelete: Cascade, map: "email_sequence_newsletterId_fkey")
+
+  projectId String  @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Restrict, map: "email_sequence_projectId_fkey")
+
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "email_sequence_workspaceId_fkey")
+
+  key            String
+  name           String
+  description    String?
+  status         EmailSequenceStatus @default(DRAFT)
+  triggerType    EmailTriggerType    @default(EVENT)
+  triggerConfig  Json                @default("{}")
+  stopConditions Json                @default("[]")
+  quietHours     Json?
+
+  approvedByUserId String?
+  approvedAt       DateTime?
+  revision         Int       @default(0)
+
+  creatorUserId     String?
+  creatorCoworkerId String?
+  creatorSokoBotId  String? @db.Uuid
+
+  steps       EmailSequenceStep[]
+  enrollments EmailEnrollment[]
+
+  @@unique([newsletterId, key], map: "email_sequence_newsletterId_key_key")
+  @@index([projectId, status], map: "email_sequence_projectId_status_idx")
+  @@index([newsletterId, status, triggerType], map: "email_sequence_newsletterId_status_triggerType_idx")
+  @@index([workspaceId], map: "email_sequence_workspaceId_idx")
+  @@map("email_sequence")
+}
+
+model EmailSequenceStep {
+  id        String   @id(map: "email_sequence_step_pkey") @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sequenceId String        @db.Uuid
+  sequence   EmailSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade, map: "email_sequence_step_sequenceId_fkey")
+
+  position     Int
+  delayMinutes Int @default(0)
+
+  templateId String        @db.Uuid
+  template   EmailTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict, map: "email_sequence_step_templateId_fkey")
+
+  condition Json?
+
+  deliveries EmailDelivery[]
+
+  @@unique([sequenceId, position], map: "email_sequence_step_sequenceId_position_key")
+  @@index([templateId], map: "email_sequence_step_templateId_idx")
+  @@map("email_sequence_step")
+}
+
+model EmailEnrollment {
+  id        String   @id(map: "email_enrollment_pkey") @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sequenceId String        @db.Uuid
+  sequence   EmailSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade, map: "email_enrollment_sequenceId_fkey")
+
+  subscriberId String               @db.Uuid
+  subscriber   NewsletterSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade, map: "email_enrollment_subscriberId_fkey")
+
+  status              EmailEnrollmentStatus @default(ACTIVE)
+  currentStepPosition Int                   @default(0)
+  nextRunAt           DateTime?
+  contextData         Json                  @default("{}")
+  exitReason          String?
+  completedAt         DateTime?
+  exitedAt            DateTime?
+
+  leaseToken     String?   @db.Uuid
+  leaseExpiresAt DateTime?
+  lastError      String?
+
+  deliveries EmailDelivery[]
+
+  @@unique([sequenceId, subscriberId], map: "email_enrollment_sequenceId_subscriberId_key")
+  @@index([status, nextRunAt], map: "email_enrollment_status_nextRunAt_idx")
+  @@index([status, leaseExpiresAt], map: "email_enrollment_status_leaseExpiresAt_idx")
+  @@index([subscriberId, status], map: "email_enrollment_subscriberId_status_idx")
+  @@index([sequenceId, status], map: "email_enrollment_sequenceId_status_idx")
+  @@map("email_enrollment")
+}
+
+model EmailDelivery {
+  id        String   @id(map: "email_delivery_pkey") @default(uuid(7)) @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  newsletterId String     @db.Uuid
+  newsletter   Newsletter @relation(fields: [newsletterId], references: [id], onDelete: Cascade, map: "email_delivery_newsletterId_fkey")
+
+  templateId String        @db.Uuid
+  template   EmailTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict, map: "email_delivery_templateId_fkey")
+
+  enrollmentId String?          @db.Uuid
+  enrollment   EmailEnrollment? @relation(fields: [enrollmentId], references: [id], onDelete: SetNull, map: "email_delivery_enrollmentId_fkey")
+
+  stepId String?            @db.Uuid
+  step   EmailSequenceStep? @relation(fields: [stepId], references: [id], onDelete: SetNull, map: "email_delivery_stepId_fkey")
+
+  subscriberId String               @db.Uuid
+  subscriber   NewsletterSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade, map: "email_delivery_subscriberId_fkey")
+
+  sendingDomainId String?                  @db.Uuid
+  sendingDomain   NewsletterSendingDomain? @relation(fields: [sendingDomainId], references: [id], onDelete: SetNull, map: "email_delivery_sendingDomainId_fkey")
+
+  idempotencyKey    String              @unique(map: "email_delivery_idempotencyKey_key")
+  kind              EmailDeliveryKind
+  variables         Json                @default("{}")
+  status            EmailDeliveryStatus @default(QUEUED)
+  providerMessageId String?             @unique(map: "email_delivery_providerMessageId_key")
+  attemptedAt       DateTime?
+  sentAt            DateTime?
+  error             String?
+
+  leaseToken     String?   @db.Uuid
+  leaseExpiresAt DateTime?
+
+  events NewsletterEvent[]
+
+  @@index([newsletterId, kind, status], map: "email_delivery_newsletterId_kind_status_idx")
+  @@index([status, kind, createdAt], map: "email_delivery_status_kind_createdAt_idx")
+  @@index([status, leaseExpiresAt], map: "email_delivery_status_leaseExpiresAt_idx")
+  @@index([templateId, status], map: "email_delivery_templateId_status_idx")
+  @@index([enrollmentId], map: "email_delivery_enrollmentId_idx")
+  @@index([stepId], map: "email_delivery_stepId_idx")
+  @@index([subscriberId], map: "email_delivery_subscriberId_idx")
+  @@index([sendingDomainId, attemptedAt], map: "email_delivery_sendingDomainId_attemptedAt_idx")
+  @@map("email_delivery")
 }
 
 /// The Project's own From address. Only this Project's newsletter sends from it once Resend verifies its domain.
@@ -257,7 +504,8 @@ model NewsletterSendingDomain {
   warmupSentOnDayUtc DateTime?
   warmupSentCount    Int       @default(0)
 
-  sends NewsletterSend[]
+  sends           NewsletterSend[]
+  emailDeliveries EmailDelivery[]
 
   @@map("newsletter_sending_domain")
 }

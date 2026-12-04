@@ -12,6 +12,7 @@ import mountGetCoworkerLateResponsesSync from "./coworker-late-responses/get.js"
 import mountGetDataRoomsSync from "./data-rooms/get.js";
 import mountGetDriveGoogleSheetsSync from "./drive-google-sheets/get.js";
 import mountGetDriveIndexSync from "./drive-index/get.js";
+import mountSendEmailAutomations from "./email-automations-send/get.js";
 import mountGetEnterpriseContractsRenewalSync from "./enterprise-contracts-renewal/get.js";
 import mountGetEvalsSync from "./evals/get.js";
 import mountGetExpiredVerificationsPurgeSync from "./expired-verifications-purge/get.js";
@@ -55,6 +56,7 @@ mountGetPolarYearlyGrantsSync(app);
 mountGetCoworkerLateResponsesSync(app);
 mountGetDriveGoogleSheetsSync(app);
 mountGetDriveIndexSync(app);
+mountSendEmailAutomations(app);
 mountGetEnterpriseContractsRenewalSync(app);
 mountGetEvalsSync(app);
 mountGetExpiredVerificationsPurgeSync(app);

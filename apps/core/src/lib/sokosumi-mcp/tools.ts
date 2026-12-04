@@ -1857,6 +1857,128 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description:
       "Delete an active or pending subscriber. Unsubscribed and bounced ones are kept so they are never emailed again (409).",
   },
+  // Transactional email templates, drip sequences, events and funnel analytics.
+  {
+    name: "newsletter_email_templates",
+    operation: "GET /projects/{id}/email/templates",
+    description:
+      "List a Project's transactional and drip email templates, newest first. Filter by `category`, `status` or `search`.",
+  },
+  {
+    name: "newsletter_email_create_template",
+    operation: "POST /projects/{id}/email/templates",
+    description:
+      "Create a reusable transactional or drip email template with `body.key`, `name`, `subjectTemplate`, `content` blocks supporting `{{variable}}` interpolation, and optional `triggerEvent` and `status`.",
+  },
+  {
+    name: "newsletter_email_preview_template",
+    operation: "POST /projects/{id}/email/templates/preview",
+    description:
+      "Render a saved (`body.templateId`) or unsaved email template with sample `body.variables`. Never sends email.",
+  },
+  {
+    name: "newsletter_email_template",
+    operation: "GET /projects/{id}/email/templates/{templateId}",
+    description:
+      "Get one email template with its `subjectTemplate`, `content` blocks, `triggerEvent`, `status` and `revision`.",
+  },
+  {
+    name: "newsletter_email_update_template",
+    operation: "PATCH /projects/{id}/email/templates/{templateId}",
+    description:
+      "Update an email template's copy, `triggerEvent`, `content` blocks or `status`.",
+  },
+  {
+    name: "newsletter_email_delete_template",
+    operation: "DELETE /projects/{id}/email/templates/{templateId}",
+    description:
+      "Delete an unused email template. Templates used in sequence steps or deliveries must be archived instead.",
+  },
+  {
+    name: "newsletter_email_test_send_template",
+    operation: "POST /projects/{id}/email/templates/{templateId}/test-send",
+    description:
+      "Send a `[TEST]`-prefixed preview of an email template to up to 5 addresses (`body.to`) with sample `body.variables`.",
+  },
+  {
+    name: "newsletter_email_sequences",
+    operation: "GET /projects/{id}/email/sequences",
+    description:
+      "List a Project's automated drip email sequences with step and active enrollment counts.",
+  },
+  {
+    name: "newsletter_email_create_sequence",
+    operation: "POST /projects/{id}/email/sequences",
+    description:
+      "Create an automated drip email sequence with `body.key`, `name`, `triggerType`, `triggerConfig`, `stopConditions` and optional `steps`.",
+  },
+  {
+    name: "newsletter_email_sequence",
+    operation: "GET /projects/{id}/email/sequences/{sequenceId}",
+    description:
+      "Get an email sequence with its ordered steps and enrollment counts by status.",
+  },
+  {
+    name: "newsletter_email_update_sequence",
+    operation: "PATCH /projects/{id}/email/sequences/{sequenceId}",
+    description:
+      "Update an email sequence's name, description, trigger, stop conditions, quiet hours or status.",
+  },
+  {
+    name: "newsletter_email_delete_sequence",
+    operation: "DELETE /projects/{id}/email/sequences/{sequenceId}",
+    description: "Delete a paused, draft or archived email sequence.",
+  },
+  {
+    name: "newsletter_email_set_sequence_steps",
+    operation: "PUT /projects/{id}/email/sequences/{sequenceId}/steps",
+    description:
+      "Replace all ordered steps (`body.steps`: `delayMinutes`, `templateId`, optional `condition`) of an email sequence.",
+    destructive: true,
+  },
+  {
+    name: "newsletter_email_activate_sequence",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/activate",
+    description:
+      "Activate an email sequence so matching events and enrollments begin sending.",
+  },
+  {
+    name: "newsletter_email_pause_sequence",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/pause",
+    description:
+      "Pause an active email sequence so pending enrollments hold until activated again.",
+  },
+  {
+    name: "newsletter_email_sequence_enrollments",
+    operation: "GET /projects/{id}/email/sequences/{sequenceId}/enrollments",
+    description:
+      "List subscribers enrolled in an email sequence, with their step position, `nextRunAt` and `status`.",
+  },
+  {
+    name: "newsletter_email_enroll_subscriber",
+    operation: "POST /projects/{id}/email/sequences/{sequenceId}/enrollments",
+    description:
+      "Enroll an active subscriber (`body.email`, optional `name` and `contextData`) in an active email sequence.",
+  },
+  {
+    name: "newsletter_email_exit_enrollment",
+    operation:
+      "POST /projects/{id}/email/sequences/{sequenceId}/enrollments/{enrollmentId}/exit",
+    description:
+      "Exit an enrolled subscriber from a sequence (`body.reason`) so no further steps send.",
+  },
+  {
+    name: "newsletter_email_emit_event",
+    operation: "POST /projects/{id}/email/events",
+    description:
+      "Emit a project email event (`body.event`, `email`, `idempotencyKey`, `data`) to trigger approved transactional templates, enroll matching active sequences and exit matching stop conditions.",
+  },
+  {
+    name: "newsletter_email_analytics",
+    operation: "GET /projects/{id}/email/analytics",
+    description:
+      "Read transactional email and drip sequence funnel metrics (sent, delivered, opens, clicks, bounces, complaints) for a Project.",
+  },
   // Ad campaign writes (SOKD-384, ADR 0077). Ad money is billed by Google or
   // Meta outside Sokosumi credits, so these are destructive and say so first.
   {

@@ -72,6 +72,103 @@ export const newsletterBlockSchema = z.discriminatedUnion("type", [
 export const newsletterContentSchema = z.array(newsletterBlockSchema).max(200);
 export type NewsletterBlock = z.infer<typeof newsletterBlockSchema>;
 
+const TEMPLATE_PLACEHOLDER_PATTERN = /\{\{\s*[A-Za-z_][A-Za-z0-9_.]*\s*\}\}/;
+const UNSAFE_SCHEME_PATTERN = /^(?:javascript|data|vbscript|file):/i;
+
+function isValidTemplateUrl(value: string, allowMailto: boolean): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || UNSAFE_SCHEME_PATTERN.test(trimmed)) return false;
+  if (TEMPLATE_PLACEHOLDER_PATTERN.test(trimmed)) {
+    return (
+      trimmed.startsWith("https://") ||
+      (allowMailto && trimmed.startsWith("mailto:")) ||
+      /^\{\{\s*[A-Za-z_][A-Za-z0-9_.]*\s*\}\}$/.test(trimmed)
+    );
+  }
+  try {
+    const { protocol } = new URL(trimmed);
+    return protocol === "https:" || (allowMailto && protocol === "mailto:");
+  } catch {
+    return false;
+  }
+}
+
+const templateHttpsUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine(
+    (value) => isValidTemplateUrl(value, false),
+    "Use an https:// URL or a {{variable}} placeholder",
+  );
+
+const templateButtonUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine(
+    (value) => isValidTemplateUrl(value, true),
+    "Use an https:// URL, mailto: link, or {{variable}} placeholder",
+  );
+
+/** Template blocks allow {{variable}} placeholders and mailto: button links. */
+export const emailTemplateBlockSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("heading"),
+    text: z.string().max(1000),
+    level: z.union([z.literal(1), z.literal(2)]),
+  }),
+  z.object({ type: z.literal("text"), text: z.string().max(100_000) }),
+  z.object({
+    type: z.literal("image"),
+    url: templateHttpsUrl,
+    alt: z.string().max(1000),
+    href: templateHttpsUrl.optional(),
+    width: z.int().min(10).max(100).optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+  }),
+  z.object({
+    type: z.literal("button"),
+    label: z.string().min(1).max(200),
+    url: templateButtonUrl,
+  }),
+  z.object({ type: z.literal("divider") }),
+  z.object({
+    type: z.literal("columns"),
+    columns: z
+      .array(
+        z.object({
+          text: z.string().max(20_000),
+          imageUrl: templateHttpsUrl.optional(),
+          alt: z.string().max(1000).optional(),
+        }),
+      )
+      .min(2)
+      .max(3),
+  }),
+  z.object({ type: z.literal("spacer"), size: z.enum(["sm", "md", "lg"]) }),
+  z.object({
+    type: z.literal("social"),
+    links: z
+      .array(
+        z.object({
+          network: z.enum(NEWSLETTER_SOCIAL_NETWORKS),
+          url: templateHttpsUrl,
+        }),
+      )
+      .min(1)
+      .max(8),
+  }),
+  z.object({ type: z.literal("footer"), text: z.string().max(5000) }),
+]);
+
+export const emailTemplateContentSchema = z
+  .array(emailTemplateBlockSchema)
+  .max(200);
+export type EmailTemplateBlock = z.infer<typeof emailTemplateBlockSchema>;
+
 /**
  * A project's email design, stored as the newsletter's `brand`. Every field is
  * optional so designs saved before a field existed keep parsing.

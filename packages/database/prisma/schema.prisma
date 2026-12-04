@@ -192,6 +192,8 @@ model Workspace {
   socialPosts              SocialPost[]
   newsletters              Newsletter[]
   newsletterIssues         NewsletterIssue[]
+  emailTemplates           EmailTemplate[]
+  emailSequences           EmailSequence[]
   taskSchedules            TaskSchedule[]
   projects                 Project[]
   projectIdentifierAliases ProjectIdentifierAlias[]
@@ -583,6 +585,8 @@ model Project {
   newsletter              Newsletter?
   newsletterSendingDomain NewsletterSendingDomain?
   newsletterIssues        NewsletterIssue[]
+  emailTemplates          EmailTemplate[]
+  emailSequences          EmailSequence[]
 
   marketingStrategies MarketingStrategy[]
 

@@ -471,6 +471,7 @@ const NAMED_AS_GENERIC = [
   "contactId",
   "couponId",
   "decisionId",
+  "enrollmentId",
   "eveSessionId",
   "fileId",
   "grantId",
@@ -495,6 +496,7 @@ const NAMED_AS_GENERIC = [
   "runId",
   "scheduleId",
   "scopeId",
+  "sequenceId",
   "serverId",
   "sessionId",
   "skillId",
@@ -503,6 +505,7 @@ const NAMED_AS_GENERIC = [
   "strategyId",
   "subscriberId",
   "suggestionId",
+  "templateId",
   "turnId",
 ];
 for (const name of NAMED_AS_GENERIC) PARAMETERS[name] = GENERIC_ID;

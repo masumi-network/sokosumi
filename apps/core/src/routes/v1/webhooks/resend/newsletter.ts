@@ -33,13 +33,18 @@ const eventSchema = z.object({
   }),
 });
 
+const AUTOMATION_EMAIL_CATEGORIES = new Set([
+  "email-transactional",
+  "email-sequence",
+]);
+
 const route = createRoute({
   method: "post",
   path: "/newsletter",
   tags: ["Webhooks"],
   security: [],
   description:
-    "Record newsletter delivery, engagement, bounce and complaint events. Verifies the raw body with RESEND_NEWSLETTER_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers. Ignores other emails and duplicate events.",
+    "Record newsletter, transactional, and drip delivery, engagement, bounce and complaint events. Verifies the raw body with RESEND_NEWSLETTER_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers. Ignores other emails and duplicate events.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -96,7 +101,21 @@ app.openapi(route, async (c) => {
       issue: { select: { newsletterId: true } },
     },
   });
-  if (!send) {
+
+  const delivery =
+    !send && prisma.emailDelivery?.findUnique
+      ? await prisma.emailDelivery.findUnique({
+          where: { providerMessageId: data.email_id },
+          select: {
+            id: true,
+            newsletterId: true,
+            subscriberId: true,
+            sendingDomainId: true,
+          },
+        })
+      : null;
+
+  if (!send && !delivery) {
     // Resend can notify us before the sender persists the provider message ID.
     // Sends outside the beta workspace exist and are acknowledged without effects.
     if (
@@ -108,8 +127,32 @@ app.openapi(route, async (c) => {
     ) {
       throw serviceUnavailable("Newsletter send is not available yet");
     }
+    if (
+      data.tags?.category &&
+      AUTOMATION_EMAIL_CATEGORIES.has(data.tags.category)
+    ) {
+      throw serviceUnavailable("Email delivery is not available yet");
+    }
     return ok(c, { received: true });
   }
+
+  const target = send
+    ? {
+        newsletterId: send.issue.newsletterId,
+        issueId: send.issueId,
+        sendId: send.id,
+        deliveryId: undefined as string | undefined,
+        subscriberId: send.subscriberId,
+        sendingDomainId: send.sendingDomainId,
+      }
+    : {
+        newsletterId: delivery!.newsletterId,
+        issueId: undefined as string | undefined,
+        sendId: undefined as string | undefined,
+        deliveryId: delivery!.id,
+        subscriberId: delivery!.subscriberId,
+        sendingDomainId: delivery!.sendingDomainId,
+      };
 
   const url = type === "CLICKED" ? data.click?.link : undefined;
   const bounceType = data.bounce?.type?.trim().toLowerCase();
@@ -117,10 +160,13 @@ app.openapi(route, async (c) => {
     // Insert first so a duplicate never repeats subscriber side effects.
     const { count } = await tx.newsletterEvent.createMany({
       data: {
-        newsletterId: send.issue.newsletterId,
-        issueId: send.issueId,
-        subscriberId: send.subscriberId,
-        sendId: send.id,
+        newsletterId: target.newsletterId,
+        ...(target.issueId !== undefined ? { issueId: target.issueId } : {}),
+        subscriberId: target.subscriberId,
+        ...(target.sendId !== undefined ? { sendId: target.sendId } : {}),
+        ...(target.deliveryId !== undefined
+          ? { deliveryId: target.deliveryId }
+          : {}),
         type,
         ...(url !== undefined && { url }),
         ...(type === "BOUNCED" && bounceType !== undefined && { bounceType }),
@@ -139,7 +185,7 @@ app.openapi(route, async (c) => {
     if (type === "COMPLAINED" || permanentBounce) {
       await tx.newsletterSubscriber.updateMany({
         where: {
-          id: send.subscriberId,
+          id: target.subscriberId,
           status: { not: "UNSUBSCRIBED" },
           ...(permanentBounce
             ? { OR: [{ bouncedAt: null }, { bouncedAt: { gt: occurredAt } }] }
@@ -150,14 +196,33 @@ app.openapi(route, async (c) => {
             ? { status: "UNSUBSCRIBED", unsubscribedAt: occurredAt }
             : { status: "BOUNCED", bouncedAt: occurredAt },
       });
+      if (tx.emailEnrollment?.updateMany) {
+        await tx.emailEnrollment.updateMany({
+          where: {
+            subscriberId: target.subscriberId,
+            status: "ACTIVE",
+          },
+          data: {
+            status: "EXITED",
+            exitReason:
+              type === "COMPLAINED"
+                ? "subscriber_complained"
+                : "subscriber_bounced",
+            exitedAt: occurredAt,
+            nextRunAt: null,
+            leaseToken: null,
+            leaseExpiresAt: null,
+          },
+        });
+      }
     }
   });
   if (
-    send.sendingDomainId &&
+    target.sendingDomainId &&
     ["BOUNCED", "COMPLAINED", "DELIVERED"].includes(type)
   ) {
     // Re-evaluate duplicates too, so a failed assessment is retried by Resend.
-    await pauseNewsletterSendingDomainIfUnhealthy(send.sendingDomainId);
+    await pauseNewsletterSendingDomainIfUnhealthy(target.sendingDomainId);
   }
   return ok(c, { received: true });
 });

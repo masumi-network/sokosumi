@@ -45,6 +45,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/email-automations-send",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/evals",
       "schedule": "* * * * *"
     },

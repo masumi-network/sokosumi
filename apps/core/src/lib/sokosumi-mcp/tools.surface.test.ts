@@ -584,6 +584,92 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: { name: "Ada Lovelace" },
   },
   newsletter_remove_subscriber: { id: "p-1", subscriberId: "sub-1" },
+  newsletter_email_templates: { id: "p-1", status: "APPROVED" },
+  newsletter_email_create_template: {
+    id: "p-1",
+    body: {
+      key: "welcome",
+      name: "Welcome",
+      category: "TRANSACTIONAL",
+      subjectTemplate: "Welcome {{firstName}}",
+      template: "TEXT",
+      content: [{ type: "text", text: "Hi {{firstName}}" }],
+    },
+  },
+  newsletter_email_preview_template: {
+    id: "p-1",
+    body: {
+      subjectTemplate: "Hi {{firstName}}",
+      content: [{ type: "text", text: "Hello {{firstName}}" }],
+      variables: { firstName: "Ada" },
+    },
+  },
+  newsletter_email_template: { id: "p-1", templateId: "tpl-1" },
+  newsletter_email_update_template: {
+    id: "p-1",
+    templateId: "tpl-1",
+    body: { name: "Welcome v2" },
+  },
+  newsletter_email_delete_template: { id: "p-1", templateId: "tpl-1" },
+  newsletter_email_test_send_template: {
+    id: "p-1",
+    templateId: "tpl-1",
+    body: { to: "ada@example.com", variables: { firstName: "Ada" } },
+  },
+  newsletter_email_sequences: { id: "p-1", status: "ACTIVE" },
+  newsletter_email_create_sequence: {
+    id: "p-1",
+    body: {
+      key: "waitlist_nurture",
+      name: "Waitlist Nurture",
+      triggerType: "EVENT",
+      triggerConfig: { event: "waitlist.joined" },
+    },
+  },
+  newsletter_email_sequence: { id: "p-1", sequenceId: "seq-1" },
+  newsletter_email_update_sequence: {
+    id: "p-1",
+    sequenceId: "seq-1",
+    body: { name: "Waitlist Nurture v2" },
+  },
+  newsletter_email_delete_sequence: { id: "p-1", sequenceId: "seq-1" },
+  newsletter_email_set_sequence_steps: {
+    id: "p-1",
+    sequenceId: "seq-1",
+    body: {
+      steps: [
+        { delayMinutes: 0, templateId: "00000000-0000-4000-8000-000000000001" },
+      ],
+    },
+  },
+  newsletter_email_activate_sequence: { id: "p-1", sequenceId: "seq-1" },
+  newsletter_email_pause_sequence: { id: "p-1", sequenceId: "seq-1" },
+  newsletter_email_sequence_enrollments: {
+    id: "p-1",
+    sequenceId: "seq-1",
+    status: "ACTIVE",
+  },
+  newsletter_email_enroll_subscriber: {
+    id: "p-1",
+    sequenceId: "seq-1",
+    body: { email: "ada@example.com", name: "Ada" },
+  },
+  newsletter_email_exit_enrollment: {
+    id: "p-1",
+    sequenceId: "seq-1",
+    enrollmentId: "enr-1",
+    body: { reason: "converted" },
+  },
+  newsletter_email_emit_event: {
+    id: "p-1",
+    body: {
+      event: "waitlist.joined",
+      email: "ada@example.com",
+      idempotencyKey: "evt-1",
+      data: { position: 1 },
+    },
+  },
+  newsletter_email_analytics: { id: "p-1" },
   projects_ads_campaign_create: {
     id: "project-1",
     accountId: "account-1",

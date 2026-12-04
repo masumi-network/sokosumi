@@ -15,6 +15,7 @@ const OPEN_WRITE_PATTERNS = [
   /^\/hide$/,
   /^\/tasks(\/[^/]+)?$/,
   /^\/newsletter\/issues\/preview$/,
+  /^\/email\/templates\/preview$/,
   /^\/social-connections\/[^/]+\/statistics\/refresh$/,
   /^\/social-posts\/[^/]+\/statistics\/refresh$/,
 ];
