@@ -113,6 +113,7 @@ describe("the SEO worker's audit plan", () => {
           insights: [
             { fact: "1 of 1 pages has no title", source: "crawl" },
             { fact: "No number in this fact", source: "crawl" },
+            { fact: "1", source: "crawl" },
             { fact: "2 of 3 rivals rank", source: "a rumour" },
           ],
           levers: [

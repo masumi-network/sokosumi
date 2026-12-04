@@ -65,7 +65,8 @@ export const seoAuditPlanLevers = [
 
 /** One fact the plan stands on, with its number and what the number is out of ("14 of 38 pages ..."). */
 export const seoAuditPlanInsightSchema = z.object({
-  fact: words(limits.fact).regex(/\d/),
+  // A bare number says nothing: the fact names what it counts.
+  fact: words(limits.fact).regex(/\d/).regex(/\p{L}/u),
   source: z.enum(seoAuditPlanInsightSources),
 });
 
