@@ -9,72 +9,170 @@
     return `/assets/cuso/${pose}-gs${isDark() ? "-dark" : ""}.svg`;
   }
 
-  // ---- Hero Cuso Iris Highlight Sweep ----
+  // ---- Stationary Hero Cuso (Calm Idle + Social Fan-Arc + Backflip) ----
   function initHeroCuso() {
-    const hl = document.getElementById("hl");
     const bg = document.getElementById("hlBg");
     const painter = document.getElementById("painter");
-    const img = document.getElementById("painterImg");
-    if (!hl || !bg || !painter || !img) return;
+    const vidIdle = document.getElementById("heroCusoIdle");
+    const vidFlip = document.getElementById("heroCusoFlip");
+    const fan = document.getElementById("heroCusoFan");
+    if (!bg || !painter) return;
 
-    let currentPose = "friendly";
-
-    function setPose(pose) {
-      currentPose = pose;
-      img.src = poseSrc(pose);
-    }
-
-    function placeAtEnd() {
-      const finalX = hl.offsetWidth + 14;
-      painter.style.transition = "none";
-      painter.style.transform = `translateX(${finalX}px)`;
-    }
-
-    if (reducedMotion) {
-      bg.classList.add("painted");
-      setPose("friendly");
-      placeAtEnd();
-    } else {
-      setTimeout(() => {
-        const finalX = hl.offsetWidth + 14;
-        bg.style.transition = "none";
-        bg.classList.remove("painted");
-        painter.classList.remove("waving");
-        setPose("walking");
-        painter.style.transition = "none";
-        painter.style.transform = "translateX(-18px)";
-        void bg.offsetWidth;
-        bg.style.transition = "transform 1.05s cubic-bezier(.22,1,.36,1)";
-        painter.style.transition = "transform 1.05s cubic-bezier(.22,1,.36,1)";
-        painter.classList.add("walking");
-        bg.classList.add("painted");
-        painter.style.transform = `translateX(${finalX}px)`;
-        setTimeout(() => {
-          painter.classList.remove("walking");
-          setPose("friendly");
-          painter.classList.add("waving");
-        }, 1070);
-      }, 140);
-    }
-
-    window.addEventListener("resize", placeAtEnd);
-    document.fonts?.ready?.then(placeAtEnd);
-
-    const heroEmail = document.getElementById("hero-email");
-    const heroUrl = document.getElementById("hero-url");
-    heroEmail?.addEventListener("focus", () => setPose("idea"));
-    heroUrl?.addEventListener("focus", () => setPose("researching"));
-    document.addEventListener("waitlist:joined", () => {
-      setPose("correct");
+    const bumpWaitlistCount = () => {
       const countEl = document.getElementById("wlCount");
       if (countEl) {
         const n = Number.parseInt(countEl.textContent || "", 10);
         if (Number.isFinite(n)) countEl.textContent = String(n + 1);
       }
+    };
+
+    if (reducedMotion) {
+      bg.classList.add("painted");
+      painter.classList.add("is-static");
+      document.addEventListener("waitlist:joined", bumpWaitlistCount);
+      return;
+    }
+
+    // Smooth Electric Iris sweep behind "AI CMO." while Cuso stays cleanly parked
+    setTimeout(() => {
+      bg.style.transition = "transform .85s cubic-bezier(.22,1,.36,1)";
+      bg.classList.add("painted");
+    }, 120);
+
+    let trickTimer = null;
+    let fanTimer = null;
+    let flipSafety = null;
+    let busy = false;
+    let nextTrick = 0; // 0 = fan-arc, 1 = backflip
+
+    function clearTimers() {
+      if (trickTimer) {
+        clearTimeout(trickTimer);
+        trickTimer = null;
+      }
+      if (fanTimer) {
+        clearTimeout(fanTimer);
+        fanTimer = null;
+      }
+      if (flipSafety) {
+        clearTimeout(flipSafety);
+        flipSafety = null;
+      }
+    }
+
+    function showIdle() {
+      fan?.classList.remove("is-open");
+      if (vidFlip) {
+        vidFlip.classList.remove("is-active");
+        vidFlip.pause();
+      }
+      if (vidIdle && !painter.classList.contains("is-static")) {
+        vidIdle.classList.add("is-active");
+        vidIdle.play().catch(() => {
+          painter.classList.add("is-static");
+        });
+      }
+    }
+
+    function scheduleNext(delayMs) {
+      clearTimeout(trickTimer);
+      if (document.hidden) return;
+      trickTimer = setTimeout(() => {
+        if (document.hidden || busy) return;
+        runNextTrick();
+      }, delayMs);
+    }
+
+    function triggerHop() {
+      painter.classList.remove("is-hop");
+      void painter.offsetWidth;
+      painter.classList.add("is-hop");
+    }
+
+    function playFanArc() {
+      if (!fan) return;
+      clearTimers();
+      busy = true;
+      showIdle();
+      triggerHop();
+      fan.classList.add("is-open");
+      fanTimer = setTimeout(() => {
+        fan.classList.remove("is-open");
+        busy = false;
+        scheduleNext(9500);
+      }, 3000);
+    }
+
+    function playBackflip() {
+      if (!vidFlip || painter.classList.contains("is-static")) {
+        playFanArc();
+        return;
+      }
+      clearTimers();
+      busy = true;
+      fan?.classList.remove("is-open");
+      vidFlip.currentTime = 0;
+
+      const finish = () => {
+        clearTimeout(flipSafety);
+        flipSafety = null;
+        vidFlip.onended = null;
+        showIdle();
+        busy = false;
+        scheduleNext(9500);
+      };
+
+      vidFlip.onended = finish;
+      vidFlip.play().then(() => {
+        vidIdle?.classList.remove("is-active");
+        vidFlip.classList.add("is-active");
+        flipSafety = setTimeout(finish, 6500);
+      }).catch(() => {
+        busy = false;
+        playFanArc();
+      });
+    }
+
+    function runNextTrick() {
+      const idx = nextTrick;
+      nextTrick = (nextTrick + 1) % 2;
+      if (idx === 0) playFanArc();
+      else playBackflip();
+    }
+
+    if (vidIdle) {
+      vidIdle.addEventListener("error", () => painter.classList.add("is-static"));
+      vidIdle.play().catch(() => painter.classList.add("is-static"));
+    } else {
+      painter.classList.add("is-static");
+    }
+
+    painter.addEventListener("click", () => {
+      if (busy) return;
+      runNextTrick();
+    });
+    painter.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (!busy) runNextTrick();
     });
 
-    // Keep pose asset synced when theme toggles
-    document.addEventListener("cmo:theme-change", () => setPose(currentPose));
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearTimers();
+        busy = false;
+        showIdle();
+      } else {
+        scheduleNext(6500);
+      }
+    });
+
+    document.addEventListener("waitlist:joined", () => {
+      bumpWaitlistCount();
+      playBackflip();
+    });
+
+    scheduleNext(6500);
   }
 
   // ---- Copy MCP Endpoint ----
@@ -184,21 +282,30 @@
     let currentKey = order[0];
     let timer = null;
 
-    function select(key) {
+    function select(key, animate = false) {
       const s = SCENES[key];
       if (!s) return;
       currentKey = key;
       idx = order.indexOf(key);
       tiles.forEach((t) => t.classList.toggle("is-active", t.dataset.agent === key));
       img.src = poseSrc(s.pose);
+      if (animate && !reducedMotion) {
+        img.classList.remove("is-pop");
+        void img.offsetWidth;
+        img.classList.add("is-pop");
+      }
       who.textContent = s.name;
       ask.textContent = s.ask;
       reply.textContent = s.reply;
     }
 
+    img.addEventListener("animationend", (event) => {
+      if (event.animationName === "cusoHubPop") img.classList.remove("is-pop");
+    });
+
     tiles.forEach((tile) => {
       tile.addEventListener("click", () => {
-        select(tile.dataset.agent);
+        select(tile.dataset.agent, true);
         if (timer) {
           clearInterval(timer);
           timer = null;
@@ -206,13 +313,13 @@
       });
     });
 
-    document.addEventListener("cmo:theme-change", () => select(currentKey));
-    select(currentKey);
+    document.addEventListener("cmo:theme-change", () => select(currentKey, false));
+    select(currentKey, false);
 
     if (!reducedMotion) {
       timer = setInterval(() => {
         idx = (idx + 1) % order.length;
-        select(order[idx]);
+        select(order[idx], true);
       }, 3400);
     }
   }
