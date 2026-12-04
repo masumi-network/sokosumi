@@ -29,7 +29,7 @@ The visual system for app.cmo.xyz: **neobrutalism** on the Masumi palette, the s
 | `--border`              | hairline; a button's press tint                    | `#E5E5E5`        | `#262626`         |
 | `--control-line-strong` | hover, the picked one, a field in use              | `#0C0C0C`        | white at 70%      |
 | `--field-line`          | what you type in or tick; strong on hover, focus   | black at 50%     | white at 50%      |
-| `--here`                | the colour of the where-you-are shadow             | `#0C0C0C`        | `#FFFFFF`         |
+| `--here`                | the colour of the where-you-are shadow             | `#0C0C0C`        | `#FAFAFA`         |
 | `--iris`                | Iris Flower, the button shadow                     | `#FF51FF`        | `#FF51FF`         |
 | `--primary`             | Iris as a fill                                     | `#FF51FF`        | `#D141D1`         |
 | `--primary-hover`       | Iris on hover                                      | `#FF51FF`        | `#FF51FF`         |

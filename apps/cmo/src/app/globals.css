@@ -455,8 +455,8 @@ body:has(.name-setup) > .site-header {
 .field input {
   min-height: 44px;
   padding: 0 16px;
-  /* The ink line keeps a control's edge above 3:1 (WCAG 1.4.11). */
-  border: var(--line-width) solid var(--line);
+  /* The field line keeps a control's edge above 3:1 (WCAG 1.4.11). */
+  border: var(--line-width) solid var(--field-line);
   border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
@@ -984,6 +984,13 @@ textarea:hover,
 input:focus,
 textarea:focus {
   border-color: var(--control-line-strong);
+}
+
+/* While you type, the line doubles to 2px, drawn outside so nothing moves. */
+input:not([type="radio"], [type="checkbox"], [type="range"]):focus,
+textarea:focus {
+  outline: 1px solid var(--control-line-strong);
+  outline-offset: 0;
 }
 
 /* ── Shell ── */
@@ -2289,7 +2296,7 @@ video.draft-media {
 }
 
 /* The composer's frame draws the ring; forced-colors mode still shows this one. */
-.composer textarea:focus-visible {
+.composer textarea:focus {
   outline: 2px solid transparent;
 }
 
@@ -5297,7 +5304,7 @@ button.week-more {
   background: var(--surface);
 }
 .month-not-sent {
-  background: var(--line);
+  background: var(--here);
 }
 
 /* Pieces settle in one after another, from where they rest. */

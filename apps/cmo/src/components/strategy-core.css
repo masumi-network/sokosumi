@@ -269,7 +269,7 @@
   gap: 6px;
   height: 44px;
   padding: 0 12px;
-  border: var(--line-width) solid var(--line);
+  border: var(--line-width) solid var(--field-line);
   border-radius: var(--radius);
   background: var(--card);
 }
@@ -287,7 +287,7 @@
 }
 
 /* The wrapper draws the focus ring; forced-colors mode still shows this one. */
-.sc-budget-input input:focus-visible {
+.sc-budget-input input:focus {
   outline: 2px solid transparent;
 }
 

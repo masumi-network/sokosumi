@@ -697,7 +697,7 @@ describe("visual system", () => {
       expect(badRadius("  border-top-left-radius: 4px;")).toBe(true);
       expect(badRadius('borderRadius: "12px"')).toBe(true);
       expect(badRadius("  border-radius: var(--radius);")).toBe(false);
-      expect(badRadius("  border-radius: var(--radius);")).toBe(false);
+      expect(badRadius("  border-radius: var(--radius-mark);")).toBe(false);
       expect(badRadius("  border-radius: 999px;")).toBe(true);
       expect(badRadius("  border-radius: 50%;")).toBe(false);
       expect(
