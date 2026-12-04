@@ -92,13 +92,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const organizationId = userContext.organizationId;
 
     const userId = userContext.userId;
-    const organizationMembership = organizationId
-      ? resolveMemberOrganizationById({
-          id: organizationId,
-          userId,
-          tx: prisma,
-        })
-      : null;
+    // Slug-selected requests still run the route's organization and membership checks.
+    const organizationMembership =
+      userContext.activeOrganizationMembership ??
+      (organizationId
+        ? resolveMemberOrganizationById({
+            id: organizationId,
+            userId,
+            tx: prisma,
+          })
+        : null);
 
     // Active: membership of caller AND (active-org rooms ∪ guest rooms ∪
     // Personal Directs ∪ org-less matched channels). No active org:

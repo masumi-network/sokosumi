@@ -42,23 +42,22 @@ async function resolveOrganizationFromSlug(
 }
 
 /**
- * Reports whether the user is still a member of the organization.
+ * Reports whether the user is still a member of the organization by returning
+ * their member ID and role.
  */
-async function hasOrganizationMembership(
+async function findOrganizationMembership(
   organizationId: string,
   userId: string,
-): Promise<boolean> {
-  const membership = await prisma.member.findUnique({
+) {
+  return await prisma.member.findUnique({
     where: {
       userId_organizationId: {
         userId,
         organizationId,
       },
     },
-    select: { id: true },
+    select: { id: true, role: true },
   });
-
-  return membership !== null;
 }
 
 /**
@@ -141,18 +140,24 @@ export const organizationContextMiddleware = createMiddleware<AuthEnv>(
 
     if (isAuthenticated && isUserAuthContext(authContext)) {
       if (authContext.organizationId) {
-        const stillAMember = await hasOrganizationMembership(
+        const membership = await findOrganizationMembership(
           authContext.organizationId,
           authContext.userId,
         );
 
-        if (!stillAMember) {
+        if (membership) {
+          c.set("authContext", {
+            ...authContext,
+            activeOrganizationMembership: membership,
+          });
+        } else {
           await switchSessionToPersonalWorkspace(c, authContext.organizationId);
           setAuthContext(c, {
             isAuthenticated,
             authContext: {
               ...authContext,
               organizationId: null,
+              activeOrganizationMembership: undefined,
             },
           });
         }

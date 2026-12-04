@@ -1,22 +1,27 @@
 import { getCookies, parseSetCookieHeader } from "better-auth/cookies";
-import { createAuthMiddleware } from "evlog/better-auth";
+import {
+  type AuthMiddlewareOptions,
+  createAuthMiddleware,
+} from "evlog/better-auth";
 import type { EvlogVariables } from "evlog/hono";
 import type { MiddlewareHandler } from "hono";
 
 import { auth } from "@/lib/auth";
 import { deferBetterAuthRequestLogs } from "@/lib/evlog-library-logs";
+import type { AuthEnv } from "@/middleware/auth";
 
 /**
  * Documented Hono wiring: https://www.evlog.dev/use-cases/better-auth/overview
  *
  * Auth lives at `/auth`, not `/api/auth`. Ids only — no avatar, session, or UA.
  */
-const identify = createAuthMiddleware(auth, {
+const identifyOptions: AuthMiddlewareOptions = {
   exclude: ["/auth/**", "/sync/**"],
   maskEmail: true,
   session: false,
   fields: ["id", "email"],
-});
+};
+const identify = createAuthMiddleware(auth, identifyOptions);
 
 const CLIENT_AUTH_REDIRECT_ERRORS = new Set([
   "access_denied",
@@ -58,7 +63,10 @@ function isClientCausedRedirect(
   return !parseSetCookieHeader(setCookie).get(sessionToken.name)?.value;
 }
 
-export function betterAuthEvlogMiddleware(): MiddlewareHandler<EvlogVariables> {
+export function betterAuthEvlogMiddleware(): MiddlewareHandler<{
+  Variables: EvlogVariables["Variables"] &
+    Pick<AuthEnv["Variables"], "sessionLookup">;
+}> {
   return async (c, next) => {
     const log = c.get("log");
     if (log && c.req.path.startsWith("/auth/")) {
@@ -73,10 +81,21 @@ export function betterAuthEvlogMiddleware(): MiddlewareHandler<EvlogVariables> {
       return;
     }
     // Bearer / API-key / coworker / sokoBot: auth middleware picks that
-    // actor. Cookie identify must not run first or user/session from the
-    // browser cookie land on a service-credential event.
+    // actor. Skip cookie identification to keep the browser's user/session
+    // off a service-credential event.
     if (log && !c.req.header("authorization")) {
-      await identify(log, c.req.raw.headers, c.req.path);
+      try {
+        return await next();
+      } finally {
+        const sessionLookup = c.get("sessionLookup");
+        const identifyRequest = sessionLookup
+          ? createAuthMiddleware(
+              { api: { getSession: () => sessionLookup } },
+              identifyOptions,
+            )
+          : identify;
+        await identifyRequest(log, c.req.raw.headers, c.req.path);
+      }
     }
 
     return await next();

@@ -109,6 +109,7 @@ beforeEach(() => {
   mocks.findMember.mockResolvedValue({ id: "member-a" });
   mocks.findActiveOrganizationMember.mockResolvedValue({
     id: "active-member-a",
+    role: "member",
   });
   mocks.getAdminAdEvalsDashboard.mockResolvedValue({
     leaderboard: [],
@@ -159,7 +160,7 @@ describe("admin ad-evals routes", () => {
           organizationId: "other-workspace",
         },
       },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     expect(mocks.findMember).toHaveBeenCalledWith({
       where: {
