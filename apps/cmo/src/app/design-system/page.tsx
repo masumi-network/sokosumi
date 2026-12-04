@@ -62,10 +62,11 @@ const SWATCHES: Swatch[] = [
   { name: "Card", token: "--card" },
   { name: "Text", token: "--foreground" },
   { name: "Muted text", token: "--muted" },
-  { name: "Ink line", token: "--line" },
+  { name: "Outline", token: "--line" },
   { name: "Hairline", token: "--border" },
-  { name: "Button line", token: "--control-line" },
-  { name: "Button line, strong", token: "--control-line-strong" },
+  { name: "Outline, strong", token: "--control-line-strong" },
+  { name: "Field line", token: "--field-line" },
+  { name: "Where you are", token: "--here" },
   { name: "Iris", token: "--primary" },
   { name: "Iris hover", token: "--primary-hover" },
   { name: "On Iris", token: "--primary-foreground" },
@@ -94,17 +95,13 @@ const TYPE: TypeStep[] = [
 ];
 
 const RADII: Radius[] = [
-  { name: "Button", token: "--radius-button" },
+  { name: "Box", token: "--radius" },
   { name: "Mark", token: "--radius-mark" },
-  { name: "Control", token: "--radius-control" },
-  { name: "Card", token: "--radius-card" },
-  { name: "Pill", token: "--radius-pill" },
 ];
 
 const SHADOWS = [
   { name: "Button shadow", className: "ds-shadow-button" },
-  { name: "Shadow", className: "ds-shadow" },
-  { name: "Big shadow", className: "ds-shadow-big" },
+  { name: "Where you are", className: "ds-shadow" },
 ];
 
 const ART: CusoArt[] = [
