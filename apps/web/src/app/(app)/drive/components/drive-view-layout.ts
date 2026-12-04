@@ -12,7 +12,7 @@ const DRIVE_LIST_ROW_LAYOUT_CLASS =
   "[content-visibility:auto] [contain-intrinsic-size:auto_72px]";
 
 const DRIVE_ITEMS_GRID_CLASS =
-  "grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5";
+  "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 
 /**
  * Height of a control in the Files **header row** — the row that holds the view
@@ -65,13 +65,13 @@ export const DRIVE_SURFACE_PANEL_CLASS =
  * short list ends under its last file.
  */
 export function driveItemsPanelClass(
-  _viewMode: FilesViewMode,
+  viewMode: FilesViewMode,
   options: { fillsThePage?: boolean } = {},
 ): string {
   const { fillsThePage = true } = options;
   return cn(
     DRIVE_SURFACE_PANEL_CLASS,
-    "p-2",
+    viewMode === "grid" ? "p-3 sm:p-4" : "p-2",
     fillsThePage && PROJECTS_LIST_CARD_MIN_H_CLASS,
   );
 }
@@ -86,22 +86,22 @@ export function driveRecentsDayItemsClass(viewMode: FilesViewMode): string {
 
 export function driveItemArticleClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "group bg-background relative flex items-center gap-2 rounded-lg border border-border p-3 hover:bg-accent transition-colors"
+    ? "group bg-background relative flex items-center gap-3 rounded-xl border border-border p-3.5 hover:bg-card-background-hover transition-colors"
     : cn(
-        "bg-background relative flex items-center gap-1 rounded-lg border border-border px-2 hover:bg-accent transition-colors",
+        "group bg-background relative flex items-center gap-1 rounded-lg border border-border px-2.5 hover:bg-quinary transition-colors",
         DRIVE_LIST_ROW_LAYOUT_CLASS,
       );
 }
 
 export function driveItemBodyClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "flex min-w-0 flex-1 items-center gap-2"
+    ? "flex min-w-0 flex-1 items-center gap-3"
     : "flex min-w-0 flex-1 items-center gap-4 py-3 px-2";
 }
 
 export function driveItemIconWellClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg"
+    ? "bg-card-background border border-border flex size-9 shrink-0 items-center justify-center rounded-lg"
     : "flex size-8 shrink-0 items-center justify-center";
 }
 
@@ -112,7 +112,7 @@ export const DRIVE_FILE_TYPE_ICON_CLASS =
 /** Grid: one-line size · date. List: mobile-only row; desktop uses `driveItemMetaDesktopClass`. */
 export function driveItemMetaMobileClass(viewMode: FilesViewMode): string {
   return viewMode === "grid"
-    ? "text-muted-foreground flex items-center text-xs [&>span+span]:before:mx-1 [&>span+span]:before:content-['·']"
+    ? "text-muted-foreground flex items-center text-xs [&>span+span]:before:mx-1.5 [&>span+span]:before:content-['·']"
     : "text-muted-foreground flex items-center gap-3 text-xs md:hidden";
 }
 
@@ -127,5 +127,5 @@ export function driveItemActionsClass(viewMode: FilesViewMode): string {
 }
 
 export function driveItemNameClass(): string {
-  return "text-foreground line-clamp-1 text-sm font-medium";
+  return "text-foreground line-clamp-2 text-sm font-semibold tracking-tight";
 }

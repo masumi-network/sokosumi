@@ -108,10 +108,14 @@ class TableWidget extends WidgetType {
     table.className = "cm-rendered-table";
     Object.assign(table.style, {
       width: "100%",
-      borderCollapse: "collapse",
-      margin: "8px 0",
-      fontSize: "15px",
-      lineHeight: "22px",
+      borderCollapse: "separate",
+      borderSpacing: "0",
+      border: "1px solid var(--border)",
+      borderRadius: "var(--radius-md)",
+      overflow: "hidden",
+      margin: "12px 0",
+      fontSize: "14px",
+      lineHeight: "20px",
       cursor: "text",
     });
     const row = (cells: string[], tag: "th" | "td") => {
@@ -120,9 +124,12 @@ class TableWidget extends WidgetType {
         const cell = document.createElement(tag);
         cell.textContent = text;
         cell.style.textAlign = align[i] ?? "left";
-        cell.style.padding = "6px 16px 6px 0";
+        cell.style.padding = "8px 14px";
         cell.style.borderBottom = "1px solid var(--border)";
-        if (tag === "th") cell.style.fontWeight = "600";
+        if (tag === "th") {
+          cell.style.fontWeight = "600";
+          cell.style.background = "var(--card-background)";
+        }
         tr.appendChild(cell);
       });
       return tr;
@@ -437,8 +444,12 @@ export const documentTheme = EditorView.theme({
     textUnderlineOffset: "3px",
   },
   ".cm-quote": {
-    borderLeft: "2px solid var(--border)",
-    paddingLeft: "16px",
+    borderLeft: "2px solid var(--control-border)",
+    background: "var(--card-background)",
+    paddingLeft: "14px",
+    paddingRight: "12px",
+    borderTopRightRadius: "var(--radius-sm)",
+    borderBottomRightRadius: "var(--radius-sm)",
     color: "var(--muted-foreground)",
   },
   ".cm-codeblock": {
@@ -447,6 +458,7 @@ export const documentTheme = EditorView.theme({
     lineHeight: "22px",
     background: "var(--card-background)",
     padding: "0 16px",
+    borderRadius: "var(--radius-sm)",
   },
   ".cm-fence": { lineHeight: "6px", height: "6px", overflow: "hidden" },
   ".cm-hr": { borderBottom: "1px solid var(--border)" },

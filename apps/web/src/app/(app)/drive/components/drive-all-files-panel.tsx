@@ -1170,38 +1170,45 @@ export function DriveAllFilesPanel({
            * rest of the window, which is the only point at which "all of them"
            * means anything.
            */}
-          <ul
+          <div
             className={cn(
-              viewMode === "grid"
-                ? "grid grid-cols-1 gap-3 @2xl:grid-cols-2 @4xl:grid-cols-3"
-                : "divide-border bg-card-background divide-y rounded-lg border",
+              "bg-card-background rounded-xl",
+              viewMode === "grid" ? "p-3 sm:p-4" : "p-1.5",
             )}
           >
-            {items.map((item, index) => (
-              <DriveFileRow
-                key={item.id}
-                item={item}
-                viewMode={viewMode}
-                selected={activeSelectedIds.includes(item.id)}
-                onToggle={(shiftKey) => toggleRow(index, item.id, shiftKey)}
-                onOpen={
-                  // A Markdown or text file opens as a Document: the row's own
-                  // link goes there, so no sheet.
-                  isDocumentFile(item)
-                    ? undefined
-                    : () =>
-                        setOpenFile({
-                          id: item.id,
-                          displayName: item.displayName,
-                          mimeType: item.mimeType,
-                          sizeBytes: item.sizeBytes,
-                          pathname: item.pathname,
-                        })
-                }
-                onDismissLabel={(label) => void dismissLabel(item, label.id)}
-              />
-            ))}
-          </ul>
+            <ul
+              className={cn(
+                viewMode === "grid"
+                  ? "grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
+                  : "divide-border bg-background divide-y overflow-hidden rounded-lg border border-border",
+              )}
+            >
+              {items.map((item, index) => (
+                <DriveFileRow
+                  key={item.id}
+                  item={item}
+                  viewMode={viewMode}
+                  selected={activeSelectedIds.includes(item.id)}
+                  onToggle={(shiftKey) => toggleRow(index, item.id, shiftKey)}
+                  onOpen={
+                    // A Markdown or text file opens as a Document: the row's own
+                    // link goes there, so no sheet.
+                    isDocumentFile(item)
+                      ? undefined
+                      : () =>
+                          setOpenFile({
+                            id: item.id,
+                            displayName: item.displayName,
+                            mimeType: item.mimeType,
+                            sizeBytes: item.sizeBytes,
+                            pathname: item.pathname,
+                          })
+                  }
+                  onDismissLabel={(label) => void dismissLabel(item, label.id)}
+                />
+              ))}
+            </ul>
+          </div>
 
           {restarted ? (
             /**
