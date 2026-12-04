@@ -3,6 +3,7 @@ import {
   TaskScheduleEndsMode,
   type TaskScheduleRun,
   TaskScheduleState,
+  TaskStatus,
 } from "@sokosumi/core-client";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
@@ -12,6 +13,7 @@ import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { ProjectScopeMarker } from "@/app/components/project-scope/project-scope-marker";
+import { ScheduleResultsDocumentButton } from "@/app/schedules/components/schedule-results-document-button";
 import { seoMonitorPlanText } from "@/app/seo/components/seo-monitor-text";
 import TaskDetailLoading from "@/app/tasks/[taskId]/loading";
 import { TaskDescription } from "@/app/tasks/components/task-description";
@@ -237,9 +239,20 @@ async function TaskScheduleDetailContent({
             />
 
             <section className="space-y-3">
-              <h2 className="text-muted-foreground text-xs font-medium">
-                {t("Detail.createdTasks")}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-muted-foreground text-xs font-medium">
+                  {t("Detail.createdTasks")}
+                </h2>
+                {createdTasks.tasks.some(
+                  (task) => task.status === TaskStatus.COMPLETED,
+                ) ? (
+                  <ScheduleResultsDocumentButton
+                    scheduleId={schedule.id}
+                    scheduleName={schedule.name}
+                    activeOrganizationId={activeOrganizationId}
+                  />
+                ) : null}
+              </div>
               {createdTasks.tasks.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
                   {t("Detail.noCreatedTasks")}

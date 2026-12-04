@@ -52,6 +52,12 @@ vi.mock("@/app/tasks/components/task-schedule-actions", () => ({
   TaskScheduleActions: () => <button type="button">schedule actions</button>,
 }));
 
+vi.mock("@/app/schedules/components/schedule-results-document-button", () => ({
+  ScheduleResultsDocumentButton: () => (
+    <button type="button">save results</button>
+  ),
+}));
+
 vi.mock("@/app/tasks/components/task-schedule-state-badge", () => ({
   TaskScheduleStateBadge: () => null,
 }));
@@ -206,6 +212,25 @@ describe("TaskScheduleDetailPage", () => {
       screen.getByRole("link", { name: /Rule report/ }),
     ).not.toHaveTextContent("Detail.taskRunNow");
   });
+
+  it.each([
+    { status: "COMPLETED", shown: 1 },
+    { status: "READY", shown: 0 },
+  ])(
+    "offers to save results as a Document only with a done run ($status)",
+    async ({ status, shown }) => {
+      getScheduleMock.mockResolvedValue({ ...SCHEDULE, projectId: null });
+      listTasksMock.mockResolvedValue({
+        tasks: [{ id: "t1", name: "Report", createdAt: new Date(), status }],
+      });
+
+      await renderPage();
+
+      expect(
+        screen.queryAllByRole("button", { name: "save results" }),
+      ).toHaveLength(shown);
+    },
+  );
 
   it("says an ended schedule has ended instead of its planned end", async () => {
     getScheduleMock.mockResolvedValue({
