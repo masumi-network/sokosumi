@@ -8,8 +8,11 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
   fi
   base="HEAD^1"
 elif [ "${GITHUB_EVENT_NAME:-}" = merge_group ]; then
-  git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
-  base="$MERGE_GROUP_BASE_SHA"
+  base="${MERGE_GROUP_BASE_SHA:?Merge group base SHA is required}"
+  # A depth-2 checkout can already have the base commit.
+  if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+    git -c http.version=HTTP/1.1 fetch --no-tags --depth=1 origin "$base"
+  fi
 else
   branch="${DEFAULT_BRANCH:-main}"
   base="origin/$branch"

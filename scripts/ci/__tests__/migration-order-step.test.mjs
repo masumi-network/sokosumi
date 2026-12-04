@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -50,6 +52,80 @@ describe("the Test Packages migration step", () => {
       "bash scripts/ci/migration-order.sh",
     );
   });
+
+  it.each([2, 1])(
+    "checks a merge group at checkout depth %i",
+    async (depth) => {
+      const fixture = await mkdtemp(
+        path.join(tmpdir(), "migration-order-merge-group-"),
+      );
+      try {
+        const bin = path.join(fixture, "bin");
+        await mkdir(bin);
+        await writeFile(
+          path.join(bin, "pnpm"),
+          '#!/bin/sh\nexec git rev-parse --verify "${MIGRATION_ORDER_BASE_REF:?}^{commit}"\n',
+          { mode: 0o755 },
+        );
+        const env = {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(
+              ([key]) => !key.startsWith("GIT_"),
+            ),
+          ),
+          PATH: bin + path.delimiter + process.env.PATH,
+          GITHUB_EVENT_NAME: "merge_group",
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_AUTHOR_NAME: "test",
+          GIT_AUTHOR_EMAIL: "test@example.invalid",
+          GIT_COMMITTER_NAME: "test",
+          GIT_COMMITTER_EMAIL: "test@example.invalid",
+        };
+        const git = (cwd, ...args) =>
+          execFileSync("git", args, {
+            cwd,
+            env,
+            encoding: "utf8",
+          }).trim();
+        const origin = path.join(fixture, "origin");
+        const checkout = path.join(fixture, "checkout");
+        git(fixture, "init", "-q", "-b", "main", "origin");
+        git(origin, "commit", "-qm", "base", "--allow-empty");
+        const base = git(origin, "rev-parse", "HEAD");
+        git(origin, "commit", "-qm", "group", "--allow-empty");
+        git(
+          fixture,
+          "clone",
+          "-q",
+          `--depth=${depth}`,
+          pathToFileURL(origin).href,
+          "checkout",
+        );
+        assert.equal(
+          git(checkout, "rev-list", "--count", "HEAD"),
+          String(depth),
+        );
+        if (depth === 2) {
+          git(checkout, "remote", "set-url", "origin", "../unreachable");
+        }
+
+        const result = spawnSync(
+          "bash",
+          [path.join(repoRoot, "scripts/ci/migration-order.sh")],
+          {
+            cwd: checkout,
+            env: { ...env, MERGE_GROUP_BASE_SHA: base },
+            encoding: "utf8",
+          },
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.trim(), base);
+      } finally {
+        await rm(fixture, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("keeps the step's test gated only on the base ref", async () => {
     const test = await readFile(
