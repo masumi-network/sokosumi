@@ -103,7 +103,7 @@ function roomRow(overrides: Record<string, unknown> & { id?: string } = {}) {
         roomId: id,
         userId: USER_ID,
         access: "member",
-        starredAt: null,
+        starredAt: null as Date | null,
         mutedAt: null as Date | null,
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
         user: {
@@ -257,6 +257,14 @@ function arrange({
   markedUnread?: string[];
   pinned?: string[];
 }) {
+  const starredAt = new Date("2026-01-03T00:00:00.000Z");
+  for (const room of rooms) {
+    for (const member of room.userMembers) {
+      if (member.userId === USER_ID && pinned.includes(room.id)) {
+        member.starredAt = starredAt;
+      }
+    }
+  }
   roomFindManyMock.mockImplementation(
     async ({
       where,
@@ -294,7 +302,7 @@ function arrange({
   membershipFindManyMock.mockResolvedValue(
     pinned.map((roomId) => ({
       roomId,
-      starredAt: new Date("2026-01-03T00:00:00.000Z"),
+      starredAt,
       mutedAt: null,
     })),
   );
