@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.3.0](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.1...cli-v2.3.0) (2026-12-05)
+
+
+### Features
+
+* **connections:** add Connections tab listing every connectable account and where it is used ([#8874](https://github.com/masumi-network/sokosumi/issues/8874)) ([e0afb61](https://github.com/masumi-network/sokosumi/commit/e0afb6184419beef6c451ed5efd5d1a812fe06e9))
+
+
+### Performance
+
+* **calendar:** read the month in one Core request ([#9116](https://github.com/masumi-network/sokosumi/issues/9116)) ([283df38](https://github.com/masumi-network/sokosumi/commit/283df38ede90625a5c19ab53cde0d49198d75608))
+* **core:** skip coworker event totals when polling ([#8975](https://github.com/masumi-network/sokosumi/issues/8975)) ([2aa907f](https://github.com/masumi-network/sokosumi/commit/2aa907f415af32fc1466ceff03d38e8144c0a96c))
+
 ## [2.2.1](https://github.com/masumi-network/sokosumi/compare/cli-v2.2.0...cli-v2.2.1) (2026-12-02)
 
 
