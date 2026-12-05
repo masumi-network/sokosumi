@@ -55,6 +55,8 @@ export const fixtureActions: CmoAppActions = {
   skipSubscription: async () => ({ error: null }),
   loadPieceText: async (id) =>
     overview.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null,
+  updatePieceText: async () => ({ overview, error: null }),
+  regenerateVisual: async () => ({ overview, error: null }),
   approveStrategy: async () => overview,
   requestStrategy: async () => ({ overview, error: null }),
   setAdBudget: async () => ({ overview, error: null }),
@@ -186,6 +188,9 @@ export const fixtureActions: CmoAppActions = {
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
+  setPresenter: async () => ({ error: null }),
+  clearPresenter: async () => ({ error: null }),
+  updateVideoSettings: async () => ({ overview, error: null }),
   markUpgradeSeen: async () => undefined,
   startTopUp: async () => ({ url: null, error: null }),
   subscribe: async () => ({ url: null, error: null }),

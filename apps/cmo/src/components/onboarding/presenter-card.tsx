@@ -27,6 +27,8 @@ async function shrink(file: File): Promise<string> {
 interface PresenterCardProps {
   /** The owner already gave a photo with consent. */
   initiallySet: boolean;
+  /** True when rendered inside a Settings card that already carries its own box. */
+  embedded?: boolean;
   onSet: (photo: string) => Promise<{ error: string | null }>;
   onClear: () => Promise<{ error: string | null }>;
 }
@@ -38,6 +40,7 @@ interface PresenterCardProps {
  */
 export function PresenterCard({
   initiallySet,
+  embedded = false,
   onSet,
   onClear,
 }: PresenterCardProps) {
@@ -78,7 +81,7 @@ export function PresenterCard({
   }
 
   return (
-    <div className="card ob-presenter">
+    <div className={embedded ? "ob-presenter" : "card ob-presenter"}>
       <p className="ob-network-name">Want to be the face of your videos?</p>
       {set ? (
         <>

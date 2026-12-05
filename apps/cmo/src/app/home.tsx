@@ -76,6 +76,7 @@ import {
   pauseEntry,
   readTikTokCreator,
   refreshTrends,
+  regenerateVisual,
   removeCompetitor,
   removeTrendSource,
   requestStrategy,
@@ -97,6 +98,8 @@ import {
   startPlanCheckout,
   startTopUp,
   updateCompetitor,
+  updatePieceText,
+  updateVideoSettings,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
 
@@ -412,6 +415,8 @@ export async function Home({ searchParams, view }: HomeProps) {
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
         sendMessage: sendMessage.bind(null, projectId, room),
         loadPieceText: loadPieceText.bind(null, projectId),
+        updatePieceText: updatePieceText.bind(null, projectId),
+        regenerateVisual: regenerateVisual.bind(null, projectId),
         loadSeo: loadSeo.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
@@ -457,6 +462,9 @@ export async function Home({ searchParams, view }: HomeProps) {
         setAdCampaignStatus: setAdCampaignStatus.bind(null, projectId),
         loadAdCampaigns: loadAdCampaigns.bind(null, projectId),
         setTimeZone: setTimeZone.bind(null, projectId),
+        setPresenter: setPresenter.bind(null, projectId),
+        clearPresenter: clearPresenter.bind(null, projectId),
+        updateVideoSettings: updateVideoSettings.bind(null, projectId),
         markUpgradeSeen: markUpgradeSeen.bind(null, projectId),
         startOver: startOver.bind(null, projectId),
         startTopUp: startTopUp.bind(null, projectId),

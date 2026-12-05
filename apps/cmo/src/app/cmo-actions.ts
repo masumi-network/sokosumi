@@ -67,6 +67,7 @@ import {
   postContactListsByIdImport,
   readCmoTikTokCreatorForDraft,
   refreshCmoTrendsForProject,
+  regenerateCmoCalendarEntryVisualForProject,
   removeCmoCompetitorForProject,
   removeCmoTrendSourceForProject,
   requestCmoArticleDraftForProject,
@@ -82,6 +83,7 @@ import {
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoTimeZoneForProject,
+  setCmoVideoSettingsForProject,
   skipCmoSubscriptionForProject,
   startCmoOnboarding,
   startCmoOverForProject,
@@ -89,6 +91,7 @@ import {
   startCmoTopUpForProject,
   type TikTokPostSettings,
   updateCmoBrandBrainForProject,
+  updateCmoCalendarEntryTextForProject,
   updateCmoCompetitorForProject,
 } from "@sokosumi/core-client";
 import {
@@ -634,6 +637,46 @@ export async function loadPieceText(
     path: { projectId, id: entryId },
   });
   return data?.data.text ?? null;
+}
+
+/** Saves the owner's edits to a non-social piece kept in Files. */
+export async function updatePieceText(
+  projectId: string,
+  entryId: string,
+  text: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await updateCmoCalendarEntryTextForProject({
+    ...core,
+    path: { projectId, id: entryId },
+    body: { text },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not save this piece"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
+}
+
+/** Queues a fresh picture or video for one unsent calendar piece. */
+export async function regenerateVisual(
+  projectId: string,
+  entryId: string,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await regenerateCmoCalendarEntryVisualForProject({
+    ...core,
+    path: { projectId, id: entryId },
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not regenerate this visual"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
 }
 
 /**
@@ -1536,6 +1579,26 @@ export async function clearPresenter(
   return {
     error: data ? null : errorText(error, "Could not remove the photo"),
   };
+}
+
+/** Updates Project talking/short video settings (music, B-roll, defaults). */
+export async function updateVideoSettings(
+  projectId: string,
+  settings: Partial<NonNullable<CmoOverview["videoSettings"]>>,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoVideoSettingsForProject({
+    ...core,
+    path: { projectId },
+    body: settings,
+  });
+  if (error || !data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not save your video settings"),
+    };
+  }
+  return { overview: await overviewOf(core, projectId), error: null };
 }
 
 /** The SEO tab: the weekly audit, Search Console, suggestions and keyword searches. */
