@@ -56,6 +56,8 @@ interface SeoTrendChartProps {
   variant?: "default" | "area";
   /** Collapses post-data events (such as recent audits awaiting Google Search Console lag) into grouped legend chips. */
   groupPendingMarkers?: boolean;
+  /** Suppresses the updates-as-of legend item (including sr-only copy) when the parent header already announces it. */
+  hideUpdatesAsOf?: boolean;
 }
 
 /** Share of a day band a bar fills; the rest is the gap between bars. */
@@ -106,6 +108,7 @@ export function SeoTrendChart({
   report = false,
   variant = "default",
   groupPendingMarkers = false,
+  hideUpdatesAsOf = false,
 }: SeoTrendChartProps) {
   const t = useSeoResultTranslations("App.Seo.overview", report);
   const local = useFormatter();
@@ -271,10 +274,12 @@ export function SeoTrendChart({
         ),
       }))
     : [];
+  const showUpdatesAsOf = Boolean(model.updatesAsOf && !hideUpdatesAsOf);
   const hasLegend = Boolean(
     markedKinds.length ||
       markerCount ||
-      model.updatesAsOf ||
+      model.updates.length ||
+      showUpdatesAsOf ||
       groupedPending.length,
   );
   return (
@@ -657,11 +662,14 @@ export function SeoTrendChart({
             </li>
           ))}
           {/* Past the last known update the chart can miss one, so the date shows; otherwise only a screen reader hears it. */}
-          {model.updatesAsOf && model.end > model.updatesAsOf ? (
+          {showUpdatesAsOf &&
+          model.updatesAsOf &&
+          model.end > model.updatesAsOf ? (
             <li>
               {t("googleUpdatesAsOf", { day: fullDay(model.updatesAsOf) })}
             </li>
           ) : (
+            showUpdatesAsOf &&
             model.updatesAsOf && (
               <li className="sr-only">
                 {t("googleUpdatesAsOf", { day: fullDay(model.updatesAsOf) })}

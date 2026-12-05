@@ -183,6 +183,7 @@ export function SeoSearchPerformance({
                   compact
                   variant="area"
                   groupPendingMarkers
+                  hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
                 />
               ) : (
                 <SeoDemandChart

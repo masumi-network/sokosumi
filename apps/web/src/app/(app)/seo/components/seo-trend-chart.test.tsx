@@ -264,4 +264,32 @@ describe("SEO trend chart site events", () => {
     ).toBeVisible();
     expect(screen.queryByText(/Dec 3\s*[–-]\s*6/)).toBeNull();
   });
+
+  it("omits both visible and screen-reader updates-as-of notes when hideUpdatesAsOf is set", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-11-08", value: 1 },
+            { date: "2026-11-12", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          hideUpdatesAsOf
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.queryByText(/Google updates known until/)).toBeNull();
+    expect(
+      screen.getByText("November 2026 core update: since Nov 10"),
+    ).toBeVisible();
+  });
 });

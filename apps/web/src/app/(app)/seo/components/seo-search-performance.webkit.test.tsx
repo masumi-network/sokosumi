@@ -21,6 +21,7 @@ import {
 } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import german from "../../../../../messages/de.json";
 import english from "../../../../../messages/en.json";
 import { SeoAgentHome } from "./seo-agent-home";
 import {
@@ -361,10 +362,14 @@ async function mountSeoHome({
   width,
   dark = false,
   rootFontPx = 16,
+  locale = "en",
+  messages = english,
 }: {
   width: number;
   dark?: boolean;
   rootFontPx?: number;
+  locale?: "en" | "de";
+  messages?: typeof english;
 }) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width, height: 1100 });
@@ -403,10 +408,10 @@ async function mountSeoHome({
   const markup = renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <NextIntlClientProvider
-        locale="en"
+        locale={locale}
         timeZone="UTC"
         formats={createFormats()}
-        messages={english}
+        messages={messages}
       >
         <SeoResultMessagesProvider messages={english.App.Seo}>
           <div className="bg-background text-foreground min-h-dvh p-4">
@@ -419,31 +424,88 @@ async function mountSeoHome({
     </QueryClientProvider>,
   );
   await page.setContent(
-    `<!doctype html><html lang="en" class="${dark ? "dark" : ""}" style="font-size:${rootFontPx}px"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css} .content-rise,.content-in,.chart-wipe,.bar-grow{animation:none!important;}</style></head><body class="bg-background text-foreground">${markup}</body></html>`,
+    `<!doctype html><html lang="${locale}" class="${dark ? "dark" : ""}" style="font-size:${rootFontPx}px"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css} .content-rise,.content-in,.chart-wipe,.bar-grow{animation:none!important;}</style></head><body class="bg-background text-foreground">${markup}</body></html>`,
   );
 }
 
 describe("SEO Search performance responsive layout", () => {
   it.each([
-    { name: "desktop-1280-light", width: 1280, dark: false, rootFontPx: 16 },
-    { name: "desktop-1280-dark", width: 1280, dark: true, rootFontPx: 16 },
-    { name: "mobile-390-light", width: 390, dark: false, rootFontPx: 16 },
-    { name: "mobile-320-16px", width: 320, dark: false, rootFontPx: 16 },
-    { name: "mobile-320-20px", width: 320, dark: false, rootFontPx: 20 },
+    {
+      name: "desktop-1280-light",
+      width: 1280,
+      dark: false,
+      rootFontPx: 16,
+      locale: "en" as const,
+      messages: english,
+    },
+    {
+      name: "desktop-1280-dark",
+      width: 1280,
+      dark: true,
+      rootFontPx: 16,
+      locale: "en" as const,
+      messages: english,
+    },
+    {
+      name: "mobile-390-light",
+      width: 390,
+      dark: false,
+      rootFontPx: 16,
+      locale: "en" as const,
+      messages: english,
+    },
+    {
+      name: "mobile-320-16px",
+      width: 320,
+      dark: false,
+      rootFontPx: 16,
+      locale: "en" as const,
+      messages: english,
+    },
+    {
+      name: "mobile-320-20px",
+      width: 320,
+      dark: false,
+      rootFontPx: 20,
+      locale: "en" as const,
+      messages: english,
+    },
+    {
+      name: "mobile-320-20px-de",
+      width: 320,
+      dark: false,
+      rootFontPx: 20,
+      locale: "de" as const,
+      messages: german,
+    },
   ])(
     "renders Search performance without horizontal overflow ($name)",
-    async ({ name, width, dark, rootFontPx }) => {
-      await mountSeoHome({ width, dark, rootFontPx });
+    async ({ name, width, dark, rootFontPx, locale, messages }) => {
+      await mountSeoHome({ width, dark, rootFontPx, locale, messages });
       if (CAPTURE_DIR) {
         await page.screenshot({
           path: path.join(CAPTURE_DIR, `${name}.png`),
           fullPage: true,
         });
       }
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow).toBeLessThanOrEqual(0);
+      const metrics = await page.evaluate(() => {
+        const overflow =
+          document.documentElement.scrollWidth - window.innerWidth;
+        const handoff = document.querySelector(
+          "[data-testid='seo-plan-handoff'], [data-testid='seo-plan-remaining']",
+        );
+        const handoffButton = handoff?.querySelector("button");
+        const buttonSpill =
+          handoff && handoffButton
+            ? Math.round(
+                handoffButton.getBoundingClientRect().right -
+                  handoff.getBoundingClientRect().right,
+              )
+            : 0;
+        return { overflow, buttonSpill };
+      });
+      expect(metrics.overflow).toBeLessThanOrEqual(0);
+      expect(metrics.buttonSpill).toBeLessThanOrEqual(0);
     },
     30_000,
   );

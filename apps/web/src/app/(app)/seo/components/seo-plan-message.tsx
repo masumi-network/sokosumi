@@ -294,7 +294,7 @@ export function SeoPlanMessage({
               size="sm"
               variant="outline"
               onClick={model.showActions}
-              className="shrink-0"
+              className="h-auto min-h-8 max-w-full shrink-0 py-1 whitespace-normal"
             >
               {ui("planMessage.handoff.openActions", {
                 count: totalActionCount,
