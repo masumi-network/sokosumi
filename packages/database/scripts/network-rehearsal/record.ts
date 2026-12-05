@@ -9,7 +9,8 @@ import {
 } from "./placement.js";
 
 const name = "sokosumi_network_placement";
-const table = qualified("public", name);
+export const placementRecord = { schema: "public", name } as const;
+const table = qualified(placementRecord.schema, name);
 const roles = placementSchemas.filter((schema) => schema !== "public");
 type Role = (typeof roles)[number];
 type Receipt = "pending" | "resolved on move" | "applied on empty";

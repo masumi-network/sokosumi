@@ -18,6 +18,7 @@ import {
   type CatalogObject,
   digest,
   networkTables,
+  qualified,
   quote,
   readCatalog,
   readSplitCatalog,
@@ -34,7 +35,13 @@ import {
   writeSmoke,
 } from "./checks.js";
 import { crossingKeys, matchesMoveMarker, move } from "./move.js";
-import { inventory, lockRelations, lockSchemas } from "./placement.js";
+import {
+  inventory,
+  lockRelations,
+  lockSchemas,
+  placementSchemas,
+} from "./placement.js";
+import { placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
 
@@ -89,6 +96,73 @@ describe.skipIf(!databaseUrl)(
       } finally {
         await db.end();
       }
+    }
+
+    async function expectPending(database: string, directory: string) {
+      const { runId } = JSON.parse(
+        await readFile(join(directory, "baseline.json"), "utf8"),
+      );
+      const endpointDigest = digest(JSON.stringify([base.hostname, base.port]));
+      await withDatabase(database, async (db) => {
+        await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
+        await lockSchemas(db);
+        const { rows: spaces } = await db.query<{
+          schema: string;
+          oid: string;
+          members: string | null;
+        }>(
+          `SELECT n.nspname AS schema, n.oid::text, (
+            SELECT jsonb_agg(jsonb_build_array(c.relname, c.oid::text) ORDER BY c.relname COLLATE "C")::text
+            FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p')
+          ) AS members FROM pg_catalog.pg_namespace n WHERE n.nspname = ANY($1)`,
+          [placementSchemas],
+        );
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        const {
+          rows: [ids],
+        } = await db.query(
+          `SELECT datname AS "databaseName", oid::text AS "databaseOid",
+            $1::regclass::oid::text AS "anchorOid", 'public._prisma_migrations'::regclass::oid::text AS "ledgerOid"
+            FROM pg_catalog.pg_database WHERE datname=current_database()`,
+          [table],
+        );
+        const { rows } = await db.query(`SELECT payload FROM ONLY ${table}`);
+        expect(spaces.map((s) => s.schema).sort()).toEqual(
+          placementSchemas.toSorted(),
+        );
+        expect(rows).toEqual([
+          {
+            payload: expect.objectContaining({
+              origin: "move",
+              runId,
+              receipts: {
+                shared: "pending",
+                mainnet: "pending",
+                preprod: "pending",
+              },
+              bindings: {
+                ...ids,
+                endpointDigest,
+                namespaces: Object.fromEntries(
+                  spaces.map((s) => [s.schema, s.oid]),
+                ),
+                membership: Object.fromEntries(
+                  spaces.map((s) => [
+                    s.schema,
+                    s.members === null ? "" : digest(s.members),
+                  ]),
+                ),
+              },
+            }),
+          },
+        ]);
+        expect(await readPlacement(db, { endpointDigest })).toMatchObject({
+          state: "pending",
+          record: { runId },
+        });
+        await db.query("ROLLBACK");
+      });
+      return runId;
     }
 
     async function copy(database: string, source = template) {
@@ -491,7 +565,45 @@ describe.skipIf(!databaseUrl)(
         };
       }
 
-      it.each(["committed", "aborted", "unknown"] as const)(
+      it("rolls back both catalog changes when the mover ends at its pending line", async () => {
+        let xid: string | undefined;
+        const terminate: Move = (db, time, mode, log, runId, endpoint, gate) =>
+          move(db, time, mode, log, runId, endpoint, async (...args) => {
+            await gate!(...args);
+            xid = args[1];
+            const {
+              rows: [{ pid }],
+            } = await db.query("SELECT pg_backend_pid() AS pid");
+            await admin.query("SELECT pg_terminate_backend($1, 5000)", [pid]);
+          });
+        expect(await execute("run", database, directory, terminate)).toBe(1);
+        expect(xid).toBeDefined();
+        expect(
+          (
+            await admin.query("SELECT pg_xact_status($1::xid8) AS status", [
+              xid,
+            ])
+          ).rows,
+        ).toEqual([{ status: "aborted" }]);
+        await withDatabase(database, async (db) => {
+          const record = await db.query(
+            "SELECT FROM pg_catalog.pg_class WHERE relname=$1",
+            [placementRecord.name],
+          );
+          expect({
+            schemas: await userSchemas(db),
+            records: record.rowCount,
+          }).toEqual({ schemas: ["public"], records: 0 });
+        });
+      });
+
+      const forwardTransactionOutcomes = [
+        "committed",
+        "aborted",
+        "unknown",
+        "status unavailable",
+      ] as const;
+      it.each(forwardTransactionOutcomes)(
         "reports %s after a lost reply",
         async (outcome) => {
           const schemasBefore = await withDatabase(database, userSchemas);
@@ -514,6 +626,10 @@ describe.skipIf(!databaseUrl)(
                 `ALTER DATABASE ${quote(database)} CONNECTION LIMIT 0 ALLOW_CONNECTIONS false`,
               );
             }
+            if (outcome === "status unavailable")
+              await db.query(
+                "ALTER FUNCTION pg_catalog.pg_xact_status(xid8) RENAME TO fixture_xact_status",
+              );
             db.connection.stream.destroy();
           });
           let exit: number;
@@ -534,17 +650,37 @@ describe.skipIf(!databaseUrl)(
           const report = await readFile(filename, "utf8");
           const schemas = await withDatabase(database, userSchemas);
           expect(exit).toBe(outcome === "committed" ? 0 : 1);
+          expect(
+            (
+              await admin.query("SELECT pg_xact_status($1::xid8) AS status", [
+                xid,
+              ])
+            ).rows,
+          ).toEqual([
+            { status: outcome === "aborted" ? "aborted" : "committed" },
+          ]);
           if (outcome === "aborted") {
             expect(report).toMatch(/^# Network rehearsal — FAIL/);
             expect(report).not.toContain("COMMIT reply lost");
             expect(schemas).toEqual(schemasBefore);
             expect(await publicState()).toEqual(before);
+            await withDatabase(database, async (db) => {
+              expect(
+                (
+                  await db.query(
+                    "SELECT FROM pg_catalog.pg_class WHERE relname=$1",
+                    [placementRecord.name],
+                  )
+                ).rows,
+              ).toEqual([]);
+            });
             return;
           }
           expect(schemas).toEqual(
             [...schemasBefore, "shared", "mainnet", "preprod"].sort(),
           );
-          if (outcome === "unknown") {
+          await expectPending(database, directory);
+          if (outcome === "unknown" || outcome === "status unavailable") {
             expect(report).toMatch(/^# Network rehearsal — FAIL/);
             const reportedXid = report.match(
               /COMMIT outcome unknown for transaction (\d+)/,
@@ -881,11 +1017,60 @@ describe.skipIf(!databaseUrl)(
       15_000,
     );
 
+    it("makes the pending record and the split visible together at commit", async () => {
+      const database = await copy(`${prefix}_visibility`);
+      const directory = join(output, "visibility");
+      await prepareSmokeFixture(database);
+      await withDatabase(database, async (observer) => {
+        await observer.query("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY");
+        const visible = async () =>
+          (
+            await observer.query<{ record: boolean; mainnet: boolean }>(
+              `SELECT EXISTS (SELECT FROM pg_catalog.pg_class WHERE relname=$1) AS record,
+              EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname='mainnet') AS mainnet`,
+              [placementRecord.name],
+            )
+          ).rows[0];
+        let beforeCommit;
+        let inside;
+        const inspect: Move = (
+          db,
+          time,
+          mode,
+          log,
+          runId,
+          endpointDigest,
+          gate,
+        ) =>
+          move(db, time, mode, log, runId, endpointDigest, async (...args) => {
+            await gate!(...args);
+            const state = await readPlacement(db, { endpointDigest });
+            inside = state.state === "pending" && state.record.runId === runId;
+            beforeCommit = await visible();
+          });
+        const exit = await execute("run", database, directory, inspect);
+        expect({
+          inside,
+          beforeCommit,
+          afterCommit: await visible(),
+          exit,
+        }).toEqual({
+          inside: true,
+          beforeCommit: { record: false, mainnet: false },
+          afterCommit: { record: true, mainnet: true },
+          exit: 0,
+        });
+        await observer.query("ROLLBACK");
+      });
+    }, 30_000);
+
     it("passes the seeded move, exercises the writes, and reverses to the original catalog", async () => {
       const database = await copy(`${prefix}_clean`);
       await prepareSmokeFixture(database);
       const directory = join(output, "clean");
-      expect(await execute("run", database, directory)).toBe(0);
+      const exit = await execute("run", database, directory);
+      const firstRun = await expectPending(database, directory);
+      expect(exit).toBe(0);
       const report = await readFile(join(directory, "report.md"), "utf8");
       // One probe transaction per role and search path.
       expect(
@@ -961,8 +1146,14 @@ describe.skipIf(!databaseUrl)(
       });
       expect(await execute("rollback", database, directory)).toBe(0);
       expect(
+        await readFile(join(directory, "rollback-report.md"), "utf8"),
+      ).toContain("## Way back: PASS");
+      expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
       ).toEqual(await readFile(join(directory, "catalog.before.json"), "utf8"));
+      const next = join(output, "second-forward");
+      expect(await execute("run", database, next)).toBe(0);
+      expect(await expectPending(database, next)).not.toBe(firstRun);
     }, 15_000);
 
     it.each([
@@ -1079,7 +1270,7 @@ describe.skipIf(!databaseUrl)(
         const database = await copy(`${prefix}_${kind.toLowerCase()}`);
         const directory = join(output, kind);
         let injected = false;
-        const corruptMove: Move = (db, time, mode, log, runId) =>
+        const corruptMove: Move = (db, time, ...rest) =>
           move(
             new Proxy(db, {
               get(target, key, receiver) {
@@ -1096,9 +1287,7 @@ describe.skipIf(!databaseUrl)(
               },
             }),
             time,
-            mode,
-            log,
-            runId,
+            ...rest,
           );
         expect(await execute("run", database, directory, corruptMove)).toBe(1);
         expect(injected).toBe(true);
@@ -1132,7 +1321,7 @@ describe.skipIf(!databaseUrl)(
       await prepareSmokeFixture(database);
       const directory = join(output, "preprod-schedule-commit");
       let injected = false;
-      const corruptMove: Move = (db, time, mode, log, runId) =>
+      const corruptMove: Move = (db, time, ...rest) =>
         move(
           new Proxy(db, {
             get(target, key, receiver) {
@@ -1152,9 +1341,7 @@ describe.skipIf(!databaseUrl)(
             },
           }),
           time,
-          mode,
-          log,
-          runId,
+          ...rest,
         );
       expect(await execute("run", database, directory, corruptMove)).toBe(1);
       expect(injected).toBe(true);
@@ -1415,8 +1602,8 @@ describe.skipIf(!databaseUrl)(
     describe("role memberships", () => {
       const grant = (database: string, sql: string, runMove = false) => {
         if (!runMove) return withDatabase(database, (db) => db.query(sql));
-        const injected: Move = async (db, time, mode, log, runId) => {
-          const result = await move(db, time, mode, log, runId);
+        const injected: Move = async (db, time, ...rest) => {
+          const result = await move(db, time, ...rest);
           await db.query(sql);
           return result;
         };
@@ -1543,10 +1730,27 @@ describe.skipIf(!databaseUrl)(
           await copy(database, original);
         }
         await withDatabase(database, (db) => db.query(fault));
+        await withDatabase(database, async (db) => {
+          await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
+          await lockSchemas(db);
+          const endpointDigest = digest(
+            JSON.stringify([base.hostname, base.port]),
+          );
+          const state = await readPlacement(db, { endpointDigest });
+          if (kind === "foreign") {
+            expect(state).toEqual({
+              state: "invalid",
+              check: "binding databaseOid",
+            });
+          } else {
+            expect(state.state).toBe("pending");
+          }
+          await db.query("ROLLBACK");
+        });
         expect(await execute("rollback", database, directory)).toBe(1);
         expect(
           await readFile(join(directory, "rollback-report.md"), "utf8"),
-        ).toContain("Move marker or catalog digest differs");
+        ).toContain("## Way back: FAIL");
         expect(await withDatabase(database, userSchemas)).toEqual([
           "mainnet",
           "preprod",

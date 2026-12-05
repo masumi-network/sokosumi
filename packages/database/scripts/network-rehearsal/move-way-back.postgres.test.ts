@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +12,19 @@ import {
   it,
   vi,
 } from "vitest";
-import { quote, RehearsalError, readCatalog, userSchemas } from "./catalog.js";
+import {
+  digest,
+  qualified,
+  quote,
+  RehearsalError,
+  readCatalog,
+  userSchemas,
+} from "./catalog.js";
 import { layouts, ledger } from "./checks.js";
+import { rehearsalDestination } from "./destination.js";
 import { crossingKeys, move } from "./move.js";
 import { placementSchemas } from "./placement.js";
+import { placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse, reportError } from "./runner.js";
 
 // A committed reversal verifies the recorded tables after COMMIT against the baseline.
@@ -330,9 +339,11 @@ describe.skipIf(!databaseUrl)(
                n.nspname, c.relname), false, true, '')))[1]::text AS rows
            FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
            WHERE c.relkind = 'r' AND n.nspname IN ('public', 'shared', 'mainnet')
+             AND (n.nspname, c.relname) <> ($1,$2)
              AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_class'::regclass
                AND d.objid = c.oid AND d.deptype = 'e')
            ORDER BY 1`,
+            [placementRecord.schema, placementRecord.name],
           );
           const { rows: sequences } = await db.query<{
             name: string;
@@ -389,6 +400,19 @@ describe.skipIf(!databaseUrl)(
       );
       return database;
     }
+
+    const recordRelations = (database: string) =>
+      within(
+        database,
+        async (db) =>
+          (
+            await db.query(
+              "SELECT oid FROM pg_catalog.pg_class WHERE relname=$1",
+              [placementRecord.name],
+            )
+          ).rows,
+        true,
+      );
 
     async function platformState(database: string) {
       return within(
@@ -687,7 +711,14 @@ describe.skipIf(!databaseUrl)(
       const database = await platformCopy("dry_platform");
       const baseline = await publicRecord(database);
       const schemas = await within(database, userSchemas);
-      expect(await execute("dry-run", database)).toBe(0);
+      const target = rehearsalDestination(url(database, owner), [base.host]);
+      let state;
+      const inspect = before("Rollback", async (db) => {
+        state = (await readPlacement(db, target)).state;
+      });
+      expect(await execute("dry-run", database, inspect.runMove)).toBe(0);
+      expect(state).toBe("pending");
+      expect(await recordRelations(database)).toEqual([]);
       expect(await publicRecord(database)).toEqual(baseline);
       expect(await within(database, userSchemas)).toEqual(schemas);
     }, 30_000);
@@ -897,10 +928,217 @@ describe.skipIf(!databaseUrl)(
       return { waited: false, done, state: () => state };
     }
 
+    it.each([
+      "endpoint",
+      "anchor",
+      "ledger",
+      "membership",
+      "run",
+      "missing",
+      "view",
+    ] as const)(
+      "preserves the split database when the way back encounters a different %s",
+      async (change) => {
+        const { database } = await moved(`placement_${change}`);
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        await within(database, async (db) => {
+          if (change === "anchor")
+            await db.query(`ALTER TABLE ${table} RENAME TO fixture_old;
+              CREATE TABLE ${table} (LIKE public.fixture_old INCLUDING ALL);
+              INSERT INTO ${table} (payload, revision) SELECT payload, revision FROM public.fixture_old;
+              DROP TABLE public.fixture_old`);
+          if (change === "ledger")
+            await db.query(`ALTER TABLE public._prisma_migrations RENAME TO fixture_old;
+              CREATE TABLE public._prisma_migrations (LIKE public.fixture_old INCLUDING ALL);
+              INSERT INTO public._prisma_migrations SELECT * FROM public.fixture_old;
+              DROP TABLE public.fixture_old`);
+          if (change === "membership")
+            await db.query("CREATE TABLE mainnet.fixture_late (id int)");
+          if (change === "missing") await db.query(`DROP TABLE ${table}`);
+          if (change === "view")
+            await db.query(
+              "CREATE VIEW public.fixture_late AS SELECT 1 AS value",
+            );
+        });
+        const beforeAttempt = await attemptRecord(database);
+        let observedState: string | undefined;
+        let reachedMarker = false;
+        let ddlStarted = false;
+        const run: Move = (
+          db,
+          time,
+          mode,
+          log,
+          runId,
+          endpointDigest,
+          gate,
+        ) => {
+          const endpoint =
+            change === "endpoint" ? digest(randomUUID()) : endpointDigest;
+          const id = change === "run" ? randomUUID() : runId;
+          const observed = hooked({
+            "Check placement record": async (session) => {
+              const state = await readPlacement(session, {
+                endpointDigest: endpoint,
+              });
+              observedState =
+                state.state === "invalid"
+                  ? state.check
+                  : state.state === "pending" && state.record.runId !== id
+                    ? "different run"
+                    : state.state;
+            },
+            "Check move marker": async () => {
+              reachedMarker = true;
+            },
+            "Remove placement record": async () => {
+              ddlStarted = true;
+            },
+          });
+          return observed.runMove(db, time, mode, log, id, endpoint, gate);
+        };
+        expect(await execute("rollback", database, run)).toBe(1);
+        expect(observedState).toBe(
+          {
+            endpoint: "binding endpointDigest",
+            anchor: "binding anchorOid",
+            ledger: "binding ledgerOid",
+            membership: "binding membership.mainnet",
+            run: "different run",
+            missing: "unrecorded-split",
+            view: "pending",
+          }[change],
+        );
+        expect(reachedMarker).toBe(change === "view");
+        expect(ddlStarted).toBe(false);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await report(database)).toContain("## Way back: FAIL");
+      },
+      30_000,
+    );
+
+    it("restores the same split record when the reversing backend ends at its gate", async () => {
+      const { database } = await moved("record_gate");
+      const beforeAttempt = await attemptRecord(database);
+      let absentAtGate = false;
+      const terminate: Move = (db, time, mode, log, runId, endpoint, gate) =>
+        move(db, time, mode, log, runId, endpoint, async (...args) => {
+          await gate!(...args);
+          absentAtGate =
+            (
+              await db.query(
+                "SELECT FROM pg_catalog.pg_class WHERE relname=$1",
+                [placementRecord.name],
+              )
+            ).rowCount === 0;
+          await causes.kill(db, "Gate");
+        });
+      expect(await execute("rollback", database, terminate)).toBe(1);
+      expect(absentAtGate).toBe(true);
+      expect(await attemptRecord(database)).toEqual(beforeAttempt);
+      expect(await within(database, userSchemas)).toEqual(split);
+    }, 30_000);
+
+    it.each(["added table", "added view", "removed record"] as const)(
+      "fails forward verification for %s in public after commit",
+      async (change) => {
+        const database = await copy(`after_${change.replace(" ", "_")}`);
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        const alter: Move = async (...args) => {
+          await move(...args);
+          const sql = {
+            "added table": "CREATE TABLE public.fixture_late (id int)",
+            "added view": "CREATE VIEW public.fixture_late AS SELECT 1 AS id",
+            "removed record": `DROP TABLE ${table}`,
+          }[change];
+          await within(database, (db) => db.query(sql));
+        };
+        expect(await execute("run", database, alter)).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await recordRelations(database)).toHaveLength(
+          change === "removed record" ? 0 : 1,
+        );
+        if (change !== "removed record")
+          expect(
+            await within(
+              database,
+              async (db) =>
+                (
+                  await db.query(
+                    "SELECT relkind FROM pg_catalog.pg_class WHERE oid='public.fixture_late'::regclass",
+                  )
+                ).rows,
+            ),
+          ).toEqual([{ relkind: change === "added table" ? "r" : "v" }]);
+      },
+      30_000,
+    );
+
+    it.each(["public", "auth"])(
+      "refuses an occupied record name in %s before moving",
+      async (schema) => {
+        const database = await platformCopy(`occupied_${schema}`);
+        await within(
+          database,
+          (db) =>
+            db.query(
+              `CREATE TABLE ${qualified(schema, placementRecord.name)} (id int); ALTER TABLE ${qualified(schema, placementRecord.name)} OWNER TO ${quote(owner)}`,
+            ),
+          true,
+        );
+        const original = await publicRecord(database);
+        for (const mode of ["dry-run", "run"] as const) {
+          const observed = hooked({});
+          expect(await execute(mode, database, observed.runMove)).toBe(1);
+          expect(observed.calls.stages).toContain("Read placement state");
+          expect(observed.calls.stages).not.toContain(
+            "Validate source and resolve placement",
+          );
+          expect(await publicRecord(database)).toEqual(original);
+        }
+      },
+      30_000,
+    );
+
+    it("holds the public namespace from source validation through commit", async () => {
+      const database = await copy("public_lock");
+      const other = await session(database, true);
+      const namespace = (
+        await other.query("SELECT 'public'::regnamespace::oid::text AS oid")
+      ).rows[0].oid;
+      await other.query("BEGIN; SET LOCAL lock_timeout='10s'");
+      let rename: Awaited<ReturnType<typeof queued>> | undefined;
+      try {
+        const inspect = before("Create schemas", async () => {
+          rename = await queued(
+            other,
+            "ALTER SCHEMA public RENAME TO fixture_renamed; ROLLBACK",
+          );
+        });
+        expect(await execute("run", database, inspect.runMove)).toBe(0);
+        expect(rename?.waited).toBe(true);
+        await rename!.done;
+        expect(rename!.state()).toBe("done");
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        expect(
+          (
+            await other.query(
+              `SELECT payload->'bindings'->'namespaces'->>'public' AS oid FROM ${table}`,
+            )
+          ).rows,
+        ).toEqual([{ oid: namespace }]);
+      } finally {
+        await other.query("ROLLBACK");
+        await close(other);
+      }
+    }, 30_000);
+
     it("returns an untouched move to the source layout, rows and catalog", async () => {
       const { database, source } = await moved("clean");
       expect(await record(database)).toEqual(source);
       expect(await execute("rollback", database)).toBe(0);
+      expect(await recordRelations(database)).toEqual([]);
       expect(await within(database, userSchemas)).toEqual(["public"]);
       expect(await record(database)).toEqual(source);
       const text = await report(database);
@@ -1375,49 +1613,33 @@ describe.skipIf(!databaseUrl)(
         rollback: boolean,
       ) => Promise<void>,
     ) {
-      const { database, source } = await moved(name);
-      const aside = database + "_template";
-      await admin.query(
-        `ALTER DATABASE ${quote(database)} RENAME TO ${quote(aside)}`,
+      const discovery = await moved(name + "_discovery");
+      const clean = hooked({});
+      expect(await execute("rollback", discovery.database, clean.runMove)).toBe(
+        0,
       );
-      databases.delete(database);
-      databases.add(aside);
+      await drop(discovery.database);
+      const stages = clean.calls.stages;
+      expect(stages.length).toBeGreaterThan(3);
+      const first = stages[stages.indexOf("Begin") + 1];
+      const { database, source } = await moved(name);
       async function cell(act: () => Promise<void>) {
-        await admin.query(
-          `CREATE DATABASE ${quote(database)} OWNER ${quote(owner)} TEMPLATE ${quote(aside)}`,
+        await act();
+        for (const file of [
+          "rollback-report.md",
+          "catalog.rollback.json",
+          "metrics.rollback.json",
+        ])
+          await rm(join(output, database, file), { force: true });
+      }
+      const refused = before(first, cancel);
+      await cell(async () => {
+        expect(await execute("rollback", database, refused.runMove)).toBe(1);
+      });
+      for (const stage of new Set([...stages, ...refused.calls.stages]))
+        await cell(() =>
+          run(database, source, stage, first, !stages.includes(stage)),
         );
-        databases.add(database);
-        try {
-          await act();
-        } finally {
-          await drop(database);
-          for (const file of [
-            "rollback-report.md",
-            "catalog.rollback.json",
-            "metrics.rollback.json",
-          ])
-            await rm(join(output, database, file), { force: true });
-        }
-      }
-      try {
-        const clean = hooked({});
-        await cell(async () => {
-          expect(await execute("rollback", database, clean.runMove)).toBe(0);
-        });
-        const stages = clean.calls.stages;
-        expect(stages.length).toBeGreaterThan(3);
-        const first = stages[stages.indexOf("Begin") + 1];
-        const refused = before(first, cancel);
-        await cell(async () => {
-          expect(await execute("rollback", database, refused.runMove)).toBe(1);
-        });
-        for (const stage of new Set([...stages, ...refused.calls.stages]))
-          await cell(() =>
-            run(database, source, stage, first, !stages.includes(stage)),
-          );
-      } finally {
-        await drop(aside);
-      }
     }
 
     function atStage(
@@ -1887,6 +2109,8 @@ describe.skipIf(!databaseUrl)(
             "rollback",
             () => {},
             runId,
+            rehearsalDestination(url(database, owner), [base.host])
+              .endpointDigest,
           ),
         ).rejects.toThrow(RehearsalError);
       });
@@ -1938,10 +2162,18 @@ describe.skipIf(!databaseUrl)(
         const run: Move | undefined =
           mode === "gate enforced"
             ? undefined
-            : (db, time, moveMode, log, runId, gate) =>
-                move(db, time, moveMode, log, runId, async (rows, xid) => {
-                  await gate?.(rows, xid).catch(() => {});
-                });
+            : (db, time, moveMode, log, runId, endpointDigest, gate) =>
+                move(
+                  db,
+                  time,
+                  moveMode,
+                  log,
+                  runId,
+                  endpointDigest,
+                  async (rows, xid) => {
+                    await gate?.(rows, xid).catch(() => {});
+                  },
+                );
         const exit = await execute("rollback", database, run);
         expect(exit).toBe(1);
         const text = await report(database);
@@ -2078,6 +2310,8 @@ describe.skipIf(!databaseUrl)(
               "rollback",
               () => {},
               "",
+              rehearsalDestination(url(database, owner), [base.host])
+                .endpointDigest,
               async () => {},
             ),
           ).rejects.toThrow("Check schemas");
