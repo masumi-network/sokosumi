@@ -64,10 +64,14 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
       await page.getByRole("tablist", { name: "Notification view" }).waitFor();
 
-      assert.equal(
-        await bell.evaluate((element) => element === document.activeElement),
-        false,
-      );
+      // The phone's bell is a plain link with no tooltip; it keeps the focus
+      // its tap gave it.
+      if (name !== "phone") {
+        assert.equal(
+          await bell.evaluate((element) => element === document.activeElement),
+          false,
+        );
+      }
       assert.equal(await page.getByRole("tooltip").count(), 0);
       await page.screenshot({
         path: `${RESULTS_DIR}notifications-view-all-${name}.png`,
