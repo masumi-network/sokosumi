@@ -566,9 +566,13 @@ export function useTaskFormModel(
       isQueuedSelectable,
     ],
   );
-  // While a copy is Private, other people cannot be picked: picking one must
-  // not publish it. Turning Private off first is the explicit choice.
-  const blocksOtherPeople = isCopy && canCreatePrivateTask && isPrivate;
+  // While a copy, or any form its caller opened Private (a meeting follow-up
+  // with owner-only notes), is Private, other people cannot be picked: picking
+  // one must not publish it. Turning Private off first is the explicit choice.
+  const openedPrivate =
+    mode === "create" && initialValues?.visibility === "PRIVATE";
+  const blocksOtherPeople =
+    (isCopy || openedPrivate) && canCreatePrivateTask && isPrivate;
   const showPrivateControl =
     mode === "create" &&
     canCreatePrivateTask &&

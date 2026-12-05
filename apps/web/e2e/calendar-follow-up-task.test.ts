@@ -94,6 +94,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page
         .getByRole("heading", { level: 1, name: `Follow up: ${MEETING}` })
         .waitFor();
+      // Saved Private: the owner-only guests and notes stay with the owner.
+      await page
+        .getByRole("complementary")
+        .getByText("Private", { exact: true })
+        .first()
+        .waitFor();
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1,

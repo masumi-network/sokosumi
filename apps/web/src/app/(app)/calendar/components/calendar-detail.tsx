@@ -267,7 +267,7 @@ export function CalendarDetail({
             <Button
               onClick={() => actions.onFollowUpMeeting(ownMeeting, when)}
               size="sm"
-              variant="secondary"
+              variant={link ? "secondary" : "default"}
             >
               {t("detail.followUp")}
             </Button>
