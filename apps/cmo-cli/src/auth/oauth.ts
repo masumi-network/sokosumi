@@ -13,10 +13,12 @@ export interface OAuthDiscoveryResult {
   scope: string;
 }
 
+export const DEFAULT_CMO_CLI_OAUTH_CLIENT_ID = "cmo-cli-first-party";
+
 export interface BrowserOAuthOptions {
   mcpUrl: string;
   prompt?: "create" | "login";
-  /** Optional first-party public PKCE client ID (defaults to `process.env.CMO_CLI_OAUTH_CLIENT_ID`). */
+  /** Optional first-party public PKCE client ID (defaults to `CMO_CLI_OAUTH_CLIENT_ID` or `"cmo-cli-first-party"`). */
   clientId?: string;
   fetchImpl?: typeof fetch;
   openUrl?: (url: string) => void;
@@ -225,33 +227,10 @@ export async function runBrowserOAuthLogin(
   const redirectUri = `http://127.0.0.1:${port}/callback`;
 
   try {
-    const configuredClientId =
+    const clientId =
       options.clientId?.trim() ||
       process.env.CMO_CLI_OAUTH_CLIENT_ID?.trim() ||
-      "";
-    let clientId = configuredClientId || "cmo-cli";
-    if (!configuredClientId && meta.registrationEndpoint) {
-      options.onStatus?.("Registering temporary local OAuth client...");
-      const regRes = await fetchImpl(meta.registrationEndpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          client_name: "CMO.XYZ CLI",
-          redirect_uris: [redirectUri],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
-          scope: meta.scope,
-        }),
-      });
-      if (regRes.ok) {
-        const regData = (await regRes.json()) as { client_id?: string };
-        if (regData.client_id) clientId = regData.client_id;
-      }
-    }
+      DEFAULT_CMO_CLI_OAUTH_CLIENT_ID;
 
     const state = randomBytes(16).toString("base64url");
     const { codeVerifier, codeChallenge } = createPkcePair();

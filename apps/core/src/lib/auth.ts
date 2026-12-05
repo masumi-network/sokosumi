@@ -97,6 +97,7 @@ import {
   acceptCmoPreviewCallback,
   applyOAuthClientPolicy,
   clientRegistrationOptions,
+  ensureCmoCliOAuthClient,
   jwtKeyStoreOptions,
   narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
@@ -488,6 +489,7 @@ export const auth = betterAuth({
         await validateUpdatedUserName(ctx);
       }
 
+      await ensureCmoCliOAuthClient(ctx, cmoMcpResources);
       return applyOAuthClientPolicy(ctx, mcpResource, cmoMcpResources);
     }),
     after: createAuthMiddleware(async (ctx) => {

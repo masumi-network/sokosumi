@@ -4,6 +4,8 @@ const h = vi.hoisted(() => ({
   verifyBearerToken: vi.fn(),
   userFindUnique: vi.fn(),
   oauthClientFindUnique: vi.fn(),
+  oauthClientUpsert: vi.fn(),
+  oauthClientResourceUpsert: vi.fn(),
   checkOAuthGrant: vi.fn(),
   env: {
     CMO_CLI_OAUTH_CLIENT_ID: "cmo-cli-first-party" as string | undefined,
@@ -25,7 +27,13 @@ vi.mock("@/config/env", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     user: { findUnique: h.userFindUnique },
-    oauthClient: { findUnique: h.oauthClientFindUnique },
+    oauthClient: {
+      findUnique: h.oauthClientFindUnique,
+      upsert: h.oauthClientUpsert,
+    },
+    oauthClientResource: {
+      upsert: h.oauthClientResourceUpsert,
+    },
   },
 }));
 
@@ -37,6 +45,11 @@ vi.mock("@/middleware/auth-oauth-grant", async (importOriginal) => {
     checkOAuthGrant: h.checkOAuthGrant,
   };
 });
+
+import {
+  ensureCmoCliOAuthClient,
+  resetProvisionedCmoCliClientsForTest,
+} from "@/lib/auth-oauth-provider";
 
 import { verifyCmoMcpToken } from "./auth";
 
@@ -103,5 +116,50 @@ describe("verifyCmoMcpToken first-party CLI detection", () => {
         isFirstPartyCli: false,
       },
     });
+  });
+
+  it("auto-provisions the first-party CLI OAuth client and resource links lazily on /oauth2/authorize", async () => {
+    resetProvisionedCmoCliClientsForTest();
+    h.oauthClientUpsert.mockResolvedValue({ clientId: "cmo-cli-first-party" });
+    h.oauthClientResourceUpsert.mockResolvedValue({});
+
+    // Ignores unrelated client IDs
+    await ensureCmoCliOAuthClient(
+      { path: "/oauth2/authorize", query: { client_id: "external-dcr" } },
+      ["https://mcp.cmo.xyz", "https://api.sokosumi.com/mcp/cmo"],
+    );
+    expect(h.oauthClientUpsert).not.toHaveBeenCalled();
+
+    // Auto-provisions on first request for cmo-cli-first-party
+    await ensureCmoCliOAuthClient(
+      {
+        path: "/oauth2/authorize",
+        query: { client_id: "cmo-cli-first-party" },
+      },
+      ["https://mcp.cmo.xyz", "https://api.sokosumi.com/mcp/cmo"],
+    );
+    expect(h.oauthClientUpsert).toHaveBeenCalledTimes(1);
+    expect(h.oauthClientUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { clientId: "cmo-cli-first-party" },
+        create: expect.objectContaining({
+          applicationType: "native",
+          tokenEndpointAuthMethod: "none",
+          requirePKCE: true,
+          redirectUris: ["http://127.0.0.1/callback"],
+        }),
+      }),
+    );
+    expect(h.oauthClientResourceUpsert).toHaveBeenCalledTimes(2);
+
+    // Subsequent requests hit the in-memory cache (0 DB writes)
+    await ensureCmoCliOAuthClient(
+      {
+        path: "/oauth2/authorize",
+        query: { client_id: "cmo-cli-first-party" },
+      },
+      ["https://mcp.cmo.xyz", "https://api.sokosumi.com/mcp/cmo"],
+    );
+    expect(h.oauthClientUpsert).toHaveBeenCalledTimes(1);
   });
 });
