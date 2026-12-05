@@ -266,7 +266,7 @@ const production = (
   subscribed = true,
 ) =>
   readCmoProduction(cuso, {
-    connected: new Set(),
+    connected: new Set(["x", "linkedin"]),
     subscribed,
     now: new Date(),
   });

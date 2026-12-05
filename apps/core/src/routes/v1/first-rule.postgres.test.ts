@@ -445,6 +445,7 @@ const PARAMETERS: Record<string, string> = {
   jobId: WORLD.job,
   coworkerId: WORLD.coworker,
   provider: "github",
+  channel: "linkedin",
   capability: "tasks",
   emoji: "thumbsup",
   name: "first-rule",

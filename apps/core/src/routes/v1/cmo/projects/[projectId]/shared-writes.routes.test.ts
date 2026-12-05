@@ -38,6 +38,8 @@ const m = vi.hoisted(() => ({
   finalizeProjectSocialConnection: vi.fn(),
   disconnectProjectSocialConnection: vi.fn(),
   scheduleSocialAccountRefresh: vi.fn(),
+  kickCmoProduction: vi.fn(),
+  clearDismissedCmoChannel: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/db/prisma", () => {
@@ -115,6 +117,16 @@ vi.mock("@/services/project-social-connections.service", () => ({
 }));
 vi.mock("@/services/social-account-sync", () => ({
   scheduleSocialAccountRefresh: m.scheduleSocialAccountRefresh,
+}));
+vi.mock("@/services/cmo-production.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-production.service")
+  >()),
+  kickCmoProduction: m.kickCmoProduction,
+}));
+vi.mock("@/services/cmo-strategy.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/cmo-strategy.service")>()),
+  clearDismissedCmoChannel: m.clearDismissedCmoChannel,
 }));
 
 import cmoRouter from "../../index";

@@ -908,6 +908,7 @@ export function CmoApp({
                     adsError={nav.adsError}
                     change={actions.changeChannel}
                     disconnect={actions.disconnectChannel}
+                    setChannelMode={actions.setChannelMode}
                     openSeo={() => go("seo")}
                     connectMeasurement={(provider) =>
                       actions.connectMeasurement(provider, "channels")

@@ -15,6 +15,7 @@ import { channelInfo, SOON_CHANNELS } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import { nextWeeklyReview } from "../../lib/page-lead";
+import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
 import { monthStatus, planningLine } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import { mediaEntryIds, monthEntries, waitingLine } from "../../lib/today";
@@ -349,6 +350,7 @@ export function ChannelsPage({
   adsError = null,
   change,
   disconnect,
+  setChannelMode,
   openSeo,
   connectMeasurement,
   measureError = null,
@@ -365,6 +367,11 @@ export function ChannelsPage({
   change?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
   /** Disconnects a connected social account from this Cuso's Project. */
   disconnect?: DisconnectChannel;
+  /** Updates how an unconnected social channel produces posts. */
+  setChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
   connectMeasurement: ConnectMeasurement;
@@ -374,6 +381,7 @@ export function ChannelsPage({
   const [pending, setPending] = useState<Provider | null>(null);
   const [confirming, setConfirming] = useState<Provider | null>(null);
   const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
+  const [updatingMode, setUpdatingMode] = useState<Provider | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(adsError ?? connectError);
@@ -383,7 +391,30 @@ export function ChannelsPage({
     Partial<Record<Provider, HTMLButtonElement | null>>
   >({});
   const focusAfterDisconnectRef = useRef<Provider | null>(null);
-  const busy = pending !== null || disconnecting !== null;
+  const dismissed = dismissedChannelSet(overview);
+  const manual = manualChannelSet(overview);
+  const busy =
+    pending !== null || disconnecting !== null || updatingMode !== null;
+
+  async function restoreChannel(provider: Provider) {
+    if (!setChannelMode || busy) return;
+    setUpdatingMode(provider);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await setChannelMode(provider, "parked");
+      if (result.error || !result.overview) {
+        setError(result.error ?? "Could not update this channel. Try again.");
+        return;
+      }
+      setNotice(`Showing ${channelLabel(provider)} placeholders again.`);
+      onChange(result.overview);
+    } catch {
+      setError("Could not update this channel. Try again.");
+    } finally {
+      setUpdatingMode(null);
+    }
+  }
 
   function start(provider: Provider, replaceId?: string) {
     setConfirming(null);
@@ -503,7 +534,11 @@ export function ChannelsPage({
                   <br />
                   <span className="note">
                     {disconnected
-                      ? "Not connected"
+                      ? dismissed.has(provider)
+                        ? "Turned off"
+                        : manual.has(provider)
+                          ? "Not connected · manual drafts"
+                          : "Not connected"
                       : `${accountName ?? "Connected"}${account.personalProfile ? " · your personal profile" : ""}`}
                     {provider === "tiktok"
                       ? ". You confirm each video before it goes out."
@@ -547,26 +582,44 @@ export function ChannelsPage({
                     ) : null}
                   </span>
                 ) : (
-                  <button
-                    ref={(node) => {
-                      if (
-                        node &&
-                        focusAfterDisconnectRef.current === provider
-                      ) {
-                        focusAfterDisconnectRef.current = null;
-                        node.focus();
-                      }
-                    }}
-                    type="button"
-                    className="button button-secondary button-small"
-                    disabled={busy}
-                    onClick={() => start(provider)}
-                  >
-                    {pending === provider ? (
-                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                  <span className="crow-actions">
+                    {dismissed.has(provider) && setChannelMode ? (
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        disabled={busy}
+                        onClick={() => void restoreChannel(provider)}
+                      >
+                        {updatingMode === provider
+                          ? "Restoring…"
+                          : "Show again"}
+                      </button>
                     ) : null}
-                    {needsReconnect ? "Reconnect" : "Connect"}
-                  </button>
+                    <button
+                      ref={(node) => {
+                        if (
+                          node &&
+                          focusAfterDisconnectRef.current === provider
+                        ) {
+                          focusAfterDisconnectRef.current = null;
+                          node.focus();
+                        }
+                      }}
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={busy}
+                      onClick={() => start(provider)}
+                    >
+                      {pending === provider ? (
+                        <Loader2
+                          size={14}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      {needsReconnect ? "Reconnect" : "Connect"}
+                    </button>
+                  </span>
                 )}
                 {isConfirming && account ? (
                   <div
