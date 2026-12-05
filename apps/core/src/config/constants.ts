@@ -189,7 +189,7 @@ export const LIMITS = {
    * Maximum page of GET /v1/workspaces/calendar and /v1/projects/{id}/calendar.
    * Every page re-reads each layer, so Web reads a view's range in one page.
    */
-  CALENDAR_MAX_PAGE_LIMIT: 1000,
+  CALENDAR_MAX_PAGE_LIMIT: 3000,
 
   /**
    * GET /v1/chats/rooms/{id}/stream/messages (AI SDK UI history): default page size until the chat UI adds cursor navigation.

@@ -506,12 +506,6 @@ describe("GET /projects/{id}/calendar", () => {
         ],
       },
     ]);
-    expect(taskScheduleOccurrenceCountMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          AND: expect.any(Array),
-        }),
-      }),
-    );
+    expect(taskScheduleOccurrenceCountMock).not.toHaveBeenCalled();
   });
 });

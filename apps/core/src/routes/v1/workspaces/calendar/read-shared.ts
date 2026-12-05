@@ -53,6 +53,7 @@ export interface WorkspaceCalendarReadOptions {
   projectId?: string;
   sourceId?: string;
   access?: CalendarAccessWhere;
+  viewerManagesCompany?: boolean;
 }
 
 export type CalendarEntry = z.infer<typeof workspaceCalendarEntrySchema>;
@@ -137,6 +138,18 @@ export type CalendarReader = (
 ) => Promise<CalendarReaderResult>;
 
 export const NO_ENTRIES: CalendarReaderResult = { items: [], total: 0 };
+
+/** A first page below its candidate cap already contains every matching row. */
+export async function readWithCalendarTotal<T>(
+  read: readonly T[] | PromiseLike<readonly T[]>,
+  count: () => number | PromiseLike<number>,
+  { cursor, limit }: WorkspaceCalendarReadQuery,
+) {
+  if (cursor) return Promise.all([read, count()]);
+  const rows = await read;
+  const total = rows.length <= limit ? rows.length : await count();
+  return [rows, total] as const;
+}
 
 /** The four source fields every Calendar entry carries. */
 export function calendarEntrySource(args: {

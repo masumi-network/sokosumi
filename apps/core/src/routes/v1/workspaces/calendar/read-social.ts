@@ -11,6 +11,7 @@ import {
   calendarEntrySource,
   calendarPerson,
   idFilterAtCursorTime,
+  readWithCalendarTotal,
 } from "./read-shared.js";
 
 export const readSocial: CalendarReader = async ({
@@ -53,7 +54,7 @@ export const readSocial: CalendarReader = async ({
         ],
       }
     : {};
-  const [posts, postCount] = await Promise.all([
+  const [posts, postCount] = await readWithCalendarTotal(
     prisma.socialPost.findMany({
       where: { ...socialBaseWhere, ...socialCursor },
       take: maxCandidates,
@@ -94,8 +95,9 @@ export const readSocial: CalendarReader = async ({
         media: true,
       },
     }),
-    prisma.socialPost.count({ where: socialBaseWhere }),
-  ]);
+    () => prisma.socialPost.count({ where: socialBaseWhere }),
+    query,
+  );
   const socialItems = posts.map((post) => {
     const media = parseSocialPostMedia(post.media, post.id);
     return socialPostCalendarItemSchema.parse({
