@@ -485,6 +485,194 @@ describe.skipIf(!databaseUrl)(
       30_000,
     );
 
+    function defaultGrant(schema: "public" | "mainnet" | "global") {
+      const scope = schema === "global" ? "" : `IN SCHEMA ${quote(schema)}`;
+      const namespace = schema === "global" ? "0" : `'${schema}'::regnamespace`;
+      return {
+        change: `ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(platform)} ${scope}
+          GRANT INSERT ON TABLES TO ${quote(grantee)}`,
+        witness: `SELECT FROM pg_catalog.pg_default_acl a, aclexplode(a.defaclacl) acl
+          WHERE a.defaclrole = '${platform}'::regrole AND a.defaclnamespace = ${namespace}
+            AND a.defaclobjtype = 'r' AND acl.grantee = '${grantee}'::regrole AND acl.privilege_type = 'INSERT'`,
+      };
+    }
+
+    function publicAcl() {
+      return {
+        change: `GRANT CREATE ON SCHEMA public TO ${quote(grantee)}`,
+        witness: `SELECT FROM pg_catalog.pg_namespace n, aclexplode(n.nspacl) acl
+          WHERE n.nspname = 'public' AND acl.grantee = '${grantee}'::regrole AND acl.privilege_type = 'CREATE'`,
+      };
+    }
+
+    function searchPath(database: string) {
+      return {
+        change: `ALTER ROLE ${quote(platform)} IN DATABASE ${quote(database)} SET search_path TO pg_catalog, public`,
+        witness: `SELECT FROM pg_catalog.pg_db_role_setting WHERE setrole = '${platform}'::regrole
+          AND setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND 'search_path=pg_catalog, public' = ANY(setconfig)`,
+      };
+    }
+
+    const witnessed = (database: string, query: string) =>
+      within(database, async (db) => (await db.query(query)).rowCount, true);
+    const changeCatalog = (database: string, sql: string) =>
+      within(database, (db) => db.query(sql), true);
+
+    it.each([
+      ["public default privileges", () => defaultGrant("public")],
+      ["global default privileges", () => defaultGrant("global")],
+      ["public ACL", publicAcl],
+      [
+        "public comment",
+        () => ({
+          change: "COMMENT ON SCHEMA public IS 'fixture comment'",
+          witness:
+            "SELECT FROM pg_catalog.pg_namespace WHERE nspname = 'public' AND obj_description(oid, 'pg_namespace') = 'fixture comment'",
+        }),
+      ],
+      ["role search path", searchPath],
+      [
+        "extension comment",
+        () => ({
+          change: "COMMENT ON EXTENSION pg_trgm IS 'fixture comment'",
+          witness:
+            "SELECT FROM pg_catalog.pg_extension WHERE extname = 'pg_trgm' AND extnamespace = 'public'::regnamespace AND obj_description(oid, 'pg_extension') = 'fixture comment'",
+        }),
+      ],
+      [
+        "migration table column comment",
+        () => ({
+          change:
+            "COMMENT ON COLUMN public._prisma_migrations.checksum IS 'fixture comment'",
+          witness:
+            "SELECT FROM pg_catalog.pg_attribute WHERE attrelid = 'public._prisma_migrations'::regclass AND attname = 'checksum' AND col_description(attrelid, attnum) = 'fixture comment'",
+        }),
+      ],
+      [
+        "public function",
+        () => ({
+          change:
+            "CREATE FUNCTION public.fixture_marker() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+          witness:
+            "SELECT FROM pg_catalog.pg_proc WHERE oid = to_regprocedure('public.fixture_marker()')",
+        }),
+      ],
+    ] as const)(
+      "restores recorded rows and reports drift after a change to %s",
+      async (name, fixture) => {
+        const database = await copy(`public_${name.replaceAll(" ", "_")}`);
+        const schemas = await within(database, userSchemas);
+        const baseline = await record(database);
+        expect(await execute("run", database)).toBe(0);
+        const { change, witness } = fixture(database);
+        expect(await witnessed(database, witness)).toBe(0);
+        await changeCatalog(database, change);
+        expect(await witnessed(database, witness)).toBe(1);
+        expect(await execute("rollback", database)).toBe(1);
+        expect(await report(database)).toContain("## Way back: PASS");
+        expect(await within(database, userSchemas)).toEqual(schemas);
+        expect(await record(database)).toEqual(baseline);
+        expect(await witnessed(database, witness)).toBe(1);
+      },
+      30_000,
+    );
+
+    it.each([
+      [
+        "moved table grant",
+        () => ({
+          change: `GRANT SELECT ON mainnet."Job" TO ${quote(grantee)}`,
+          witness: `SELECT FROM pg_catalog.pg_class c, aclexplode(c.relacl) acl
+          WHERE c.oid = to_regclass('mainnet."Job"') AND acl.grantee = '${grantee}'::regrole AND acl.privilege_type = 'SELECT'`,
+        }),
+      ],
+      ["mainnet default privileges", () => defaultGrant("mainnet")],
+      [
+        "shared schema grant",
+        () => ({
+          change: "GRANT CREATE ON SCHEMA shared TO PUBLIC",
+          witness:
+            "SELECT FROM pg_catalog.pg_namespace n, aclexplode(n.nspacl) acl WHERE n.nspname = 'shared' AND acl.grantee = 0 AND acl.privilege_type = 'CREATE'",
+        }),
+      ],
+    ] as const)(
+      "preserves the split layout after a change to %s",
+      async (name, fixture) => {
+        const database = await copy(`split_${name.replaceAll(" ", "_")}`);
+        expect(await execute("run", database)).toBe(0);
+        const { change, witness } = fixture();
+        expect(await witnessed(database, witness)).toBe(0);
+        await changeCatalog(database, change);
+        expect(await witnessed(database, witness)).toBe(1);
+        const baseline = await attemptRecord(database);
+        expect(await execute("rollback", database)).toBe(1);
+        expect(await report(database)).not.toContain("## Way back: PASS");
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(baseline);
+        expect(await witnessed(database, witness)).toBe(1);
+      },
+      30_000,
+    );
+
+    it.each([
+      ["public ACL", publicAcl],
+      ["role search path", searchPath],
+      ...(["mainnet", "shared"] as const).map(
+        (schema) =>
+          [
+            `${schema} view`,
+            () => ({
+              change: `CREATE VIEW ${schema}.fixture_marker AS SELECT 1 AS id`,
+              witness: `SELECT FROM pg_catalog.pg_class WHERE oid = to_regclass('${schema}.fixture_marker') AND relkind = 'v'`,
+            }),
+          ] as const,
+      ),
+    ] as const)(
+      "detects a change to %s after the forward commit",
+      async (name, fixture) => {
+        const database = await copy(`forward_${name.replaceAll(" ", "_")}`);
+        const { change, witness } = fixture(database);
+        let beforeChange: number | null | undefined;
+        const runMove: Move = async (...args) => {
+          await move(...args);
+          beforeChange = await witnessed(database, witness);
+          await changeCatalog(database, change);
+        };
+        expect(await execute("run", database, runMove)).toBe(1);
+        expect(beforeChange).toBe(0);
+        expect(await witnessed(database, witness)).toBe(1);
+      },
+      30_000,
+    );
+
+    it("detects a changed moved view definition after the forward commit", async () => {
+      const database = await copy("changed_view");
+      const definition = () =>
+        within(
+          database,
+          async (db) =>
+            (
+              await db.query<{ body: string }>(
+                "SELECT pg_get_viewdef('shared.task_visible_topic'::regclass) AS body",
+              )
+            ).rows[0].body,
+        );
+      let original: string | undefined;
+      const runMove: Move = async (...args) => {
+        await move(...args);
+        original = await definition();
+        await changeCatalog(
+          database,
+          `CREATE OR REPLACE VIEW shared.task_visible_topic AS
+          SELECT NULL::text AS "taskId", NULL::text AS "topicId" WHERE false`,
+        );
+      };
+      expect(await execute("run", database, runMove)).toBe(1);
+      expect(original).toEqual(expect.any(String));
+      expect(await definition()).not.toBe(original);
+    }, 30_000);
+
     const publicRecord = (database: string) =>
       attemptRecord(database, undefined, layouts.public);
 
