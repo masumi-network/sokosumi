@@ -440,35 +440,6 @@ export function lanes<T extends Timed>(
   return out;
 }
 
-/**
- * Core folds a schedule's runs per day within one page; a day that crosses a
- * page boundary comes back as two entries. Sum them here, once the range is
- * whole.
- */
-export function stitchCollapsed(
-  entries: readonly WorkspaceCalendarEntry[],
-  timeZone: string,
-): WorkspaceCalendarEntry[] {
-  const seen = new Map<string, WorkspaceCalendarEntry & { count?: number }>();
-  const out: WorkspaceCalendarEntry[] = [];
-  for (const entry of entries) {
-    if (!isRun(entry) || entry.count === undefined) {
-      out.push(entry);
-      continue;
-    }
-    const key = `${entry.kind}:${entry.scheduleId}:${dayKeyOf(entry.scheduledAt, timeZone)}`;
-    const first = seen.get(key);
-    if (first) {
-      first.count = (first.count ?? 1) + entry.count;
-      continue;
-    }
-    const copy = { ...entry };
-    seen.set(key, copy);
-    out.push(copy);
-  }
-  return out;
-}
-
 export function leaveOn(
   entries: readonly WorkspaceCalendarEntry[],
   dayKey: string,

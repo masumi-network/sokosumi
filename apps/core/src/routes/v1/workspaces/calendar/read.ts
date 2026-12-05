@@ -294,11 +294,6 @@ export async function readWorkspaceCalendar(
     throw badRequest("cursor belongs to a different query");
   }
   const legacy = decoded && "id" in decoded ? decoded : null;
-  // shortcut: legacy cursor remainder, remove once Web stops stitching
-  const legacyFoldFrom =
-    query.collapse === "day"
-      ? (cursor?.legacyFoldFrom ?? (legacy ? foldBoundary(legacy) : undefined))
-      : undefined;
   const types = requested.filter((type) => applies[type]);
 
   if (query.to.getTime() > Date.now() + RUN_HORIZON_MS) {
@@ -353,7 +348,6 @@ export async function readWorkspaceCalendar(
         query: { ...query, cursor: position },
         options,
         countTotal: !cursor,
-        legacyFoldFrom,
       }).then((result) => ({ type, position, ...result }));
     }),
   );
@@ -396,7 +390,6 @@ export async function readWorkspaceCalendar(
             fingerprint,
             total,
             positions,
-            legacyFoldFrom,
           })
         : null,
     },
@@ -411,12 +404,4 @@ function legacyLayerPosition(
   return type !== "meetings" && position?.id.startsWith("meeting:")
     ? { id: "meeting:", scheduledAt: position.scheduledAt }
     : position;
-}
-
-function foldBoundary({ id, scheduledAt }: CalendarCursor): CalendarCursor {
-  if (z.uuid().safeParse(id).success || id.startsWith("sokobot:")) {
-    return { id, scheduledAt };
-  }
-  // Only the position relative to the Run and Soko Bot id spaces matters here.
-  return { id: id < "sokobot:" ? "g:" : "z:", scheduledAt };
 }

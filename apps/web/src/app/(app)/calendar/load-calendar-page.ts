@@ -25,7 +25,6 @@ import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
 import { getSession, getSessionResult } from "@/lib/auth/auth.server";
 import { CoreAuthUnavailableError } from "@/lib/auth/errors";
 import { coreClient } from "@/lib/clients/core.client";
-import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
@@ -34,13 +33,7 @@ import { projectService } from "@/lib/services/project.service";
 import { taskService } from "@/lib/services/task.service";
 import type { CoworkerOption } from "@/lib/types/coworker";
 import { collectCursorPages } from "@/lib/utils/collect-cursor-pages";
-import {
-  AGENDA_DAYS,
-  addDays,
-  dayKeyOf,
-  stitchCollapsed,
-  weekStartOf,
-} from "./calendar-model";
+import { AGENDA_DAYS, addDays, dayKeyOf, weekStartOf } from "./calendar-model";
 import {
   availableCalendarTypes,
   CALENDAR_VIEWS,
@@ -49,23 +42,6 @@ import {
   calendarTypesQuery,
 } from "./calendar-types";
 
-/** The calendar page size outside Month: each page re-reads every layer, so most views take one. */
-const CALENDAR_PAGE_SIZE = 1000;
-const CALENDAR_MONTH_PAGE_SIZE = 3000;
-/**
- * The maximum of a Core from before `CALENDAR_PAGE_SIZE`, which Web and Core
- * may meet during a deploy or a rollback; it refuses a larger page with 422.
- */
-const LEGACY_CALENDAR_PAGE_SIZE = 100;
-
-/** Whether Core refused the page size, as a Core with the old maximum does. */
-function refusesPageSize(error: unknown): boolean {
-  return (
-    error instanceof CoreApiRequestError &&
-    error.status === 422 &&
-    /\blimit\b/.test(error.message)
-  );
-}
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Core refuses a range further out than this; the month arrows stop there. */
 const HORIZON_DAYS = 90;
@@ -253,10 +229,8 @@ export async function readWorkspaceCalendarPage(
       collapse,
       viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
     };
-    let limit =
-      view === "month" ? CALENDAR_MONTH_PAGE_SIZE : CALENDAR_PAGE_SIZE;
     const read = (cursor?: string) => {
-      const query = { ...calendarQuery, limit, ...(cursor && { cursor }) };
+      const query = { ...calendarQuery, ...(cursor && { cursor }) };
       return project
         ? projectService.getProjectCalendar(project.id, query)
         : taskService.getWorkspaceCalendar({
@@ -264,27 +238,12 @@ export async function readWorkspaceCalendarPage(
             projectId: requested.projectId,
           });
     };
-    const load = async (cursor?: string) => {
-      while (true) {
-        try {
-          return await read(cursor);
-        } catch (error) {
-          if (limit === LEGACY_CALENDAR_PAGE_SIZE || !refusesPageSize(error)) {
-            throw error;
-          }
-          limit =
-            limit === CALENDAR_MONTH_PAGE_SIZE
-              ? CALENDAR_PAGE_SIZE
-              : LEGACY_CALENDAR_PAGE_SIZE;
-        }
-      }
-    };
-    const firstPage = await load();
-    const everyItem = await collectCursorPages(
+    const firstPage = await read();
+    const items = await collectCursorPages(
       firstPage.items,
       firstPage.pagination?.nextCursor,
       async (cursor) => {
-        const page = await load(cursor);
+        const page = await read(cursor);
         return { items: page.items, nextCursor: page.pagination?.nextCursor };
       },
     );
@@ -293,9 +252,7 @@ export async function readWorkspaceCalendarPage(
       selectedTypes,
       typesQuery,
       viewAs: calendarQuery.viewAs,
-      items: collapse
-        ? stitchCollapsed(everyItem, calendarTimezone)
-        : everyItem,
+      items,
     };
   });
   const coworkerOptionsRead = listTaskAssigneeOptions(activeOrganizationId, {

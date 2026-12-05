@@ -22,7 +22,6 @@ const rangeCursorSchema = z.strictObject({
   fingerprint: z.string().length(22),
   total: z.number().int().nonnegative(),
   positions: z.partialRecord(z.enum(CALENDAR_TYPES), positionSchema.nullable()),
-  legacyFoldFrom: positionSchema.optional(),
 });
 
 export type CalendarRangeCursor = z.infer<typeof rangeCursorSchema>;
@@ -35,7 +34,13 @@ export function decodeCalendarCursor(cursor: string) {
     const value: unknown = JSON.parse(
       Buffer.from(cursor, "base64url").toString("utf8"),
     );
-    return z.union([rangeCursorSchema, positionSchema]).parse(value);
+    // Cursors issued during the Web rollout may still carry a fold boundary.
+    return z
+      .union([
+        rangeCursorSchema.extend({ legacyFoldFrom: positionSchema.optional() }),
+        positionSchema,
+      ])
+      .parse(value);
   } catch {
     throw badRequest("cursor is invalid");
   }
