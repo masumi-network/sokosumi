@@ -428,6 +428,6 @@ describe("versions", () => {
       [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS]
         .filter((version) => version.cmoRouting === true)
         .map((version) => version.id),
-    ).toEqual(["cmo-v29", "cmo-v30"]);
+    ).toEqual(["cmo-v29", "cmo-v30", "cmo-v31"]);
   });
 });

@@ -24,6 +24,7 @@ import {
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
+  type CreateCmoMetaCampaignForProjectData,
   type CreateCmoNewsletterIssueRequest,
   cancelCmoNewsletterIssueForProject,
   changeCmoPlanForProject,
@@ -33,6 +34,7 @@ import {
   confirmCmoBrandBrainForProject,
   connectCmoAdsForProject,
   connectCmoMeasurementForProject,
+  createCmoMetaCampaignForProject,
   createCmoNewsletterIssueForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
@@ -1299,6 +1301,27 @@ export async function launchAd(
   });
   if (!data) {
     return { overview: null, error: errorText(error, "Could not launch it") };
+  }
+  revalidatePath("/");
+  return { overview: await withSkipped(data.data), error: null };
+}
+
+/** Creates a paused Meta Ads campaign shell; a refusal comes back as text. */
+export async function createMetaCampaign(
+  projectId: string,
+  input: CreateCmoMetaCampaignForProjectData["body"],
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await createCmoMetaCampaignForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (!data) {
+    return {
+      overview: null,
+      error: errorText(error, "Could not create the Meta campaign"),
+    };
   }
   revalidatePath("/");
   return { overview: await withSkipped(data.data), error: null };

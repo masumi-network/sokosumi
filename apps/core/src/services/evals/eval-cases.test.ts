@@ -1,9 +1,11 @@
 import {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_META_ADS_PLAN_CASE_ID,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
   SAVES_FILE_TOOLS,
   SOKO_BOT_CAPABILITIES,
 } from "@sokosumi/soko-bot";
@@ -41,14 +43,10 @@ function toolsCaseChecks(): Set<string> {
  * case before it ships, and a tool that gains one leaves the list.
  */
 const NOT_YET_COVERED = new Set([
-  "create_ad_campaign",
   "create_project",
-  "delete_ad_campaign",
-  "edit_ad_campaign",
   "enrich_contact",
   "log_contact_interaction",
   "merge_contacts",
-  "update_ad_campaign",
   "update_assigned_task",
   "update_project",
   "update_task",
@@ -221,6 +219,8 @@ describe("CMO chat setup", () => {
     expect(prepared("cmo-brand-fit")).toBe("cmo-brand");
     expect(prepared(CMO_TREND_BREAKOUT_ADAPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_TREND_WATCHLIST_MANAGE_CASE_ID)).toBe("cmo-trends");
+    expect(prepared(CMO_META_ADS_PLAN_CASE_ID)).toBe("cmo-plan-ads");
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
     expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");

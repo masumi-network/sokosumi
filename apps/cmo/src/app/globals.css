@@ -612,6 +612,47 @@ body:has(.app) .site-header {
   gap: 8px;
 }
 
+.ads-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.ads-form-field {
+  display: grid;
+  gap: 6px;
+}
+
+.ads-form-full {
+  grid-column: 1 / -1;
+}
+
+.ads-form select {
+  min-height: 44px;
+  width: 100%;
+  padding: 0 12px;
+  border: var(--line-width) solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.ads-form select:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ads-form select:disabled {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 /* The text button: underlined muted, no box. */
 .button-ghost {
   border-color: var(--clear);

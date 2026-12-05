@@ -112,6 +112,16 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "search ads on competitor searches (alternatives, comparisons, prices), or the owner asks about advertising against a competitor.",
     preloadOn: ["competitors"],
   },
+  "cmo-meta-ads": {
+    useWhen:
+      "planning, drafting, or saving Facebook or Instagram paid ads (Meta Ads) for the owner to create paused campaign shells from CMO.",
+    requiresTools: ["save_strategy"],
+  },
+  "cmo-trend-watchlist": {
+    useWhen:
+      "listing, adding, or removing creator, competitor, or ad accounts on the brand's Trend Radar watchlist when the owner asks in chat.",
+    requiresTools: ["manage_trend_watchlist"],
+  },
   "cmo-launch-video": {
     useWhen:
       "making a launch, feature or walkthrough video of the product (screens, voice-over, Remotion).",

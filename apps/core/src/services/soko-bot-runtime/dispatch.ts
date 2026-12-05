@@ -195,6 +195,7 @@ async function runTool(
       return executeCmoRead(input, authorized);
     case "read_trend_breakouts":
     case "read_trend_post":
+    case "manage_trend_watchlist":
       return executeCmoTrendTool(input, authorized);
     case "read_seo":
     case "research_keywords":

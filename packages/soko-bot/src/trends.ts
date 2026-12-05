@@ -244,3 +244,10 @@ export function cmoUsesTrendRadar(
 ): boolean {
   return version.profile === "cmo" && version.trendRadar === true;
 }
+
+/** Whether a Cuso version opts into managing the Trend Radar watchlist from chat. */
+export function cmoUsesTrendWatchlistChat(
+  version: Pick<SokoBotVersion, "profile" | "trendWatchlistChat">,
+): boolean {
+  return version.profile === "cmo" && version.trendWatchlistChat === true;
+}

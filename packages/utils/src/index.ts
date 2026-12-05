@@ -70,6 +70,7 @@ export {
   CALENDAR_CLIENT_VERSION,
   CALENDAR_CLIENT_VERSION_HEADER,
 } from "./calendar-client-version.js";
+export { CALENDAR_MAX_PAGE_LIMIT } from "./calendar-pagination.js";
 export {
   CHANNEL_SLUG_MAX_LENGTH,
   channelNameFromSlug,

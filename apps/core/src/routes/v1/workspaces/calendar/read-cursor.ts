@@ -22,23 +22,28 @@ const rangeCursorSchema = z.strictObject({
   fingerprint: z.string().length(22),
   total: z.number().int().nonnegative(),
   positions: z.partialRecord(z.enum(CALENDAR_TYPES), positionSchema.nullable()),
-  legacyFoldFrom: positionSchema.optional(),
 });
 
 export type CalendarRangeCursor = z.infer<typeof rangeCursorSchema>;
 
-export function decodeCalendarCursor(cursor: string) {
+export function decodeCalendarCursor(cursor: string): CalendarRangeCursor {
+  let value: unknown;
   try {
     if (!/^[\w-]+$/.test(cursor) || cursor.length > CALENDAR_CURSOR_LIMIT) {
       throw new Error("Invalid encoding");
     }
-    const value: unknown = JSON.parse(
-      Buffer.from(cursor, "base64url").toString("utf8"),
-    );
-    return z.union([rangeCursorSchema, positionSchema]).parse(value);
+    value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
   } catch {
     throw badRequest("cursor is invalid");
   }
+  const parsed = rangeCursorSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  if (positionSchema.safeParse(value).success) {
+    throw badRequest(
+      "cursor is from an older Calendar read. Start over without the cursor.",
+    );
+  }
+  throw badRequest("cursor is invalid");
 }
 
 export function encodeCalendarCursor(cursor: CalendarRangeCursor): string {
