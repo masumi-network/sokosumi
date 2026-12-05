@@ -82,7 +82,13 @@ export function ContactsPresetTabs({
       className="justify-start overflow-x-auto"
     >
       {CONTACT_PRESET_IDS.map((preset) => (
-        <ToggleGroupItem key={preset} value={preset} className="flex-none">
+        // Tighter on a phone so all three presets fit a 375px screen
+        // instead of the last one being cut mid-word at the edge.
+        <ToggleGroupItem
+          key={preset}
+          value={preset}
+          className="flex-none max-sm:px-2"
+        >
           {t(`presets.${preset}`)}
         </ToggleGroupItem>
       ))}
