@@ -76309,6 +76309,228 @@ export const CmoUpgradeSeenSchema = {
     ]
 } as const;
 
+export const CmoResultsSchema = {
+    type: 'object',
+    properties: {
+        windowDays: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        },
+        social: {
+            type: 'object',
+            properties: {
+                publishedPosts: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                measuredPosts: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                totalViews: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                totalReactions: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                totalClicks: {
+                    anyOf: [
+                        {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                byNetwork: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CmoResultsNetwork'
+                    }
+                },
+                topPosts: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/CmoResultsTopPost'
+                    }
+                }
+            },
+            required: [
+                'publishedPosts',
+                'measuredPosts',
+                'totalViews',
+                'totalReactions',
+                'totalClicks',
+                'byNetwork',
+                'topPosts'
+            ]
+        },
+        search: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            type: 'string'
+                        },
+                        to: {
+                            type: 'string'
+                        },
+                        clicks: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        views: {
+                            type: 'integer',
+                            minimum: 0
+                        },
+                        previousClicks: {
+                            anyOf: [
+                                {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                {
+                                    type: 'null'
+                                }
+                            ]
+                        },
+                        previousViews: {
+                            anyOf: [
+                                {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                {
+                                    type: 'null'
+                                }
+                            ]
+                        },
+                        observedAt: {
+                            type: 'string',
+                            format: 'date-time',
+                            example: '2021-01-01T00:00:00.000Z'
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to',
+                        'clicks',
+                        'views',
+                        'previousClicks',
+                        'previousViews',
+                        'observedAt'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'windowDays',
+        'social',
+        'search'
+    ]
+} as const;
+
+export const CmoResultsNetworkSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string'
+        },
+        publishedPosts: {
+            type: 'integer',
+            minimum: 0
+        },
+        measuredPosts: {
+            type: 'integer',
+            minimum: 0
+        },
+        views: {
+            type: 'integer',
+            minimum: 0
+        },
+        reactions: {
+            type: 'integer',
+            minimum: 0
+        },
+        clicks: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'provider',
+        'publishedPosts',
+        'measuredPosts',
+        'views',
+        'reactions',
+        'clicks'
+    ]
+} as const;
+
+export const CmoResultsTopPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        provider: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        publishedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        views: {
+            type: 'integer',
+            minimum: 0
+        },
+        reactions: {
+            type: 'integer',
+            minimum: 0
+        },
+        clicks: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'title',
+        'publishedAt',
+        'views',
+        'reactions',
+        'clicks'
+    ]
+} as const;
+
 export const CmoSeoSchema = {
     type: 'object',
     properties: {

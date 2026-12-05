@@ -3,7 +3,11 @@
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
 
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoOverview,
+  CmoResults,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 import { usePreloadWhenIdle } from "@sokosumi/lazy-chunk";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { ArrowUp, CalendarDays, Gift } from "lucide-react";
@@ -106,6 +110,8 @@ export interface CmoAppActions
   sendMessage: (content: string) => Promise<CusoMessage | null>;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
+  /** The 28-day Results ROI summary (social stats + cached Search Console). */
+  loadResults?: () => Promise<CmoResults | null>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
   /** A whole new strategy, written as a new hire's first one. */
   requestStrategy: () => Promise<{
@@ -858,6 +864,7 @@ export function CmoApp({
                     overview={overview}
                     compose={compose}
                     openUpdate={openUpdate}
+                    loadResults={actions.loadResults}
                     connectMeasurement={(provider) =>
                       actions.connectMeasurement(provider, "app")
                     }
