@@ -137,8 +137,11 @@ function SearchToolbar({
   const finding = !lists && Boolean(query.trim());
   const controls = (
     <>
+      {/* Fills its row until the toolbar is wide enough to hold it beside the
+          heading (then 16rem): capped, it floated right of a hole on tablets. */}
       <PageSearchField
         inHeader
+        className="sm:max-w-none"
         placeholder={t(lists ? "filter" : "find")}
         value={query}
         onValueChange={setQuery}

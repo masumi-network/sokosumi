@@ -152,8 +152,12 @@ export function SeoAuditIndex({
             : t(archived ? "audits.archived" : "audits.saved")}
         </h2>
         {/* On a phone the buttons sit beside the heading when they fit; the full-width group
-            left the heading alone on a row of its own above them. */}
-        <PageSearchActions className="@max-md/page-toolbar:w-auto">
+            left the heading alone on a row of its own above them. The first-run
+            heading is long and takes its row, so there the group fills the next
+            one: shrink-wrapped, it squeezed the search and wrapped the menu. */}
+        <PageSearchActions
+          className={cn(!onboarding && "@max-md/page-toolbar:w-auto")}
+        >
           {searchField}
           {!archived && hasAudits ? (
             <>
@@ -179,6 +183,9 @@ export function SeoAuditIndex({
                 type="button"
                 size="icon"
                 variant="outline"
+                // The header search is 32px from @2xl; the menu matches it.
+                // hit-area keeps its touch target at the DESIGN.md minimum.
+                className="hit-area @2xl/page-toolbar:size-8"
                 aria-label={t("audits.listOptions")}
               >
                 <Ellipsis aria-hidden />
