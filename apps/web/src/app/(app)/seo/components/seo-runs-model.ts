@@ -109,6 +109,10 @@ export function seoRunDays(
       counted.add(day);
       const entry = days.get(day)!;
       entry.issues = run.issues;
+      entry.actions =
+        run.actionsCount != null && run.actionsCount > 0
+          ? run.actionsCount
+          : null;
       entry.check = run.observationId;
       entry.kind = runKind;
       entry.pageCheckOnly = false;

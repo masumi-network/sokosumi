@@ -131,7 +131,7 @@ function hasNoProviderBudget(packet: object | null): boolean {
 }
 
 export const CRAWL_STEP_CHARGED_COMMENT =
-  "This crawl step was already charged by another Task. No credits were charged.";
+  "This crawl continuation was already completed in another task. No credits were charged.";
 /** `prepareAuditSettlement` answers this when another Task already charged the crawl step. */
 export const crawlStepAlreadyCharged = Symbol("crawlStepAlreadyCharged");
 

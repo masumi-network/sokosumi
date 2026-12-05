@@ -6105,7 +6105,7 @@ describe("SEO workspace integration", () => {
     expect(
       setup.getByRole("button", { name: "Start audit" }),
     ).toHaveAccessibleDescription(
-      "This workspace has no available SEO worker to run a check. Google statistics still work.",
+      "SEO checks are currently unavailable for this workspace. Google statistics still work.",
     );
     await user.click(action);
     await user.click(await screen.findByRole("option", { name: "Buy" }));
@@ -6181,7 +6181,7 @@ describe("SEO workspace integration", () => {
     const setup = within(screen.getByTestId("seo-setup"));
     const run = setup.getByRole("button", { name: "Start audit" });
     const reason =
-      "This preview has no SEO worker available for this workspace. Google statistics still work.";
+      "SEO checks are unavailable in this preview for this workspace. Google statistics still work.";
     expect(run).toBeVisible();
     expect(run).toHaveAttribute("aria-disabled", "true");
     expect(run).toHaveAccessibleDescription(reason);

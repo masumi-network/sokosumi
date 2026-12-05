@@ -254,14 +254,20 @@ export function projectSeoProjection(
     const request = row.sourceTaskId
       ? input.analyses.find((item) => item.taskId === row.sourceTaskId)
       : undefined;
+    const coversSelection = [...selectedIds].every((id) =>
+      row.pageIds.includes(id),
+    );
+    const actionsCount = data.actions.filter((item) =>
+      selectedUrls.has(normalizeSeoUrl(item.pageUrl)),
+    ).length;
     runs.push({
       observationId: row.id,
       kind: row.kind,
       observedAt: row.observedAt.toISOString(),
       // A count of some pages is no result of the selection: the page would show more issues for that day.
-      issues: [...selectedIds].every((id) => row.pageIds.includes(id))
-        ? issues
-        : null,
+      issues: coversSelection ? issues : null,
+      actionsCount:
+        coversSelection && row.kind === "audit_full" ? actionsCount : null,
       seconds: request
         ? Math.max(
             0,
