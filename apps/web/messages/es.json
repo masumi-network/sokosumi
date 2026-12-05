@@ -5318,6 +5318,8 @@
         "emptyTitle": "Conecta una cuenta publicitaria para ver las campañas",
         "emptyBody": "Las campañas de Google Ads y Meta Ads aparecerán aquí cuando conectes una cuenta.",
         "emptyAction": "Ir a cuentas",
+        "emptyReadOnlyTitle": "Aún no hay cuentas publicitarias conectadas",
+        "emptyReadOnlyBody": "CMO conecta las cuentas publicitarias de este proyecto. Sus campañas aparecerán aquí cuando lo haga.",
         "noCampaignsTitle": "Aún no hay campañas en esta cuenta",
         "noCampaignsBody": "Crea una con «Nueva campaña». Empieza en pausa.",
         "account": "Cuenta publicitaria",
@@ -5759,6 +5761,8 @@
         "setupBody": "Añade las palabras clave que busca tu público y dónde. Así verás qué está en tendencia y qué anuncios publican tus competidores de búsqueda.",
         "edit": "Editar mercado",
         "editBody": "Las palabras clave y los anuncios en tendencia siguen estas palabras clave, este país y este idioma.",
+        "readOnlyEmptyTitle": "Aún no hay mercado configurado",
+        "readOnlyEmptyBody": "CMO define las palabras clave, el país y el idioma de este proyecto. Las palabras clave en tendencia y los anuncios de la competencia aparecerán aquí cuando lo haga.",
         "form": {
           "keywords": "Palabras clave",
           "keywordsHint": "Pulsa Intro o coma para añadir una. Hasta {max}.",
@@ -5837,6 +5841,7 @@
       "accounts": {
         "emptyTitle": "Aún no hay cuentas publicitarias conectadas",
         "emptyBody": "Conecta Google Ads o Meta Ads para gestionar las campañas de este proyecto.",
+        "emptyReadOnlyBody": "CMO conecta las cuentas publicitarias de este proyecto. Aparecerán aquí cuando lo haga.",
         "connect": "Conectar {provider}",
         "comingSoon": "Próximamente",
         "unavailable": "{provider} aún no está disponible",

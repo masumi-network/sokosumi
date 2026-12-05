@@ -5318,6 +5318,8 @@
         "emptyTitle": "Verbinde ein Werbekonto, um Kampagnen zu sehen",
         "emptyBody": "Kampagnen aus Google Ads und Meta Ads erscheinen hier, sobald ein Konto verbunden ist.",
         "emptyAction": "Zu den Konten",
+        "emptyReadOnlyTitle": "Noch keine Werbekonten verbunden",
+        "emptyReadOnlyBody": "CMO verbindet die Werbekonten dieses Projekts. Sobald das passiert, erscheinen hier seine Kampagnen.",
         "noCampaignsTitle": "Noch keine Kampagnen in diesem Konto",
         "noCampaignsBody": "Erstelle eine mit „Neue Kampagne“. Sie startet pausiert.",
         "account": "Werbekonto",
@@ -5759,6 +5761,8 @@
         "setupBody": "Füge die Keywords hinzu, nach denen deine Kundschaft sucht, und wo. Dann siehst du, was im Trend liegt und welche Anzeigen deine Suchkonkurrenten schalten.",
         "edit": "Markt bearbeiten",
         "editBody": "Trend-Keywords und Anzeigen richten sich nach diesen Keywords, diesem Land und dieser Sprache.",
+        "readOnlyEmptyTitle": "Noch kein Markt eingerichtet",
+        "readOnlyEmptyBody": "CMO legt Keywords, Land und Sprache dieses Projekts fest. Sobald das passiert, erscheinen hier Trend-Keywords und Anzeigen der Konkurrenz.",
         "form": {
           "keywords": "Keywords",
           "keywordsHint": "Mit Enter oder Komma hinzufügen. Bis zu {max}.",
@@ -5837,6 +5841,7 @@
       "accounts": {
         "emptyTitle": "Noch keine Werbekonten verbunden",
         "emptyBody": "Verbinde Google Ads oder Meta Ads, um die Kampagnen dieses Projekts zu verwalten.",
+        "emptyReadOnlyBody": "CMO verbindet die Werbekonten dieses Projekts. Sobald das passiert, erscheinen sie hier.",
         "connect": "{provider} verbinden",
         "comingSoon": "Demnächst verfügbar",
         "unavailable": "{provider} ist noch nicht verfügbar",
