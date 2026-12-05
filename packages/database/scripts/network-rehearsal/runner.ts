@@ -50,6 +50,7 @@ import {
 } from "./checks.js";
 import { rehearsalDestination } from "./destination.js";
 import {
+  CommitRolledBack,
   crossingKeys,
   matchesMoveMarker,
   move,
@@ -85,8 +86,8 @@ export function guardedUrl(input: string | undefined, hosts: string[]) {
 
 function connection(config: ClientConfig, readOnly = false, bounded = false) {
   const timeouts = bounded
-    ? "idle_in_transaction_session_timeout=60000 -c idle_session_timeout=360000 -c transaction_timeout=900000"
-    : "idle_in_transaction_session_timeout=0 -c idle_session_timeout=0 -c transaction_timeout=0";
+    ? "idle_session_timeout=360000 -c transaction_timeout=900000"
+    : "idle_session_timeout=0 -c transaction_timeout=0";
   const client = new Client({
     ...config,
     application_name: readOnly
@@ -95,8 +96,8 @@ function connection(config: ClientConfig, readOnly = false, bounded = false) {
     connectionTimeoutMillis: 5_000,
     query_timeout: 360_000,
     keepAlive: true,
-    ...(bounded && { keepAliveInitialDelayMillis: 10_000 }),
-    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000 -c ${timeouts} -c default_transaction_isolation=read\\ committed`,
+    keepAliveInitialDelayMillis: 10_000,
+    options: `-c timezone=UTC -c datestyle=ISO,YMD -c client_min_messages=error -c default_transaction_read_only=${readOnly ? "on" : "off"} -c statement_timeout=300000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=60000 -c ${timeouts} -c default_transaction_isolation=read\\ committed`,
   });
   client.on("error", () => {
     // In-flight queries surface the SQLSTATE. Idle errors must not print server messages.
@@ -438,11 +439,11 @@ async function timedMove(
   mode: "move" | "rollback",
   locks: LockObservation[],
   checks: Check[],
-  run: (pid: number, started: string) => Promise<void>,
+  run: (pid: number, started?: string) => Promise<void>,
 ) {
   const {
     rows: [backend],
-  } = await db.query<{ pid: number; started: string }>(
+  } = await db.query<{ pid: number; started?: string }>(
     mode === "move"
       ? "SELECT pg_backend_pid() AS pid"
       : "SELECT pid, backend_start::text AS started FROM pg_catalog.pg_stat_activity WHERE pid = pg_catalog.pg_backend_pid()",
@@ -1015,7 +1016,17 @@ export async function rehearse(
             reverse ? "rollback" : "move",
             log,
             runId,
-            async (rows, transaction) => {
+            async (rows, transaction, moveStarted) => {
+              if (!reverse) {
+                xid = transaction;
+                started = moveStarted;
+                await writeFile(
+                  filename,
+                  `# COMMIT pending for transaction ${xid}\n\nPost-COMMIT checks not yet read.\nCheck pg_xact_status('${xid}'::xid8) for the outcome.\n`,
+                  { flush: true },
+                );
+                return;
+              }
               const changed: string[] = [];
               const gateRows = recorded.map(({ schema, name }) => {
                 const target = qualified(schema, name);
@@ -1043,12 +1054,16 @@ export async function rehearse(
             },
           );
         } catch (first) {
-          if (!reverse || !sent || !xid) throw first;
+          if (!sent || !xid || (!reverse && first instanceof CommitRolledBack))
+            throw first;
           db.connection.stream.destroy();
-          const status = await commitOutcome(pgConfig, pid, started, xid);
+          const status = started
+            ? await commitOutcome(pgConfig, pid, started, xid)
+            : null;
           if (status === "aborted") throw first;
           if (status !== "committed") {
-            unresolvedRows = `\n## Gate before COMMIT for transaction ${xid}\n\nGate before COMMIT: equal (${recorded.length} recorded tables). Final verdict not yet read.\n\n${pendingRows}\n`;
+            if (reverse)
+              unresolvedRows = `\n## Gate before COMMIT for transaction ${xid}\n\nGate before COMMIT: equal (${recorded.length} recorded tables). Final verdict not yet read.\n\n${pendingRows}\n`;
             throw new RehearsalError(
               `COMMIT outcome unknown for transaction ${xid}. Read pg_xact_status(${xid}) before you act.`,
             );
@@ -1064,12 +1079,18 @@ export async function rehearse(
             detail: `The verdict is the rows read after COMMIT.${receipt}`,
           });
           stage = "After COMMIT: capture restored catalog";
-          if (receipt) {
-            await disconnect(db);
-            db = connection(pgConfig, false, true);
-            await db.connect();
-            await db.query("SET search_path = pg_catalog");
-          }
+        } else if (receipt) {
+          catalogChecks.push({
+            name: "Forward move committed",
+            pass: true,
+            detail: receipt.trim(),
+          });
+        }
+        if (receipt) {
+          await disconnect(db);
+          db = connection(pgConfig, false, reverse);
+          await db.connect();
+          await db.query("SET search_path = pg_catalog");
         }
       },
     );

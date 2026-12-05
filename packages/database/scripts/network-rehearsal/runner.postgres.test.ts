@@ -1,12 +1,14 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { Client } from "pg";
 import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -14,9 +16,11 @@ import {
 } from "vitest";
 import {
   type CatalogObject,
+  digest,
   networkTables,
   quote,
   readCatalog,
+  readSplitCatalog,
   requiredKind,
   sharedObjects,
   userSchemas,
@@ -29,7 +33,7 @@ import {
   summarizeTable,
   writeSmoke,
 } from "./checks.js";
-import { crossingKeys, move } from "./move.js";
+import { crossingKeys, matchesMoveMarker, move } from "./move.js";
 import { inventory, lockRelations, lockSchemas } from "./placement.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
@@ -192,7 +196,7 @@ describe.skipIf(!databaseUrl)(
     }, 60_000);
 
     async function execute(
-      mode: "run" | "rollback",
+      mode: "run" | "rollback" | "dry-run",
       database: string,
       directory: string,
       runMove?: Move,
@@ -436,6 +440,207 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    // The four reply cases each completed in under 3 seconds on the local clusters.
+    describe("forward COMMIT reply", { timeout: 30_000 }, () => {
+      let database: string;
+      let directory: string;
+
+      beforeEach(async () => {
+        database = await copy(`${prefix}_reply`);
+        directory = join(output, randomUUID());
+        await prepareSmokeFixture(database);
+      });
+
+      async function publicState() {
+        return withDatabase(database, async (db) => {
+          await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+          const catalog = await readCatalog(db, ["public"]);
+          const tables = [];
+          for (const row of catalog) {
+            if (
+              ["table", "partitioned table", "materialized view"].includes(
+                row.kind,
+              )
+            )
+              tables.push([row.name, await summarizeTable(db, row)]);
+          }
+          await db.query("ROLLBACK");
+          return { catalog: digest(JSON.stringify(catalog)), tables };
+        });
+      }
+
+      function loseReply(atCommit: (db: Client) => Promise<void>): Move {
+        return (db, time, ...rest) => {
+          let lost = false;
+          return move(
+            new Proxy(db, {
+              get(target, key, receiver) {
+                if (key !== "query") return Reflect.get(target, key, receiver);
+                return async (sql: string, values?: unknown[]) => {
+                  if (lost) throw Error("Connection closed");
+                  if (sql !== "COMMIT") return db.query(sql, values);
+                  lost = true;
+                  await atCommit(db);
+                  throw Error("COMMIT reply unavailable");
+                };
+              },
+            }),
+            time,
+            ...rest,
+          );
+        };
+      }
+
+      it.each(["committed", "aborted", "unknown"] as const)(
+        "reports %s after a lost reply",
+        async (outcome) => {
+          const schemasBefore = await withDatabase(database, userSchemas);
+          const before =
+            outcome === "aborted" ? await publicState() : undefined;
+          let pending = "";
+          let xid = "";
+          const filename = join(directory, "report.md");
+          const injected = loseReply(async (db) => {
+            pending = await readFile(filename, "utf8");
+            xid = (
+              await db.query(
+                "SELECT pg_catalog.pg_current_xact_id()::text AS xid",
+              )
+            ).rows[0].xid;
+            if (outcome !== "aborted") await db.query("COMMIT");
+            if (outcome === "unknown") {
+              // This fixture's superuser requires closed admission on the clone.
+              await admin.query(
+                `ALTER DATABASE ${quote(database)} CONNECTION LIMIT 0 ALLOW_CONNECTIONS false`,
+              );
+            }
+            db.connection.stream.destroy();
+          });
+          let exit: number;
+          try {
+            exit = await execute("run", database, directory, injected);
+          } finally {
+            if (outcome === "unknown")
+              await admin.query(
+                `ALTER DATABASE ${quote(database)} ALLOW_CONNECTIONS true CONNECTION LIMIT -1`,
+              );
+          }
+          expect(xid).toMatch(/^\d+$/);
+          expect(
+            pending.match(/COMMIT pending for transaction (\d+)/)?.[1],
+          ).toBe(xid);
+          expect(pending.match(/pg_xact_status\('([0-9]+)'/)?.[1]).toBe(xid);
+          expect(pending).not.toContain("PASS");
+          const report = await readFile(filename, "utf8");
+          const schemas = await withDatabase(database, userSchemas);
+          expect(exit).toBe(outcome === "committed" ? 0 : 1);
+          if (outcome === "aborted") {
+            expect(report).toMatch(/^# Network rehearsal — FAIL/);
+            expect(report).not.toContain("COMMIT reply lost");
+            expect(report).toContain("Move schemas | FAIL | Commit:");
+            expect(schemas).toEqual(schemasBefore);
+            expect(await publicState()).toEqual(before);
+            return;
+          }
+          expect(schemas).toEqual(
+            [...schemasBefore, "shared", "mainnet", "preprod"].sort(),
+          );
+          if (outcome === "unknown") {
+            expect(report).toMatch(/^# Network rehearsal — FAIL/);
+            const reportedXid = report.match(
+              /COMMIT outcome unknown for transaction (\d+)/,
+            )?.[1];
+            expect(reportedXid).toBe(xid);
+            expect(report).not.toContain("COMMIT reply lost");
+            const status = await admin.query(
+              "SELECT pg_catalog.pg_xact_status($1::xid8) AS status",
+              [reportedXid],
+            );
+            expect(status.rows[0].status).toBe("committed");
+            return;
+          }
+          expect(report).toMatch(/^# Network rehearsal — PASS/);
+          expect(report).toMatch(
+            new RegExp(`COMMIT reply lost[^\\n]*\\b${xid}\\b`),
+          );
+          const { runId } = JSON.parse(
+            await readFile(join(directory, "baseline.json"), "utf8"),
+          );
+          await withDatabase(database, async (db) => {
+            await db.query("BEGIN");
+            expect(matchesMoveMarker(await readSplitCatalog(db), runId)).toBe(
+              true,
+            );
+            await db.query("ROLLBACK");
+          });
+        },
+      );
+
+      it("waits for the live forward backend before reading its outcome", async () => {
+        let moverPid: number | undefined;
+        let release: (() => void) | undefined;
+        let commit: (() => Promise<unknown>) | undefined;
+        const injected = loseReply(async (db) => {
+          moverPid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
+            .pid;
+          const stream = db.connection.stream;
+          const destroy = stream.destroy.bind(stream);
+          stream.destroy = () => stream;
+          release = () => {
+            stream.destroy = destroy;
+            destroy();
+          };
+          commit = async () => {
+            await db.query("COMMIT");
+            // The evidence session must see a schema created after the move committed.
+            await db.query("CREATE SCHEMA after_forward_commit");
+          };
+        });
+        let settled = false;
+        const running = execute("run", database, directory, injected).finally(
+          () => {
+            settled = true;
+          },
+        );
+        try {
+          const stamps = new Set<string>();
+          const start = performance.now();
+          while (
+            !settled &&
+            stamps.size < 2 &&
+            performance.now() - start < 10_000
+          ) {
+            if (moverPid) {
+              const { rows } = await admin.query<{ stamp: string }>(
+                `SELECT state_change::text AS stamp FROM pg_catalog.pg_stat_activity
+                 WHERE datname = $1 AND pid <> $2 AND application_name = 'network-rehearsal'
+                   AND state = 'idle'`,
+                [database, moverPid],
+              );
+              for (const { stamp } of rows) stamps.add(stamp);
+            }
+            await setTimeout(10);
+          }
+          expect(stamps.size).toBeGreaterThanOrEqual(2);
+          expect(settled).toBe(false);
+          await commit!();
+          release!();
+          expect(await running).toBe(1);
+          const report = await readFile(join(directory, "report.md"), "utf8");
+          expect(report).toContain("COMMIT reply lost");
+          expect(report).toContain(
+            "Schemas are the baseline's plus placement | FAIL",
+          );
+          expect(await withDatabase(database, userSchemas)).toContain(
+            "after_forward_commit",
+          );
+        } finally {
+          release?.();
+          await running;
+        }
+      });
+    });
+
     it("uses the rehearsal session settings on the forward and return paths", async () => {
       const database = await copy(`${prefix}_settings`);
       await prepareSmokeFixture(database);
@@ -468,28 +673,30 @@ describe.skipIf(!databaseUrl)(
         return move(db, time, ...rest);
       };
       try {
+        expect(
+          await execute("dry-run", database, directory, readSettings),
+        ).toBe(0);
         expect(await execute("run", database, directory, readSettings)).toBe(0);
         expect(
           await execute("rollback", database, directory, readSettings),
         ).toBe(0);
         const forward = {
           idle_session_timeout: "0",
-          idle_in_transaction_session_timeout: "0",
+          idle_in_transaction_session_timeout: "1min",
           transaction_timeout: "0",
           statement_timeout: "5min",
           lock_timeout: "5s",
           default_transaction_isolation: "read committed",
           keepAlive: true,
-          keepAliveInitialDelayMillis: 0,
+          keepAliveInitialDelayMillis: 10_000,
         };
         expect(observed).toEqual([
+          forward,
           forward,
           {
             ...forward,
             idle_session_timeout: "6min",
-            idle_in_transaction_session_timeout: "1min",
             transaction_timeout: "15min",
-            keepAliveInitialDelayMillis: 10_000,
           },
         ]);
       } finally {

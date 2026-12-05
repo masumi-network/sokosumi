@@ -346,6 +346,8 @@ async function refuseEnabledEventTrigger(db: Client) {
     );
 }
 
+export class CommitRolledBack extends RehearsalError {}
+
 async function transaction(
   db: Client,
   mode: "move" | "dry-run" | "rollback",
@@ -368,8 +370,11 @@ async function transaction(
     if (mode === "dry-run") await time("Rollback", () => db.query("ROLLBACK"));
     else
       await time("Commit", async () => {
-        if ((await db.query("COMMIT")).command !== "COMMIT")
-          throw new RehearsalError("Commit: transaction rolled back.");
+        if ((await db.query("COMMIT")).command !== "COMMIT") {
+          const RollbackError =
+            mode === "move" ? CommitRolledBack : RehearsalError;
+          throw new RollbackError("Commit: transaction rolled back.");
+        }
       });
   } catch (first) {
     const deadline = setTimeout(() => db.connection.stream.destroy(), 5_000);
@@ -421,7 +426,11 @@ export async function move(
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
-  gate?: (rows: Record<string, Summary>, xid: string) => Promise<void>,
+  gate?: (
+    rows: Record<string, Summary>,
+    xid: string,
+    started?: string,
+  ) => Promise<void>,
 ) {
   const time: Time = (name, run) => step(name, () => measure(name, run));
   await transaction(db, mode, time, async () => {
@@ -706,6 +715,20 @@ export async function move(
       await db.query(
         `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
       );
+      if (mode === "move" && gate) {
+        const {
+          rows: [transaction],
+        } = await db.query<{ xid: string; started: string | null }>(
+          `SELECT pg_catalog.pg_current_xact_id()::text AS xid,
+             (SELECT backend_start::text FROM pg_catalog.pg_stat_activity
+              WHERE pid = pg_catalog.pg_backend_pid()) AS started`,
+        );
+        if (!transaction.started)
+          throw new RehearsalError(
+            `Missing backend start time for transaction ${transaction.xid}.`,
+          );
+        await gate({}, transaction.xid, transaction.started);
+      }
     });
   });
 }
