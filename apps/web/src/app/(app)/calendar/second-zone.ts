@@ -86,7 +86,9 @@ export function referenceDay(
   shiftsOf: (day: string) => readonly (number | null)[],
 ): string {
   const order = days.includes(todayKey) ? [todayKey, ...days] : [...days];
-  const full = order.filter((day) => !shiftsOf(day).includes(null));
+  const full = order.filter((day) =>
+    shiftsOf(day).every((shift) => shift !== null),
+  );
   return (
     full.find((day) => new Set(shiftsOf(day)).size === 1) ??
     full[0] ??
