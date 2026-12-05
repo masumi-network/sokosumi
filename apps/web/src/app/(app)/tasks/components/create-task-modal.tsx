@@ -52,6 +52,7 @@ interface CreateTaskModalContextType {
   /** `undefined` means no Calendar source was chosen yet, `null` the Workspace. */
   projectOverrideId: string | null | undefined;
   promptOverride: string | null;
+  nameOverride: string | null;
   runAtOverride: RunAtPrefill | null;
   copyOverride: NewTaskCopyPrefill | null;
   formInstanceKey: number;
@@ -62,6 +63,9 @@ interface CreateTaskModalContextType {
   handleOpenWithDefaults: (defaults: {
     projectId?: string | null;
     runAt?: RunAtPrefill;
+    /** A prefilled name and brief, e.g. a Calendar meeting's follow-up. */
+    name?: string;
+    prompt?: string;
   }) => void;
   handleClose: () => void;
   clearPromptOverride: () => void;
@@ -74,6 +78,7 @@ const CreateTaskModalContext = createContext<CreateTaskModalContextType>({
   assigneeOverrideId: null,
   projectOverrideId: null,
   promptOverride: null,
+  nameOverride: null,
   runAtOverride: null,
   copyOverride: null,
   formInstanceKey: 0,
@@ -127,6 +132,7 @@ export function CreateTaskModalProvider({
   const [promptOverride, setPromptOverride] = useState<string | null>(() =>
     initialOpen && initialPrompt ? initialPrompt : null,
   );
+  const [nameOverride, setNameOverride] = useState<string | null>(null);
   const [runAtOverride, setRunAtOverride] = useState<RunAtPrefill | null>(null);
   const [copyOverride, setCopyOverride] = useState<NewTaskCopyPrefill | null>(
     () => (initialOpen ? initialCopy : null),
@@ -137,6 +143,7 @@ export function CreateTaskModalProvider({
     setAssigneeOverrideId(null);
     setProjectOverrideId(initialProjectId || null);
     setPromptOverride(null);
+    setNameOverride(null);
     setRunAtOverride(null);
     setCopyOverride(null);
     setFormInstanceKey((key) => key + 1);
@@ -148,6 +155,7 @@ export function CreateTaskModalProvider({
       setAssigneeOverrideId(assigneeId || null);
       setProjectOverrideId(initialProjectId || null);
       setPromptOverride(prompt ?? null);
+      setNameOverride(null);
       setRunAtOverride(null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -157,14 +165,20 @@ export function CreateTaskModalProvider({
   );
 
   const handleOpenWithDefaults = useCallback(
-    (defaults: { projectId?: string | null; runAt?: RunAtPrefill }) => {
+    (defaults: {
+      projectId?: string | null;
+      runAt?: RunAtPrefill;
+      name?: string;
+      prompt?: string;
+    }) => {
       setAssigneeOverrideId(null);
       // A caller that omits `projectId` keeps the old default; the Calendar
       // passes it explicitly, including `undefined` for "nothing chosen yet".
       setProjectOverrideId(
         "projectId" in defaults ? defaults.projectId : initialProjectId || null,
       );
-      setPromptOverride(null);
+      setPromptOverride(defaults.prompt ?? null);
+      setNameOverride(defaults.name ?? null);
       setRunAtOverride(defaults.runAt ?? null);
       setCopyOverride(null);
       setFormInstanceKey((key) => key + 1);
@@ -180,6 +194,7 @@ export function CreateTaskModalProvider({
 
   const clearPromptOverride = useCallback(() => {
     setPromptOverride(null);
+    setNameOverride(null);
     setCopyOverride(null);
   }, []);
 
@@ -190,6 +205,7 @@ export function CreateTaskModalProvider({
         assigneeOverrideId,
         projectOverrideId,
         promptOverride,
+        nameOverride,
         runAtOverride,
         copyOverride,
         formInstanceKey,
@@ -250,6 +266,7 @@ export function CreateTaskModal({
     assigneeOverrideId,
     projectOverrideId,
     promptOverride,
+    nameOverride,
     runAtOverride,
     copyOverride,
     formInstanceKey,
@@ -398,6 +415,7 @@ export function CreateTaskModal({
           initialValues={{
             ...(assigneeOverrideId ? { assigneeId: assigneeOverrideId } : {}),
             ...(promptOverride ? { description: promptOverride } : {}),
+            ...(nameOverride ? { name: nameOverride } : {}),
             ...(copyOverride
               ? {
                   tags: copyOverride.tags,

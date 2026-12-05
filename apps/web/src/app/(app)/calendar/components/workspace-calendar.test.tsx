@@ -19,6 +19,7 @@ const {
   postEventMock,
   deleteEventMock,
   patchEventMock,
+  openTaskMock,
 } = vi.hoisted(() => ({
   isMobileMock: vi.fn(() => false),
   urlUpdates: [] as URLSearchParams[],
@@ -27,6 +28,7 @@ const {
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
   patchEventMock: vi.fn(),
+  openTaskMock: vi.fn(),
 }));
 
 vi.mock("next-intl", async () => {
@@ -53,7 +55,7 @@ vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
 }));
 vi.mock("@/app/tasks/components/create-task-modal", () => ({
-  useCreateTaskModal: () => ({ handleOpenWithDefaults: vi.fn() }),
+  useCreateTaskModal: () => ({ handleOpenWithDefaults: openTaskMock }),
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -466,6 +468,48 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
+  });
+
+  it("follows up a past own meeting with a New task prefilled from it", () => {
+    openTaskMock.mockClear();
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("calendar-detail")).getByRole("button", {
+        name: "detail.followUp",
+      }),
+    );
+    expect(openTaskMock).toHaveBeenCalledTimes(1);
+    const [defaults] = openTaskMock.mock.calls[0];
+    expect(defaults.name).toBe('followUp.name {"title":"Board call"}');
+    expect(defaults.prompt).toContain('"title":"Board call"');
+    expect(defaults.prompt).toContain("detail.guests: sascha@example.com");
+    expect(defaults.prompt).toContain("detail.notes:\nQ4 numbers");
+    expect(defaults.prompt).toContain(
+      "followUp.event: https://calendar.google.com/e/2",
+    );
+  });
+
+  it("offers no follow-up before an own meeting has started", () => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse("2026-11-30T09:00:00.000Z"));
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.textContent?.includes("Board call"))!,
+    );
+    expect(
+      within(screen.getByTestId("calendar-detail")).queryByRole("button", {
+        name: "detail.followUp",
+      }),
+    ).toBeNull();
+    now.mockRestore();
   });
 
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {

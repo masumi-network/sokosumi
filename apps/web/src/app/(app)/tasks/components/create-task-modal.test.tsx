@@ -68,7 +68,7 @@ const RUN_AT = {
 function CalendarSlotButton({
   defaults,
 }: {
-  defaults: { projectId?: string | null };
+  defaults: { projectId?: string | null; name?: string; prompt?: string };
 }) {
   const { handleOpenWithDefaults } = useCreateTaskModal();
 
@@ -97,7 +97,7 @@ function getLatestProjectId() {
 }
 
 async function openFromCalendar(
-  defaults: { projectId?: string | null },
+  defaults: { projectId?: string | null; name?: string; prompt?: string },
   { initialProjectId }: { initialProjectId?: string | null } = {},
 ) {
   const user = userEvent.setup();
@@ -195,6 +195,19 @@ describe("CreateTaskModal", () => {
       initialValues: { runAt?: string | null };
     };
     expect(props.initialValues.runAt).toBe("2030-01-02T09:00:00.000Z");
+  });
+
+  it("prefills the name and brief a Calendar follow-up passes", async () => {
+    await openFromCalendar({
+      name: "Follow up: Board call",
+      prompt: "Follow-up from the meeting",
+    });
+
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: { name?: string; description?: string };
+    };
+    expect(props.initialValues.name).toBe("Follow up: Board call");
+    expect(props.initialValues.description).toBe("Follow-up from the meeting");
   });
 
   it("keeps the Workspace default when a caller omits the project", async () => {

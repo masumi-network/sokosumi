@@ -64,6 +64,7 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
@@ -867,6 +868,18 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    onFollowUpMeeting: (item, when) =>
+      handleOpenWithDefaults({
+        projectId: projectId ?? undefined,
+        ...followUpTask(item, when, {
+          untitled: t("followUp.untitled"),
+          name: (title) => t("followUp.name", { title }),
+          from: (title, at) => t("followUp.from", { title, when: at }),
+          guests: t("detail.guests"),
+          notes: t("detail.notes"),
+          event: t("followUp.event"),
+        }),
+      }),
     onDeleteMeeting: setDeleting,
   };
 

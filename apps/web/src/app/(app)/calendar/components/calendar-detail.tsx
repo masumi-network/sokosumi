@@ -9,7 +9,7 @@ import type {
 import { Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   entryDetail,
   entryEnd,
@@ -57,6 +57,8 @@ export interface DetailActions {
   onHideMeeting: (item: MeetingCalendarItem) => void;
   onEditMeeting: (item: MeetingCalendarItem) => void;
   onDuplicateMeeting: (item: MeetingCalendarItem) => void;
+  /** Opens New task prefilled from a meeting that has started. */
+  onFollowUpMeeting: (item: MeetingCalendarItem, when: string) => void;
   onDeleteMeeting: (item: MeetingCalendarItem) => void;
 }
 
@@ -138,6 +140,9 @@ export function CalendarDetail({
         : "",
   }[entry.kind];
   const ownMeeting = entry.kind === "meeting" && entry.own ? entry : null;
+  // When the panel opened; a meeting that had started by then can be followed up.
+  const [openedAt] = useState(Date.now);
+  const started = entry.scheduledAt.getTime() <= openedAt;
   const link = joinLink(entry);
 
   return (
@@ -258,6 +263,15 @@ export function CalendarDetail({
           >
             {t("detail.edit")}
           </Button>
+          {started ? (
+            <Button
+              onClick={() => actions.onFollowUpMeeting(ownMeeting, when)}
+              size="sm"
+              variant="secondary"
+            >
+              {t("detail.followUp")}
+            </Button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button aria-label={t("detail.more")} size="icon" variant="ghost">
