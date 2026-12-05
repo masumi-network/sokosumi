@@ -26,6 +26,8 @@ import { SeoAgentHome } from "./seo-agent-home";
 import {
   SEO_TEST_AUDIT,
   SEO_TEST_PAGE,
+  SEO_TEST_PROJECT,
+  seoTestKeyword,
   seoTestWorkspace,
 } from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -228,51 +230,40 @@ function makeSearchPerfFixture(): ProjectSeoWorkspace {
     },
   ];
   workspace.keywords = [
-    {
+    seoTestKeyword({
       id: "kw-1",
       keyword: "ai agent marketplace",
-      countryCode: "US",
-      languageCode: "en",
       volume: 6600,
-      volumeSource: "dataforseo",
-      bestPosition: 7,
-      depth: 19,
-      observations: [{ position: 7, depth: 19, url: "https://sokosumi.com/" }],
-    },
-    {
+      position: 7,
+      checkedResults: 19,
+      observationId: auditId,
+    }),
+    seoTestKeyword({
       id: "kw-2",
       keyword: "hire ai agents",
-      countryCode: "US",
-      languageCode: "en",
       volume: 4400,
-      volumeSource: "dataforseo",
-      bestPosition: 12,
-      depth: 19,
-      observations: [{ position: 12, depth: 19, url: "https://sokosumi.com/" }],
-    },
-    {
+      position: 12,
+      checkedResults: 19,
+      observationId: auditId,
+    }),
+    seoTestKeyword({
       id: "kw-3",
       keyword: "autonomous agent platform",
-      countryCode: "US",
-      languageCode: "en",
       volume: 3200,
-      volumeSource: "dataforseo",
-      bestPosition: null,
-      depth: 1,
-      observations: [{ position: null, depth: 1, url: null }],
-    },
-    {
+      position: null,
+      positionStatus: "not_in_range",
+      checkedResults: 1,
+      observationId: auditId,
+    }),
+    seoTestKeyword({
       id: "kw-4",
       keyword: "multi agent workflows",
-      countryCode: "US",
-      languageCode: "en",
       volume: 2420,
-      volumeSource: "dataforseo",
-      bestPosition: 9,
-      depth: 19,
-      observations: [{ position: 9, depth: 19, url: "https://sokosumi.com/" }],
-    },
-  ] as unknown as ProjectSeoWorkspace["keywords"];
+      position: 9,
+      checkedResults: 19,
+      observationId: auditId,
+    }),
+  ];
   workspace.timeline = [
     {
       id: "tl-1",
@@ -384,16 +375,30 @@ async function mountSeoHome({
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
     },
   });
-  // Seed PDF task files so SeoPlanPdfLink renders its ready button state.
+  // Seed PDF task files so SeoPlanPdfLink renders its ready outline button state.
   queryClient.setQueryData(
-    ["seo-task-files", "audit-task-1"],
     [
-      {
-        format: "pdf",
-        name: "seo-report-audit-task-1.pdf",
-        url: "https://example.com/seo-report-audit-task-1.pdf",
-      },
+      "seo-report-files",
+      "org",
+      "owner",
+      SEO_TEST_PROJECT,
+      "audit-task-1",
+      false,
+      undefined,
+      undefined,
     ],
+    {
+      links: [
+        {
+          format: "pdf",
+          name: "seo-report-audit-task-1.pdf",
+          url: "https://example.com/seo-report-audit-task-1.pdf",
+        },
+      ],
+      recoverable: false,
+      marketRecoverable: false,
+      speedRecoverable: false,
+    },
   );
   const markup = renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>

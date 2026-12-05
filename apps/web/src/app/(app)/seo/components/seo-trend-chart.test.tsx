@@ -231,4 +231,37 @@ describe("SEO trend chart site events", () => {
     ).toBeVisible();
     expect(screen.queryByText(/no search data yet/)).toBeNull();
   });
+
+  it("lists non-consecutive pending post-data dates separately instead of as a continuous range", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-06", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(
+      screen.getByText("Audit · Dec 3 and Dec 6 (Google Search data pending)"),
+    ).toBeVisible();
+    expect(screen.queryByText(/Dec 3\s*[–-]\s*6/)).toBeNull();
+  });
 });

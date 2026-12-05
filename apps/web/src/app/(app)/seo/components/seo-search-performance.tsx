@@ -75,13 +75,17 @@ export function SeoSearchPerformance({
       dateStyle: "medium",
       timeZone: "UTC",
     });
+  const lastClickDay = clicks ? seoReportedPeriod([clicks])?.to : null;
+  const clicksChartShowsUpdatesAsOf = Boolean(
+    showingClicks &&
+      clicks &&
+      (clicks.points.at(-1)?.date ?? "") > GOOGLE_EVENTS_AS_OF,
+  );
   // Only show the updates-as-of note in the header when the clicks chart is not already showing it in its legend.
   const headerUpdatesAsOf =
-    !showingClicks && dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF
+    !clicksChartShowsUpdatesAsOf && dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF
       ? GOOGLE_EVENTS_AS_OF
       : null;
-
-  const lastClickDay = clicks ? seoReportedPeriod([clicks])?.to : null;
   const clickDateNote =
     showingClicks && lastClickDay && lastClickDay !== searchThrough ? (
       <p className="text-muted-foreground text-xs">

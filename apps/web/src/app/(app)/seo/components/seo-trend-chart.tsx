@@ -52,7 +52,7 @@ interface SeoTrendChartProps {
   compact?: boolean;
   /** Shorter plot on every width when combined beside summary metrics. */
   dense?: boolean;
-  /** Draws count series as an area-and-line curve with non-zero day nodes and inline update labels. */
+  /** Draws count series as an area-and-line curve with non-zero day nodes. */
   variant?: "default" | "area";
   /** Collapses post-data events (such as recent audits awaiting Google Search Console lag) into grouped legend chips. */
   groupPendingMarkers?: boolean;
@@ -258,14 +258,17 @@ export function SeoTrendChart({
         format.list(eventsOn(date)),
       ).map((group) => ({
         ...group,
-        days:
-          group.dates.length === 1
-            ? day(group.dates[0])
-            : format.dateTimeRange(
-                new Date(`${group.dates[0]}T12:00:00Z`),
-                new Date(`${group.dates[group.dates.length - 1]}T12:00:00Z`),
-                { month: "short", day: "numeric", timeZone: "UTC" },
-              ),
+        days: format.list(
+          group.runs.map(([from, to]) =>
+            from === to
+              ? day(from)
+              : format.dateTimeRange(
+                  new Date(`${from}T12:00:00Z`),
+                  new Date(`${to}T12:00:00Z`),
+                  { month: "short", day: "numeric", timeZone: "UTC" },
+                ),
+          ),
+        ),
       }))
     : [];
   const hasLegend = Boolean(
@@ -363,7 +366,7 @@ export function SeoTrendChart({
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
             >
-              {/* Google updates lie behind the grid and the data. */}
+              {/* Google updates lie behind the area fill, the grid, and the data. */}
               {model.updates.map((update) => (
                 <rect
                   key={`update:${update.name}`}
@@ -376,6 +379,16 @@ export function SeoTrendChart({
                   height={100}
                 />
               ))}
+              {variant === "area"
+                ? model.lines.map((run) => (
+                    <polygon
+                      key={`area:${run[0]}`}
+                      className="fill-chart-5"
+                      fillOpacity={0.12}
+                      points={areaPolygon(run)}
+                    />
+                  ))
+                : null}
               {/* The dashed line of the band stands for the grid line under it. */}
               {model.ticks
                 .filter((tick) => tick.y !== model.outsideFrom)
@@ -420,15 +433,6 @@ export function SeoTrendChart({
                       />
                     ),
                   )
-                : null}
-              {variant === "area"
-                ? model.lines.map((run) => (
-                    <polygon
-                      key={`area:${run[0]}`}
-                      className="fill-chart-5-quinary"
-                      points={areaPolygon(run)}
-                    />
-                  ))
                 : null}
               {(drawBars ? [] : model.lines).map((run) => (
                 <polyline
