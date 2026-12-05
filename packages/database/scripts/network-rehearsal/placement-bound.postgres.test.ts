@@ -1,16 +1,42 @@
-import { randomBytes } from "node:crypto";
+import { execFile } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { quote, RehearsalError } from "./catalog.js";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import {
+  digest,
+  qualified,
+  quote,
+  RehearsalError,
+  readCatalog,
+} from "./catalog.js";
+import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
+import { move } from "./move.js";
 import {
   boundCounts,
   inventory,
   lockRelations,
   lockSchemas,
   membership,
+  placementSchemas,
   refuseOutsideReferences,
 } from "./placement.js";
+import {
+  advance,
+  createRecord,
+  type RecordState,
+  readPlacement,
+} from "./record.js";
 
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 // Measured locally at load 24: the slowest case 0.4 s, the setup hook under
@@ -785,4 +811,713 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       expect(await sentinels(db)).toEqual(untouched);
     },
   );
+});
+
+// PostgreSQL 17 measured 1.25 s for the slowest record case, including its moved fixture.
+// The four-file gates measured 1.46 s on 17 and 1.78 s on 18 against the 30 s case limit.
+describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
+  const name = "sokosumi_network_placement";
+  const table = qualified("public", name);
+  const receipts = {
+    mainnet: "resolved on move",
+    shared: "resolved on move",
+    preprod: "resolved on move",
+  } as const;
+  const databases = new Set<string>();
+  const sessions = new Set<Client>();
+  let destination: ReturnType<typeof admitDestination>;
+  let admin: Client;
+  let reader: string;
+  let base: string;
+  let migrated: string;
+
+  async function connect(database: string) {
+    const db = new Client({ ...destination.pgConfig, database });
+    await db.connect();
+    sessions.add(db);
+    return db;
+  }
+  async function close(db: Client) {
+    await db.end();
+    sessions.delete(db);
+  }
+  async function copy(
+    source = base,
+    database = `rec_${randomBytes(8).toString("hex")}`,
+  ) {
+    await admin.query(
+      `CREATE DATABASE ${quote(database)} TEMPLATE ${quote(source)}`,
+    );
+    databases.add(database);
+    return database;
+  }
+  beforeAll(async () => {
+    const url = new URL(databaseUrl!);
+    destination = admitDestination(
+      "rehearsal",
+      "shared",
+      {
+        NETWORK_REHEARSAL_URL: databaseUrl,
+        DATABASE_SCHEMA_SHARED: "shared",
+        DATABASE_SCHEMA_MAINNET: "mainnet",
+        DATABASE_SCHEMA_PREPROD: "preprod",
+      },
+      [url.host],
+    );
+    base = destination.pgConfig.database;
+    reader = `reader_${randomBytes(6).toString("hex")}`;
+    admin = await connect("postgres");
+    sessions.delete(admin);
+    await admin.query(`CREATE ROLE ${quote(reader)}`);
+  });
+  beforeEach(async () => {
+    migrated = await copy();
+  }, hookTimeout);
+  afterEach(async () => {
+    for (const db of sessions) await close(db);
+    for (const database of databases) {
+      await admin.query(`DROP DATABASE ${quote(database)}`);
+      databases.delete(database);
+    }
+  }, hookTimeout);
+  afterAll(async () => {
+    if (!admin) return;
+    try {
+      await admin.query(`DROP ROLE IF EXISTS ${quote(reader)}`);
+    } finally {
+      await admin.end();
+    }
+  });
+
+  async function begin(db: Client) {
+    await db.query("BEGIN; SET LOCAL row_security=off");
+  }
+  async function locks(db: Client) {
+    const { rows } = await db.query<{
+      name: (typeof placementSchemas)[number];
+    }>(
+      "SELECT nspname AS name FROM pg_catalog.pg_namespace WHERE nspname=ANY($1::text[])",
+      [placementSchemas],
+    );
+    if (rows.length)
+      await lockSchemas(
+        db,
+        undefined,
+        rows.map((r) => r.name),
+      );
+  }
+  async function evidence(db: Client) {
+    const catalog = await readCatalog(db, [...placementSchemas]);
+    const sequences = [];
+    for (const seq of catalog.filter((r) => r.kind === "sequence"))
+      sequences.push(await sequenceChecksum(db, seq));
+    const rows = catalog.some(
+      (r) => r.schema === "public" && r.name === name && r.kind === "table",
+    )
+      ? (
+          await db.query(
+            `SELECT pg_catalog.to_jsonb(r) AS row FROM ONLY ${table} r`,
+          )
+        ).rows
+      : [];
+    return { catalog: digest(JSON.stringify(catalog)), sequences, rows };
+  }
+  async function observed(db: Client, target = destination) {
+    const before = await evidence(db);
+    const result = await readPlacement(db, target);
+    expect(await evidence(db)).toEqual(before);
+    return result;
+  }
+
+  function afterRecordRead(db: Client, change: () => Promise<unknown>) {
+    let switched = false;
+    return new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "query") return Reflect.get(target, key, receiver);
+        return async (query: string, values?: unknown[]) => {
+          const result = await target.query(query, values);
+          if (!switched && result.rows[0]?.entries) {
+            switched = true;
+            await change();
+          }
+          return result;
+        };
+      },
+    });
+  }
+
+  async function recorded() {
+    const database = migrated;
+    const db = await connect(database);
+    let initial: RecordState | undefined;
+    const runId = randomUUID();
+    await move(
+      db,
+      async (stage, run) => {
+        if (stage === "Create schemas") {
+          await lockSchemas(db, undefined, ["public"]);
+          initial = await readPlacement(db, destination);
+        }
+        return run();
+      },
+      "move",
+      () => {},
+      runId,
+      async () => {
+        await lockSchemas(db);
+        if (!initial) throw new Error("Missing old-public proof.");
+        await createRecord(db, destination, initial, runId);
+      },
+    );
+    await begin(db);
+    await lockSchemas(db);
+    return { db, database, runId };
+  }
+
+  it("classifies the public and incomplete layouts from their namespaces", async () => {
+    const db = await connect(migrated);
+    await begin(db);
+    await lockSchemas(db, undefined, ["public"]);
+    expect((await observed(db)).state).toBe("old-public");
+    await db.query("CREATE SCHEMA shared");
+    await locks(db);
+    expect(await observed(db)).toEqual({
+      state: "invalid",
+      check: "placement schemas incomplete",
+    });
+  });
+
+  describe("on the script-built split", () => {
+    beforeEach(async () => {
+      const url = new URL(databaseUrl!);
+      url.pathname = "/" + migrated;
+      const script = fileURLToPath(
+        new URL("../split-network-layout.sh", import.meta.url),
+      );
+      await promisify(execFile)(
+        "bash",
+        [
+          "-c",
+          'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"',
+          "split",
+          script,
+        ],
+        {
+          env: {
+            ...process.env,
+            NETWORK_REHEARSAL_TEST_DATABASE_URL: url.href,
+            ...(process.env.GITHUB_ACTIONS === "true" && {
+              PSQL: "docker exec -i postgres psql",
+              PG_DUMP: "docker exec postgres pg_dump",
+            }),
+          },
+        },
+      );
+    }, hookTimeout);
+    it("keeps script-built split databases unrecorded with or without side ledgers", async () => {
+      const db = await connect(migrated);
+      await begin(db);
+      await lockSchemas(db);
+      for (const planted of [false, true]) {
+        if (planted)
+          for (const schema of placementSchemas.filter((s) => s !== "public"))
+            await db.query(
+              `CREATE TABLE ${qualified(schema, "_prisma_migrations")} (LIKE public._prisma_migrations)`,
+            );
+        const result = await observed(db);
+        expect(result).toEqual({ state: "unrecorded-split" });
+        const before = await evidence(db);
+        await expect(
+          createRecord(db, destination, result, randomUUID()),
+        ).rejects.toThrow(RehearsalError);
+        expect(await evidence(db)).toEqual(before);
+      }
+    });
+  });
+
+  it("requires read committed and unfiltered rows before classifying a layout", async () => {
+    const db = await connect(migrated);
+    for (const settings of [
+      "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL row_security=off",
+      "BEGIN; SET LOCAL row_security=on",
+    ]) {
+      await db.query(settings);
+      const before = await evidence(db);
+      await expect(readPlacement(db, destination)).rejects.toThrow(
+        RehearsalError,
+      );
+      expect(await evidence(db)).toEqual(before);
+      await db.query("ROLLBACK");
+    }
+  });
+
+  it("refuses an autocommit read with row security off", async () => {
+    const db = await connect(migrated);
+    await db.query("SET row_security=off");
+    const before = await evidence(db);
+    await expect(readPlacement(db, destination)).rejects.toThrow(
+      RehearsalError,
+    );
+    expect(await evidence(db)).toEqual(before);
+  });
+
+  it("requires an old-public proof from the creating transaction and an available name", async () => {
+    const db = await connect(migrated);
+    await begin(db);
+    await lockSchemas(db, undefined, ["public"]);
+    const stale = await readPlacement(db, destination);
+    await db.query("COMMIT");
+    await begin(db);
+    await lockSchemas(db, undefined, ["public"]);
+    const current = await readPlacement(db, destination);
+    await db.query(
+      "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+    );
+    await lockSchemas(db);
+    const before = await evidence(db);
+    await expect(
+      createRecord(db, destination, stale, randomUUID()),
+    ).rejects.toThrow(RehearsalError);
+    expect(await evidence(db)).toEqual(before);
+    await db.query("SAVEPOINT grants");
+    await db.query(
+      `ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO ${quote(reader)}`,
+    );
+    const withGrant = await evidence(db);
+    await expect(
+      createRecord(db, destination, current, randomUUID()),
+    ).rejects.toMatchObject({
+      constructor: RehearsalError,
+      message: expect.stringMatching(/shape/i),
+    });
+    expect(await evidence(db)).toEqual(withGrant);
+    await db.query("ROLLBACK TO grants");
+    await db.query(`CREATE TABLE ${table} (occupied boolean)`);
+    const occupied = await evidence(db);
+    await expect(
+      createRecord(db, destination, current, randomUUID()),
+    ).rejects.toThrow(RehearsalError);
+    expect(await evidence(db)).toEqual(occupied);
+  });
+
+  describe("after a recorded move", () => {
+    let fixture: Awaited<ReturnType<typeof recorded>>;
+    beforeEach(async () => {
+      fixture = await recorded();
+    }, hookTimeout);
+    it("binds the committed pending record to the moved catalogs", async () => {
+      const { db, database, runId } = fixture;
+      const pending = await observed(db);
+      expect(pending.state).toBe("pending");
+      if (pending.state !== "pending") throw new Error("Expected pending.");
+      const { record } = pending;
+      expect(record).toMatchObject({
+        format: 1,
+        revision: "0",
+        runId,
+        origin: "move",
+        delta: {},
+      });
+      expect(Object.values(record.receipts)).toEqual([
+        "pending",
+        "pending",
+        "pending",
+      ]);
+      const bindings = record.bindings;
+      expect(bindings.databaseName).toBe(database);
+      expect(bindings.databaseOid).toBe(
+        (
+          await admin.query(
+            "SELECT oid::text FROM pg_database WHERE datname=$1",
+            [database],
+          )
+        ).rows[0].oid,
+      );
+      expect(bindings.endpointDigest).toBe(destination.endpointDigest);
+      for (const [field, relname] of [
+        ["anchorOid", name],
+        ["ledgerOid", "_prisma_migrations"],
+      ] as const)
+        expect(bindings[field]).toBe(
+          (
+            await db.query(
+              "SELECT c.oid::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=$1",
+              [relname],
+            )
+          ).rows[0].oid,
+        );
+      for (const schema of placementSchemas) {
+        const ns = (
+          await db.query(
+            "SELECT oid::text FROM pg_namespace WHERE nspname=$1",
+            [schema],
+          )
+        ).rows[0].oid;
+        expect(bindings.namespaces[schema]).toBe(ns);
+        const {
+          rows: [members],
+        } = await db.query(
+          `SELECT jsonb_agg(jsonb_build_array(relname,oid::text) ORDER BY relname COLLATE "C")::text AS entries FROM pg_class WHERE relnamespace=$1 AND relkind IN ('r','p')`,
+          [ns],
+        );
+        expect(bindings.membership[schema]).toBe(
+          members.entries ? digest(members.entries) : "",
+        );
+      }
+      const before = await evidence(db);
+      await expect(
+        createRecord(db, destination, pending, runId),
+      ).rejects.toThrow(RehearsalError);
+      expect(await evidence(db)).toEqual(before);
+      expect(
+        await advance(db, "99999999999999999999", {
+          destination,
+          receipts,
+        }),
+      ).toBe("conflict");
+      expect(await evidence(db)).toEqual(before);
+      const mixed = { ...receipts, preprod: "pending" } as const;
+      expect(await advance(db, "0", { destination, receipts: mixed })).toBe(
+        "advanced",
+      );
+      expect(await observed(db)).toMatchObject({
+        state: "pending",
+        record: { revision: "1", receipts: mixed },
+      });
+      const completed = { ...receipts, preprod: "applied on empty" } as const;
+      expect(await advance(db, "1", { destination, receipts: completed })).toBe(
+        "advanced",
+      );
+      expect(await observed(db)).toMatchObject({
+        state: "ready",
+        record: { revision: "2", receipts: completed },
+      });
+    });
+
+    it("names the unreadable fact and leaves the transaction usable", async () => {
+      const { db } = fixture;
+      await db.query(`SET LOCAL ROLE ${quote(reader)}`);
+      expect(await readPlacement(db, destination)).toEqual({
+        state: "invalid",
+        check: "record row unreadable",
+      });
+      await db.query(
+        "RESET ROLE; REVOKE SELECT ON pg_catalog.pg_attrdef FROM PUBLIC",
+      );
+      await db.query(`SET LOCAL ROLE ${quote(reader)}`);
+      expect(await readPlacement(db, destination)).toEqual({
+        state: "invalid",
+        check: "record catalog unreadable",
+      });
+      expect((await db.query("SELECT 1 AS usable")).rows[0].usable).toBe(1);
+    });
+
+    it("checks each table shape before trusting its contents", async () => {
+      const { db } = fixture;
+      const pk = (
+        await db.query(
+          "SELECT conname FROM pg_constraint WHERE conrelid=$1::regclass AND contype='p'",
+          [table],
+        )
+      ).rows[0].conname;
+      const removeKey = `ALTER TABLE ${table} DROP CONSTRAINT ${quote(pk)}`;
+      const cases = [
+        `DROP TABLE ${table}; CREATE VIEW ${table} AS SELECT 1`,
+        `ALTER TABLE ${table} SET UNLOGGED`,
+        `ALTER TABLE ${table} SET SCHEMA shared`,
+        `ALTER TABLE ${table} OWNER TO ${quote(reader)}`,
+        `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+        `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+        `CREATE TRIGGER record_updated BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
+        `CREATE RULE record_deletes AS ON DELETE TO ${table} DO INSTEAD NOTHING`,
+        `GRANT SELECT ON ${table} TO ${quote(reader)}`,
+        `GRANT SELECT (revision) ON ${table} TO ${quote(reader)}`,
+        `ALTER TABLE ${table} ADD COLUMN extra int`,
+        `ALTER TABLE ${table} ALTER COLUMN singleton DROP EXPRESSION`,
+        `DROP TABLE ${table}; CREATE TABLE ${table} (revision bigint NOT NULL, payload jsonb NOT NULL,
+          singleton boolean GENERATED ALWAYS AS (revision > 0) STORED PRIMARY KEY)`,
+        `${removeKey}; ALTER TABLE ${table} ADD CHECK (singleton) NOT VALID`,
+        `ALTER TABLE ${table} ADD CHECK (revision >= 0)`,
+        `${removeKey}; ALTER TABLE ${table} ADD PRIMARY KEY (singleton) DEFERRABLE`,
+        removeKey,
+        `${removeKey}; INSERT INTO ${table} (revision,payload) SELECT revision,payload FROM ${table}`,
+        `CREATE TABLE public.record_child () INHERITS (${table})`,
+        `CREATE TABLE public.record_parent(revision bigint); ALTER TABLE ${table} INHERIT public.record_parent`,
+        `DROP TABLE ${table}; CREATE TABLE ${table} (revision bigint) PARTITION BY LIST (revision)`,
+        `DROP TABLE ${table}; CREATE TEMP TABLE ${quote(name)} (revision bigint)`,
+        `DROP TABLE ${table}; CREATE EXTENSION file_fdw; CREATE SERVER record_files FOREIGN DATA WRAPPER file_fdw;
+        CREATE FOREIGN TABLE ${table} (revision bigint) SERVER record_files OPTIONS (filename '/dev/null')`,
+      ];
+      for (const damage of cases) {
+        await db.query("SAVEPOINT shape");
+        await db.query(damage);
+        expect(
+          damage.includes("SET UNLOGGED")
+            ? await observed(db)
+            : await readPlacement(db, destination),
+          damage,
+        ).toEqual({
+          state: "invalid",
+          check: "record table shape",
+        });
+        await db.query("ROLLBACK TO shape");
+      }
+      const before = await evidence(db);
+      await expect(
+        createRecord(
+          db,
+          destination,
+          { state: "unrecorded-split" },
+          randomUUID(),
+        ),
+      ).rejects.toThrow(RehearsalError);
+      expect(await evidence(db)).toEqual(before);
+    });
+
+    it("requires exactly one row on an intact table", async () => {
+      const { db } = fixture;
+      await db.query(`DELETE FROM ${table}`);
+      expect(await observed(db)).toEqual({
+        state: "invalid",
+        check: "record row count",
+      });
+      await expect(advance(db, "0", { destination, receipts })).rejects.toThrow(
+        RehearsalError,
+      );
+      expect(
+        (await db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n,
+      ).toBe(0);
+    });
+
+    it("checks the complete format and revision", async () => {
+      const { db } = fixture;
+      for (const expr of [
+        `payload || '{"format":2}'`,
+        `payload - 'runId'`,
+        `payload || '{"extra":true}'`,
+        `payload || '{"revision":1}'`,
+        `payload || '{"revision":"8"}'`,
+        `payload #- '{bindings,namespaces,public}'`,
+        `payload || '{"receipts":{}}'`,
+        `payload || '{"origin":"copy"}'`,
+        `jsonb_set(payload, '{receipts,mainnet}', '"unknown"')`,
+      ]) {
+        await db.query("SAVEPOINT format");
+        await db.query(`UPDATE ${table} SET payload=${expr}`);
+        expect(await observed(db), expr).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await db.query("ROLLBACK TO format");
+      }
+    });
+
+    it("binds each namespace, membership, anchor, ledger and listener", async () => {
+      const { db } = fixture;
+      async function changed(sql: string, field: string) {
+        await db.query("SAVEPOINT binding");
+        await db.query(sql);
+        await locks(db);
+        expect(await readPlacement(db, destination), field).toEqual({
+          state: "invalid",
+          check: `binding ${field}`,
+        });
+        await db.query("ROLLBACK TO binding");
+      }
+      const recreated = `ALTER TABLE ${table} RENAME TO old_record;
+      CREATE TABLE ${table} (LIKE public.old_record INCLUDING ALL);
+      INSERT INTO ${table} (revision,payload) SELECT revision,payload FROM public.old_record;
+      DROP TABLE public.old_record`;
+      await changed(recreated, "anchorOid");
+      await changed(
+        "ALTER TABLE public._prisma_migrations RENAME TO old_ledger; CREATE TABLE public._prisma_migrations (LIKE public.old_ledger INCLUDING ALL)",
+        "ledgerOid",
+      );
+      await changed(
+        "ALTER SCHEMA mainnet RENAME TO swapping; ALTER SCHEMA preprod RENAME TO mainnet; ALTER SCHEMA swapping RENAME TO preprod",
+        "namespaces.mainnet",
+      );
+      for (const schema of placementSchemas) {
+        let sql = `ALTER SCHEMA ${quote(schema)} RENAME TO moved; CREATE SCHEMA ${quote(schema)}`;
+        if (schema === "public")
+          sql += `; ALTER TABLE moved.${quote(name)} SET SCHEMA public; ALTER TABLE moved._prisma_migrations SET SCHEMA public`;
+        await changed(sql, `namespaces.${schema}`);
+        await changed(
+          `CREATE TABLE ${qualified(schema, "added_member")} (id int)`,
+          `membership.${schema}`,
+        );
+      }
+      await changed(
+        'CREATE SCHEMA saved; ALTER TABLE preprod."Agent" SET SCHEMA saved; ALTER TABLE mainnet."Agent" SET SCHEMA preprod',
+        "membership.mainnet",
+      );
+      const alt = admitDestination(
+        "rehearsal",
+        "shared",
+        {
+          NETWORK_REHEARSAL_URL: databaseUrl!.replace(
+            new URL(databaseUrl!).hostname,
+            new URL(databaseUrl!).hostname === "localhost"
+              ? "127.0.0.1"
+              : "localhost",
+          ),
+          DATABASE_SCHEMA_SHARED: "shared",
+          DATABASE_SCHEMA_MAINNET: "mainnet",
+          DATABASE_SCHEMA_PREPROD: "preprod",
+        },
+        [
+          `127.0.0.1:${destination.pgConfig.port}`,
+          `localhost:${destination.pgConfig.port}`,
+        ],
+      );
+      expect(await observed(db, alt)).toEqual({
+        state: "invalid",
+        check: "binding endpointDigest",
+      });
+    });
+
+    it("decides the record and table membership at the same instant across a rename", async () => {
+      const { db, database } = fixture;
+      const peer = await connect(database);
+      await peer.query('ALTER TABLE mainnet."Agent" RENAME TO old_agent');
+      const barrier = afterRecordRead(db, () =>
+        peer.query(`BEGIN; ALTER TABLE mainnet.old_agent RENAME TO "Agent";
+            GRANT SELECT ON ${table} TO ${quote(reader)}; COMMIT`),
+      );
+      expect(await readPlacement(barrier, destination)).toEqual({
+        state: "invalid",
+        check: "binding membership.mainnet",
+      });
+      expect(await readPlacement(db, destination)).toEqual({
+        state: "invalid",
+        check: "record table shape",
+      });
+    });
+
+    it("binds the database name and OID independently across a rename and a template copy", async () => {
+      const { db, database } = fixture;
+      await close(db);
+      const renamed = database + "_renamed";
+      await admin.query(
+        `ALTER DATABASE ${quote(database)} RENAME TO ${quote(renamed)}`,
+      );
+      databases.delete(database);
+      databases.add(renamed);
+      const other = await connect(renamed);
+      await begin(other);
+      await lockSchemas(other);
+      expect(await readPlacement(other, destination)).toEqual({
+        state: "invalid",
+        check: "binding databaseName",
+      });
+      await close(other);
+      const clone = await connect(await copy(renamed, database));
+      await begin(clone);
+      await lockSchemas(clone);
+      expect(await readPlacement(clone, destination)).toEqual({
+        state: "invalid",
+        check: "binding databaseOid",
+      });
+    });
+
+    it.each([
+      ["membership", "CREATE TABLE mainnet.late (id int)"],
+      ["row", `UPDATE ${table} SET payload=payload || '{"runId":"peer"}'`],
+      ["shape", `GRANT SELECT ON ${table} TO PUBLIC`],
+    ])(
+      "rechecks the %s changed after the record read",
+      async (fact, change) => {
+        const { db, database } = fixture;
+        const peer = await connect(database);
+        const readRow = `SELECT * FROM ${table}`;
+        let committed: unknown;
+        const barrier = afterRecordRead(db, async () => {
+          await peer.query(change);
+          committed = (await peer.query(readRow)).rows;
+        });
+        await db.query("SAVEPOINT before_advance");
+        const result = advance(barrier, "0", { destination, receipts });
+        if (fact === "row") await expect(result).resolves.toBe("conflict");
+        else await expect(result).rejects.toThrow(RehearsalError);
+        expect(committed).toMatchObject([{ revision: "0" }]);
+        expect((await db.query(readRow)).rows).toEqual(committed);
+        await db.query("RELEASE SAVEPOINT before_advance");
+      },
+    );
+
+    it.each(["maximum revision", "read-only transaction"])(
+      "refuses an advance with a %s and keeps the transaction usable",
+      async (condition) => {
+        const { db } = fixture;
+        let revision = "0";
+        if (condition === "maximum revision") {
+          revision = "9223372036854775807";
+          await db.query(
+            `UPDATE ${table} SET revision=$1::bigint,
+              payload=jsonb_set(payload, '{revision}', to_jsonb($1::bigint::text))`,
+            [revision],
+          );
+        } else {
+          await db.query("COMMIT; BEGIN READ ONLY; SET LOCAL row_security=off");
+          await lockSchemas(db);
+        }
+        expect(await readPlacement(db, destination)).toMatchObject({
+          state: "pending",
+          record: { revision },
+        });
+        const before = await evidence(db);
+        await db.query("SAVEPOINT before_advance");
+        await expect(
+          advance(db, revision, { destination, receipts }),
+        ).rejects.toThrow(RehearsalError);
+        expect(await evidence(db)).toEqual(before);
+        await db.query("RELEASE SAVEPOINT before_advance");
+      },
+    );
+
+    it("commits one writer at a revision and keeps the conflicting transaction usable", async () => {
+      const { db: a, database } = fixture;
+      const b = await connect(database);
+      await b.query("CREATE TEMP TABLE earlier_write (id int)");
+      await begin(b);
+      await b.query("INSERT INTO pg_temp.earlier_write VALUES (17)");
+      await lockSchemas(b);
+      expect((await readPlacement(a, destination)).state).toBe("pending");
+      expect((await readPlacement(b, destination)).state).toBe("pending");
+      const pid = (await b.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+      expect(await advance(a, "0", { destination, receipts })).toBe("advanced");
+      const loser = advance(b, "0", {
+        destination,
+        receipts: { ...receipts, preprod: "pending" },
+      });
+      try {
+        const deadline = Date.now() + 20_000;
+        let waiting = false;
+        while (!waiting && Date.now() < deadline) {
+          waiting =
+            (
+              await admin.query(
+                "SELECT FROM pg_stat_activity WHERE pid=$1 AND cardinality(pg_blocking_pids(pid))>0",
+                [pid],
+              )
+            ).rowCount === 1;
+        }
+        expect(waiting).toBe(true);
+      } finally {
+        await a.query("COMMIT");
+      }
+      expect(await loser).toBe("conflict");
+      expect((await b.query("SELECT 17 AS witness")).rows[0].witness).toBe(17);
+      await b.query("COMMIT");
+      expect(
+        (await b.query("SELECT id FROM pg_temp.earlier_write")).rows,
+      ).toEqual([{ id: 17 }]);
+      await begin(a);
+      await lockSchemas(a);
+      expect(await readPlacement(a, destination)).toMatchObject({
+        state: "ready",
+        record: { revision: "1", receipts },
+      });
+    });
+  });
 });
