@@ -829,6 +829,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   let admin: Client;
   let reader: string;
   let base: string;
+  let migrated: string;
 
   async function connect(database: string) {
     const db = new Client({ ...destination.pgConfig, database });
@@ -869,6 +870,9 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     sessions.delete(admin);
     await admin.query(`CREATE ROLE ${quote(reader)}`);
   });
+  beforeEach(async () => {
+    migrated = await copy();
+  }, hookTimeout);
   afterEach(async () => {
     for (const db of sessions) await close(db);
     for (const database of databases) {
@@ -926,7 +930,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   }
 
   async function recorded() {
-    const database = await copy();
+    const database = migrated;
     const db = await connect(database);
     let initial: RecordState | undefined;
     const runId = randomUUID();
@@ -954,7 +958,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   }
 
   it("classifies the public and incomplete layouts from their namespaces", async () => {
-    const db = await connect(await copy());
+    const db = await connect(migrated);
     await begin(db);
     await lockSchemas(db, undefined, ["public"]);
     expect((await observed(db)).state).toBe("old-public");
@@ -966,53 +970,56 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     });
   });
 
-  it("keeps script-built split databases unrecorded with or without side ledgers", async () => {
-    const database = await copy();
-    const url = new URL(databaseUrl!);
-    url.pathname = "/" + database;
-    const script = fileURLToPath(
-      new URL("../split-network-layout.sh", import.meta.url),
-    );
-    await promisify(execFile)(
-      "bash",
-      [
-        "-c",
-        'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"',
-        "split",
-        script,
-      ],
-      {
-        env: {
-          ...process.env,
-          NETWORK_REHEARSAL_TEST_DATABASE_URL: url.href,
-          ...(process.env.GITHUB_ACTIONS === "true" && {
-            PSQL: "docker exec -i postgres psql",
-            PG_DUMP: "docker exec postgres pg_dump",
-          }),
+  describe("on the script-built split", () => {
+    beforeEach(async () => {
+      const url = new URL(databaseUrl!);
+      url.pathname = "/" + migrated;
+      const script = fileURLToPath(
+        new URL("../split-network-layout.sh", import.meta.url),
+      );
+      await promisify(execFile)(
+        "bash",
+        [
+          "-c",
+          'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"',
+          "split",
+          script,
+        ],
+        {
+          env: {
+            ...process.env,
+            NETWORK_REHEARSAL_TEST_DATABASE_URL: url.href,
+            ...(process.env.GITHUB_ACTIONS === "true" && {
+              PSQL: "docker exec -i postgres psql",
+              PG_DUMP: "docker exec postgres pg_dump",
+            }),
+          },
         },
-      },
-    );
-    const db = await connect(database);
-    await begin(db);
-    await lockSchemas(db);
-    for (const planted of [false, true]) {
-      if (planted)
-        for (const schema of placementSchemas.filter((s) => s !== "public"))
-          await db.query(
-            `CREATE TABLE ${qualified(schema, "_prisma_migrations")} (LIKE public._prisma_migrations)`,
-          );
-      const result = await observed(db);
-      expect(result).toEqual({ state: "unrecorded-split" });
-      const before = await evidence(db);
-      await expect(
-        createRecord(db, destination, result, randomUUID()),
-      ).rejects.toThrow(RehearsalError);
-      expect(await evidence(db)).toEqual(before);
-    }
+      );
+    }, hookTimeout);
+    it("keeps script-built split databases unrecorded with or without side ledgers", async () => {
+      const db = await connect(migrated);
+      await begin(db);
+      await lockSchemas(db);
+      for (const planted of [false, true]) {
+        if (planted)
+          for (const schema of placementSchemas.filter((s) => s !== "public"))
+            await db.query(
+              `CREATE TABLE ${qualified(schema, "_prisma_migrations")} (LIKE public._prisma_migrations)`,
+            );
+        const result = await observed(db);
+        expect(result).toEqual({ state: "unrecorded-split" });
+        const before = await evidence(db);
+        await expect(
+          createRecord(db, destination, result, randomUUID()),
+        ).rejects.toThrow(RehearsalError);
+        expect(await evidence(db)).toEqual(before);
+      }
+    });
   });
 
   it("requires read committed and unfiltered rows before classifying a layout", async () => {
-    const db = await connect(await copy());
+    const db = await connect(migrated);
     for (const settings of [
       "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL row_security=off",
       "BEGIN; SET LOCAL row_security=on",
@@ -1028,7 +1035,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   });
 
   it("requires an old-public proof from the creating transaction and an available name", async () => {
-    const db = await connect(await copy());
+    const db = await connect(migrated);
     await begin(db);
     await lockSchemas(db, undefined, ["public"]);
     const stale = await readPlacement(db, destination);
@@ -1133,17 +1140,24 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).rejects.toThrow(RehearsalError);
       expect(await evidence(db)).toEqual(before);
       expect(
-        await advance(db, destination, "99999999999999999999", receipts),
+        await advance(db, "99999999999999999999", {
+          destination,
+          receipts,
+        }),
       ).toBe("conflict");
       expect(await evidence(db)).toEqual(before);
       const mixed = { ...receipts, preprod: "pending" } as const;
-      expect(await advance(db, destination, "0", mixed)).toBe("advanced");
+      expect(await advance(db, "0", { destination, receipts: mixed })).toBe(
+        "advanced",
+      );
       expect(await observed(db)).toMatchObject({
         state: "pending",
         record: { revision: "1", receipts: mixed },
       });
       const completed = { ...receipts, preprod: "applied on empty" } as const;
-      expect(await advance(db, destination, "1", completed)).toBe("advanced");
+      expect(await advance(db, "1", { destination, receipts: completed })).toBe(
+        "advanced",
+      );
       expect(await observed(db)).toMatchObject({
         state: "ready",
         record: { revision: "2", receipts: completed },
@@ -1235,7 +1249,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         state: "invalid",
         check: "record row count",
       });
-      await expect(advance(db, destination, "0", receipts)).rejects.toThrow(
+      await expect(advance(db, "0", { destination, receipts })).rejects.toThrow(
         RehearsalError,
       );
       expect(
@@ -1394,10 +1408,10 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       expect((await readPlacement(a, destination)).state).toBe("pending");
       expect((await readPlacement(b, destination)).state).toBe("pending");
       const pid = (await b.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-      expect(await advance(a, destination, "0", receipts)).toBe("advanced");
-      const loser = advance(b, destination, "0", {
-        ...receipts,
-        preprod: "pending",
+      expect(await advance(a, "0", { destination, receipts })).toBe("advanced");
+      const loser = advance(b, "0", {
+        destination,
+        receipts: { ...receipts, preprod: "pending" },
       });
       try {
         const deadline = Date.now() + 20_000;

@@ -312,15 +312,14 @@ export async function createRecord(
 
 export async function advance(
   db: Client,
-  target: Target,
   revision: string,
-  next: Format1["receipts"],
+  next: { destination: Target; receipts: Format1["receipts"] },
 ) {
-  const state = await readPlacement(db, target);
+  const state = await readPlacement(db, next.destination);
   if (state.state !== "pending" && state.state !== "ready")
     throw new RehearsalError("A bound placement record is required.");
   if (state.record.revision !== revision) return "conflict";
-  if (!fields.receipts(next))
+  if (!fields.receipts(next.receipts))
     throw new RehearsalError("Three placement receipts are required.");
   // The writer rechecks the shape, all live bindings and the row it validated
   // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
@@ -337,15 +336,15 @@ export async function advance(
       RETURNING revision)
     SELECT proof.*, EXISTS (SELECT FROM updated) AS advanced FROM proof`,
     [
-      ...args(target),
+      ...args(next.destination),
       revision,
-      next,
+      next.receipts,
       current.bindings,
       JSON.stringify([{ revision: current.revision, payload: current }]),
     ],
   );
   if (proof.advanced) return "advanced";
-  const result = recorded(proof, db, target);
+  const result = recorded(proof, db, next.destination);
   if (result.state !== "pending" && result.state !== "ready")
     throw new RehearsalError("A bound placement record is required.");
   return "conflict";
