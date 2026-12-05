@@ -4,6 +4,7 @@ import { OAUTH_SCOPE_CMO_MCP } from "@sokosumi/utils";
 import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 
+import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import {
   DEFAULT_USER_ROLE,
@@ -57,6 +58,12 @@ export interface CmoMcpCaller {
   accessLevel: CmoAgentTokenStatus;
   /** `apikey.id` when authenticated with a `cmo_agent_...` bearer token. */
   agentKeyId: string | null;
+  /**
+   * True ONLY when authenticated via OAuth 2.1 using the configured first-party
+   * `@cmo-xyz/cli` client (`CMO_CLI_OAUTH_CLIENT_ID`). External MCP clients
+   * (Claude, Cursor, OpenClaw) and `cmo_agent_...` tokens are always false.
+   */
+  isFirstPartyCli?: boolean;
   authContext: UserAuthenticationContext;
 }
 
@@ -398,6 +405,9 @@ export async function verifyCmoMcpToken(
     return { status };
   }
 
+  const cliClientId = getEnv().CMO_CLI_OAUTH_CLIENT_ID;
+  const isFirstPartyCli = Boolean(cliClientId && clientId === cliClientId);
+
   return {
     status: "active",
     caller: {
@@ -406,6 +416,7 @@ export async function verifyCmoMcpToken(
       boundProjectId: null,
       accessLevel: "active",
       agentKeyId: null,
+      isFirstPartyCli,
       authContext: {
         actor: "user",
         userId,

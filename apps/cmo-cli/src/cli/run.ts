@@ -3,6 +3,12 @@ import { createElement } from "react";
 import type { CmoConfigStoreOptions } from "../auth/store.js";
 import { CmoHarness, formatHelpText } from "../harness/engine.js";
 import { formatCusoList } from "../harness/format.js";
+import { formatOnboardingStatusText } from "../onboarding/formatters.js";
+import {
+  buildOnboardingStatusPayload,
+  type OnboardingOverview,
+  readSelfiePhotoBase64,
+} from "../onboarding/state.js";
 import { CmoTuiApp } from "../tui/app.js";
 
 export interface CliIo {
@@ -24,9 +30,14 @@ interface ParsedArgs {
   mcpUrl?: string;
   token?: string;
   projectId?: string;
+  url?: string;
+  brand?: string;
+  selfie?: string;
   prompt?: string;
   inputJson?: string;
   interval?: string;
+  status: boolean;
+  noOpen: boolean;
   json: boolean;
   help: boolean;
   version: boolean;
@@ -37,6 +48,8 @@ const CLI_VERSION = "0.1.0";
 
 function parseArgs(argv: string[]): ParsedArgs {
   const out: ParsedArgs = {
+    status: false,
+    noOpen: false,
     json: false,
     help: false,
     version: false,
@@ -51,6 +64,10 @@ function parseArgs(argv: string[]): ParsedArgs {
       out.version = true;
     } else if (arg === "--json") {
       out.json = true;
+    } else if (arg === "--status") {
+      out.status = true;
+    } else if (arg === "--no-open") {
+      out.noOpen = true;
     } else if ((arg === "-p" || arg === "--prompt") && argv[i + 1]) {
       out.prompt = argv[++i];
     } else if (arg === "--mcp-url" && argv[i + 1]) {
@@ -59,6 +76,12 @@ function parseArgs(argv: string[]): ParsedArgs {
       out.token = argv[++i];
     } else if (arg === "--project" && argv[i + 1]) {
       out.projectId = argv[++i];
+    } else if (arg === "--url" && argv[i + 1]) {
+      out.url = argv[++i];
+    } else if (arg === "--brand" && argv[i + 1]) {
+      out.brand = argv[++i];
+    } else if (arg === "--selfie" && argv[i + 1]) {
+      out.selfie = argv[++i];
     } else if (arg === "--input" && argv[i + 1]) {
       out.inputJson = argv[++i];
     } else if (arg === "--interval" && argv[i + 1]) {
@@ -79,6 +102,8 @@ function cliUsage(): string {
     "",
     "Usage:",
     "  cmo                              Launch interactive terminal harness (TUI)",
+    "  cmo init [website-url]           Start or resume the 5-step onboarding wizard",
+    "  cmo init --status [--json]       Print current onboarding step and next action",
     '  cmo -p "<message>"               Send a one-shot prompt to Cuso (supports @file.md)',
     "  cmo register [website] [name]    Create a CMO.XYZ account (browser sign-up + OAuth) or add a brand",
     "  cmo login [--token <token>]      Sign in via browser OAuth 2.1 or agent token",
@@ -94,6 +119,11 @@ function cliUsage(): string {
     "",
     "Options:",
     "  -p, --prompt <text>   Run one prompt non-interactively",
+    "  --url <website>       Website URL for `cmo init`",
+    "  --brand <name>        Optional brand name for `cmo init`",
+    "  --selfie <path>       Owner photo (JPEG/PNG/WebP, <3MB) for talking videos",
+    "  --status              Print onboarding progress and exit (`cmo init --status`)",
+    "  --no-open             Print browser URLs instead of opening automatically",
     "  --project <id>        Target a specific CMO.XYZ project ID",
     "  --token <token>       Authenticate with a bearer token (or set CMO_TOKEN)",
     "  --mcp-url <url>       Override MCP server URL (default: https://api.sokosumi.com/mcp/cmo)",
@@ -165,7 +195,14 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
         io.stdout(cliUsage());
         return 0;
       }
-      const instance = render(createElement(CmoTuiApp, { harness, cwd }));
+      const instance = render(
+        createElement(CmoTuiApp, {
+          harness,
+          cwd,
+          openUrl: options.openUrl,
+          noOpen: parsed.noOpen,
+        }),
+      );
       await instance.waitUntilExit();
       return 0;
     }
@@ -176,6 +213,78 @@ export async function runCmoCli(options: RunCliOptions): Promise<number> {
 
     if (subLower === "help") {
       io.stdout(cliUsage());
+      return 0;
+    }
+
+    if (subLower === "init") {
+      const initialUrl = parsed.url ?? rest[0];
+      const initialBrandName =
+        parsed.brand ?? (rest.length > 1 ? rest.slice(1).join(" ") : undefined);
+
+      // Headless / status / JSON / non-TTY mode
+      if (parsed.status || parsed.json || !io.isTTY) {
+        const authenticated = harness.isAuthenticated;
+        const cusos = authenticated
+          ? await harness.syncProjects().catch(() => [])
+          : [];
+
+        // If caller passed a website URL while authenticated in non-interactive mode (without --status), hire it directly
+        if (authenticated && initialUrl && !parsed.status) {
+          await harness.hireBrand(initialUrl, initialBrandName);
+        }
+
+        const activeId = harness.activeProjectId ?? null;
+        if (authenticated && activeId && parsed.selfie) {
+          const { base64 } = await readSelfiePhotoBase64(parsed.selfie, cwd);
+          await harness.client.callTool("cuso_presenter", {
+            projectId: activeId,
+            action: "set",
+            photoBase64: base64,
+            consent: true,
+          });
+        }
+
+        const overview =
+          authenticated && activeId
+            ? (
+                await harness.client
+                  .callTool<OnboardingOverview>("cuso_get_status", {
+                    projectId: activeId,
+                    section: "overview",
+                  })
+                  .catch(() => ({ data: null }))
+              ).data
+            : null;
+
+        const payload = buildOnboardingStatusPayload({
+          authenticated,
+          cusos,
+          overview,
+        });
+        emitResult({
+          text: formatOnboardingStatusText(payload),
+          data: payload,
+        });
+        if (parsed.status || payload.wizardStep === "done") {
+          return 0;
+        }
+        return 2;
+      }
+
+      // Interactive TTY onboarding wizard -> hands off seamlessly to CmoTuiApp when done
+      const instance = render(
+        createElement(CmoTuiApp, {
+          harness,
+          cwd,
+          startInWizard: true,
+          initialUrl,
+          initialBrandName,
+          initialSelfiePath: parsed.selfie,
+          openUrl: options.openUrl,
+          noOpen: parsed.noOpen,
+        }),
+      );
+      await instance.waitUntilExit();
       return 0;
     }
 

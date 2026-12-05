@@ -11,6 +11,8 @@ import {
   SLASH_COMMANDS,
   type SlashCommandSpec,
 } from "../harness/engine.js";
+import type { OnboardingOverview } from "../onboarding/state.js";
+import { CmoOnboardingWizard } from "../onboarding/wizard.js";
 
 const IRIS = "#FF51FF";
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -43,17 +45,17 @@ const CMO_LOGO_LINES: ReadonlyArray<{ cmo: string; xyz: string }> = [
 ];
 
 const QUICK_COMMANDS_AUTHED: ReadonlyArray<{ cmd: string; hint: string }> = [
+  { cmd: "/init", hint: "onboarding wizard" },
   { cmd: "/status", hint: "brand overview" },
   { cmd: "/brand", hint: "Brand Brain" },
   { cmd: "/plan", hint: "strategy" },
   { cmd: "/calendar", hint: "schedule" },
   { cmd: "/seo", hint: "SEO audit" },
-  { cmd: "/competitors", hint: "ad intel" },
   { cmd: "/help", hint: "all commands" },
 ];
 
 const QUICK_COMMANDS_ANON: ReadonlyArray<{ cmd: string; hint: string }> = [
-  { cmd: "/register", hint: "create account + OAuth" },
+  { cmd: "/init", hint: "guided setup" },
   { cmd: "/login", hint: "sign in via OAuth" },
   { cmd: "/plans", hint: "view plans" },
   { cmd: "/help", hint: "all commands" },
@@ -70,6 +72,12 @@ interface TranscriptEntry {
 export interface CmoTuiAppProps {
   harness: CmoHarness;
   cwd: string;
+  startInWizard?: boolean;
+  initialUrl?: string;
+  initialBrandName?: string;
+  initialSelfiePath?: string;
+  openUrl?: (url: string) => void;
+  noOpen?: boolean;
 }
 
 function matchingSlashCommands(input: string): SlashCommandSpec[] {
@@ -83,8 +91,23 @@ function matchingSlashCommands(input: string): SlashCommandSpec[] {
   ).slice(0, 6);
 }
 
-export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
+export function CmoTuiApp({
+  harness,
+  cwd,
+  startInWizard = false,
+  initialUrl,
+  initialBrandName,
+  initialSelfiePath,
+  openUrl,
+  noOpen,
+}: CmoTuiAppProps): ReactElement {
   const { exit } = useApp();
+  const [wizardOpen, setWizardOpen] = useState(startInWizard);
+  const [wizardUrl, setWizardUrl] = useState<string | undefined>(initialUrl);
+  const [wizardBrand, setWizardBrand] = useState<string | undefined>(
+    initialBrandName,
+  );
+  const [pendingStage, setPendingStage] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
@@ -106,19 +129,31 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
     return () => clearInterval(timer);
   }, [busy]);
 
-  // Sync active brand on mount when already authenticated
+  // Sync active brand & onboarding stage on mount when already authenticated
   useEffect(() => {
-    if (!harness.isAuthenticated) return;
+    if (!harness.isAuthenticated || wizardOpen) return;
     void harness
       .syncProjects()
-      .then((cusos) => {
+      .then(async (cusos) => {
         const current = cusos.find(
           (c) => c.projectId === harness.activeProjectId,
         );
-        if (current) setActiveBrand(current.businessName);
+        if (current) {
+          setActiveBrand(current.businessName);
+          const ov = await harness.client
+            .callTool<OnboardingOverview>("cuso_get_status", {
+              projectId: current.projectId,
+              section: "overview",
+            })
+            .catch(() => null);
+          const stage = ov?.data?.stage ?? null;
+          setPendingStage(stage && stage !== "active" ? stage : null);
+        } else if (cusos.length === 0) {
+          setPendingStage("no_brand");
+        }
       })
       .catch(() => undefined);
-  }, [harness]);
+  }, [harness, wizardOpen]);
 
   const suggestions = useMemo(() => matchingSlashCommands(input), [input]);
 
@@ -166,6 +201,16 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
           setEntries([]);
           return;
         }
+        if (result.kind === "init") {
+          const payload = (result.data ?? {}) as {
+            websiteUrl?: string;
+            businessName?: string;
+          };
+          setWizardUrl(payload.websiteUrl);
+          setWizardBrand(payload.businessName);
+          setWizardOpen(true);
+          return;
+        }
         if (result.kind === "exit") {
           exit();
           return;
@@ -192,53 +237,90 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
     [busy, exit, harness, pushEntry],
   );
 
-  useInput((char, key) => {
-    if (key.ctrl && char === "c") {
-      exit();
-      return;
-    }
-    if (busy) return;
-
-    if (key.return) {
-      void submitPrompt(input);
-      return;
-    }
-    if (key.tab && suggestions.length > 0) {
-      const top = suggestions[0]!;
-      setInput(`${top.name} `);
-      return;
-    }
-    if (key.backspace || key.delete) {
-      setInput((prev) => prev.slice(0, -1));
-      return;
-    }
-    if (key.upArrow) {
-      if (history.length === 0) return;
-      const nextIdx = Math.min(history.length - 1, historyIdx + 1);
-      setHistoryIdx(nextIdx);
-      setInput(history[nextIdx] ?? "");
-      return;
-    }
-    if (key.downArrow) {
-      if (historyIdx <= 0) {
-        setHistoryIdx(-1);
-        setInput("");
+  useInput(
+    (char, key) => {
+      if (key.ctrl && char === "c") {
+        exit();
         return;
       }
-      const nextIdx = historyIdx - 1;
-      setHistoryIdx(nextIdx);
-      setInput(history[nextIdx] ?? "");
-      return;
-    }
-    if (key.escape) {
-      setInput("");
-      setHistoryIdx(-1);
-      return;
-    }
-    if (!key.ctrl && !key.meta && char) {
-      setInput((prev) => prev + char);
-    }
-  });
+      if (busy) return;
+
+      if (key.return) {
+        void submitPrompt(input);
+        return;
+      }
+      if (key.tab && suggestions.length > 0) {
+        const top = suggestions[0]!;
+        setInput(`${top.name} `);
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setInput((prev) => prev.slice(0, -1));
+        return;
+      }
+      if (key.upArrow) {
+        if (history.length === 0) return;
+        const nextIdx = Math.min(history.length - 1, historyIdx + 1);
+        setHistoryIdx(nextIdx);
+        setInput(history[nextIdx] ?? "");
+        return;
+      }
+      if (key.downArrow) {
+        if (historyIdx <= 0) {
+          setHistoryIdx(-1);
+          setInput("");
+          return;
+        }
+        const nextIdx = historyIdx - 1;
+        setHistoryIdx(nextIdx);
+        setInput(history[nextIdx] ?? "");
+        return;
+      }
+      if (key.escape) {
+        setInput("");
+        setHistoryIdx(-1);
+        return;
+      }
+      if (!key.ctrl && !key.meta && char) {
+        setInput((prev) => prev + char);
+      }
+    },
+    { isActive: !wizardOpen },
+  );
+
+  if (wizardOpen) {
+    return (
+      <CmoOnboardingWizard
+        harness={harness}
+        cwd={cwd}
+        initialUrl={wizardUrl}
+        initialBrandName={wizardBrand}
+        initialSelfiePath={initialSelfiePath}
+        openUrl={openUrl}
+        noOpen={noOpen}
+        onComplete={(completedOverview) => {
+          setWizardOpen(false);
+          setWizardUrl(undefined);
+          setWizardBrand(undefined);
+          setAuthed(harness.isAuthenticated);
+          setActiveBrand(
+            completedOverview?.businessName ??
+              harness.activeBusinessName ??
+              harness.activeProjectId ??
+              "",
+          );
+          setPendingStage(null);
+          pushEntry({
+            role: "system",
+            title: "Onboarding Ready",
+            text: completedOverview?.businessName
+              ? `${completedOverview.businessName} is ready. Ask Cuso anything or run /status.`
+              : "Setup ready. Ask Cuso anything or run /status.",
+          });
+        }}
+      />
+    );
+  }
 
   return (
     <Box flexDirection="column" paddingX={1} paddingY={1}>
@@ -278,10 +360,21 @@ export function CmoTuiApp({ harness, cwd }: CmoTuiAppProps): ReactElement {
           </Box>
 
           <Box flexDirection="column" gap={0}>
+            {pendingStage ? (
+              <Box marginBottom={1}>
+                <Text color="yellow">
+                  Setup in progress ({pendingStage.replaceAll("_", " ")}) — run{" "}
+                  <Text bold color={IRIS}>
+                    /init
+                  </Text>{" "}
+                  to continue onboarding.
+                </Text>
+              </Box>
+            ) : null}
             <Text dimColor>
               {authed
                 ? "Ask Cuso anything, attach local files with @file.md, or run a command:"
-                : "Type /register to create an account, /login to sign in, or /plans to inspect plans."}
+                : "Type /init to start guided setup, /login to sign in, or /plans to inspect plans."}
             </Text>
             <Box marginTop={1} flexWrap="wrap" gap={2}>
               {(authed ? QUICK_COMMANDS_AUTHED : QUICK_COMMANDS_ANON).map(

@@ -16,6 +16,8 @@ export interface OAuthDiscoveryResult {
 export interface BrowserOAuthOptions {
   mcpUrl: string;
   prompt?: "create" | "login";
+  /** Optional first-party public PKCE client ID (defaults to `process.env.CMO_CLI_OAUTH_CLIENT_ID`). */
+  clientId?: string;
   fetchImpl?: typeof fetch;
   openUrl?: (url: string) => void;
   onStatus?: (message: string) => void;
@@ -223,8 +225,12 @@ export async function runBrowserOAuthLogin(
   const redirectUri = `http://127.0.0.1:${port}/callback`;
 
   try {
-    let clientId = "cmo-cli";
-    if (meta.registrationEndpoint) {
+    const configuredClientId =
+      options.clientId?.trim() ||
+      process.env.CMO_CLI_OAUTH_CLIENT_ID?.trim() ||
+      "";
+    let clientId = configuredClientId || "cmo-cli";
+    if (!configuredClientId && meta.registrationEndpoint) {
       options.onStatus?.("Registering temporary local OAuth client...");
       const regRes = await fetchImpl(meta.registrationEndpoint, {
         method: "POST",
