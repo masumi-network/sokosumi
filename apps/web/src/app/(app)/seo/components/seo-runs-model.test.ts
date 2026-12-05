@@ -5,7 +5,9 @@ import {
   seoRunBatchesInView,
   seoRunBatchPartialDays,
   seoRunCountDays,
+  seoRunDayDeltas,
   seoRunDays,
+  seoRunInlineAlerts,
   seoRunsDateCheck,
   seoRunsNameSpan,
   seoStopRuleCheck,
@@ -68,17 +70,18 @@ describe("SEO runs of a site", () => {
     expect(picked).toBe(false);
   });
 
-  it("takes the count of a day from its newest rule check, also where that check read only some pages", () => {
+  it("keeps the full audit's count when a later page_check read only some pages, and uses null when only that page_check ran", () => {
     const partial = {
       ...run("2026-11-12T15:00:00Z", 0, "page_check"),
       issues: null,
     };
-    const { days } = seoRunDays(
+    const withAudit = seoRunDays(
       { runs: [partial, run("2026-11-12T10:00:00Z", 5)] },
       none,
     );
-    // The full check of the morning says less about the page of that day than the later check of one page.
-    expect(days.map((entry) => entry.issues)).toEqual([null]);
+    expect(withAudit.days.map((entry) => entry.issues)).toEqual([5]);
+    const onlyPartial = seoRunDays({ runs: [partial] }, none);
+    expect(onlyPartial.days.map((entry) => entry.issues)).toEqual([null]);
   });
 
   it("marks the run that an end date shows, and no run for a range of days", () => {
@@ -326,10 +329,10 @@ describe("seoNextScheduledCheck", () => {
   });
 });
 
-describe("seoRunCountDays", () => {
+describe("seoRunCountDays and seoRunDayDeltas", () => {
   const day = (date: string, issues: number | null) => ({ day: date, issues });
 
-  it("shows the oldest count and each count that changed, newest first in", () => {
+  it("shows every day that has a count, including when consecutive days match", () => {
     expect([
       ...seoRunCountDays([
         day("2026-11-13", 4),
@@ -338,24 +341,120 @@ describe("seoRunCountDays", () => {
         day("2026-11-10", 6),
         day("2026-11-09", 6),
       ]),
-    ]).toEqual(["2026-11-09", "2026-11-12"]);
-  });
-
-  it("shows no count where every day has the same one", () => {
+    ]).toEqual(["2026-11-13", "2026-11-12", "2026-11-10", "2026-11-09"]);
     expect(
       seoRunCountDays([day("2026-11-13", 3), day("2026-11-12", 3)]).size,
-    ).toBe(0);
-    expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(0);
+    ).toBe(2);
+    expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(1);
   });
 
-  it("shows a count that comes back after a change", () => {
-    expect([
-      ...seoRunCountDays([
+  it("computes non-zero signed deltas only where a count changed from the prior stop", () => {
+    expect(
+      seoRunDayDeltas([
         day("2026-11-13", 2),
         day("2026-11-12", 5),
-        day("2026-11-11", 2),
+        day("2026-11-11", 5),
+        day("2026-11-10", 7),
       ]),
-    ]).toEqual(["2026-11-11", "2026-11-12", "2026-11-13"]);
+    ).toEqual({
+      "2026-11-11": -2,
+      "2026-11-13": -3,
+    });
+  });
+
+  it("keeps inline batch alerts strictly for needsAttention, multi-site running, late, or failed/partial batches", () => {
+    const base = {
+      id: "b1",
+      day: "2026-12-04",
+      days: ["2026-12-04"],
+      failed: 0,
+      pageCheck: null,
+    };
+    const audit = (overrides: Record<string, unknown> = {}) => ({
+      analysisId: "a1",
+      taskId: "t1",
+      status: "completed" as const,
+      needsAttention: false,
+      late: false,
+      site: "battery-sensei.app",
+      pageUrls: ["https://battery-sensei.app/"],
+      issues: 2,
+      report: null,
+      ...overrides,
+    });
+    const completedSingle = {
+      ...base,
+      id: "done-1",
+      state: "completed" as const,
+      audits: [audit()],
+    };
+    const queuedSingle = {
+      ...base,
+      id: "queued-1",
+      state: "running" as const,
+      audits: [audit({ status: "requested" as const, issues: null })],
+    };
+    const runningMulti = {
+      ...base,
+      id: "multi-1",
+      state: "running" as const,
+      audits: [
+        audit({ analysisId: "a1", status: "running" as const, issues: null }),
+        audit({
+          analysisId: "a2",
+          site: "shop.example.com",
+          status: "requested" as const,
+          issues: null,
+        }),
+      ],
+    };
+    const partial = {
+      ...base,
+      id: "partial-1",
+      state: "partial" as const,
+      failed: 1,
+      audits: [audit({ status: "failed" as const, issues: null })],
+    };
+    expect(
+      seoRunInlineAlerts([
+        completedSingle,
+        queuedSingle,
+        runningMulti,
+        partial,
+      ]).map((b) => b.id),
+    ).toEqual(["multi-1", "partial-1"]);
+  });
+
+  it("prefers a full audit over a standalone page_check later on the same UTC day", () => {
+    const { days } = seoRunDays(
+      {
+        runs: [
+          {
+            observationId: "check-later",
+            kind: "page_check",
+            observedAt: new Date("2026-12-05T14:00:00Z"),
+            issues: 0,
+            seconds: 30,
+          },
+          {
+            observationId: "audit-earlier",
+            kind: "audit_full",
+            observedAt: new Date("2026-12-05T10:00:00Z"),
+            issues: 2,
+            seconds: 600,
+          },
+        ],
+      },
+      { from: null, to: null },
+    );
+    expect(days).toHaveLength(1);
+    expect(days[0]).toMatchObject({
+      day: "2026-12-05",
+      check: "audit-earlier",
+      kind: "audit_full",
+      issues: 2,
+      pageCheckOnly: false,
+    });
   });
 });
 

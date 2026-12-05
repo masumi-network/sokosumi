@@ -1,13 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
+import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import de from "../../../../../messages/de.json";
 import en from "../../../../../messages/en.json";
 import es from "../../../../../messages/es.json";
 import { SeoRunBatchSummary } from "./seo-run-batch";
+import { SeoRunDayHover } from "./seo-run-day";
+import { SeoRuns } from "./seo-runs";
 import { seoRunBatches } from "./seo-runs-model";
 import { seoTestWorkspace } from "./seo-test-fixture";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 describe("SeoRunBatchSummary", () => {
   it.each([
@@ -285,5 +289,122 @@ describe("SeoRunBatchSummary", () => {
     });
     expect(status.textContent).toBe(en.App.Seo.setup.checkAttentionBadge);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("qualifies filtered page-check-only hover fallbacks and keeps English report copy consistent under German locale", () => {
+    const workspace = seoTestWorkspace();
+    render(
+      <NextIntlClientProvider
+        locale="de"
+        timeZone="UTC"
+        messages={de}
+        formats={createFormats()}
+      >
+        <SeoResultMessagesProvider messages={en.App.Seo}>
+          <SeoRunDayHover
+            workspace={workspace}
+            day="Dec 5"
+            previewLabel="Preview for Dec 5"
+            nodes={[]}
+            issues={0}
+            pageCheckOnly
+            pinned
+            allowHover={false}
+            onPinnedChange={vi.fn()}
+            onDetails={vi.fn()}
+          >
+            <button type="button">Dec 5</button>
+          </SeoRunDayHover>
+        </SeoResultMessagesProvider>
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByText("Page check · 0 rule issues")).toBeVisible();
+    expect(screen.queryByText("No issues found")).toBeNull();
+  });
+
+  it("opens the clicked alert batch in the details dialog even when its day has no timeline stop yet", async () => {
+    const workspace = seoTestWorkspace();
+    const [home] = workspace.pages;
+    workspace.pages = [
+      { ...home, id: "a", url: "https://example.com/" },
+      { ...home, id: "b", url: "https://shop.example.com/" },
+    ];
+    workspace.runs = [
+      {
+        observationId: "obs-dec-4",
+        kind: "audit_full",
+        observedAt: new Date("2026-12-04T12:00:00Z"),
+        issues: 2,
+        seconds: 600,
+      },
+    ];
+    workspace.analysisBatches = [
+      {
+        id: "batch-dec-5",
+        state: "running",
+        startedAt: new Date("2026-12-05T14:40:00Z"),
+        checks: [
+          {
+            analysisId: "full-a",
+            kind: "audit_full",
+            status: "running",
+            taskId: "task-a",
+            pageIds: ["a"],
+            focusPageId: "a",
+            needsAttention: false,
+            savedAt: null,
+            issues: null,
+          },
+          {
+            analysisId: "full-b",
+            kind: "audit_full",
+            status: "requested",
+            taskId: "task-b",
+            pageIds: ["b"],
+            focusPageId: "b",
+            needsAttention: false,
+            savedAt: null,
+            issues: null,
+          },
+        ],
+      },
+    ];
+    const model = {
+      data: workspace,
+      filters: {
+        tab: "agent",
+        pageId: null,
+        scopeId: null,
+        from: null,
+        to: null,
+      },
+      setFilters: vi.fn(async () => {}),
+      pending: false,
+      updating: false,
+      invalidDates: false,
+      viewerKey: "org:owner",
+      execute: vi.fn(),
+    } as unknown as SeoWorkspaceModel;
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={en}
+        formats={createFormats()}
+        now={new Date("2026-12-05T14:45:00Z")}
+      >
+        <SeoResultMessagesProvider messages={en.App.Seo}>
+          <SeoRuns model={model} shown versions={[]} />
+        </SeoResultMessagesProvider>
+      </NextIntlClientProvider>,
+    );
+    const alert = screen.getByTestId("seo-run-batch-alert");
+    expect(alert).toHaveTextContent("shop.example.com");
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "View details" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("shop.example.com")).toBeVisible();
+    expect(within(dialog).getByText("example.com")).toBeVisible();
   });
 });
