@@ -31,7 +31,7 @@ import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
-import { type AdActions, SearchAdControl } from "../ads";
+import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -796,6 +796,12 @@ export function CmoApp({
                     pieceExtra={(entry) => (
                       <>
                         <SearchAdControl
+                          entry={entry}
+                          overview={overview}
+                          actions={actions}
+                          onChange={setOverview}
+                        />
+                        <MetaAdControl
                           entry={entry}
                           overview={overview}
                           actions={actions}

@@ -73,7 +73,10 @@ export function ResultsPage({
   openUpdate: (id: string) => void;
   connectMeasurement: ConnectMeasurement;
   measureError?: string | null;
-  ads: Pick<AdActions, "loadAdCampaigns" | "setAdCampaignStatus">;
+  ads: Pick<
+    AdActions,
+    "loadAdCampaigns" | "setAdCampaignStatus" | "createMetaCampaign"
+  >;
   onChange: (overview: CmoOverview) => void;
 }) {
   const weekly = overview.updates.filter((update) => update.kind === "weekly");
