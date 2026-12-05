@@ -19,6 +19,11 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import {
+  type DocumentTodo,
+  linkTodo,
+  openTodos,
+} from "@/lib/documents/document-todos";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
 import { AccessoryBar } from "./accessory-bar";
 import {
@@ -65,6 +70,10 @@ export interface DocumentEditorHandle {
   format(kind: FormatKind): void;
   setText(text: string): void;
   focus(): void;
+  /** The document's open to-dos without a Task, read from the live text. */
+  todos(): DocumentTodo[];
+  /** Appends a Task link to the to-do's line, wherever it is now; false if it is gone. */
+  linkTodo(todo: DocumentTodo, label: string, href: string): boolean;
 }
 
 interface Props {
@@ -171,6 +180,25 @@ export default function DocumentEditor(props: Props) {
         });
     },
     focus: () => viewRef.current?.focus(),
+    todos: () => openTodos(viewRef.current?.state.sliceDoc() ?? ""),
+    linkTodo(todo, label, href) {
+      const v = viewRef.current;
+      if (!v) return false;
+      const same = openTodos(v.state.sliceDoc()).filter(
+        (x) => x.text === todo.text,
+      );
+      const at = same.find((x) => x.line === todo.line) ?? same[0];
+      if (!at) return false;
+      const line = v.state.doc.line(at.line);
+      v.dispatch({
+        changes: {
+          from: line.from,
+          to: line.to,
+          insert: linkTodo(line.text, label, href),
+        },
+      });
+      return true;
+    },
     format(kind) {
       const v = viewRef.current;
       if (!v) return;
