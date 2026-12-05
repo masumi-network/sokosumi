@@ -385,7 +385,7 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
         col_status: "vip_invited",
         col_vip: "vip-alex-99",
         col_invby: "Patrick Tobler",
-        col_invrole: "Co-founder, CMO.XYZ",
+        col_invrole: "Founder, CMO.XYZ",
         col_invav: "/assets/patrick-tobler.webp",
       },
     },
