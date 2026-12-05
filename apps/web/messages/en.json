@@ -828,6 +828,8 @@
       "emptyNeedsYouStateDescription": "Nothing is waiting for your answer. Requests that need you appear here.",
       "emptyMentionsState": "Nobody has mentioned you",
       "emptyMentionsStateDescription": "When someone mentions you in a chat, it shows up here.",
+      "noMatches": "No notifications match “{query}”.",
+      "clearSearch": "Clear search",
       "viewAll": "View all notifications",
       "showAll": "Show all",
       "showOlder": "Show older notifications",

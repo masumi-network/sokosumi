@@ -5,9 +5,10 @@ import {
   isMentionNotification,
   isNeedsActionNotification,
 } from "@sokosumi/utils";
+import { SearchX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useContext, useState } from "react";
 import { toast } from "sonner";
 import { useWorkspaceSwitcher } from "@/app/components/user-avatar/workspace-switcher";
 import { NotificationsSkeletonRows } from "@/app/notifications/components/notifications-loading-view";
@@ -17,6 +18,7 @@ import { NotificationEmptyState } from "@/components/notifications/notification-
 import { NotificationOlderBoundaryRow } from "@/components/notifications/notification-older-boundary-row";
 import { useNeedsYouTasks } from "@/components/notifications/notification-waiting-tasks";
 import {
+  PageListSearchContext,
   usePageListSearch,
   usePageSearchPagination,
   usePageSearchQuery,
@@ -84,6 +86,7 @@ export function NotificationCenterList({
     loadOlder,
   } = useNotifications();
   const search = usePageSearchQuery();
+  const setSearch = useContext(PageListSearchContext)?.setQuery;
   const { data: waitingTasks, isLoading: isLoadingWaitingTasks } =
     useNeedsYouTasks(view === "needs-action" && Boolean(search));
   const [pendingNotificationId, setPendingNotificationId] = useState<
@@ -278,6 +281,20 @@ export function NotificationCenterList({
     return <NotificationEmptyState view={view} onShowAll={handleShowAll} />;
   }
 
+  // The filter can leave the card with its strip and nothing under it.
+  // Say so where the reader is looking, and give the way back there too.
+  // Not on Needs you: the waiting Tasks above the rows filter on their own
+  // and may still match.
+  if (
+    search &&
+    setSearch &&
+    matchingNotifications.length === 0 &&
+    !showOlderBoundary &&
+    view !== "needs-action"
+  ) {
+    return <NotificationSearchEmpty query={search} onClear={setSearch} />;
+  }
+
   return (
     <>
       <div className="divide-border divide-y">
@@ -379,6 +396,49 @@ function LeavingRow({
       }}
     >
       <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
+interface NotificationSearchEmptyProps {
+  query: string;
+  onClear: (value: string) => void;
+}
+
+/** What the card says when the page's filter leaves it no row. */
+function NotificationSearchEmpty({
+  query,
+  onClear,
+}: NotificationSearchEmptyProps) {
+  const t = useTranslations("Components.NotificationCenter");
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-1 px-6 py-10 text-center">
+      <span
+        className="bg-quinary text-muted-foreground mb-2 flex size-8 items-center justify-center rounded-full"
+        aria-hidden
+      >
+        <SearchX className="size-4" />
+      </span>
+      <p className="text-sm font-medium text-pretty">
+        {t("noMatches", { query })}
+      </p>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="mt-3"
+        onClick={() => {
+          onClear("");
+          // The button leaves with this message; the field is where the
+          // reader types next.
+          document
+            .querySelector<HTMLInputElement>('input[type="search"]')
+            ?.focus();
+        }}
+      >
+        {t("clearSearch")}
+      </Button>
     </div>
   );
 }
