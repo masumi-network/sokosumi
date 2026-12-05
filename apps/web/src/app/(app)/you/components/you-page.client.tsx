@@ -247,7 +247,7 @@ export function YouPageClient({
             />
             {newsletterEnabled ? (
               <YouRowLink
-                href="/newsletter"
+                href={hrefFor("/newsletter")}
                 icon={<Mail className="size-4 shrink-0" />}
                 label={tMenu("newsletter")}
                 testId="you-newsletter"

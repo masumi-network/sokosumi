@@ -234,6 +234,19 @@ describe("YouPageClient", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the selected project on the Newsletter row, like the sidebar", () => {
+    scopeProjectId = "p-1";
+    try {
+      renderYouPage({ newsletterEnabled: true });
+      expect(screen.getByTestId("you-newsletter")).toHaveAttribute(
+        "href",
+        "/newsletter?projectId=p-1",
+      );
+    } finally {
+      scopeProjectId = null;
+    }
+  });
+
   it("leaves Newsletter out until workspace availability is resolved", () => {
     renderYouPage();
 
@@ -303,6 +316,7 @@ describe("YouPageClient", () => {
     const calendar = screen.getByTestId("you-calendar");
 
     expect(calendar).toHaveAttribute("href", "/calendar?from=you");
+    expect(calendar).toHaveTextContent("calendarPage");
     expect(
       schedules.compareDocumentPosition(calendar) &
         Node.DOCUMENT_POSITION_FOLLOWING,
