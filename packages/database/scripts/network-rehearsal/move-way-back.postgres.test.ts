@@ -33,6 +33,7 @@ describe.skipIf(!databaseUrl)(
     const owner = `${prefix}_owner`;
     const platform = `${prefix}_platform`;
     const grantee = `${prefix}_grantee`;
+    const middle = `${prefix}_middle`;
     // CI's PostgreSQL asks for a password; a role without one cannot log in.
     const ownerPassword = randomBytes(24).toString("hex");
     const databases = new Set<string>();
@@ -104,6 +105,7 @@ describe.skipIf(!databaseUrl)(
       );
       await admin.query(`CREATE ROLE ${quote(platform)} NOLOGIN`);
       await admin.query(`CREATE ROLE ${quote(grantee)} NOLOGIN`);
+      await admin.query(`CREATE ROLE ${quote(middle)} NOLOGIN`);
       // The forward run counts trigger calls.
       await admin.query(
         `GRANT SET ON PARAMETER track_functions TO ${quote(owner)}`,
@@ -214,7 +216,7 @@ describe.skipIf(!databaseUrl)(
           `REVOKE SET ON PARAMETER track_functions FROM ${quote(owner)}`,
         );
         await admin.query(
-          `DROP ROLE IF EXISTS ${quote(owner)}, ${quote(platform)}, ${quote(grantee)}`,
+          `DROP ROLE IF EXISTS ${quote(owner)}, ${quote(platform)}, ${quote(grantee)}, ${quote(middle)}`,
         );
       } finally {
         await admin?.end();
@@ -527,30 +529,35 @@ describe.skipIf(!databaseUrl)(
       30_000,
     );
 
-    it("refuses a baseline without schemas before opening a database session", async () => {
-      const database = await copy("older_baseline");
-      expect(await execute("run", database)).toBe(0);
-      const path = join(output, database, "baseline.json");
-      const baseline = JSON.parse(await readFile(path, "utf8"));
-      delete baseline.schemas;
-      await writeFile(path, JSON.stringify(baseline));
-      const connect = vi.spyOn(Client.prototype, "connect");
-      try {
-        const [exit, active] = await Promise.all([
-          execute("rollback", database),
-          admin.query(
-            "SELECT FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND datname = $2",
-            [owner, database],
-          ),
-        ]);
-        expect(exit).toBe(1);
-        expect(active.rowCount).toBe(0);
-        expect(connect).not.toHaveBeenCalled();
-        expect(await report(database)).toContain("Read baseline | FAIL");
-      } finally {
-        connect.mockRestore();
-      }
-    }, 30_000);
+    it.each(["missing", "empty"])(
+      "refuses a baseline with %s schemas before opening a database session",
+      async (shape) => {
+        const database = await copy(`${shape}_baseline`);
+        expect(await execute("run", database)).toBe(0);
+        const path = join(output, database, "baseline.json");
+        const baseline = JSON.parse(await readFile(path, "utf8"));
+        if (shape === "missing") delete baseline.schemas;
+        else baseline.schemas = [];
+        await writeFile(path, JSON.stringify(baseline));
+        const connect = vi.spyOn(Client.prototype, "connect");
+        try {
+          const [exit, active] = await Promise.all([
+            execute("rollback", database),
+            admin.query(
+              "SELECT FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND datname = $2",
+              [owner, database],
+            ),
+          ]);
+          expect(exit).toBe(1);
+          expect(active.rowCount).toBe(0);
+          expect(connect).not.toHaveBeenCalled();
+          expect(await report(database)).toContain("Read baseline | FAIL");
+        } finally {
+          connect.mockRestore();
+        }
+      },
+      30_000,
+    );
 
     it("detects a schema created after the forward commit", async () => {
       const database = await copy("after_schema");
@@ -571,22 +578,73 @@ describe.skipIf(!databaseUrl)(
       );
     }, 30_000);
 
-    it.each(["self", "without inheritance"])(
+    it.each(["forward commit", "way back"])(
+      "fails when a schema of the baseline is gone after the %s",
+      async (phase) => {
+        const database = await platformCopy(`gone_${phase.split(" ")[0]}`);
+        const baseline = await within(database, userSchemas);
+        const dropSchema = () =>
+          within(database, (db) => db.query("DROP SCHEMA pgrst"), true);
+        if (phase === "forward commit") {
+          const runMove: Move = async (...args) => {
+            await move(...args);
+            await dropSchema();
+          };
+          expect(await execute("run", database, runMove)).toBe(1);
+        } else {
+          expect(await execute("run", database)).toBe(0);
+          await dropSchema();
+          expect(await execute("rollback", database)).toBe(1);
+          expect(await report(database)).toContain("## Way back: PASS");
+        }
+        expect(await within(database, userSchemas)).not.toContain("pgrst");
+        expect(baseline).toContain("pgrst");
+      },
+      30_000,
+    );
+
+    // Each membership is granted by the superuser and revoked after the case.
+    const memberships = {
+      self: { role: owner, grants: [], objects: "TABLES" },
+      "without inheritance": {
+        role: platform,
+        grants: [[platform, owner, "INHERIT FALSE"]],
+        objects: "TABLES",
+      },
+      indirect: {
+        role: platform,
+        grants: [
+          [platform, middle, "INHERIT FALSE, SET FALSE"],
+          [middle, owner, "INHERIT FALSE, SET FALSE"],
+        ],
+        objects: "TABLES",
+      },
+      "self on functions": {
+        role: owner,
+        grants: [],
+        objects: "FUNCTIONS",
+      },
+    } satisfies Record<
+      string,
+      { role: string; grants: string[][]; objects: string }
+    >;
+
+    it.each(Object.keys(memberships) as (keyof typeof memberships)[])(
       "refuses default privileges of a member role (%s) before DDL",
       async (membership) => {
-        const member = membership === "without inheritance";
-        const database = await copy(member ? "member_acl" : "own_acl");
-        const role = member ? platform : owner;
-        if (member)
-          await admin.query(
-            `GRANT ${quote(platform)} TO ${quote(owner)} WITH INHERIT FALSE`,
-          );
+        const { role, grants, objects } = memberships[membership];
+        const database = await copy(`acl_${membership.replaceAll(" ", "_")}`);
+        const privilege = objects === "TABLES" ? "SELECT" : "EXECUTE";
         try {
+          for (const [granted, member, options] of grants)
+            await admin.query(
+              `GRANT ${quote(granted)} TO ${quote(member)} WITH ${options}`,
+            );
           await within(
             database,
             (db) =>
               db.query(
-                `ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(role)} IN SCHEMA public GRANT SELECT ON TABLES TO ${quote(grantee)}`,
+                `ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(role)} IN SCHEMA public GRANT ${privilege} ON ${objects} TO ${quote(grantee)}`,
               ),
             true,
           );
@@ -602,8 +660,8 @@ describe.skipIf(!databaseUrl)(
             expect(await within(database, userSchemas)).toEqual(["public"]);
           }
         } finally {
-          if (member)
-            await admin.query(`REVOKE ${quote(platform)} FROM ${quote(owner)}`);
+          for (const [granted, member] of grants.toReversed())
+            await admin.query(`REVOKE ${quote(granted)} FROM ${quote(member)}`);
         }
       },
       30_000,
