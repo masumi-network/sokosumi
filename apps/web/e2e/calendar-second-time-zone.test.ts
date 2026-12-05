@@ -30,7 +30,11 @@ async function openCalendar(page: Page, size: string) {
       .click();
   } else {
     await tabs.getByRole("button", { name: "Calendar", exact: true }).click();
-    await page.getByRole("link", { name: "Calendar", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Calendar", exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
   }
   await page.waitForURL(/\/calendar/);
 }
