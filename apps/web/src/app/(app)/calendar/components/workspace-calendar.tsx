@@ -1559,7 +1559,12 @@ function WorkspaceCalendarView({
           ) : null}
           {gridEmpty ? (
             <div
-              className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 text-center text-sm"
+              className={cn(
+                "text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 px-4 text-center text-sm",
+                // Centred over the day columns, clear of the hour columns.
+                (view === "week" || view === "day") &&
+                  (secondZone ? "ps-28" : "ps-16"),
+              )}
               role="status"
             >
               {emptyState}

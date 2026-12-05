@@ -90,12 +90,27 @@ describe("shiftLabel", () => {
 });
 
 describe("referenceDay", () => {
+  const quiet = () => [-360];
+
   it("uses today when shown, else the first day", () => {
-    expect(referenceDay(["2027-03-08", "2027-03-09"], "2027-03-09")).toBe(
-      "2027-03-09",
-    );
-    expect(referenceDay(["2027-03-15", "2027-03-16"], "2027-03-09")).toBe(
-      "2027-03-15",
+    expect(
+      referenceDay(["2027-03-08", "2027-03-09"], "2027-03-09", quiet),
+    ).toBe("2027-03-09");
+    expect(
+      referenceDay(["2027-03-15", "2027-03-16"], "2027-03-09", quiet),
+    ).toBe("2027-03-15");
+  });
+
+  it("passes over a day with a skipped hour, so the other days keep every row", () => {
+    const shifts = (day: string) => dayShifts(day, ZURICH, NEW_YORK);
+    const week = ["2027-03-22", "2027-03-23", "2027-03-28"];
+    expect(referenceDay(week, "2027-03-28", shifts)).toBe("2027-03-22");
+  });
+
+  it("keeps a lone clock-change day, where the skipped hour really is missing", () => {
+    const shifts = (day: string) => dayShifts(day, ZURICH, NEW_YORK);
+    expect(referenceDay(["2027-03-28"], "2027-03-28", shifts)).toBe(
+      "2027-03-28",
     );
   });
 });

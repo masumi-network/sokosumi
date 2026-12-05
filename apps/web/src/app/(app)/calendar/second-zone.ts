@@ -74,7 +74,23 @@ export function shiftLabel(minutes: number): string {
   return `${sign}${Math.floor(abs / 60)}${rest ? `:${String(rest).padStart(2, "0")}` : ""}h`;
 }
 
-/** The day the second gutter's labels are true for: today when shown, else the first day. */
-export function referenceDay(days: readonly string[], todayKey: string) {
-  return days.includes(todayKey) ? todayKey : (days[0] ?? todayKey);
+/**
+ * The day the second gutter's labels are true for: of today (when shown) and
+ * then the days in order, the first with every hour present and one shift
+ * all day, else the first with every hour present, else today or the first.
+ * A clock-change day as reference would blank its skipped hour for the week.
+ */
+export function referenceDay(
+  days: readonly string[],
+  todayKey: string,
+  shiftsOf: (day: string) => readonly (number | null)[],
+): string {
+  const order = days.includes(todayKey) ? [todayKey, ...days] : [...days];
+  const full = order.filter((day) => !shiftsOf(day).includes(null));
+  return (
+    full.find((day) => new Set(shiftsOf(day)).size === 1) ??
+    full[0] ??
+    order[0] ??
+    todayKey
+  );
 }

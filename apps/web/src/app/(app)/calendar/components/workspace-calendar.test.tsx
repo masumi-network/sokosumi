@@ -436,6 +436,54 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-zone-shift")).toBeNull();
   });
 
+  it("keeps every gutter row on the other days when today skips an hour", () => {
+    renderCalendar("?view=week&timezone=Europe/Zurich&date=2027-03-24", {
+      initialDate: "2027-03-24",
+      todayKey: "2027-03-28",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    // 02:00 Zurich on Monday is 21:00 New York the evening before.
+    expect(hours.querySelector('[data-hour="2"]')).toHaveTextContent("9 PM");
+    expect(screen.getByTestId("calendar-zone-shift")).toHaveTextContent(
+      "3 AM −6h",
+    );
+  });
+
+  it("prints minutes when a half-hour clock change lands inside the day", () => {
+    renderCalendar("?view=day&timezone=UTC&date=2027-04-03", {
+      initialDate: "2027-04-03",
+      items: [],
+      prefs: { ...prefs(), secondZone: "Australia/Lord_Howe" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    // Lord Howe goes from +11 to +10:30 at 15:00 UTC.
+    expect(hours.querySelector('[data-hour="16"]')).toHaveTextContent(
+      "2:30 AM",
+    );
+  });
+
+  it("names the second zone at the same instant as its offset", () => {
+    renderCalendar("?view=day&timezone=America/Phoenix&date=2027-09-25", {
+      initialDate: "2027-09-25",
+      items: [],
+      prefs: { ...prefs(), secondZone: "Pacific/Auckland" },
+    });
+    // Noon in Phoenix is the next morning in Auckland, already on summer time.
+    const name = (at: string) =>
+      new Intl.DateTimeFormat("en", {
+        timeZone: "Pacific/Auckland",
+        timeZoneName: "short",
+      })
+        .formatToParts(new Date(at))
+        .find((part) => part.type === "timeZoneName")?.value ?? "";
+    const head = screen.getByTestId("calendar-second-zone-head");
+    expect(head).toHaveTextContent("+20h");
+    expect(head).toHaveTextContent(name("2027-09-25T19:00:00Z"));
+    expect(head).not.toHaveTextContent(name("2027-09-25T00:00:00Z"));
+  });
+
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.keyDown(document, { key: "k" });

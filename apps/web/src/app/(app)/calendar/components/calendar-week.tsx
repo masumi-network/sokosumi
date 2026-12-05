@@ -187,25 +187,37 @@ export function CalendarWeek({
   const second = secondZone && secondZone !== timeZone ? secondZone : null;
   // The second column's labels are the reference day's, hour by hour; a day
   // whose shifts differ (a clock-change week) says so in its own header.
-  const refDay = referenceDay(days, todayKey);
-  const refShifts = second ? dayShifts(refDay, timeZone, second) : [];
+  const shiftsByDay = new Map(
+    days.map((day) => [day, second ? dayShifts(day, timeZone, second) : []]),
+  );
+  const shiftsOf = (day: string) =>
+    shiftsByDay.get(day) ?? (second ? dayShifts(day, timeZone, second) : []);
+  const refDay = referenceDay(days, todayKey, shiftsOf);
+  const refShifts = shiftsOf(refDay);
+  // Any half-hour shift in the day, not only at noon, needs minutes.
+  const minutes = refShifts.some((shift) => shift != null && shift % 60 !== 0);
   const refShift = second
     ? shiftAt(instantAt(refDay, 12, timeZone), timeZone, second)
     : 0;
   // Half-hour zones print minutes, which a 12-hour clock makes wider.
-  const secondWidth = refShift % 60 ? "64px " : "48px ";
+  const secondWidth = minutes ? "64px " : "48px ";
   const columns = `${second ? secondWidth : ""}48px repeat(${days.length}, minmax(0, 1fr))`;
   // The viewer's zone can differ on the server, so zone text waits for the
   // browser like the now-line; the columns render on both, so nothing shifts.
-  const zoneName = (zone: string, day: string) =>
+  // Names are read at the grid's noon, the instant the offsets are read at.
+  const zoneName = (
+    zone: string,
+    day: string,
+    style: "long" | "short" = "short",
+  ) =>
     hydrated
-      ? formatTimezoneLabel(zone, locale, instantAt(day, 12, zone), "short")
+      ? formatTimezoneLabel(zone, locale, instantAt(day, 12, timeZone), style)
       : "";
   const secondHour = (hour: number) => {
     // A skipped hour (spring forward) has no time to show.
     if (!hydrated || refShifts[hour] == null) return "";
     const at = instantAt(refDay, hour, timeZone);
-    return format.dateTime(at, refShift % 60 ? "time" : "hour", {
+    return format.dateTime(at, minutes ? "time" : "hour", {
       timeZone: second ?? "UTC",
     });
   };
@@ -440,15 +452,7 @@ export function CalendarWeek({
             <div
               className="bg-background text-muted-foreground sticky top-0 z-10 flex flex-col items-end justify-end pe-2 pb-1 text-2xs leading-tight tabular-nums"
               data-testid="calendar-second-zone-head"
-              title={
-                hydrated
-                  ? formatTimezoneLabel(
-                      second,
-                      locale,
-                      instantAt(refDay, 12, second),
-                    )
-                  : undefined
-              }
+              title={zoneName(second, refDay, "long") || undefined}
             >
               <span>{hydrated ? shiftLabel(refShift) : null}</span>
               <span className="max-w-full truncate">
@@ -473,9 +477,7 @@ export function CalendarWeek({
             const today = day === todayKey;
             const location = workingLocationOn(entries, day, timeZone);
             const note =
-              second && hydrated
-                ? shiftNote(dayShifts(day, timeZone, second), refShifts)
-                : null;
+              second && hydrated ? shiftNote(shiftsOf(day), refShifts) : null;
             const noteFrom =
               note?.from != null
                 ? format.dateTime(instantAt(day, note.from, timeZone), "hour", {
@@ -484,7 +486,7 @@ export function CalendarWeek({
                 : null;
             return (
               <div
-                className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
+                className="@container bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
                 data-head=""
                 key={day}
               >
@@ -494,7 +496,15 @@ export function CalendarWeek({
                     today ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
-                  <span className="min-w-0 truncate">{weekday(day)}</span>
+                  {/* A narrow column with a note keeps the note and the date number. */}
+                  <span
+                    className={cn(
+                      "min-w-0 truncate",
+                      note && "@max-[8rem]:sr-only",
+                    )}
+                  >
+                    {weekday(day)}
+                  </span>
                   {second && note ? (
                     <span
                       className="text-muted-foreground shrink-0 text-2xs font-normal whitespace-nowrap tabular-nums"
