@@ -16246,7 +16246,6 @@
         "searchPerformance": "Rendimiento en búsquedas",
         "searchThrough": "Datos de búsqueda de Google hasta {day}",
         "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
-        "viewSearchTrend": "Ver tendencia de búsquedas",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

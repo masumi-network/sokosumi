@@ -54,7 +54,7 @@ import {
   seoRunAction,
   seoRunningCheck,
 } from "./seo-setup-model";
-import { SEO_ROW_LIST_CLASS, SeoDate, SeoFoldSummary } from "./seo-shared";
+import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
 import {
   latestSeoMeasurements,
   savedSeoStatistics,
@@ -370,14 +370,14 @@ function SeoAgentPanel({
     ) : null;
   const planDiff = message ? runDiffFold(selectedPlan.report?.id) : null;
   const graphic = seoAgentGraphicAvailable(model);
-  const hasPlanFigures = Boolean(
+  const hasSearchSummary = Boolean(
     planDiff ||
-      auditReport ||
+      auditReport?.propertyTotals ||
       numbers.keywords ||
       numbers.searches ||
-      traffic ||
-      graphic,
+      traffic,
   );
+  const hasPlanFigures = Boolean(hasSearchSummary || graphic);
   // The line above the figures names the period of the data they show. The audit's own Search Console read
   // asked for a window whose end is not necessarily a day Google reported, so it is named as a window. Synced
   // statistics end on the last day Google actually reported, which lies before the audit: Google reports late.
@@ -446,10 +446,10 @@ function SeoAgentPanel({
             aria-labelledby={searchId}
             className={cn(
               HOLDER_ITEM_CLASS,
-              "content-rise min-w-0 space-y-2 p-3 sm:space-y-3 sm:p-4",
+              "content-rise min-w-0 space-y-2.5 p-3 sm:space-y-3 sm:p-4",
             )}
           >
-            <div className="space-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
               <h3 id={searchId} className="text-sm font-semibold">
                 {t("agent.searchPerformance")}
               </h3>
@@ -469,34 +469,50 @@ function SeoAgentPanel({
                 </p>
               ) : null}
             </div>
-            {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
-            {planDiff}
-            {auditReport && (
-              <SeoPropertyPerformance evidence={auditReport} compact />
-            )}
-            <SeoAgentFigures
-              model={model}
-              traffic={traffic}
-              periodId={periodId}
-              trafficLead={false}
-            />
-            {graphic ? (
-              // The full picture would take the first screen on a phone and most of it on a desk, so it opens on
-              // request on every width. The dates above stay outside it: they describe the figures, which are
-              // always on show, and the fold's closed state is the same in the markup the server sends.
-              <details className="border-border group min-w-0 border-t">
-                <SeoFoldSummary className="hover:text-foreground text-muted-foreground min-h-11 justify-between gap-4 py-2 text-xs font-medium">
-                  {t("agent.viewSearchTrend")}
-                </SeoFoldSummary>
-                <div className="pt-3">
+            <div
+              className={cn(
+                "grid min-w-0 gap-3 sm:gap-4",
+                hasSearchSummary &&
+                  graphic &&
+                  "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:items-start",
+              )}
+            >
+              {hasSearchSummary ? (
+                <div className="min-w-0 space-y-2.5">
+                  {auditReport && (
+                    <SeoPropertyPerformance
+                      evidence={auditReport}
+                      compact
+                      dense={graphic}
+                    />
+                  )}
+                  <SeoAgentFigures
+                    model={model}
+                    traffic={traffic}
+                    periodId={periodId}
+                    trafficLead={false}
+                  />
+                  {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
+                  {planDiff}
+                </div>
+              ) : null}
+              {graphic ? (
+                <div
+                  className={cn(
+                    "min-w-0",
+                    hasSearchSummary &&
+                      "border-border max-lg:border-t max-lg:pt-3 lg:border-s lg:ps-4",
+                  )}
+                >
                   <SeoAgentGraphics
                     model={model}
                     plain
+                    compact
                     labelledThrough={searchThrough}
                   />
                 </div>
-              </details>
-            ) : null}
+              ) : null}
+            </div>
           </section>
         ) : null}
         {setup ? null : message ? (

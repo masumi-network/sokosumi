@@ -50,7 +50,7 @@ export function SeoPlanPdfLink({
   }
   if (!files) {
     return (
-      <Button size="sm" variant="outline" loading>
+      <Button size="sm" variant="primary" loading>
         <FileText aria-hidden />
         {t("planMessage.pdf")}
       </Button>
@@ -69,7 +69,7 @@ export function SeoPlanPdfLink({
       <span className="sr-only" id={newTabId}>
         {fileText("openInNewTab")}
       </span>
-      <Button size="sm" variant="outline" asChild>
+      <Button size="sm" variant="primary" asChild>
         <a
           href={pdf.url}
           aria-describedby={newTabId}

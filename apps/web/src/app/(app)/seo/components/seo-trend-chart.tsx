@@ -49,6 +49,8 @@ interface SeoTrendChartProps {
   series: Pick<ProjectSeoMetric, "source" | "key">;
   /** A shorter plot on a phone, where the chart shares the first screen with what follows it. */
   compact?: boolean;
+  /** Shorter plot on every width when combined beside summary metrics. */
+  dense?: boolean;
 }
 
 /** Share of a day band a bar fills; the rest is the gap between bars. */
@@ -95,6 +97,7 @@ export function SeoTrendChart({
   positionNote,
   series,
   compact = false,
+  dense = false,
   report = false,
 }: SeoTrendChartProps) {
   const t = useSeoResultTranslations("App.Seo.overview", report);
@@ -208,7 +211,7 @@ export function SeoTrendChart({
   const focus = active === null ? null : model.points[active];
   const labelled = [...new Set([0, Math.floor(last / 2), last])];
   const barWidth = model.band * BAR_FILL;
-  const plotHeight = compact ? "h-32 sm:h-48" : "h-48";
+  const plotHeight = dense ? "h-28 sm:h-32" : compact ? "h-32 sm:h-48" : "h-48";
   const tickLabels = model.ticks.map((tick) => formatValue(tick.value));
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
@@ -237,7 +240,10 @@ export function SeoTrendChart({
     ),
   );
   return (
-    <figure lang={report ? "en" : undefined} className="min-w-0 space-y-3">
+    <figure
+      lang={report ? "en" : undefined}
+      className={dense ? "min-w-0 space-y-2" : "min-w-0 space-y-3"}
+    >
       <div
         role="group"
         aria-label={label}
