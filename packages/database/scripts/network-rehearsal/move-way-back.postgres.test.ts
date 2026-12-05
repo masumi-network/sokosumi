@@ -1751,5 +1751,121 @@ describe.skipIf(!databaseUrl)(
         await running.catch(() => {});
       }
     }, 30_000);
+
+    /** The product's mover with an act right after COMMIT returned. */
+    const afterCommit =
+      (act: (db: Client) => Promise<unknown>): Move =>
+      (db, time, ...rest) =>
+        move(
+          db,
+          async (name, step) => {
+            const result = await time(name, step);
+            if (name === "Commit") await act(db);
+            return result;
+          },
+          ...rest,
+        );
+
+    it.each(["backend ended", "statement timeout"] as const)(
+      "names every recorded table as FAIL when the read after COMMIT ends before it reads them (%s)",
+      async (cause) => {
+        const { database, source } = await moved(
+          `verdict_${cause.split(" ")[1]}`,
+        );
+        const objects = await attemptRecord(database);
+        const exit = await execute(
+          "rollback",
+          database,
+          afterCommit(async (db) => {
+            if (cause === "statement timeout")
+              return db.query("SET statement_timeout = '1ms'");
+            const pid = await pidOf(db);
+            await admin.query("SELECT pg_terminate_backend($1)", [pid]);
+            await gone(pid);
+          }),
+        );
+        expect(exit).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(["public"]);
+        const text = await report(database);
+        expect(text).not.toContain("## Way back: PASS");
+        const wayBack = await assertOutcome(
+          database,
+          source,
+          objects,
+          exit,
+          text,
+        );
+        for (const { name } of source.tables.filter(
+          (table) => table.name !== "_prisma_migrations",
+        ))
+          expect(wayBack).toContain(
+            `Rows and checksum "public"."${name}" | FAIL |`,
+          );
+      },
+      30_000,
+    );
+
+    it.each(["S-A", "S-B", "S-C"] as const)(
+      "says the comparison was after COMMIT only when the read after COMMIT ran (%s)",
+      async (state) => {
+        const { database } = await moved(`sentence_${state.slice(-1)}`);
+        const runMove =
+          state === "S-B"
+            ? before("Lock split layout", async () => {
+                throw Error("rollback fixture");
+              }).runMove
+            : state === "S-C"
+              ? afterCommit(() =>
+                  within(
+                    database,
+                    (db) =>
+                      db.query(
+                        `UPDATE public."Job" SET name = 'after COMMIT' WHERE id = 'fixture-job'`,
+                      ),
+                    true,
+                  ),
+                )
+              : undefined;
+        const exit = await execute("rollback", database, runMove);
+        expect(exit).toBe(state === "S-A" ? 0 : 1);
+        expect(await within(database, userSchemas)).toEqual(
+          state === "S-B" ? split : ["public"],
+        );
+        const text = await report(database);
+        expect(text).toContain(
+          `## Way back: ${state === "S-A" ? "PASS" : "FAIL"}`,
+        );
+        expect(text.includes("Compared with the baseline, after COMMIT")).toBe(
+          state !== "S-B",
+        );
+      },
+      30_000,
+    );
+
+    it.each(["REPLICA", "ALWAYS"] as const)(
+      "refuses an event trigger enabled as %s before the way back changes anything",
+      async (mode) => {
+        const { database, source } = await moved(`evt_${mode.toLowerCase()}`);
+        await within(
+          database,
+          (db) =>
+            db.query(`
+              CREATE FUNCTION information_schema.fixture_noop() RETURNS event_trigger
+                LANGUAGE plpgsql AS $$ BEGIN END $$;
+              CREATE EVENT TRIGGER fixture_noop ON ddl_command_end
+                EXECUTE FUNCTION information_schema.fixture_noop();
+              ALTER EVENT TRIGGER fixture_noop ENABLE ${mode}`),
+          true,
+        );
+        const objects = await attemptRecord(database);
+        const exit = await execute("rollback", database);
+        expect(exit).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        const text = await report(database);
+        expect(text).toContain('Enabled event trigger "fixture_noop"');
+        await assertOutcome(database, source, objects, exit, text);
+      },
+      30_000,
+    );
   },
 );
