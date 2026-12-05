@@ -4,6 +4,8 @@ import {
   patchDriveFilesRename,
   putDriveResourcesByIdContent,
 } from "@sokosumi/core-client";
+import { driveFolderPathFromSourceId } from "@sokosumi/utils";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bold,
   ChevronLeft,
@@ -43,8 +45,12 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
-import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
+import {
+  isDriveFileUploadDuplicate,
+  uploadDriveFile,
+} from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
+import { invalidateDrive } from "@/queries/drive";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
 import { documentOutline } from "./document-outline";
@@ -132,6 +138,9 @@ export function DocumentPage(props: Props) {
     setConflictState(v);
   };
   const [share, setShare] = useState(false);
+  const [startingEdition, setStartingEdition] = useState(false);
+  const starting = useRef(false);
+  const queryClient = useQueryClient();
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
   );
@@ -251,13 +260,16 @@ export function DocumentPage(props: Props) {
     idle.current = setTimeout(() => setTyping(false), 1500);
   }, []);
 
+  /** The folder this Document sits in, as Files uploads name it. */
+  const folderOptions = () =>
+    ({
+      ...store,
+      folder: (pathname && driveFolderPathFromSourceId(pathname)) || undefined,
+    }) as Parameters<typeof uploadDriveFile>[1];
+
   const onUpload = useCallback(
     async (file: File) => {
-      const folder = pathname?.split("/").slice(0, -1).slice(2).join("/");
-      const r = await uploadDriveFile(file, {
-        ...store,
-        folder: folder || undefined,
-      } as Parameters<typeof uploadDriveFile>[1]);
+      const r = await uploadDriveFile(file, folderOptions());
       const href = `/api/drive/files/${r.resourceId}/content?scope=${store.scope}${
         store.scope === "org" ? `&organizationId=${store.organizationId}` : ""
       }`;
@@ -265,6 +277,46 @@ export function DocumentPage(props: Props) {
     },
     [props.pathname, props.organizationId],
   );
+
+  /** A copy beside this one, dated today, without the ticked to-dos. */
+  async function startNextEdition() {
+    if (starting.current) return;
+    starting.current = true;
+    setStartingEdition(true);
+    try {
+      // The parser is the editor's: loaded on use, not with the read view.
+      const { nextEditionText, nextEditionTitle } = await import(
+        "@/lib/documents/next-edition"
+      );
+      const base = nextEditionTitle(title, new Date());
+      const body = nextEditionText(getText());
+      for (let n = 1; ; n++) {
+        const name = `${n === 1 ? base : `${base} ${n}`}${ext}`;
+        try {
+          const r = await uploadDriveFile(
+            new File([body], name, { type: "text/markdown" }),
+            folderOptions(),
+          );
+          void invalidateDrive(queryClient, store);
+          if (!r.resourceId) {
+            // Stored, but not ready to open: say where it is, never upload again.
+            toast.error(t("nextEditionNotReady"));
+            return;
+          }
+          toast.success(t("nextEditionDone", { name: title }));
+          router.push(`/documents/${r.resourceId}`);
+          return;
+        } catch (e) {
+          if (!isDriveFileUploadDuplicate(e) || n >= 9) throw e;
+        }
+      }
+    } catch {
+      toast.error(t("nextEditionFailed"));
+    } finally {
+      starting.current = false;
+      setStartingEdition(false);
+    }
+  }
 
   async function fetchRemote() {
     const res = await fetch(
@@ -303,10 +355,10 @@ export function DocumentPage(props: Props) {
   }
 
   const folderTrail = useMemo(() => {
-    if (!pathname) return [];
-    const parts = pathname.split("/").filter(Boolean);
     // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
-    return parts.slice(2, -1);
+    return (
+      (pathname && driveFolderPathFromSourceId(pathname)?.split("/")) || []
+    );
   }, [pathname]);
 
   const headings = useMemo(() => documentOutline(text), [text]);
@@ -387,6 +439,19 @@ export function DocumentPage(props: Props) {
               <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
                 {t("outline")}
               </DropdownMenuItem>
+              {props.readOnly || !pathname ? null : (
+                <DropdownMenuItem
+                  disabled={startingEdition}
+                  onSelect={() => void startNextEdition()}
+                >
+                  <span className="flex flex-col">
+                    {t("nextEdition")}
+                    <span className="text-muted-foreground text-xs">
+                      {t("nextEditionHint")}
+                    </span>
+                  </span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() =>
