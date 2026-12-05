@@ -41,6 +41,7 @@ import sharp from "sharp";
 
 import {
   clearCmoPresenter,
+  hasConsentedCmoPresenter,
   setCmoPresenter,
   talkingVideoPresenter,
 } from "./cmo-presenter.service";
@@ -144,5 +145,21 @@ describe("talkingVideoPresenter", () => {
       await talkingVideoPresenter({ ...scope, presenter: "nobody" }),
     ).toEqual({ kind: "stock", id: "maya" });
     expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("hasConsentedCmoPresenter", () => {
+  it("returns true only when both presenterFileId and presenterConsentAt are set", async () => {
+    findUniqueMock.mockResolvedValueOnce({
+      presenterFileId: "file-1",
+      presenterConsentAt: consentAt,
+    });
+    expect(await hasConsentedCmoPresenter("project-1")).toBe(true);
+
+    findUniqueMock.mockResolvedValueOnce({
+      presenterFileId: "file-1",
+      presenterConsentAt: null,
+    });
+    expect(await hasConsentedCmoPresenter("project-1")).toBe(false);
   });
 });

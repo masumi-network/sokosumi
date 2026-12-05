@@ -107,6 +107,17 @@ async function removePresenterPhoto(
   });
 }
 
+/** Whether the Project has a saved presenter photo with recorded owner consent. */
+export async function hasConsentedCmoPresenter(
+  projectId: string,
+): Promise<boolean> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { presenterFileId: true, presenterConsentAt: true },
+  });
+  return Boolean(project?.presenterFileId && project?.presenterConsentAt);
+}
+
 /**
  * Who fronts a talking video: "owner" is the Project's photo while it has
  * one with consent, anything else a stock presenter (the first when the id

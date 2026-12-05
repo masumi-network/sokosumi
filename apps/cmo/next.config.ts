@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   experimental: {
     turbopackLazyDynamicImports: true,
     agentUpgrade: "security",
+    // Presenter selfie uploads send base64 JPEG up to Core's 3 MB (~4.2 MB base64) cap.
+    serverActions: { bodySizeLimit: "5mb" },
   },
 };
 

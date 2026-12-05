@@ -67,7 +67,10 @@ import {
   cmoPictureStyle,
   referenceComposition,
 } from "@/services/cmo-picture-style.service";
-import { talkingVideoPresenter } from "@/services/cmo-presenter.service";
+import {
+  hasConsentedCmoPresenter,
+  talkingVideoPresenter,
+} from "@/services/cmo-presenter.service";
 import {
   type CusoDrive,
   cusoDrive,
@@ -2171,11 +2174,18 @@ async function talkingVoiceAndPresenter(
   drive: { workspaceId: string; userId: string },
   piece: CmoMediaPiece,
 ) {
+  // When the owner uploaded a consented selfie on the Project, front the
+  // month's talking videos with it even if the script was written earlier.
+  const requested =
+    piece.presenter === "owner" ||
+    (await hasConsentedCmoPresenter(context.cuso.projectId))
+      ? "owner"
+      : (piece.presenter ?? "");
   // Without a consented photo, "owner" falls back to the first stock presenter.
   const presenter = (await talkingVideoPresenter({
     projectId: context.cuso.projectId,
     userId: drive.userId,
-    presenter: piece.presenter ?? "",
+    presenter: requested,
   })) ?? { kind: "stock" as const, id: TALKING_VIDEO_PRESENTERS[0]!.id };
   const voice = resolveTalkingVideoVoice(presenter, piece.voice);
   return { voice, presenter };
