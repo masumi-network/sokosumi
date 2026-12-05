@@ -84,7 +84,6 @@ export function ProjectCloseStatusCard({ status }: ProjectCloseStatusProps) {
     }
   }
 
-  const formattedCutoff = format.dateTime(status.cutoffAt, "dateTimeMedium");
   const formattedCompletedAt = format.dateTime(
     status.completedAt ?? status.cutoffAt,
     "dateTimeMedium",
@@ -101,11 +100,9 @@ export function ProjectCloseStatusCard({ status }: ProjectCloseStatusProps) {
       status.failure?.scheduleId
         ? "status.CLOSE_FAILED.descriptionWithCancel"
         : "status.CLOSE_FAILED.descriptionRetryOnly",
-      { cutoff: formattedCutoff },
     );
   } else {
     description = t("status.CLOSING.description", {
-      cutoff: formattedCutoff,
       count: status.owedOccurrenceCount,
     });
   }
