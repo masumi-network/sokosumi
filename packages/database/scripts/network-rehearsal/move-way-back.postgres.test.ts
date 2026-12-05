@@ -514,6 +514,18 @@ describe.skipIf(!databaseUrl)(
       };
     }
 
+    const publicComment = () => ({
+      change: "COMMENT ON SCHEMA public IS 'fixture comment'",
+      witness:
+        "SELECT FROM pg_catalog.pg_namespace WHERE nspname = 'public' AND obj_description(oid, 'pg_namespace') = 'fixture comment'",
+    });
+
+    const extensionComment = () => ({
+      change: "COMMENT ON EXTENSION pg_trgm IS 'fixture comment'",
+      witness:
+        "SELECT FROM pg_catalog.pg_extension WHERE extname = 'pg_trgm' AND extnamespace = 'public'::regnamespace AND obj_description(oid, 'pg_extension') = 'fixture comment'",
+    });
+
     const witnessed = (database: string, query: string) =>
       within(database, async (db) => (await db.query(query)).rowCount, true);
     const changeCatalog = (database: string, sql: string) =>
@@ -523,23 +535,9 @@ describe.skipIf(!databaseUrl)(
       ["public default privileges", () => defaultGrant("public")],
       ["global default privileges", () => defaultGrant("global")],
       ["public ACL", publicAcl],
-      [
-        "public comment",
-        () => ({
-          change: "COMMENT ON SCHEMA public IS 'fixture comment'",
-          witness:
-            "SELECT FROM pg_catalog.pg_namespace WHERE nspname = 'public' AND obj_description(oid, 'pg_namespace') = 'fixture comment'",
-        }),
-      ],
+      ["public comment", publicComment],
       ["role search path", searchPath],
-      [
-        "extension comment",
-        () => ({
-          change: "COMMENT ON EXTENSION pg_trgm IS 'fixture comment'",
-          witness:
-            "SELECT FROM pg_catalog.pg_extension WHERE extname = 'pg_trgm' AND extnamespace = 'public'::regnamespace AND obj_description(oid, 'pg_extension') = 'fixture comment'",
-        }),
-      ],
+      ["extension comment", extensionComment],
       [
         "migration table column comment",
         () => ({
@@ -589,6 +587,13 @@ describe.skipIf(!databaseUrl)(
       ],
       ["mainnet default privileges", () => defaultGrant("mainnet")],
       [
+        "Preprod table comment",
+        () => ({
+          change: `COMMENT ON TABLE preprod."Job" IS 'fixture comment'`,
+          witness: `SELECT FROM pg_catalog.pg_class WHERE oid = to_regclass('preprod."Job"') AND obj_description(oid, 'pg_class') = 'fixture comment'`,
+        }),
+      ],
+      [
         "shared schema grant",
         () => ({
           change: "GRANT CREATE ON SCHEMA shared TO PUBLIC",
@@ -617,6 +622,8 @@ describe.skipIf(!databaseUrl)(
 
     it.each([
       ["public ACL", publicAcl],
+      ["public comment", publicComment],
+      ["extension comment", extensionComment],
       ["role search path", searchPath],
       ...(["mainnet", "shared"] as const).map(
         (schema) =>
