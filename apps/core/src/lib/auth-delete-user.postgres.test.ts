@@ -270,27 +270,14 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
     async function addClaim(
       network: Network,
       status: TaskPaymentClaimStatus = TaskPaymentClaimStatus.PURCHASED,
-      refundFirst = false,
     ) {
       if (status === TaskPaymentClaimStatus.REFUNDED) {
-        if (refundFirst) {
-          await prisma.$executeRaw`DELETE FROM ${tables.netTable(network, "Transaction")} WHERE id = ${debit}`;
-          [debit, refund] = [refund, debit];
-        }
         await insertRow(prisma, tables.netTable(network, "Transaction"), {
           id: refund,
           userId: fixture.user.id,
           amount: 1,
           updatedAt: new Date(),
         });
-        if (refundFirst) {
-          await insertRow(prisma, tables.netTable(network, "Transaction"), {
-            id: debit,
-            userId: fixture.user.id,
-            amount: -1,
-            updatedAt: new Date(),
-          });
-        }
       }
       await insertRow(prisma, tables.netTable(network, "task_payment_claim"), {
         id: claim,
@@ -361,14 +348,16 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
       },
     );
 
-    it.runIf(onSplitLayout).each(["debit", "refund"] as const)(
-      "refuses a real refunded claim with %s stored first and preserves every row",
-      async (first) => {
-        await addClaim(
-          "preprod",
-          TaskPaymentClaimStatus.REFUNDED,
-          first === "refund",
-        );
+    // Both the debit and the refund restrict the deletion. Which violation
+    // PostgreSQL reports follows the heap order of the two rows (the order the
+    // cascade scans them), not the order they were inserted: a slot freed by
+    // VACUUM can put the later row first. So the case accepts either key.
+    it.runIf(onSplitLayout)(
+      "refuses a real refunded claim on one of its transaction keys and preserves every row",
+      async () => {
+        await addClaim("preprod", TaskPaymentClaimStatus.REFUNDED);
+        const claimKey =
+          /^task_payment_claim_(transactionId|refundTransactionId)_fkey$/;
         const before = await snapshot();
         const error = await prisma
           .$transaction(async (tx) => {
@@ -383,12 +372,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
             driverAdapterError: {
               cause: {
                 kind: "ForeignKeyConstraintViolation",
-                constraint: {
-                  index:
-                    first === "debit"
-                      ? "task_payment_claim_transactionId_fkey"
-                      : "task_payment_claim_refundTransactionId_fkey",
-                },
+                constraint: { index: expect.stringMatching(claimKey) },
               },
             },
           },
@@ -411,10 +395,7 @@ describe.skipIf(!enabled)("a user deletes their own account", () => {
             why: "A task payment claim still references an account transaction.",
             details: {
               operation: "prepare_user_deletion",
-              constraint:
-                first === "debit"
-                  ? "task_payment_claim_transactionId_fkey"
-                  : "task_payment_claim_refundTransactionId_fkey",
+              constraint: expect.stringMatching(claimKey),
             },
             requestLogIndex: expect.any(Number),
           },
