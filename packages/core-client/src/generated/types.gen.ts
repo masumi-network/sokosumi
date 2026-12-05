@@ -15016,6 +15016,7 @@ export type ProjectSeoRun = {
     kind: string;
     observedAt: Date;
     issues: number | null;
+    actionsCount?: number | null;
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;

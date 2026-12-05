@@ -22,7 +22,6 @@ import { seoActionPlanPriority } from "./seo-report-plan-model";
 import { seoCheckAttentionNote } from "./seo-setup-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
-  SeoFoldSummary,
   SeoMetaLine,
   SeoPageLink,
   SeoSource,
@@ -439,38 +438,20 @@ export function SeoActionDetail({
             </p>
           </DetailPart>
         ) : null}
-        {action.evidence.length ? (
+        {observations.length ? (
           <DetailPart title={report("actions.evidence")}>
-            {observations.length > 0 && (
-              <ul className="divide-y rounded-md border">
-                {observations.map((line, index) => (
-                  <li
-                    lang=""
-                    dir="auto"
-                    key={`${index}:${line}`}
-                    className="text-muted-foreground px-3 py-2 text-xs break-words"
-                  >
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {references.length > 0 && (
-              <details>
-                <SeoFoldSummary className="text-muted-foreground min-h-10 w-fit text-sm">
-                  {report("actions.sourceRecords", {
-                    count: references.length,
-                  })}
-                </SeoFoldSummary>
-                <ul className="text-muted-foreground space-y-1 text-xs">
-                  {references.map((ref, index) => (
-                    <li key={index}>
-                      <code className="break-all">{ref}</code>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            <ul className="divide-y rounded-md border">
+              {observations.map((line, index) => (
+                <li
+                  lang=""
+                  dir="auto"
+                  key={`${index}:${line}`}
+                  className="text-muted-foreground px-3 py-2 text-xs break-words"
+                >
+                  {line}
+                </li>
+              ))}
+            </ul>
           </DetailPart>
         ) : null}
         {page && <SeoBriefPagePriority model={model} pageId={page.id} />}

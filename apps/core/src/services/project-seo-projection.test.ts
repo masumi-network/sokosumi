@@ -383,6 +383,7 @@ describe("stored SEO workspace projections", () => {
         kind: first.kind,
         observedAt: "2026-11-01T12:00:00.000Z",
         issues: 1,
+        actionsCount: 1,
         seconds: null,
       },
       {
@@ -390,6 +391,7 @@ describe("stored SEO workspace projections", () => {
         kind: second.kind,
         observedAt: "2026-11-02T12:00:00.000Z",
         issues: 0,
+        actionsCount: null,
         seconds: 1800,
       },
     ]);

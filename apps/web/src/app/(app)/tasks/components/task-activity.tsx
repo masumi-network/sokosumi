@@ -20,8 +20,10 @@ import {
   buildTaskActivityFeedItems,
   getLatestTaskEventId,
   isLatestMatchingStatusEvent,
+  isTaskActivityComment,
   mergeTaskActivityEvents,
   TASK_ACTIVITY_MESSAGE_LIST,
+  visibleTaskCommentCount,
 } from "@/app/tasks/utils/task-activity-feed";
 import { commentFiles } from "@/app/tasks/utils/task-comment-files";
 import {
@@ -239,14 +241,12 @@ function TaskActivityContent({
     );
   }
 
-  const localCommentCount = localEvents.filter(
-    (event) => event.comment != null,
-  ).length;
+  const localCommentCount = localEvents.filter(isTaskActivityComment).length;
   // Prefer live local count when it outruns Core meta (optimistic append).
-  const commentCount = Math.max(commentCountProp ?? 0, localCommentCount);
+  const commentCount = visibleTaskCommentCount(localEvents, commentCountProp);
   const latestLocalCommentId =
     [...localEvents]
-      .filter((event) => event.comment != null)
+      .filter(isTaskActivityComment)
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
@@ -264,9 +264,7 @@ function TaskActivityContent({
   );
   const showJumpToRecent = latestCommentId != null;
   const oldestLoadedCommentId =
-    localEvents.find((event) => event.comment != null)?.id ??
-    localEvents[0]?.id ??
-    null;
+    localEvents.find(isTaskActivityComment)?.id ?? localEvents[0]?.id ?? null;
 
   const setPendingJumpId = useTaskActivityJumpHighlight(
     localEvents,

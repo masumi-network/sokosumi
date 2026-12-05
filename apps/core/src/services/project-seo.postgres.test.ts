@@ -3879,7 +3879,11 @@ describe.skipIf(!enabled)(
         projectId,
         ownerId: userId,
       });
-      expect(createdTask.description).toContain(JSON.stringify(edit, null, 2));
+      expect(createdTask.description).toContain(
+        `Proposed edit (${edit.target}):`,
+      );
+      expect(createdTask.description).toContain(`- Suggested: ${edit.after}`);
+      expect(createdTask.description).not.toContain("Source SEO observation:");
       const workspace = await getProjectSeoWorkspace(actor, {});
       const decision = workspace.actions.find((a) => a.decision)!;
       const strategyTask = await createProjectSeoActionTask(actor, {

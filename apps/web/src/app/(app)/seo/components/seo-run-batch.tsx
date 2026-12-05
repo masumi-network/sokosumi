@@ -184,7 +184,7 @@ export function SeoRunBatchAlertLine({
   onDetails,
 }: {
   batch: SeoRunBatch;
-  onDetails?: () => void;
+  onDetails?: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("App.Seo.runs.batch");
   const runs = useTranslations("App.Seo.runs");
@@ -267,7 +267,11 @@ export function SeoRunBatchAlertLine({
         ) : null}
       </div>
       {onDetails ? (
-        <Button size="sm" variant="ghost" onClick={onDetails}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={(event) => onDetails(event.currentTarget)}
+        >
           {runs("viewDetails")}
         </Button>
       ) : null}

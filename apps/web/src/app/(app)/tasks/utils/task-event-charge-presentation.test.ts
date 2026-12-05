@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatTaskEventComment,
   getTaskEventChargePresentation,
+  isInternalTaskActivityEvent,
 } from "./task-event-charge-presentation";
 
 describe("formatTaskEventComment", () => {
@@ -39,6 +40,53 @@ describe("formatTaskEventComment", () => {
         "RUNNING",
       ),
     ).toBeNull();
+  });
+});
+
+describe("isInternalTaskActivityEvent", () => {
+  it("hides internal SEO cost-pending worker comments when status-less and charge-less", () => {
+    expect(
+      isInternalTaskActivityEvent({
+        comment:
+          "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.",
+        status: null,
+        credits: null,
+      }),
+    ).toBe(true);
+    expect(
+      isInternalTaskActivityEvent({
+        comment:
+          "The audit finished. Its final price is pending while we verify the cost receipts. No credits have been charged.",
+        status: null,
+        credits: null,
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps regular comments, status changes, and charged events visible", () => {
+    expect(
+      isInternalTaskActivityEvent({
+        comment: "Your SEO audit is ready.",
+        status: null,
+        credits: null,
+      }),
+    ).toBe(false);
+    expect(
+      isInternalTaskActivityEvent({
+        comment:
+          "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.",
+        status: "RUNNING",
+        credits: null,
+      }),
+    ).toBe(false);
+    expect(
+      isInternalTaskActivityEvent({
+        comment:
+          "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.",
+        status: null,
+        credits: 750,
+      }),
+    ).toBe(false);
   });
 });
 

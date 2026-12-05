@@ -15,13 +15,19 @@ export type SeoAuditPlan = {
   pageCheckPageIds: string[];
 };
 
-const hostOf = (url: string): string | null => {
+/**
+ * Site host used to group pages into one full audit. Strips a leading `www.` only when at least one dot remains
+ * (so `www.example.com` matches `example.com`, while `www.com` does not merge with `com`).
+ */
+export function seoAuditSiteHost(url: string): string | null {
   try {
-    return new URL(url).host;
+    return new URL(url).host.toLowerCase().replace(/^www\.(?=[^.]+\.)/, "");
   } catch {
     return null;
   }
-};
+}
+
+const hostOf = seoAuditSiteHost;
 
 /**
  * Splits selected pages into one full audit per focus page and one page check for the rest. A full audit reads pages

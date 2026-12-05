@@ -246,13 +246,18 @@ export function useSeoReportFiles(
     labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
     return { value: taskId, label };
   });
-  const options = candidates.map(({ value, label }) => ({
-    value,
-    label:
-      labelCounts.get(label) === 1
-        ? label
-        : report("reportFiles.taskVersion", { label, taskId: value }),
-  }));
+  const seenByLabel = new Map<string, number>();
+  const options = candidates.map(({ value, label }) => {
+    const index = (seenByLabel.get(label) ?? 0) + 1;
+    seenByLabel.set(label, index);
+    return {
+      value,
+      label:
+        labelCounts.get(label) === 1
+          ? label
+          : report("reportFiles.taskVersion", { label, number: index }),
+    };
+  });
   const importReport =
     !files.isError &&
     json &&
