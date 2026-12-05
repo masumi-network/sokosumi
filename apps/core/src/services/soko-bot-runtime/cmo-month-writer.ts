@@ -93,6 +93,7 @@ import {
   LAYOUT_KINDS,
 } from "@/services/cmo-media-maker.service";
 import { cmoDraftProblems } from "@/services/cmo-plan-review.service";
+import { hasConsentedCmoPresenter } from "@/services/cmo-presenter.service";
 import {
   type CmoPiece,
   cmoConnectedChannels,
@@ -429,6 +430,8 @@ export function cmoWriterSystem(input: {
   industry?: readonly string[];
   /** Opt-in GTM-aware channel weighting: inject business model + channel tiers. */
   gtmChannelWeighting?: boolean;
+  /** Whether the Project has a consented owner selfie to front talking videos. */
+  ownerPresenter?: boolean;
 }): string {
   const { strategy } = input;
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
@@ -483,6 +486,9 @@ export function cmoWriterSystem(input: {
     input.shorts
       ? `${shortsGuide}${input.shorts.website ? "" : "\nThis brand has no website: never site_tour."}`
       : "Leave shortFormat and hookLine null.",
+    input.ownerPresenter
+      ? 'Talking-video presenter: the owner uploaded a consented selfie (ownerPresenter is true). Always set presenter to "owner" on talking videos and choose a stock voice that fits.'
+      : "",
     input.chunkSkills
       ? ""
       : writingSkillsBrief(
@@ -1174,6 +1180,9 @@ export async function writeCmoMonthPieces(
         channel.role,
       ]),
     );
+    const ownerPresenter = await hasConsentedCmoPresenter(cuso.projectId).catch(
+      () => false,
+    );
     const system = cmoWriterSystem({
       businessName: cuso.businessName,
       strategy,
@@ -1200,6 +1209,7 @@ export async function writeCmoMonthPieces(
         : undefined,
       industry: industry?.items.map(cmoIndustryLine),
       ...(gtmChannelWeighting ? { gtmChannelWeighting: true } : {}),
+      ...(ownerPresenter ? { ownerPresenter: true } : {}),
     });
     const skillOf = (channel: string) =>
       points
@@ -1460,7 +1470,11 @@ export async function writeCmoMonthPieces(
             ? {
                 ...pieceEntry(piece),
                 script: written.script,
-                ...(written.presenter ? { presenter: written.presenter } : {}),
+                ...(ownerPresenter
+                  ? { presenter: "owner" }
+                  : written.presenter
+                    ? { presenter: written.presenter }
+                    : {}),
                 ...(written.voice ? { voice: written.voice } : {}),
                 ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
                   ? { languageCode: written.languageCode as string }

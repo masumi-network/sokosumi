@@ -129,11 +129,25 @@ vi.mock("@/services/social-posts.service", () => ({
   updateSocialPost,
   scheduleSocialPost,
 }));
+const hasOwnerPresenter = vi.hoisted(() => vi.fn(async () => false));
 vi.mock("@/services/cmo-presenter.service", () => ({
-  talkingVideoPresenter: async ({ presenter }: { presenter: string }) => ({
-    kind: "stock",
-    id: presenter || "maya",
-  }),
+  hasConsentedCmoPresenter: hasOwnerPresenter,
+  talkingVideoPresenter: async ({ presenter }: { presenter: string }) =>
+    presenter === "owner"
+      ? {
+          kind: "file" as const,
+          fileId: "selfie-file-1",
+          consentAt: new Date("2026-11-18T08:06:45Z"),
+          actor: {
+            kind: "soko_bot" as const,
+            userId: "user-1",
+            organizationId: "org-1",
+          },
+        }
+      : {
+          kind: "stock" as const,
+          id: presenter || "maya",
+        },
 }));
 vi.mock("@/services/cmo-brand-media.service", () => ({
   listCmoBrandPictures: brandPictures,
@@ -2862,6 +2876,33 @@ describe("a cmo-v11 picture", () => {
         expect.objectContaining({
           presenter: { kind: "stock", id: "jonas" },
           voice: "Chris",
+        }),
+      );
+    });
+
+    it("uses the consented owner selfie when set on the project even if a script named a stock presenter", async () => {
+      jobFindMany.mockResolvedValue([]);
+      hasOwnerPresenter.mockResolvedValueOnce(true);
+      const talking = piece({
+        id: "reel-owner",
+        socialPostId: "reel-owner",
+        channel: "instagram",
+        format: "talking_video",
+        visual: undefined,
+        script:
+          "Stop emailing back and forth. Send one link and let people book a time today.",
+        presenter: "maya",
+        voice: "Sarah",
+      });
+
+      await advanceCmoMedia(context, [talking]);
+
+      expect(createTalkingVideoJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          presenter: expect.objectContaining({
+            kind: "file",
+            fileId: "selfie-file-1",
+          }),
         }),
       );
     });

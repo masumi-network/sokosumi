@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useId, useRef, useState, useTransition } from "react";
 
 const MAX_SIDE = 1600;
-const PHOTO_TYPES = "image/jpeg,image/png,image/webp,image/heic";
+const PHOTO_TYPES = "image/jpeg,image/png,image/webp";
 
 /** The photo as a base64 JPEG no larger than MAX_SIDE, so the upload stays small. */
 async function shrink(file: File): Promise<string> {
