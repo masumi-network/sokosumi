@@ -328,6 +328,17 @@ for (const { name, ...viewport } of PROJECTS) {
         );
       });
       assert.ok(fits, "the header face fits inside its mark box");
+      // The welcome is the room's first message: no "New" line over it. Wait
+      // for it in the main transcript, past the skeleton, before counting.
+      const transcript = page.locator('[data-chat-message-list="room"]');
+      await transcript.locator("[data-message-id]").first().waitFor();
+      assert.equal(
+        await transcript
+          .getByRole("separator", { name: "New messages" })
+          .count(),
+        0,
+        "no Unread divider above the first chat's only message",
+      );
       const banner = page.getByRole("banner");
       const globalSearch = banner.getByRole("button", {
         name: "Search",

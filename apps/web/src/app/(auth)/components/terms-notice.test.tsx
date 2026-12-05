@@ -28,6 +28,14 @@ describe("TermsNotice", () => {
       screen.getByRole("link", { name: "Privacy Policy" }),
     ).toHaveAttribute("href", "https://www.sokosumi.com/privacy-policy");
   });
+  it("keeps each link's name on one line", () => {
+    render(<TermsNotice mode="signIn" />);
+    for (const name of ["Terms of Service", "Privacy Policy"]) {
+      expect(screen.getByRole("link", { name })).toHaveClass(
+        "whitespace-nowrap",
+      );
+    }
+  });
   it("says continuing, not creating an account, on Log in", () => {
     const { rerender } = render(<TermsNotice mode="signIn" />);
     expect(screen.getByText(/^signIn/)).toBeInTheDocument();
