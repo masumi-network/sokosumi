@@ -103,6 +103,26 @@ describe("StrategyDeck", () => {
     });
     expect(container.textContent).toContain("Run promo discounts on LinkedIn.");
 
+    const customerSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-customer",
+    );
+    expect(customerSlide).toBeTruthy();
+    await act(async () => {
+      customerSlide?.click();
+    });
+    expect(container.textContent).toContain("Who we win first");
+    expect(container.textContent).toContain("Engineering leads");
+
+    const offerSlide = container.querySelector<HTMLButtonElement>(
+      "#ob-deck-slide-offer",
+    );
+    expect(offerSlide).toBeTruthy();
+    await act(async () => {
+      offerSlide?.click();
+    });
+    expect(container.textContent).toContain("The offer");
+    expect(container.textContent).toContain("Free 72-hour CAD review");
+
     const channelsSlide = container.querySelector<HTMLButtonElement>(
       "#ob-deck-slide-channels",
     );
