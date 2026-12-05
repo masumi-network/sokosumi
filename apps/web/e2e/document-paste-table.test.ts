@@ -80,8 +80,20 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.waitForURL(`${BASE_URL}/chat`);
 
       await page.goto(`${BASE_URL}/drive?view=workspace`);
-      await page.getByRole("button", { name: "New document" }).click();
-      const editor = page.getByRole("textbox", { name: "Document" });
+      await page
+        .getByRole("tab", { name: "Workspace", selected: true })
+        .waitFor();
+      // Narrow screens keep New document in the More actions menu.
+      const direct = page.getByRole("button", { name: "New document" });
+      if (await direct.isVisible()) await direct.click();
+      else {
+        await page.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: "New document" }).click();
+      }
+      const editor = page.getByRole("textbox", {
+        name: "Document",
+        exact: true,
+      });
       await editor.click();
       await page.keyboard.type("Orders by shop:");
       await page.keyboard.press("Enter");
