@@ -90,6 +90,46 @@ function sokoBotMessage(
 }
 
 describe("applyFullChatRoomMessageEvent", () => {
+  const tagged = {
+    tags: ["decisionMade" as const],
+    probabilities: { decisionMade: 0.98 },
+    addressedUserIds: [],
+    commitmentDueAt: null,
+    loopClosedAt: null,
+    loopTaskId: null,
+    correctedTags: [],
+  };
+
+  it("keeps a message's tags when an update leaves them out", () => {
+    const row = {
+      ...message("m1", "2026-07-01T10:00:00.000Z"),
+      signal: tagged,
+    };
+    const edited = { ...message("m1", "2026-07-01T10:00:00.000Z", "edited") };
+
+    const merged = applyFullChatRoomMessageEvent([row], {
+      eventType: "update",
+      message: edited,
+    });
+
+    expect(merged[0]?.content).toBe("edited");
+    expect(merged[0]?.signal).toEqual(tagged);
+  });
+
+  it("clears a message's tags when an update says it has none", () => {
+    const row = {
+      ...message("m1", "2026-07-01T10:00:00.000Z"),
+      signal: tagged,
+    };
+
+    const merged = applyFullChatRoomMessageEvent([row], {
+      eventType: "update",
+      message: { ...message("m1", "2026-07-01T10:00:00.000Z"), signal: null },
+    });
+
+    expect(merged[0]?.signal).toBeNull();
+  });
+
   it("removes a hard-deleted streaming shell (deletedAt null)", () => {
     const chat = message("m1", "2026-07-01T10:00:00.000Z", "@hannah hi");
     const placeholder = {
