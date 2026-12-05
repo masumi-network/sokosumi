@@ -1,9 +1,35 @@
 import type { Prisma } from "@sokosumi/database";
+import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { NEWSLETTER_BETA_ORGANIZATION_SLUG } from "@sokosumi/utils";
 
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspace } from "@/lib/evals/eval-guard";
-import { CUSO_BOT_WHERE, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+
+// Kept local instead of importing from `@/services/cmo-cuso.service` so unit
+// tests that partially mock `cmo-cuso.service` without `importOriginal` stay
+// isolated from foundational newsletter feature scopes.
+const CUSO_BOT_WHERE = {
+  versionId: { in: [...CMO_SOKO_BOT_VERSION_IDS] },
+  userId: null,
+  projectId: { not: null },
+} satisfies Prisma.SokoBotWhereInput;
+
+const LIVE_CUSO_WHERE = {
+  ...CUSO_BOT_WHERE,
+  deletedAt: null,
+  archivedAt: null,
+} satisfies Prisma.SokoBotWhereInput;
+
+/** True while the Project has a live Cuso: a CMO Project (ADR 0066). */
+export async function isCmoNewsletterProject(
+  projectId: string,
+): Promise<boolean> {
+  const bot = await prisma.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId },
+    select: { id: true },
+  });
+  return bot !== null;
+}
 
 /**
  * Newsletters that may send mail, confirm subscribers, and accept public

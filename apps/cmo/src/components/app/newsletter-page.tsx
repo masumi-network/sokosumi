@@ -350,7 +350,7 @@ function SettingsSection({
             {error}
           </p>
         ) : null}
-        <div className="row">
+        <div className="nl-row">
           <button
             type="submit"
             className="button button-primary button-small"
@@ -450,7 +450,7 @@ function SendingDomainSection({
         </div>
       ) : null}
 
-      <div className="row">
+      <div className="nl-row">
         {canEdit && sendingDomain && sendingDomain.status !== "VERIFIED" ? (
           <button
             type="button"
@@ -527,7 +527,7 @@ function SendingDomainSection({
             required
             disabled={pending}
           />
-          <div className="row">
+          <div className="nl-row">
             <button
               type="submit"
               className="button button-primary button-small"
@@ -730,7 +730,7 @@ function IssuesSection({
               disabled={busyKey !== null}
             />
           </div>
-          <div className="row">
+          <div className="nl-row">
             <button
               type="submit"
               className="button button-primary button-small"
@@ -803,7 +803,7 @@ function IssuesSection({
                 </div>
 
                 {editable && !isEditing ? (
-                  <div className="row">
+                  <div className="nl-row">
                     <button
                       type="button"
                       className="button button-primary button-small"
@@ -857,7 +857,7 @@ function IssuesSection({
                       Send &quot;{issue.subject}&quot; now to {recipientLabel}{" "}
                       from {senderAddress}? This cannot be undone.
                     </p>
-                    <div className="row">
+                    <div className="nl-row">
                       <button
                         type="button"
                         className="button button-primary button-small"
@@ -917,7 +917,7 @@ function IssuesSection({
 
                 {isScheduling && canSend ? (
                   <form
-                    className="row"
+                    className="nl-row"
                     onSubmit={async (event) => {
                       event.preventDefault();
                       const when = new Date(scheduleInput);
@@ -979,7 +979,7 @@ function IssuesSection({
                 ) : null}
 
                 {canEdit && issue.status === "SCHEDULED" ? (
-                  <div className="row">
+                  <div className="nl-row">
                     <button
                       type="button"
                       className="button button-secondary button-small"
@@ -1077,7 +1077,7 @@ function IssuesSection({
                       required
                       disabled={busyKey !== null}
                     />
-                    <div className="row">
+                    <div className="nl-row">
                       <button
                         type="submit"
                         className="button button-primary button-small"
@@ -1141,7 +1141,7 @@ function SubscribersSection({
           </span>
         </span>
         {canEdit ? (
-          <div className="row">
+          <div className="nl-row">
             <button
               type="button"
               className="button button-secondary button-small"
@@ -1171,7 +1171,7 @@ function SubscribersSection({
       {mode !== "none" && canEdit ? (
         <fieldset className="stack-sm">
           <legend className="label">Opt-in consent</legend>
-          <label className="row">
+          <label className="nl-row">
             <input
               type="radio"
               name="nl-consent"
@@ -1182,7 +1182,7 @@ function SubscribersSection({
             />
             <span>Ask them to confirm first (sends a confirmation email)</span>
           </label>
-          <label className="row">
+          <label className="nl-row">
             <input
               type="radio"
               name="nl-consent"
@@ -1245,7 +1245,7 @@ function SubscribersSection({
             onChange={(event) => setPersonName(event.target.value)}
             disabled={pending}
           />
-          <div className="row">
+          <div className="nl-row">
             <button
               type="submit"
               className="button button-primary button-small"
@@ -1313,7 +1313,7 @@ function SubscribersSection({
             required
             disabled={pending}
           />
-          <div className="row">
+          <div className="nl-row">
             <button
               type="submit"
               className="button button-primary button-small"

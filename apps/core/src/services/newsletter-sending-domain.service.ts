@@ -33,6 +33,7 @@ import {
   newsletterSenderMailbox,
   newsletterSenderOptions,
 } from "@/lib/newsletter/email";
+import { isCmoNewsletterProject } from "@/lib/newsletter/feature";
 import {
   type NewsletterDnsRecord,
   relativeHost,
@@ -49,7 +50,6 @@ import {
   warmupDay,
 } from "@/lib/newsletter/sending-domain-warmup";
 import { newsletterDnsRecordsSchema } from "@/schemas/newsletter-sending-domain.schema";
-import { isCmoProject } from "@/services/cmo-cuso.service";
 
 /** A pending domain is re-read from Resend at most this often on its own. */
 const LAZY_REFRESH_MS = 60_000;
@@ -399,7 +399,7 @@ export async function resolveNewsletterSendingContext(newsletter: {
   if (
     !usableCustomDomain &&
     typeof prisma.sokoBot?.findFirst === "function" &&
-    (await isCmoProject(newsletter.projectId))
+    (await isCmoNewsletterProject(newsletter.projectId))
   ) {
     throw conflict(
       "Verify your own sending address before sending emails from CMO",
