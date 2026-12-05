@@ -26,11 +26,15 @@ async function openCompany(page: Page, link: string) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   if (await showSidebar.isVisible()) await showSidebar.click();
   const companyLink = page.getByRole("link", { name: link, exact: true });
-  if (!(await companyLink.isVisible())) {
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("button", { name: "Company" })
-      .click();
+  const company = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("button", { name: "Company" });
+  // A second click on the pressed Company button closes its group.
+  if (
+    !(await companyLink.isVisible()) &&
+    (await company.getAttribute("aria-pressed")) !== "true"
+  ) {
+    await company.click();
   }
   await companyLink.click();
 }
