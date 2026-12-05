@@ -423,10 +423,18 @@ export function LaunchStep({
       floorTotal,
       liveProgress,
     );
+    const parkedCount = (production.parkedForChannel ?? []).length;
     const summary = [
       {
         term: "This month",
         value: celebration.thisMonthValue,
+      },
+      {
+        term: "Parked for later",
+        value:
+          parkedCount > 0
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (0 credits until connected)`
+            : "",
       },
       {
         term: "Ad budget",
@@ -539,7 +547,7 @@ export function LaunchStep({
         </h1>
         <p className="muted">
           {accounts
-            ? "I'm making your month now. Connect where I post."
+            ? "Connect the channels you want active. I only generate posts for connected channels, so you save credits on the rest."
             : "I'm making your month now."}
         </p>
       </div>
@@ -552,6 +560,7 @@ export function LaunchStep({
               const account = overview.channels.find(
                 (channel) => channel.provider.toLowerCase() === key,
               );
+              const plannedCount = floor ? (floor.get(key) ?? 0) : pieces(key);
               return (
                 <li key={key} className="ob-network">
                   <ChannelIcon channel={key} size={22} />
@@ -560,9 +569,17 @@ export function LaunchStep({
                     <p className="ob-small muted">
                       {key === "seo"
                         ? "Page fixes and articles you paste into your site."
-                        : floor
-                          ? `At least ${floor.get(key) ?? 0} posts a month go here`
-                          : `${pieces(key)} of ${calendar.length} posts go here`}
+                        : done
+                          ? plannedCount === 0
+                            ? "Generates right away"
+                            : floor
+                              ? `At least ${plannedCount} posts a month · generates right away`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
+                          : plannedCount === 0
+                            ? "Parked until connected (0 credits)"
+                            : floor
+                              ? `At least ${plannedCount} posts parked until connected (0 credits)`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} parked until connected (0 credits)`}
                     </p>
                   </div>
                   {key === "seo" ? (
@@ -699,7 +716,7 @@ export function LaunchStep({
       ) : null}
       <p className="ob-small muted">
         {waiting
-          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`
+          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch, or skip for now and I'll still make 2 sample posts right away.`
           : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
       </p>
     </section>

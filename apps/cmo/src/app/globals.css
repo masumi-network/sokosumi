@@ -4279,6 +4279,82 @@ button.cal-card:hover {
   cursor: default;
 }
 
+/* Parked unconnected channels: quiet bar inside the calendar header. */
+.cal-parked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.cal-parked-channels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A planned post parked until its channel is connected: dashed and quiet. */
+.cal-card.cal-placeholder {
+  border-style: dashed;
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+button.cal-card.cal-placeholder:hover {
+  border-color: var(--line);
+  background: var(--card);
+}
+
+.cal-placeholder .cal-thumb {
+  background: none;
+  opacity: 0.72;
+}
+
+.cal-placeholder-cue {
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+/* Parked placeholder panel inside EntrySheet. */
+.sheet-parked {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: var(--line-width) dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.sheet-parked p {
+  margin: 0;
+}
+
+.sheet-parked-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.sheet-parked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-parked-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 8px;
+  border-top: var(--line-width) solid var(--border);
+}
+
 .cal-making .cal-thumb {
   background: none;
 }
@@ -4837,6 +4913,58 @@ button.cal-card:hover {
 
 .today-needs {
   margin-top: auto;
+}
+
+.today-parked {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px;
+}
+
+.today-parked .today-section-head .note {
+  margin-left: auto;
+}
+
+.today-parked > .note {
+  max-width: none;
+  margin: 0;
+}
+
+.today-parked-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-parked .today-parked-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: none;
+  padding: 12px 0;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.today-parked .today-parked-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.today-parked .today-parked-row:last-child {
+  padding-bottom: 0;
+}
+
+.today-parked-name {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 2px;
+}
+
+.today-parked-name b {
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 /* A short laptop screen: tighter, so what needs the owner stays in view. */

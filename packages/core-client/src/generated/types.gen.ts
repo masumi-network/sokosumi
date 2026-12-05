@@ -10656,6 +10656,8 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 };
             }>;
         };
+        manualChannels?: Array<string>;
+        dismissedChannels?: Array<string>;
         patched?: Array<{
             id: string;
             was: {
@@ -11128,6 +11130,8 @@ export type MarketingStrategyRequest = {
                 };
             }>;
         };
+        manualChannels?: Array<string>;
+        dismissedChannels?: Array<string>;
         patched?: Array<{
             id: string;
             was: {
@@ -17557,6 +17561,8 @@ export type CmoPlan = {
             };
         }>;
     };
+    manualChannels?: Array<string>;
+    dismissedChannels?: Array<string>;
     patched?: Array<{
         id: string;
         was: {
@@ -17749,6 +17755,10 @@ export type CmoProduction = {
      */
     beyondPlan: Array<string>;
     /**
+     * Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.
+     */
+    parkedForChannel?: Array<string>;
+    /**
      * Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.
      */
     withoutPicture: Array<string>;
@@ -17876,6 +17886,13 @@ export type CmoAdsFinalized = {
 
 export type CmoPieceText = {
     text: string;
+};
+
+export type CmoChannelModeRequest = {
+    /**
+     * manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.
+     */
+    mode: 'manual' | 'dismissed' | 'parked';
 };
 
 export type CmoChatWork = {
@@ -101583,6 +101600,115 @@ export type GetCmoCalendarEntryTextForProjectResponses = {
 };
 
 export type GetCmoCalendarEntryTextForProjectResponse = GetCmoCalendarEntryTextForProjectResponses[keyof GetCmoCalendarEntryTextForProjectResponses];
+
+export type SetCmoChannelProductionModeForProjectData = {
+    body: CmoChannelModeRequest;
+    path: {
+        projectId: string;
+        /**
+         * Social channel key, such as instagram, youtube, or tiktok.
+         */
+        channel: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/channels/{channel}/mode';
+};
+
+export type SetCmoChannelProductionModeForProjectErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No strategy is approved yet
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoChannelProductionModeForProjectError = SetCmoChannelProductionModeForProjectErrors[keyof SetCmoChannelProductionModeForProjectErrors];
+
+export type SetCmoChannelProductionModeForProjectResponses = {
+    /**
+     * Channel mode updated
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoChannelProductionModeForProjectResponse = SetCmoChannelProductionModeForProjectResponses[keyof SetCmoChannelProductionModeForProjectResponses];
 
 export type GetCmoOverviewForProjectData = {
     body?: never;

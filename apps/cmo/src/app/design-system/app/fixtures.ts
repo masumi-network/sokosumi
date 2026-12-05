@@ -66,9 +66,27 @@ const calendar: Entry[] = [
   entry(17, "instagram", "Why launches slip", {
     format: "talking_video",
     alsoOn: ["youtube", "facebook"],
+    status: "idea",
+    draft: undefined,
+    brief:
+      "Walk through the three checklist items that keep hardware launches on schedule without last-minute scrambles.",
   }),
   entry(18, "x", "Ask us anything", { status: "idea", draft: undefined }),
+  entry(19, "instagram", "Inside the build bay", {
+    format: "carousel",
+    status: "idea",
+    draft: undefined,
+    brief:
+      "Four photos from the test stand showing how every actuator is checked before shipping.",
+  }),
   entry(20, "linkedin", "Customer story: Moonshot", { status: "idea" }),
+  entry(22, "youtube", "60-second test burn walkthrough", {
+    format: "short",
+    status: "idea",
+    draft: undefined,
+    brief:
+      "Quick vertical tour of what happens during a full thrust verification run.",
+  }),
   entry(24, "newsletter", "November launches", {
     format: "newsletter",
     status: "draft",
@@ -204,6 +222,8 @@ export const overview: CmoOverview = cmoOverview({
     level: "active",
     // Growth: the month's third X post and last LinkedIn post wait for Scale.
     beyondPlan: ["e18-x", "e27-linkedin"],
+    // Instagram and YouTube are not connected yet: parked at 0 credits.
+    parkedForChannel: ["e17-instagram", "e19-instagram", "e22-youtube"],
     withoutPicture: [],
     retryAt: null,
     writerFailed: false,

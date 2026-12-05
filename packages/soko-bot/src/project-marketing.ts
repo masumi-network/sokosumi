@@ -1373,6 +1373,17 @@ export const marketingStrategyPlanSchema = z.object({
    */
   applyLog: cmoApplyLogSchema.optional(),
   /**
+   * Unconnected social channels the owner opted into generating as manual
+   * drafts without OAuth. Set by Core; Cuso never sends it.
+   */
+  manualChannels: z.array(channelKey).max(10).optional(),
+  /**
+   * Unconnected social channels the owner turned off so their placeholder
+   * cards stay off Calendar and Today. Cleared automatically if the channel
+   * is later connected. Set by Core; Cuso never sends it.
+   */
+  dismissedChannels: z.array(channelKey).max(10).optional(),
+  /**
    * What the last patch changed: each entry it touched, with the entry as it
    * was before (null when the patch added it), so CMO can strike it through.
    * Set by Core; the next whole save clears it.

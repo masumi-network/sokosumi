@@ -41161,6 +41161,24 @@ export const MarketingStrategySchema = {
                                 'updatedAt'
                             ]
                         },
+                        manualChannels: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 10
+                        },
+                        dismissedChannels: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 10
+                        },
                         patched: {
                             type: 'array',
                             items: {
@@ -43900,6 +43918,24 @@ export const MarketingStrategyRequestSchema = {
                         'startedAt',
                         'updatedAt'
                     ]
+                },
+                manualChannels: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    maxItems: 10
+                },
+                dismissedChannels: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    maxItems: 10
                 },
                 patched: {
                     type: 'array',
@@ -73968,6 +74004,24 @@ export const CmoPlanSchema = {
                 'updatedAt'
             ]
         },
+        manualChannels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 40
+            },
+            maxItems: 10
+        },
+        dismissedChannels: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 40
+            },
+            maxItems: 10
+        },
         patched: {
             type: 'array',
             items: {
@@ -74807,6 +74861,14 @@ export const CmoProductionSchema = {
             },
             description: 'Calendar entries the plan bought does not make. A bigger plan makes them.'
         },
+        parkedForChannel: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            default: [],
+            description: 'Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.'
+        },
         withoutPicture: {
             type: 'array',
             items: {
@@ -75210,6 +75272,24 @@ export const CmoPieceTextSchema = {
     },
     required: [
         'text'
+    ]
+} as const;
+
+export const CmoChannelModeRequestSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'manual',
+                'dismissed',
+                'parked'
+            ],
+            description: 'manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.'
+        }
+    },
+    required: [
+        'mode'
     ]
 } as const;
 

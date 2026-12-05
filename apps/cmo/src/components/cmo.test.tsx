@@ -165,6 +165,7 @@ describe("thread", () => {
           pillars: null,
           level: "all_in",
           beyondPlan: [],
+          parkedForChannel: [],
           withoutPicture: [],
           retryAt: null,
           writerFailed: false,

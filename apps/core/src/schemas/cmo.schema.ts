@@ -167,6 +167,12 @@ export const cmoProductionSchema = z
       .describe(
         "Calendar entries the plan bought does not make. A bigger plan makes them.",
       ),
+    parkedForChannel: z
+      .array(z.string())
+      .default([])
+      .describe(
+        "Upcoming social entries parked as placeholders until their network is connected or opted into manual drafts.",
+      ),
     withoutPicture: z
       .array(z.string())
       .describe(
@@ -206,6 +212,25 @@ export const cmoAdBudgetRequestSchema = z
       .describe("ISO 4217, such as EUR."),
   })
   .openapi("CmoAdBudgetRequest");
+
+export const cmoChannelParamsSchema = z.object({
+  channel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .describe("Social channel key, such as instagram, youtube, or tiktok."),
+});
+
+export const cmoChannelModeRequestSchema = z
+  .object({
+    mode: z
+      .enum(["manual", "dismissed", "parked"])
+      .describe(
+        "manual: generate drafts without OAuth; dismissed: hide unconnected placeholders; parked: return to default connected-only placeholders.",
+      ),
+  })
+  .openapi("CmoChannelModeRequest");
 
 export const cmoStrategyRequestSchema = z
   .object({ note: z.string().trim().max(1_000).optional() })

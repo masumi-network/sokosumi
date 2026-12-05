@@ -62,6 +62,46 @@ export const fixtureActions: CmoAppActions = {
   saveBrandBrain: async () => overview,
   retryLearning: async () => ({ overview, error: null }),
   pauseEntry: async () => overview,
+  setChannelMode: async (channel, mode) => {
+    const key = channel.toLowerCase();
+    const strategy = overview.approvedStrategy ?? overview.strategy;
+    if (!strategy) return { overview, error: null };
+    const manual = new Set(
+      (strategy.manualChannels ?? []).map((item) => item.toLowerCase()),
+    );
+    const dismissed = new Set(
+      (strategy.dismissedChannels ?? []).map((item) => item.toLowerCase()),
+    );
+    manual.delete(key);
+    dismissed.delete(key);
+    if (mode === "manual") manual.add(key);
+    if (mode === "dismissed") dismissed.add(key);
+    const updatedStrategy = {
+      ...strategy,
+      manualChannels: [...manual],
+      dismissedChannels: [...dismissed],
+    };
+    const parked = overview.production.parkedForChannel ?? [];
+    const nextParked =
+      mode === "parked"
+        ? parked
+        : parked.filter((id) => {
+            const item = strategy.calendar.find((entry) => entry.id === id);
+            return item?.channel.toLowerCase() !== key;
+          });
+    return {
+      overview: {
+        ...overview,
+        strategy: updatedStrategy,
+        approvedStrategy: overview.approvedStrategy ? updatedStrategy : null,
+        production: {
+          ...overview.production,
+          parkedForChannel: nextParked,
+        },
+      },
+      error: null,
+    };
+  },
   approveDraft: async () => ({ overview, error: null }),
   readTikTokCreator: async () => ({
     creator: {

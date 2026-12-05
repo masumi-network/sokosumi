@@ -6,6 +6,7 @@ import {
   pieceMade,
   waitsForNetwork,
 } from "./calendar";
+import { dismissedChannelSet, isDismissedIdea, parkedEntryIds } from "./parked";
 import { monthGivenUp, monthStatus, retryWhen } from "./production";
 import { isAd, strategyApproved } from "./strategy";
 import type { View } from "./views";
@@ -25,8 +26,9 @@ export interface NeedsYou {
 
 /**
  * The month as it goes out: the strategy being made, without skipped posts,
- * the posts the plan bought does not make (the Calendar's count too), and
- * posts whose day passed before they were made: they never go out.
+ * posts beyond the plan, posts parked for unconnected networks, ideas on
+ * channels the owner turned off, and posts whose day passed before they were
+ * made: they never go out.
  */
 export function monthEntries(
   overview: CmoOverview,
@@ -34,12 +36,17 @@ export function monthEntries(
 ): Entry[] {
   const strategy = overview.approvedStrategy ?? overview.strategy;
   const beyond = new Set(overview.production.beyondPlan);
+  const parked = parkedEntryIds(overview);
+  const dismissed = dismissedChannelSet(overview);
+  const connected = connectedNetworks(overview.channels);
   const today = now.toISOString().slice(0, 10);
   return (strategy?.calendar ?? [])
     .filter(
       (entry) =>
         entry.status !== "skipped" &&
         !beyond.has(entry.id) &&
+        !parked.has(entry.id) &&
+        !isDismissedIdea(entry, dismissed, connected) &&
         !(entry.status === "idea" && entry.date < today),
     )
     .sort(

@@ -158,7 +158,7 @@ it("goes on to Launch once the payment is confirmed", async () => {
   await act(async () => vi.advanceTimersByTimeAsync(2_500));
   expect(assign).not.toHaveBeenCalled();
   expect(currentStep()).toContain("Launch");
-  expect(text()).toContain("Connect where I post");
+  expect(text()).toContain("Connect the channels you want active.");
 });
 
 it("opens the chat when the payment lands for a Cuso with an account already connected", async () => {
