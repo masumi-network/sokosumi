@@ -277,6 +277,75 @@ describe("trend-watchlist.service", () => {
     expect(dto.id).toBe("src-1");
   });
 
+  it("promotes auto-watched accounts to cuso and reactivates inactive accounts on cuso add without downgrading member", async () => {
+    trendAccountFindUnique.mockResolvedValue({
+      id: "acct-1",
+      status: "PAUSED",
+      displayName: null,
+      profileUrl: null,
+    });
+    trendAccountUpdate.mockResolvedValue({ id: "acct-1" });
+    projectTrendSourceFindUnique.mockResolvedValueOnce(
+      makeSourceRow({
+        id: "src-1",
+        trendAccountId: "acct-1",
+        addedBy: "auto",
+      }),
+    );
+    projectTrendSourceUpdate.mockResolvedValueOnce(
+      makeSourceRow({
+        id: "src-1",
+        trendAccountId: "acct-1",
+        addedBy: "cuso",
+      }),
+    );
+
+    const promoted = await addProjectTrendSource(
+      {
+        projectId: PROJECT_ID,
+        platform: "tiktok",
+        handle: "@AcmeBrand",
+        addedBy: "cuso",
+      },
+      { now: NOW },
+    );
+
+    expect(trendAccountUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "acct-1" },
+        data: expect.objectContaining({ status: "ACTIVE" }),
+      }),
+    );
+    expect(projectTrendSourceUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "src-1" },
+        data: expect.objectContaining({ addedBy: "cuso" }),
+      }),
+    );
+    expect(promoted.addedBy).toBe("cuso");
+
+    // A member-owned source must never be downgraded to cuso.
+    projectTrendSourceUpdate.mockClear();
+    projectTrendSourceFindUnique.mockResolvedValueOnce(
+      makeSourceRow({
+        id: "src-1",
+        trendAccountId: "acct-1",
+        addedBy: "member",
+      }),
+    );
+    const keptMember = await addProjectTrendSource(
+      {
+        projectId: PROJECT_ID,
+        platform: "tiktok",
+        handle: "@AcmeBrand",
+        addedBy: "cuso",
+      },
+      { now: NOW },
+    );
+    expect(projectTrendSourceUpdate).not.toHaveBeenCalled();
+    expect(keptMember.addedBy).toBe("member");
+  });
+
   it("removes only the project-scoped ProjectTrendSource row and never deletes global TrendAccount", async () => {
     projectTrendSourceFindFirst.mockResolvedValueOnce(null);
     await expect(

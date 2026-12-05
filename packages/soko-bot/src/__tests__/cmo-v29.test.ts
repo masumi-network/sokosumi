@@ -134,7 +134,12 @@ describe("cmo-v29", () => {
     expect(cmoV29.id).toBe("cmo-v29");
     expect(cmoV23.id).toBe("cmo-v23");
     for (const version of SOKO_BOT_PRODUCT_VERSIONS) {
-      if (version.id === "cmo-v29" || version.id === "cmo-v30") continue;
+      if (
+        version.id === "cmo-v29" ||
+        version.id === "cmo-v30" ||
+        version.id === "cmo-v31"
+      )
+        continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();
       expect(version.strongPostWriter, version.id).toBeUndefined();
       expect(version.cmoRouting, version.id).toBeUndefined();
