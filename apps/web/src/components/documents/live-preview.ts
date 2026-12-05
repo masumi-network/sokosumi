@@ -104,7 +104,6 @@ class TableWidget extends WidgetType {
       fontSize: "14px",
       lineHeight: "22px",
       cursor: "text",
-      fontVariantNumeric: "tabular-nums",
     });
     const row = (cells: string[], tag: "th" | "td") => {
       const tr = document.createElement("tr");
@@ -112,6 +111,9 @@ class TableWidget extends WidgetType {
         const cell = document.createElement(tag);
         cell.textContent = cellText(text);
         cell.style.textAlign = align[i] ?? "left";
+        // Figures line up in a right-aligned (number) column.
+        if (align[i] === "right")
+          cell.style.fontVariantNumeric = "tabular-nums";
         cell.style.padding = "8px 16px 8px 0";
         cell.style.borderBottom = "1px solid var(--border)";
         if (tag === "th") {
