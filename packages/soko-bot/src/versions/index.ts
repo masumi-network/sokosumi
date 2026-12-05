@@ -13,14 +13,16 @@ import {
   isSokoBotCmoCapability,
   isSokoBotCmoReadCapability,
   isSokoBotCmoTrendCapability,
+  isSokoBotCmoTrendWatchlistCapability,
   isSokoBotCompetitorCapability,
   SOKO_BOT_CMO_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   type SokoBotCapability,
 } from "../policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
-import { cmoUsesTrendRadar } from "../trends.js";
+import { cmoUsesTrendRadar, cmoUsesTrendWatchlistChat } from "../trends.js";
 import {
   cmoUsesMarketingCouncil,
   renderWritingSkill,
@@ -69,6 +71,7 @@ import { cmoV26 } from "./cmo-v26.js";
 import { cmoV28Apply } from "./cmo-v28-apply.js";
 import { cmoV29 } from "./cmo-v29.js";
 import { cmoV30 } from "./cmo-v30.js";
+import { cmoV31 } from "./cmo-v31.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -210,6 +213,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV28Apply,
   cmoV29,
   cmoV30,
+  cmoV31,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
@@ -615,6 +619,7 @@ export function applyVersionCapabilities(
       capability !== "read_skill" &&
       !isSokoBotCmoCapability(capability) &&
       !isSokoBotCmoTrendCapability(capability) &&
+      !isSokoBotCmoTrendWatchlistCapability(capability) &&
       !(cmo && isSokoBotCompetitorCapability(capability)) &&
       !messagingTools.includes(capability) &&
       // Only a small packet (v38) has a map for read_context to read from.
@@ -646,6 +651,9 @@ export function applyVersionCapabilities(
               cmoReadsOnDemand(version.skills)),
         ),
         ...(cmoUsesTrendRadar(version) ? SOKO_BOT_CMO_TREND_CAPABILITIES : []),
+        ...(cmoUsesTrendWatchlistChat(version)
+          ? SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES
+          : []),
         ...SOKO_BOT_COMPETITOR_CAPABILITIES,
       ]
     : [...allowed, ...skillReads];

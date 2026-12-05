@@ -1,7 +1,12 @@
+import * as Sentry from "@sentry/node";
 import type { CmoSearchAd } from "@sokosumi/soko-bot";
 import { isProjectAdProvider } from "@/config/ads-providers";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
-import type { AdCampaign, AdRange } from "@/lib/ads/campaigns";
+import type {
+  AdCampaign,
+  AdRange,
+  MetaCampaignObjective,
+} from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
 import prisma from "@/lib/db/prisma";
 import {
@@ -472,6 +477,110 @@ export async function launchCmoSearchAd(
     campaignId,
     status: "ACTIVE",
   });
+}
+
+const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
+
+/**
+ * Creates a PAUSED Meta Ads campaign shell in the Project's connected Meta Ads
+ * account. Meta's campaign-creation endpoint creates only the campaign shell
+ * (no ad set, targeting, or creative yet), so it is never auto-activated here
+ * and never consumes running daily Google Ads budget room while paused.
+ * When linked to a `meta_ads` calendar `entryId`, persists `{ adAccountId, adCampaignId }`
+ * on the piece's `MarketingStrategyFile`.
+ */
+export async function createCmoMetaCampaign(
+  input: CusoTarget & {
+    name?: string;
+    objective: MetaCampaignObjective;
+    dailyBudget: number;
+    entryId?: string;
+  },
+): Promise<{ accountId: string; campaignId: string }> {
+  const cuso = await requireAdsOwner(input);
+  const scope = scopeOf(cuso);
+  const budget = await dailyAdBudget(cuso);
+  const account = (await listProjectAdAccounts(scope)).find(
+    (candidate) => candidate.provider === "meta_ads",
+  );
+  if (!account) {
+    throw new CmoConflictError("Connect a Meta Ads account first");
+  }
+  if (account.currency.toUpperCase() !== budget.currency) {
+    throw new CmoConflictError(
+      `Your strategy's ad budget is in ${budget.currency}, but this Meta Ads account bills in ${account.currency}. Ask Cuso to set the budget in ${account.currency}.`,
+    );
+  }
+  const dailyBudget = roundBudget(input.dailyBudget);
+  if (dailyBudget <= 0) {
+    throw new CmoConflictError("Daily budget must be greater than zero");
+  }
+  if (dailyBudget > budget.perDay + 0.005) {
+    throw new CmoConflictError(
+      `Daily budget ${money(dailyBudget, budget.currency)} exceeds your strategy's ${money(budget.perDay, budget.currency)} a day (${money(budget.monthly, budget.currency)} a month).`,
+    );
+  }
+  let entryTitle: string | null = null;
+  if (input.entryId) {
+    const files = await listMarketingStrategyFiles(budget.approved);
+    const piece = files.get(input.entryId);
+    const entry = budget.plan.calendar.find(
+      (item) => item.id === input.entryId,
+    );
+    if (
+      !piece ||
+      !entry ||
+      !META_AD_CHANNELS.has(entry.channel.trim().toLowerCase())
+    ) {
+      throw new CmoNotFoundError("That Meta ad is not written yet");
+    }
+    if (piece.adCampaign) {
+      throw new CmoConflictError(
+        "A Meta Ads campaign already exists for this piece",
+      );
+    }
+    entryTitle = entry.title;
+  }
+  const name = (
+    input.name?.trim() || (entryTitle ? `${entryTitle} (CMO)` : "")
+  ).slice(0, 200);
+  if (!name) {
+    throw new CmoConflictError("Name the Meta Ads campaign first");
+  }
+  const { id: campaignId } = await createProjectAdCampaign({
+    ...scope,
+    accountId: account.id,
+    userId: input.userId,
+    organizationId: (await cmoPayer(cuso)).organizationId,
+    name,
+    dailyBudget,
+    objective: input.objective,
+  });
+  if (input.entryId) {
+    try {
+      await prisma.marketingStrategyFile.update({
+        where: {
+          marketingStrategyId_entryId: {
+            marketingStrategyId: budget.approved.id,
+            entryId: input.entryId,
+          },
+        },
+        data: { adAccountId: account.id, adCampaignId: campaignId },
+      });
+    } catch (error) {
+      Sentry.captureException(error, {
+        tags: { context: "cmo_meta_campaign_link" },
+        extra: {
+          projectId: cuso.projectId,
+          entryId: input.entryId,
+          accountId: account.id,
+          campaignId,
+        },
+      });
+      throw error;
+    }
+  }
+  return { accountId: account.id, campaignId };
 }
 
 /**

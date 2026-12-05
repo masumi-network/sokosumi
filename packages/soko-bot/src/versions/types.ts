@@ -241,6 +241,12 @@ export interface SokoBotVersion {
    * stay byte-identical.
    */
   marketingCouncil?: true;
+  /**
+   * CMO only: enables `manage_trend_watchlist` in chat so Cuso can list, add,
+   * and remove watched Trend Radar accounts when asked by the owner. Omitted
+   * on all frozen versions (`cmo-v1..cmo-v30`).
+   */
+  trendWatchlistChat?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

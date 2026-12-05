@@ -16,4 +16,4 @@
 - Spend never goes past the budget they set.
 - Plain numbers: what it cost, what it brought.
 
-**Today:** Google search ads only, phrase match. Meta campaigns are not made from CMO, and leads from their CRM don't flow back to Google yet.
+**Today:** Google search ads (phrase match) launch live from Calendar within the plan's daily budget, and owners can create paused Meta Ads campaign shells (objective + daily budget within the plan cap) from Calendar or Results to finish targeting and creative in Meta Ads Manager before turning them on. Leads from their CRM don't flow back to Google yet.

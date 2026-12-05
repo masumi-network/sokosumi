@@ -12,6 +12,7 @@ import mountSetCmoAdCampaignStatusForProject from "./projects/[projectId]/ads/ca
 import mountListCmoAdChoicesForProject from "./projects/[projectId]/ads/connections/[adConnectionId]/choices/get.js";
 import mountFinalizeCmoAdsForProject from "./projects/[projectId]/ads/finalize/post.js";
 import mountLaunchCmoSearchAdForProject from "./projects/[projectId]/ads/launch/post.js";
+import mountCreateCmoMetaCampaignForProject from "./projects/[projectId]/ads/meta/post.js";
 import mountFixCmoBrandSectionForProject from "./projects/[projectId]/brand/fix/post.js";
 import mountAnswerCmoBrandBrainQuestionForProject from "./projects/[projectId]/brand-brain/answers/post.js";
 import mountConfirmCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/confirm/post.js";
@@ -102,6 +103,7 @@ mountSetCmoAdCampaignStatusForProject(app);
 mountListCmoAdChoicesForProject(app);
 mountFinalizeCmoAdsForProject(app);
 mountLaunchCmoSearchAdForProject(app);
+mountCreateCmoMetaCampaignForProject(app);
 mountPauseCmoCalendarEntryForProject(app);
 mountGetCmoCalendarEntryTextForProject(app);
 mountSetCmoChannelProductionModeForProject(app);

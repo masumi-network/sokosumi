@@ -51,6 +51,7 @@ import {
   type OwnerRequestTurn,
   ownerAskedIn,
 } from "./owner-request";
+import { isTrendWatchlistWrite } from "./tool-effects";
 
 /** Turns Core starts when delegated work changes (`sokoBotEventClientTurnId`). */
 export const DELEGATION_EVENT_TURN_PREFIX = "event:";
@@ -483,6 +484,7 @@ const SOCIAL_WRITE = new Set<string>([
  */
 const INPUT_DEPENDENT_EFFECT_CAPABILITIES = new Set<string>([
   "investor_warm_paths",
+  "manage_trend_watchlist",
 ]);
 
 let cachedReadOnlyCapabilities: ReadonlySet<string> | null = null;
@@ -550,6 +552,11 @@ export function isReadOnlyToolCall(
       SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput);
     return parsed.success && !isExternalEffectToolCall(capability, rawInput);
   }
+  if (capability === "manage_trend_watchlist") {
+    const parsed =
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
+    return parsed.success && !isTrendWatchlistWrite(rawInput);
+  }
   return false;
 }
 
@@ -576,6 +583,12 @@ export function isToolCallAllowedByAuthority(
   if (
     capability === "investor_warm_paths" &&
     isExternalEffectToolCall(capability, rawInput)
+  ) {
+    return effective.authority.scope === "owner_writes" && !effective.tainted;
+  }
+  if (
+    capability === "manage_trend_watchlist" &&
+    isTrendWatchlistWrite(rawInput)
   ) {
     return effective.authority.scope === "owner_writes" && !effective.tainted;
   }
@@ -1160,6 +1173,9 @@ export function isCapabilityWebTaintSensitive(
   if (TAINTED_BLOCKED.has(capability)) return true;
   if (capability === "investor_warm_paths") {
     return isExternalEffectToolCall(capability, rawInput);
+  }
+  if (capability === "manage_trend_watchlist") {
+    return isTrendWatchlistWrite(rawInput);
   }
   return false;
 }

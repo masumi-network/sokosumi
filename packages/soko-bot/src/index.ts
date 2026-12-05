@@ -183,6 +183,7 @@ export {
   isSokoBotAnnouncementCapability,
   isSokoBotCapability,
   isSokoBotCmoTrendCapability,
+  isSokoBotCmoTrendWatchlistCapability,
   isSokoBotCompetitorCapability,
   isSokoBotNewsletterCapability,
   isSokoBotPreprodCapability,
@@ -193,6 +194,7 @@ export {
   SOKO_BOT_CAPABILITIES,
   SOKO_BOT_CMO_READ_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
+  SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_MEMORY_LIMITS,
@@ -305,6 +307,7 @@ export { SEO_EVAL_CAPABILITIES, SEO_SCENARIOS } from "./scenario-seo.js";
 export {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
+  CMO_META_ADS_PLAN_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
@@ -315,6 +318,7 @@ export {
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_CASE_IDS,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
   evaluateScenario,
   SAVES_FILE_TOOLS,
   type ScenarioCheck,
@@ -414,6 +418,7 @@ export {
 } from "./tool-contracts.js";
 export {
   cmoUsesTrendRadar,
+  cmoUsesTrendWatchlistChat,
   type ListTrendWhatsNewInput,
   listTrendWhatsNewInputSchema,
   MAX_PROJECT_TREND_SOURCES,

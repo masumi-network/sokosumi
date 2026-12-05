@@ -76,46 +76,6 @@ describe.runIf(enabled)("Calendar range read", () => {
     if (world) await cleanScheduleReadersWorld(world, ["mainnet"]);
   });
 
-  it("finishes a day split by a legacy cursor and folds the whole day on a fresh read", async () => {
-    const scheduleId = world.schedules.ownBotOtherAsked;
-    const scheduledAt = FROM.toISOString();
-    const cursor = Buffer.from(
-      JSON.stringify({
-        id: `sokobot:${scheduleId}:${scheduledAt}`,
-        scheduledAt,
-      }),
-    ).toString("base64url");
-    const query = {
-      from: scheduledAt,
-      to: new Date(FROM.getTime() + 3 * MINUTE).toISOString(),
-      types: ["sokoBot"],
-      collapse: "day" as const,
-      timeZone: "Europe/Berlin",
-      limit: 1,
-      scope: "workspace" as const,
-    };
-    const legacy = await read({ ...query, cursor });
-    expect(legacy.items).toMatchObject([
-      {
-        kind: "sokoBotRun",
-        scheduleId,
-        scheduledAt: "2026-03-23T23:01:00.000Z",
-        count: 2,
-      },
-    ]);
-    expect(legacy.pagination).toMatchObject({ total: 1, nextCursor: null });
-    const fresh = await read(query);
-    expect(fresh.items).toMatchObject([
-      {
-        kind: "sokoBotRun",
-        scheduleId,
-        scheduledAt,
-        count: 3,
-      },
-    ]);
-    expect(fresh.pagination).toMatchObject({ total: 1, nextCursor: null });
-  });
-
   it.each([20, 3_000])(
     "counts all Soko Bot runs at limit %i and carries that total",
     async (limit) => {
@@ -435,6 +395,34 @@ describe.runIf(enabled)("Calendar range read", () => {
     }
   });
 
+  it.each([undefined, "day"] as const)(
+    "asks the caller to restart with an old-format cursor and collapse=%s",
+    async (collapse) => {
+      const scheduledAt = FROM.toISOString();
+      const cursor = Buffer.from(
+        JSON.stringify({
+          id: `sokobot:${world.schedules.ownBotOtherAsked}:${scheduledAt}`,
+          scheduledAt,
+        }),
+      ).toString("base64url");
+
+      await expect(
+        read({
+          to: new Date(FROM.getTime() + 3 * MINUTE).toISOString(),
+          types: ["sokoBot"],
+          limit: 1,
+          timeZone: "Europe/Berlin",
+          collapse,
+          cursor,
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message:
+          "cursor is from an older Calendar read. Start over without the cursor.",
+      });
+    },
+  );
+
   it("rejects cursors reused with a different range, set of Layers, fold, or timezone", async () => {
     const query = { types: ["sokoBot"], limit: 1 };
     const first = await read(query);
@@ -448,7 +436,11 @@ describe.runIf(enabled)("Calendar range read", () => {
       { timeZone: "Europe/Berlin" },
     ]) {
       await expect(read({ ...query, ...change, cursor })).rejects.toMatchObject(
-        { status: 400, message: "cursor belongs to a different query" },
+        {
+          status: 400,
+          message:
+            "cursor belongs to a different query. Start over without the cursor.",
+        },
       );
     }
     await expect(read({ ...query, cursor: "!garbled" })).rejects.toMatchObject({
@@ -464,7 +456,8 @@ describe.runIf(enabled)("Calendar range read", () => {
     const cursor = pagination.nextCursor ?? undefined;
     const rejects = {
       status: 400,
-      message: "cursor belongs to a different query",
+      message:
+        "cursor belongs to a different query. Start over without the cursor.",
     };
     const filters = [
       { scope: "owned" },

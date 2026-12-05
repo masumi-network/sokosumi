@@ -8,7 +8,7 @@ import {
   TaskStatus,
 } from "@sokosumi/database";
 import { CMO_CALENDAR_STATUSES } from "@sokosumi/soko-bot";
-import { isValidTimezone } from "@sokosumi/utils";
+import { CALENDAR_MAX_PAGE_LIMIT, isValidTimezone } from "@sokosumi/utils";
 
 import { LIMITS } from "@/config/constants";
 import { dateTimeSchema } from "@/helpers/datetime";
@@ -140,11 +140,11 @@ const workspaceCalendarQueryObjectSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(LIMITS.CALENDAR_MAX_PAGE_LIMIT)
+    .max(CALENDAR_MAX_PAGE_LIMIT)
     .default(LIMITS.DEFAULT_PAGINATION_LIMIT)
     .openapi({
       param: { name: "limit", in: "query" },
-      description: `Number of Calendar entries after folding (max ${LIMITS.CALENDAR_MAX_PAGE_LIMIT}). The response may stop earlier at the byte limit.`,
+      description: `Number of Calendar entries after folding (max ${CALENDAR_MAX_PAGE_LIMIT}). The response may stop earlier at the byte limit.`,
       example: LIMITS.DEFAULT_PAGINATION_LIMIT,
     }),
 });

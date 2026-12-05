@@ -1,6 +1,7 @@
 import { expectConsole } from "@sokosumi/utils/test-console";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -119,32 +120,25 @@ const ASSET = {
   product: { id: "mug", name: "Stoneware mug" },
 } as unknown as StudioAsset;
 
-async function renderFreshStudio(options?: {
-  assets?: StudioAsset[];
-  projectId?: string | null;
-  readOnly?: boolean;
-}) {
-  const { ImageStudio } = await import("./image-studio");
-  const assets = options?.assets ?? [ASSET];
-  const projectId =
-    options?.projectId === undefined ? "proj-1" : options.projectId;
-  const view = render(
+let ImageStudio: typeof import("./image-studio").ImageStudio;
+
+function renderStudio(options?: { projectId?: string; readOnly?: boolean }) {
+  return render(
     <NuqsTestingAdapter>
       <ImageStudio
         catalog={TEST_CATALOG}
         initialSelectedAssetId={null}
-        initialState={{ assets, jobs: [], nextCursor: null }}
+        initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
         labels={TEST_LABELS}
-        projectId={projectId}
+        projectId={options?.projectId ?? "proj-1"}
         readOnly={options?.readOnly}
       />
     </NuqsTestingAdapter>,
   );
-  return { ImageStudio, view };
 }
 
 describe("ImageStudio assistant lazy boundary", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
     window.sessionStorage.clear();
@@ -152,42 +146,23 @@ describe("ImageStudio assistant lazy boundary", () => {
       mocks.studioChatModuleLoad();
       return importOriginal<typeof import("./studio-chat")>();
     });
+    // Load the fresh module graph before the test can time out and render late.
+    ({ ImageStudio } = await import("./image-studio"));
   });
 
   afterEach(() => {
+    cleanup();
     vi.doUnmock("./studio-chat");
   });
 
   it("does not statically import StudioChat, skips prefetch in read-only mode, and warms without mounting on interactive entry", async () => {
-    const { ImageStudio } = await import("./image-studio");
     expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
 
-    const readOnlyView = render(
-      <NuqsTestingAdapter>
-        <ImageStudio
-          catalog={TEST_CATALOG}
-          initialSelectedAssetId={null}
-          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
-          labels={TEST_LABELS}
-          projectId="proj-1"
-          readOnly
-        />
-      </NuqsTestingAdapter>,
-    );
+    const readOnlyView = renderStudio({ readOnly: true });
     expect(mocks.studioChatModuleLoad).not.toHaveBeenCalled();
     readOnlyView.unmount();
 
-    render(
-      <NuqsTestingAdapter>
-        <ImageStudio
-          catalog={TEST_CATALOG}
-          initialSelectedAssetId={null}
-          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
-          labels={TEST_LABELS}
-          projectId="proj-1"
-        />
-      </NuqsTestingAdapter>,
-    );
+    renderStudio();
 
     expect(
       screen.getByRole("button", { name: "Assistant.title" }),
@@ -221,7 +196,7 @@ describe("ImageStudio assistant lazy boundary", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
-    await renderFreshStudio();
+    renderStudio();
     await waitFor(() =>
       expect(mocks.studioChatModuleLoad).toHaveBeenCalledTimes(1),
     );
@@ -258,7 +233,7 @@ describe("ImageStudio assistant lazy boundary", () => {
       return importOriginal<typeof import("./studio-chat")>();
     });
 
-    const { ImageStudio, view } = await renderFreshStudio();
+    const view = renderStudio();
 
     const promptBox = screen.getByRole("textbox", {
       name: "promptPlaceholder",
@@ -301,17 +276,7 @@ describe("ImageStudio assistant lazy boundary", () => {
     // Remount Studio for another project WITHOUT resetting the module registry:
     // the new mount must not inherit the earlier rejected lazy wrapper.
     view.unmount();
-    render(
-      <NuqsTestingAdapter>
-        <ImageStudio
-          catalog={TEST_CATALOG}
-          initialSelectedAssetId={null}
-          initialState={{ assets: [ASSET], jobs: [], nextCursor: null }}
-          labels={TEST_LABELS}
-          projectId="proj-2"
-        />
-      </NuqsTestingAdapter>,
-    );
+    renderStudio({ projectId: "proj-2" });
 
     fireEvent.click(screen.getByRole("button", { name: "Assistant.title" }));
     const nextPanel = screen.getByRole("complementary", {
@@ -349,7 +314,7 @@ describe("ImageStudio assistant lazy boundary", () => {
       return rafCallbacks.length;
     });
 
-    await renderFreshStudio();
+    renderStudio();
 
     const trigger = screen.getByRole("button", { name: "Assistant.title" });
     fireEvent.click(trigger);
@@ -417,7 +382,7 @@ describe("ImageStudio assistant lazy boundary", () => {
     });
 
     window.sessionStorage.setItem("sokosumi:image-studio:draft:proj-1", draft);
-    await renderFreshStudio();
+    renderStudio();
 
     const trigger = screen.getByRole("button", { name: "Assistant.title" });
     fireEvent.click(trigger);

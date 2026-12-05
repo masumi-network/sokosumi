@@ -86,7 +86,7 @@ const SCHEMA_HELD = `${HELD} AND l.locktype = 'object'
 // Catalog tables only, never a catalog function: a table is read through the
 // statement's snapshot, as the rows counted beside it are; a function such as
 // to_regclass or pg_relation_filenode can see a later catalog.
-const MEMBERS = (namespace: string) =>
+export const MEMBERS = (namespace: string) =>
   `(SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_agg(
       pg_catalog.jsonb_build_array(m.relname, m.oid::text) ORDER BY m.relname COLLATE "C")::text,
       'UTF8')), 'hex')
@@ -103,7 +103,7 @@ const EDGES = (oid: string) =>
       FROM pg_catalog.pg_inherits i WHERE ${oid} IN (i.inhrelid, i.inhparent)))::text)`;
 
 /** Refuses a transaction whose reads could predate its locks or hide rows. */
-async function settled(db: Client) {
+export async function settled(db: Client) {
   const {
     rows: [setting],
   } = await db.query<{ isolation: string; rowSecurity: string }>(

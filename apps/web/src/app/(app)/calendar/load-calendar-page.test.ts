@@ -202,7 +202,7 @@ describe("loadWorkspaceCalendarPage", () => {
         "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
       from: new Date("2026-11-30T00:00:00Z"),
       to: new Date("2026-12-07T00:00:00Z"),
-      limit: 1000,
+      limit: 3000,
     });
     expect(query.collapse).toBeUndefined();
     expect(page.view).toBe("week");
@@ -240,32 +240,7 @@ describe("loadWorkspaceCalendarPage", () => {
     expect((await page).items).toHaveLength(1);
   });
 
-  it("falls back to Core's old page size when Core refuses the larger one", async () => {
-    getWorkspaceCalendarMock
-      .mockRejectedValueOnce(
-        new CoreApiRequestError(
-          "Key: limit - Too big: expected number to be <=100",
-          { status: 422 },
-        ),
-      )
-      .mockResolvedValueOnce({
-        items: [run("a", "2026-12-01T09:00:00Z")],
-        pagination: { nextCursor: "c2" },
-      })
-      .mockResolvedValueOnce({
-        items: [run("b", "2026-12-02T09:00:00Z")],
-        pagination: { nextCursor: null },
-      });
-    const page = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
-    });
-    expect(
-      getWorkspaceCalendarMock.mock.calls.map(([query]) => query.limit),
-    ).toEqual([1000, 100, 100]);
-    expect(page.items.map((item) => item.id)).toEqual(["a", "b"]);
-  });
-
-  it("passes on any other refusal", async () => {
+  it("passes on a failed Core range read after retrying outside the private cache", async () => {
     getWorkspaceCalendarMock.mockRejectedValue(
       new CoreApiRequestError("Key: to - to must be after from", {
         status: 422,
@@ -276,11 +251,8 @@ describe("loadWorkspaceCalendarPage", () => {
         searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
       }),
     ).rejects.toThrow("to must be after from");
-    expect(
-      getWorkspaceCalendarMock.mock.calls.every(
-        ([query]) => query.limit === 1000,
-      ),
-    ).toBe(true);
+    expect(connectionMock).toHaveBeenCalledOnce();
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(2);
   });
 
   it("opens a month with one entries request and reuses its people and today's leave in the Task picker", async () => {
@@ -308,7 +280,7 @@ describe("loadWorkspaceCalendarPage", () => {
     });
 
     expect(getWorkspaceCalendarMock).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ collapse: "day", limit: 3000 }),
+      expect.objectContaining({ collapse: "day" }),
     );
     const [organizationId, shared] = listTaskAssigneeOptionsMock.mock.calls[0];
     expect(organizationId).toBe("org-1");
@@ -319,31 +291,6 @@ describe("loadWorkspaceCalendarPage", () => {
       new Map([["user-1", { from: "2026-11-29", to: "2026-12-01" }]]),
     );
     expect(listAwayOnMock).not.toHaveBeenCalled();
-  });
-
-  it("falls back through the previous page sizes in a month", async () => {
-    const refusal = new CoreApiRequestError("Key: limit - Too big", {
-      status: 422,
-    });
-    getWorkspaceCalendarMock
-      .mockRejectedValueOnce(refusal)
-      .mockRejectedValueOnce(refusal)
-      .mockResolvedValueOnce({
-        items: [run("a", "2026-12-01T09:00:00Z")],
-        pagination: { nextCursor: "c2" },
-      })
-      .mockResolvedValueOnce({
-        items: [run("b", "2026-12-02T09:00:00Z")],
-        pagination: { nextCursor: null },
-      });
-    const page = await loadWorkspaceCalendarPage({
-      searchParams: Promise.resolve({ view: "month", date: "2026-12-02" }),
-    });
-
-    expect(
-      getWorkspaceCalendarMock.mock.calls.map(([query]) => query.limit),
-    ).toEqual([3000, 1000, 100, 100]);
-    expect(page.items.map((item) => item.id)).toEqual(["a", "b"]);
   });
 
   it("reads today's leave for the picker when the calendar shows a different week", async () => {
@@ -365,33 +312,38 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(getProjectByIdMock).not.toHaveBeenCalled();
   });
 
-  it("folds runs per day for the Month and stitches a day Core split across pages", async () => {
+  it("follows Core's Month cursors and preserves whole Folded day counts in order", async () => {
     getWorkspaceCalendarMock
       .mockResolvedValueOnce({
-        items: [run("a", "2026-12-01T01:00:00Z", "s1", 3)],
+        items: [run("a", "2026-12-01T01:00:00Z", "s1", 4)],
         pagination: { nextCursor: "c2" },
       })
       .mockResolvedValueOnce({
-        items: [
-          run("b", "2026-12-01T22:00:00Z", "s1", 1),
-          run("c", "2026-12-02T01:00:00Z", "s1", 2),
-        ],
+        items: [run("b", "2026-12-02T01:00:00Z", "s1", 2)],
+        pagination: { nextCursor: "c3" },
+      })
+      .mockResolvedValueOnce({
+        items: [run("c", "2026-12-03T01:00:00Z", "s1", 7)],
         pagination: { nextCursor: null },
       });
     const page = await loadWorkspaceCalendarPage({
       searchParams: Promise.resolve({ view: "month", date: "2026-12-15" }),
     });
-    expect(getWorkspaceCalendarMock.mock.calls[0]?.[0]).toMatchObject({
-      collapse: "day",
-    });
-    expect(getWorkspaceCalendarMock.mock.calls[1]?.[0]).toMatchObject({
-      cursor: "c2",
-    });
+    const queries = getWorkspaceCalendarMock.mock.calls.map(([query]) => query);
+    expect(queries.map((query) => query.cursor)).toEqual([
+      undefined,
+      "c2",
+      "c3",
+    ]);
+    for (const query of queries) {
+      expect(query).toMatchObject({ collapse: "day", limit: 3000 });
+    }
     expect(
       page.items.map((item) => [item.id, "count" in item ? item.count : null]),
     ).toEqual([
       ["a", 4],
-      ["c", 2],
+      ["b", 2],
+      ["c", 7],
     ]);
   });
 
@@ -519,6 +471,7 @@ describe("loadWorkspaceCalendarPage", () => {
       "project-1",
       expect.objectContaining({
         types: "tasks,sokoBot,social,newsletter,marketing",
+        limit: 3000,
       }),
     );
     expect(page.sources.map((source) => source.sourceId)).toEqual([

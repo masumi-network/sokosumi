@@ -101,7 +101,7 @@ export async function readTaskDays(ctx: CalendarReadContext) {
       SELECT DISTINCT ON (r."scheduleId", r.date)
         r.id, r."effectiveScheduledAt",
         COUNT(*) OVER (PARTITION BY r."scheduleId", r.date)::int AS count
-      FROM visible r WHERE TRUE ${after(ctx.legacyFoldFrom)}
+      FROM visible r
       ORDER BY r."scheduleId", r.date, r."effectiveScheduledAt", r.id
     ), page AS (
       SELECT id, "effectiveScheduledAt", count FROM first_runs r

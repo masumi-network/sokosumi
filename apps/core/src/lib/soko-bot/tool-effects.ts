@@ -48,10 +48,24 @@ export function isExternalEffectToolCall(
   rawInput: unknown,
 ): boolean {
   if (EXTERNAL_EFFECT_CAPABILITIES.has(capability)) return true;
+  if (capability === "investor_warm_paths") {
+    return (
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput).data
+        ?.research === true
+    );
+  }
+  return false;
+}
+
+/**
+ * Input-aware write check for `manage_trend_watchlist`. Fails closed: any
+ * non-`list` action (`add`, `remove`) or invalid input counts as a write,
+ * while remaining a local DB mutation (never an external provider effect).
+ */
+export function isTrendWatchlistWrite(rawInput: unknown): boolean {
   return (
-    capability === "investor_warm_paths" &&
-    SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput).data
-      ?.research === true
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput).data
+      ?.action !== "list"
   );
 }
 
@@ -184,6 +198,11 @@ export function isRetrySafeReadToolCall(
     const parsed =
       SOKO_BOT_TOOL_INPUT_SCHEMAS.investor_warm_paths.safeParse(rawInput);
     return parsed.success && !isExternalEffectToolCall(capability, rawInput);
+  }
+  if (capability === "manage_trend_watchlist") {
+    const parsed =
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
+    return parsed.success && !isTrendWatchlistWrite(rawInput);
   }
   return false;
 }
