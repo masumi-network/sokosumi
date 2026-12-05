@@ -23,10 +23,10 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import {
   awayOn,
+  formatPriced,
   isFreshCompany,
   personNameOf,
   profileCompleteness,
-  roundMath,
   upcomingLeave,
 } from "../company-view";
 
@@ -90,7 +90,9 @@ export function OverviewCards({
     company.rounds.find((candidate) => candidate.status === "OPEN") ??
     company.rounds[0] ??
     null;
-  const priced = round ? roundMath(round.targetUsd, round.preMoneyUsd) : null;
+  const priced = round
+    ? formatPriced(format, round.targetUsd, round.preMoneyUsd, "compact")
+    : null;
   const { profile } = company.profile;
   const completeness = profileCompleteness(profile);
   const usd = (value: number) =>
@@ -205,16 +207,9 @@ export function OverviewCards({
                 {round.targetUsd !== null
                   ? ` · ${t("target", { amount: usd(round.targetUsd) })}`
                   : ""}
-                {priced
-                  ? ` · ${t("sold", {
-                      sold: format.number(priced.sold, {
-                        style: "percent",
-                        maximumFractionDigits: 1,
-                      }),
-                    })}`
-                  : ""}
               </span>
             ) : null}
+            {priced ? <span>{t("priced", priced)}</span> : null}
             <span>
               {company.committedUsd === null
                 ? t("committedNotTracked")

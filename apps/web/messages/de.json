@@ -14398,7 +14398,7 @@
         "closes": "Abschluss {date}",
         "targetLine": "Ziel {amount}",
         "preMoneyLine": "Pre-Money {amount}",
-        "pricedLine": "Bei Preisrunde: {postMoney} Post-Money · {sold} verkauft",
+        "pricedLine": "Bei Preisrunde zum Ziel: {postMoney} Post-Money · {sold} verkauft",
         "pricedHint": "Bei einer Preisrunde zum vollen Ziel ist das Unternehmen danach {postMoney} wert und Investoren halten {sold}. Ein SAFE oder Wandeldarlehen wandelt später, nimm das als Schätzung.",
         "pricedHintEmpty": "Gib Ziel und Pre-Money ein, um Post-Money und den verkauften Anteil zu sehen.",
         "rooms": {
@@ -14438,7 +14438,7 @@
           "CLOSED": "Abgeschlossen"
         },
         "target": "Ziel {amount}",
-        "sold": "{sold} verkauft bei Preisrunde",
+        "priced": "Bei Preisrunde zum Ziel: {postMoney} Post-Money · {sold} verkauft",
         "committed": "{amount} auf dem Board zugesagt",
         "committedNotTracked": "Zugesagter Betrag wird hier nicht erfasst",
         "openFundraising": "Fundraising öffnen",

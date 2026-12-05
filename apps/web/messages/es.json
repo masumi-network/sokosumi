@@ -14398,8 +14398,8 @@
         "closes": "cierra {date}",
         "targetLine": "Objetivo {amount}",
         "preMoneyLine": "Pre-money {amount}",
-        "pricedLine": "Con precio: {postMoney} post-money · {sold} vendido",
-        "pricedHint": "Con precio al objetivo completo, la empresa vale {postMoney} tras la ronda y los inversores tienen {sold}. Un SAFE o una nota convierte más tarde, así que tómalo como una estimación.",
+        "pricedLine": "Si es ronda con valoración al objetivo: {postMoney} post-money · {sold} vendido",
+        "pricedHint": "En una ronda con valoración al objetivo completo, la empresa vale {postMoney} tras la ronda y los inversores tienen {sold}. Un SAFE o un pagaré convertible convierte más tarde, así que tómalo como una estimación.",
         "pricedHintEmpty": "Añade un objetivo y un pre-money para ver el post-money y la parte vendida.",
         "rooms": {
           "roomsTitle": "Salas de datos",
@@ -14438,7 +14438,7 @@
           "CLOSED": "Cerrada"
         },
         "target": "objetivo {amount}",
-        "sold": "{sold} vendido con precio",
+        "priced": "Si es ronda con valoración al objetivo: {postMoney} post-money · {sold} vendido",
         "committed": "{amount} comprometidos en el tablero",
         "committedNotTracked": "El importe comprometido no se registra aquí",
         "openFundraising": "Abrir fundraising",

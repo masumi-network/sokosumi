@@ -1,4 +1,5 @@
 import type { Company, CompanyProfile } from "@sokosumi/core-client";
+import type { useFormatter } from "next-intl";
 
 /** A whole number from what someone typed, with "$", "," and spaces allowed; null when empty, undefined when it is not a number. */
 export function parseWholeNumber(text: string): number | null | undefined {
@@ -7,14 +8,43 @@ export function parseWholeNumber(text: string): number | null | undefined {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined;
 }
 
-/** A round priced at its full target: post-money and the share of the company sold (0–1). Null unless both amounts are above zero. */
+/** A round priced at its full target: post-money and the share of the company sold (0–1). Null unless both amounts are finite and above zero. */
 export function roundMath(
   targetUsd: number | null,
   preMoneyUsd: number | null,
 ): { postMoneyUsd: number; sold: number } | null {
-  if (!targetUsd || !preMoneyUsd) return null;
+  if (!(targetUsd && preMoneyUsd && targetUsd > 0 && preMoneyUsd > 0))
+    return null;
   const postMoneyUsd = preMoneyUsd + targetUsd;
+  if (!Number.isFinite(postMoneyUsd)) return null;
   return { postMoneyUsd, sold: targetUsd / postMoneyUsd };
+}
+
+/** `roundMath`, formatted: USD post-money and a percent that never rounds a real share to 0% or 100%. */
+export function formatPriced(
+  format: Pick<ReturnType<typeof useFormatter>, "number">,
+  targetUsd: number | null,
+  preMoneyUsd: number | null,
+  notation?: "compact",
+): { postMoney: string; sold: string } | null {
+  const math = roundMath(targetUsd, preMoneyUsd);
+  if (!math) return null;
+  const percent = (value: number) =>
+    format.number(value, { style: "percent", maximumFractionDigits: 1 });
+  return {
+    postMoney: format.number(math.postMoneyUsd, {
+      style: "currency",
+      currency: "USD",
+      notation,
+      maximumFractionDigits: notation ? 1 : 0,
+    }),
+    sold:
+      math.sold < 0.001
+        ? `<${percent(0.001)}`
+        : math.sold > 0.999
+          ? `>${percent(0.999)}`
+          : percent(math.sold),
+  };
 }
 
 /** The person's name for a row id, or the id's absence. */

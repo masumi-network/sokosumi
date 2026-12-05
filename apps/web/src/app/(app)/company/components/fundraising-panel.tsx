@@ -45,7 +45,7 @@ import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import { formatBytes } from "@/lib/utils/format-bytes";
-import { parseWholeNumber, roundMath } from "../company-view";
+import { formatPriced, parseWholeNumber } from "../company-view";
 import {
   useCompany,
   useCompanyOrganization,
@@ -70,33 +70,9 @@ function usd(format: ReturnType<typeof useFormatter>, value: number | null) {
       });
 }
 
-/** Post-money and share sold, formatted, for a round priced at its full target. */
-function priced(
-  format: ReturnType<typeof useFormatter>,
-  targetUsd: number | null,
-  preMoneyUsd: number | null,
-  notation?: "compact",
-) {
-  const math = roundMath(targetUsd, preMoneyUsd);
-  return math
-    ? {
-        postMoney: format.number(math.postMoneyUsd, {
-          style: "currency",
-          currency: "USD",
-          notation,
-          maximumFractionDigits: notation ? 1 : 0,
-        }),
-        sold: format.number(math.sold, {
-          style: "percent",
-          maximumFractionDigits: 1,
-        }),
-      }
-    : null;
-}
-
 function PricedLine({ round }: { round: CompanyRound }) {
   const t = useTranslations("App.Company.fundraising");
-  const line = priced(
+  const line = formatPriced(
     useFormatter(),
     round.targetUsd,
     round.preMoneyUsd,
@@ -457,7 +433,7 @@ function RoundDialog({
   );
   const [instrument, setInstrument] = useState(round?.instrument ?? "");
   const format = useFormatter();
-  const pricedRound = priced(
+  const pricedRound = formatPriced(
     format,
     parseWholeNumber(target) ?? null,
     parseWholeNumber(preMoney) ?? null,

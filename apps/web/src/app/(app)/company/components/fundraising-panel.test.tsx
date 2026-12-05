@@ -1,4 +1,4 @@
-import type { Company } from "@sokosumi/core-client";
+import type { Company, CompanyRound } from "@sokosumi/core-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ vi.mock("../use-company", () => ({
   useCompanyOrganization: () => null,
 }));
 
-const round = {
+const round: CompanyRound = {
   id: "r1",
   name: "Seed",
   targetUsd: 1_000_000,
@@ -22,13 +22,20 @@ const round = {
   closeDate: null,
 };
 
-function renderPanel(rounds: unknown[]) {
-  const company = {
-    rounds,
-    rooms: [],
-    committedUsd: null,
-    fundraisingEnabled: false,
-  } as unknown as Company;
+const COMPANY: Company = {
+  access: { role: "owner", manage: true, compensation: true },
+  profile: { profile: null, source: "none" },
+  people: [],
+  leave: [],
+  rounds: [],
+  committedUsd: null,
+  fundraisingEnabled: false,
+  rooms: [],
+  generatedAt: new Date(0),
+};
+
+function renderPanel(rounds: CompanyRound[]) {
+  const company: Company = { ...COMPANY, rounds };
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <FundraisingPanel company={company} />
@@ -40,13 +47,15 @@ describe("FundraisingPanel round pricing", () => {
   it("shows post-money and the share sold on a round", () => {
     renderPanel([round]);
 
-    expect(screen.getByText("If priced: $6M post · 16.7% sold")).toBeVisible();
+    expect(
+      screen.getByText("If priced at target: $6M post · 16.7% sold"),
+    ).toBeVisible();
   });
 
   it("shows nothing priced without a pre-money", () => {
     renderPanel([{ ...round, preMoneyUsd: null }]);
 
-    expect(screen.queryByText(/If priced/)).toBeNull();
+    expect(screen.queryByText(/If priced at target/)).toBeNull();
   });
 
   it("recalculates in the round dialog as amounts change", () => {
