@@ -125,6 +125,9 @@ describe("Social posts in the calendar", () => {
     const first = await readWorkspaceCalendar(workspaceId, "user", query);
     expect(first.items[0]?.id).toBe(run.id);
     expect(first.pagination.total).toBe(2);
+    expect(mocks.taskCount).not.toHaveBeenCalled();
+    expect(mocks.runAtTaskCount).not.toHaveBeenCalled();
+    expect(mocks.postCount).not.toHaveBeenCalled();
     const cursor = JSON.parse(
       Buffer.from(first.pagination.nextCursor!, "base64url").toString(),
     );
@@ -151,6 +154,9 @@ describe("Social posts in the calendar", () => {
         kind: "image",
       },
     });
+    expect(second.pagination.total).toBe(2);
+    expect(mocks.taskCount).toHaveBeenCalledOnce();
+    expect(mocks.postCount).toHaveBeenCalledOnce();
     expect(mocks.posts.mock.lastCall?.[0].where.OR[1]).toEqual({
       scheduledAt: new Date(at),
     });

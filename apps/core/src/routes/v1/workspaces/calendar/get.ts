@@ -5,6 +5,7 @@ import {
   jsonErrorResponse,
   jsonPaginatedSuccessResponse,
 } from "@/helpers/openapi";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import {
@@ -51,17 +52,28 @@ const route = withCoworkerContextHeaderParameters(
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    const userContext = await requireAuthorizedUserContext(c.var.authContext);
+    const { authContext } = c.var;
+    const userContext = await requireAuthorizedUserContext(authContext);
     const query = c.req.valid("query");
     if (requestsFeatures(query)) {
-      requireUserAuthContext(c.var.authContext);
+      requireUserAuthContext(authContext);
     }
     const workspaceContext = requireWorkspaceContext(c.var.workspaceContext);
+    const role =
+      authContext.actor === "user" &&
+      workspaceContext.organizationId !== null &&
+      authContext.organizationId === workspaceContext.organizationId
+        ? authContext.activeOrganizationMembership?.role
+        : undefined;
+    let viewerManagesCompany =
+      role === undefined ? undefined : isOrganizationOwnerOrAdmin(role);
     if (query.viewAs && query.viewAs !== userContext.userId) {
       await assertCanViewAs(
         userContext.userId,
         workspaceContext.organizationId,
+        role,
       );
+      viewerManagesCompany = true;
     }
     const calendarQuery = parseWorkspaceCalendarQuery(query);
     const project = query.projectId
@@ -77,14 +89,19 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       throw notFound("Project not found");
     }
     const access = await getCalendarAccessWhere(
-      c.var.authContext,
+      authContext,
       workspaceContext.workspaceId,
     );
     const { items, pagination } = await readWorkspaceCalendar(
       workspaceContext.workspaceId,
       userContext.userId,
       calendarQuery,
-      { projectId: project?.id, sourceId: query.sourceId, access },
+      {
+        projectId: project?.id,
+        sourceId: query.sourceId,
+        access,
+        viewerManagesCompany,
+      },
     );
 
     return ok(c, items, pagination);

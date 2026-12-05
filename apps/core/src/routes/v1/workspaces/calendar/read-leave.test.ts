@@ -30,7 +30,7 @@ function row(userId: string | null) {
   };
 }
 
-function read() {
+function read(options: CalendarReadContext["options"] = {}) {
   const ctx: CalendarReadContext = {
     workspaceId: WORKSPACE,
     userId: "viewer",
@@ -42,12 +42,13 @@ function read() {
       limit: 50,
       scope: "workspace",
     },
-    options: {},
+    options,
   };
   return readLeave(ctx);
 }
 
 beforeEach(() => {
+  memberCount.mockClear();
   memberCount.mockResolvedValue(1);
 });
 
@@ -102,6 +103,13 @@ describe("readLeave", () => {
       { leaveKind: null, personName: "Anna" },
       { leaveKind: "SICK" },
     ]);
+  });
+
+  it("uses the verified role without reading membership again", async () => {
+    findMany.mockResolvedValueOnce([{ ...row("user-anna"), kind: "SICK" }]);
+    const { items } = await read({ viewerManagesCompany: false });
+    expect(items).toMatchObject([{ leaveKind: null, personName: "Anna" }]);
+    expect(memberCount).not.toHaveBeenCalled();
   });
 
   it("shows an owner or admin everyone's leave with its kind", async () => {

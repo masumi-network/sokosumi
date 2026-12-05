@@ -325,13 +325,7 @@ describe("GET /workspaces/calendar", () => {
         effectiveScheduledAt: { gte: new Date(FROM), lt: new Date(TO) },
       }),
     );
-    expect(taskScheduleOccurrenceCountMock).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        state: {
-          in: [TaskScheduleRunState.PLANNED, TaskScheduleRunState.RELEASED],
-        },
-      }),
-    });
+    expect(taskScheduleOccurrenceCountMock).not.toHaveBeenCalled();
   });
 
   it("shows planned Runs of Active schedules the caller can see, and released ones through their Task", async () => {
@@ -705,12 +699,7 @@ describe("GET /workspaces/calendar", () => {
         sourceType: CalendarSourceType.PROJECT,
       }),
     );
-    expect(taskScheduleOccurrenceCountMock).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        sourceProjectId: PROJECT_ID,
-        sourceType: CalendarSourceType.PROJECT,
-      }),
-    });
+    expect(taskScheduleOccurrenceCountMock).not.toHaveBeenCalled();
   });
 
   it("filters workspace Calendar results to the workspace source", async () => {
@@ -745,18 +734,18 @@ describe("GET /workspaces/calendar", () => {
     expect(taskScheduleOccurrenceFindManyMock).not.toHaveBeenCalled();
   });
 
-  it("reads a page of up to 1000 entries, so Web opens a view in one read", async () => {
+  it("reads a page of up to 3000 entries, so Web opens a month in one read", async () => {
     const response = await requestCalendar(
       createApp(),
-      `from=${FROM}&to=${TO}&limit=1000`,
+      `from=${FROM}&to=${TO}&limit=3000`,
     );
 
     expect(response.status).toBe(200);
     expect(taskScheduleOccurrenceFindManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 1001 }),
+      expect.objectContaining({ take: 3001 }),
     );
     expect(
-      (await requestCalendar(createApp(), `from=${FROM}&to=${TO}&limit=1001`))
+      (await requestCalendar(createApp(), `from=${FROM}&to=${TO}&limit=3001`))
         .status,
     ).toBe(422);
   });
