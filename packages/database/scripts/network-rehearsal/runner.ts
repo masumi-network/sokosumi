@@ -604,6 +604,7 @@ function renderReport(
   reverse: boolean,
   compared: string[],
   expectedWayBackTables: number,
+  verdictRead: boolean,
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const wayBackOk = wayBackPassed(all, expectedWayBackTables);
@@ -638,7 +639,12 @@ function renderReport(
           ...(timingSummary ? [`${timingSummary}\n`] : []),
           checkTable(all.filter(({ wayBack }) => wayBack)),
           `\n## Drift: ${drift.length} differences in what this check compares\n`,
-          `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table in \`public\`, sequence states, balances and states. NOT COMPARED: tables in other schemas, a property those rows do not hold (replica identity, column storage) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
+          // Only a read after COMMIT made this comparison; a way back that did not commit has none.
+          ...(verdictRead
+            ? [
+                `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table in \`public\`, sequence states, balances and states. NOT COMPARED: tables in other schemas, a property those rows do not hold (replica identity, column storage) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
+              ]
+            : []),
           checkTable(drift),
           "",
         ]
@@ -812,6 +818,7 @@ export async function rehearse(
   let membershipsBefore: Membership[] = [];
   let historyRan = false;
   let verdictRead = false;
+  let committed = false;
   let recorded: CatalogEntry[] = [];
   let compared: string[] = [];
   const time = recordTiming(timings);
@@ -1010,6 +1017,7 @@ export async function rehearse(
           receipt = ` COMMIT reply lost; PostgreSQL reports transaction ${xid} committed.`;
         }
         if (reverse) {
+          committed = true;
           comparisons.push({
             wayBack: true,
             name: "Reversal committed",
@@ -1175,6 +1183,20 @@ export async function rehearse(
       pass: false,
       detail: safeError(error),
     });
+    // A committed way back whose read died names every recorded table it did not compare.
+    if (committed && !verdictRead) {
+      const named = new Set([...comparisons, ...gates].map(({ name }) => name));
+      for (const { schema, name } of recorded) {
+        const check = `Rows and checksum ${qualified(schema, name)}`;
+        if (!named.has(check))
+          gates.push({
+            wayBack: true,
+            name: check,
+            pass: false,
+            detail: "Not compared: the read after COMMIT did not complete.",
+          });
+      }
+    }
   } finally {
     await disconnect(db);
   }
@@ -1190,6 +1212,7 @@ export async function rehearse(
     reverse,
     compared,
     recorded.length,
+    verdictRead,
   );
   if (reverse) {
     await writeFile(`${filename}.final`, report + unresolvedRows, {
