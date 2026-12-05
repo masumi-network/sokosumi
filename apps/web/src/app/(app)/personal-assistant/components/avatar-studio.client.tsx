@@ -98,22 +98,34 @@ function Swatches({
         aria-label={label}
         className="flex flex-wrap gap-2"
       >
-        {options.map((colour) => (
-          <RadioGroupPrimitive.Item
-            key={colour}
-            value={colour}
-            aria-label={t(colour)}
-            title={t(colour)}
-            disabled={isDisabled(colour)}
-            {...arrows.itemProps(() => colour !== value && onChange(colour))}
-            style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
-            className={cn(
-              "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
-              colour === value &&
-                "ring-foreground ring-2 ring-offset-2 ring-offset-background",
-            )}
-          />
-        ))}
+        {options.map((colour) => {
+          const unreadable = isDisabled(colour);
+          return (
+            <RadioGroupPrimitive.Item
+              key={colour}
+              value={colour}
+              aria-label={t(colour)}
+              title={t(colour)}
+              disabled={unreadable}
+              {...arrows.itemProps(() => colour !== value && onChange(colour))}
+              style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
+              className={cn(
+                "border-border focus-visible:ring-ring relative size-8 overflow-hidden rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40",
+                colour === value &&
+                  "ring-foreground ring-2 ring-offset-2 ring-offset-background",
+              )}
+            >
+              {/* Full size and crossed out, so it reads as unavailable, not as a stray dot. */}
+              {unreadable && (
+                <span
+                  aria-hidden="true"
+                  data-unreadable-mark=""
+                  className="bg-foreground absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 -rotate-45"
+                />
+              )}
+            </RadioGroupPrimitive.Item>
+          );
+        })}
       </RadioGroupPrimitive.Root>
     </Group>
   );
@@ -228,6 +240,7 @@ export function AvatarStudio({
 
   const details = (
     <>
+      <p className="text-muted-foreground text-xs">{t("unreadableHint")}</p>
       <Swatches
         label={t("background")}
         options={AVATAR_BACKGROUNDS}

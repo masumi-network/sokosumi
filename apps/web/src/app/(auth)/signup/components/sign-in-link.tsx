@@ -36,7 +36,8 @@ export default function SignInRow() {
   const t = useTranslations("Auth.Pages.SignUp.Form");
 
   return (
-    <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-center">
+    // One line like Log in's "Don't have an account? Register"; wraps only when a locale needs it.
+    <div className="flex flex-row flex-wrap items-center justify-center gap-x-2">
       <span className="text-muted-foreground text-sm">
         {t("Login.message")}
       </span>

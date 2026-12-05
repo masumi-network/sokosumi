@@ -12404,6 +12404,7 @@
         "shuffle": "Al azar",
         "moreDetails": "Más detalles",
         "moreDetailsHint": "Colores, cara, sombrero, esquina y tamaño",
+        "unreadableHint": "Los colores tachados apenas se verían con el resto de tu elección.",
         "animal": "Animal",
         "background": "Fondo",
         "body": "Color del animal",

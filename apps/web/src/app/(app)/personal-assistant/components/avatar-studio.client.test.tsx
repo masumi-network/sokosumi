@@ -142,6 +142,23 @@ describe("AvatarStudio", () => {
     expect(disabled).toBeGreaterThan(0);
   });
 
+  it("crosses out the unreadable colours and says why", () => {
+    render(
+      withIntl(
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
+      ),
+    );
+    expect(
+      screen.getByText(en.App.SokoBot.AvatarStudio.unreadableHint),
+    ).toBeTruthy();
+    const row = within(screen.getByRole("radiogroup", { name: "Background" }));
+    for (const bg of AVATAR_BACKGROUNDS) {
+      const swatch = row.getByRole("radio", { name: colours[bg] });
+      const crossed = swatch.querySelector("[data-unreadable-mark]") !== null;
+      expect(crossed).toBe(!isReadable(bg, fox.body, fox.mark));
+    }
+  });
+
   it("disables the mouths and cheeks an animal's drawing cannot take", async () => {
     const user = userEvent.setup();
     const plain = AVATAR_ANIMALS.find(
