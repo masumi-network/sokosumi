@@ -676,17 +676,20 @@ describe.skipIf(!databaseUrl)(
         const connect = Client.prototype.connect;
         const spy = vi
           .spyOn(Client.prototype, "connect")
-          .mockImplementation(async function (this: Client) {
-            await connect.call<Client, [], Promise<Client>>(this);
+          .mockImplementation(async function (this: Client): Promise<Client> {
+            const client = await connect.call<Client, [], Promise<Client>>(
+              this,
+            );
             const name = Reflect.get(
               this,
               "connectionParameters",
             )?.application_name;
             // After the lost reply: the outcome read's session, then the evidence session.
-            if (!lost || name !== "network-rehearsal" || ++opened < 2) return;
+            if (!lost || name !== "network-rehearsal" || ++opened < 2)
+              return client;
             reopened = await sessionSettings(this);
             throw Error("connection refused after the committed outcome");
-          } as unknown as Client["connect"]);
+          });
         let exit: number;
         try {
           exit = await execute("run", database, directory, injected);
