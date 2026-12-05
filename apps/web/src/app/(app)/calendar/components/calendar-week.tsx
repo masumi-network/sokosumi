@@ -430,10 +430,10 @@ export function CalendarWeek({
                 instantAt(refDay, 12, second),
               )}
             >
+              <span>{shiftLabel(refShift)}</span>
               <span className="max-w-full truncate">
                 {zoneName(second, refDay)}
               </span>
-              <span>{shiftLabel(refShift)}</span>
             </div>
           ) : null}
           <div
