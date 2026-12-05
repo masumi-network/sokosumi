@@ -1,13 +1,22 @@
 "use client";
 
 import type { CalendarTeamPerson } from "@sokosumi/core-client";
-import { ListFilter } from "lucide-react";
+import { Check, ListFilter } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import {
   type CalendarType,
   SOKOSUMI_TYPES,
 } from "@/app/calendar/calendar-types";
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Popover,
   PopoverContent,
@@ -21,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { getTimezoneOptions } from "@/lib/schedules/timezones";
 
 export interface CalendarShowProps {
   availableTypes: readonly CalendarType[];
@@ -29,6 +39,10 @@ export interface CalendarShowProps {
   onLayersChange: (layers: CalendarType[]) => void;
   agenda: boolean;
   onAgenda: (on: boolean) => void;
+  /** The zone the grid is drawn in; it is left out of the second-zone list. */
+  timeZone: string;
+  secondZone: string | null;
+  onSecondZoneChange: (zone: string | null) => void;
   /** Owner or admin: read the Calendar as a member sees it. */
   viewAs?: {
     people: readonly CalendarTeamPerson[];
@@ -45,6 +59,9 @@ export function CalendarShow({
   onLayersChange,
   agenda,
   onAgenda,
+  timeZone,
+  secondZone,
+  onSecondZoneChange,
   viewAs,
 }: CalendarShowProps) {
   const t = useTranslations("App.Calendar");
@@ -97,6 +114,14 @@ export function CalendarShow({
             {t("view.agenda")}
             <Switch checked={agenda} onCheckedChange={onAgenda} />
           </label>
+          <div className="flex min-h-8 items-center justify-between gap-2 text-sm">
+            <span id="calendar-second-zone-label">{t("show.secondZone")}</span>
+            <SecondZonePicker
+              onChange={onSecondZoneChange}
+              timeZone={timeZone}
+              value={secondZone}
+            />
+          </div>
           {viewAs ? (
             <div className="flex min-h-8 items-center justify-between gap-2 text-sm">
               <span>{t("rail.viewAs")}</span>
@@ -122,6 +147,81 @@ export function CalendarShow({
             </div>
           ) : null}
         </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function SecondZonePicker({
+  value,
+  timeZone,
+  onChange,
+}: {
+  value: string | null;
+  timeZone: string;
+  onChange: (zone: string | null) => void;
+}) {
+  const t = useTranslations("App.Calendar");
+  const [open, setOpen] = useState(false);
+  const options = useMemo(
+    () => getTimezoneOptions(value).filter((zone) => zone !== timeZone),
+    [value, timeZone],
+  );
+  const choose = (zone: string | null) => {
+    onChange(zone);
+    setOpen(false);
+  };
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger asChild>
+        <Button
+          aria-labelledby="calendar-second-zone-label calendar-second-zone-value"
+          className="h-7 w-36 justify-start text-xs font-normal"
+          data-testid="calendar-second-zone"
+          size="sm"
+          variant="outline"
+        >
+          <span className="truncate" id="calendar-second-zone-value">
+            {value ? value.replaceAll("_", " ") : t("show.secondZoneOff")}
+          </span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        aria-label={t("show.secondZone")}
+        className="w-64 p-0"
+      >
+        <Command label={t("show.secondZoneSearch")}>
+          <CommandInput placeholder={t("show.secondZoneSearch")} />
+          <CommandList className="max-h-60">
+            <CommandEmpty>{t("show.secondZoneEmpty")}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                onSelect={() => choose(null)}
+                value={t("show.secondZoneOff")}
+              >
+                <span className="flex-1">{t("show.secondZoneOff")}</span>
+                {value === null ? (
+                  <Check aria-hidden className="size-4" />
+                ) : null}
+              </CommandItem>
+              {options.map((zone) => (
+                <CommandItem
+                  key={zone}
+                  onSelect={() => choose(zone)}
+                  value={zone}
+                >
+                  <span className="flex-1 truncate">
+                    {zone.replaceAll("_", " ")}
+                  </span>
+                  {zone === value ? (
+                    <Check aria-hidden className="size-4" />
+                  ) : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
       </PopoverContent>
     </Popover>
   );

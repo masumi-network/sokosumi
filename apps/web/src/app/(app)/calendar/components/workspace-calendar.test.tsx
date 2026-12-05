@@ -374,6 +374,40 @@ describe("WorkspaceCalendar", () => {
     expect(decodeURIComponent(document.cookie)).toContain('"layers":["tasks"]');
   });
 
+  it("adds a second time zone from Show, draws its hours beside the grid's, and remembers it", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.queryByTestId("calendar-second-zone-hours")).toBeNull();
+    fireEvent.click(screen.getByTestId("calendar-show"));
+    fireEvent.click(await screen.findByTestId("calendar-second-zone"));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "America/New York" }),
+    );
+    const hours = await screen.findByTestId("calendar-second-zone-hours");
+    // 09:00 UTC on 30 November is 04:00 in New York.
+    expect(hours).toHaveTextContent("4 AM");
+    expect(screen.getByTestId("calendar-second-zone-head")).toHaveTextContent(
+      "−5h",
+    );
+    expect(decodeURIComponent(document.cookie)).toContain(
+      '"secondZone":"America/New_York"',
+    );
+  });
+
+  it("marks the day a second zone's clocks change apart from the grid's", () => {
+    renderCalendar("?view=week&timezone=Europe/Zurich&date=2027-03-24", {
+      initialDate: "2027-03-24",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    // The US is on summer time from 14 March, Zurich only from 28 March.
+    expect(screen.getByTestId("calendar-second-zone-head")).toHaveTextContent(
+      "−5h",
+    );
+    const shifts = screen.getAllByTestId("calendar-zone-shift");
+    expect(shifts).toHaveLength(1);
+    expect(shifts[0]).toHaveTextContent("−6h");
+  });
+
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.keyDown(document, { key: "k" });
