@@ -232,7 +232,7 @@ export function useSeoReportFiles(
     },
   });
   const json = files.data?.links.find(({ format }) => format === "json");
-  const labelCounts = new Map<string, number>();
+  const labelCounts = new Map<string, { total: number; seen: number }>();
   const candidates = versions.map(({ taskId, kind, at }) => {
     const checkType = report.has(`analysis.${kind}`)
       ? report(`analysis.${kind}`)
@@ -243,16 +243,22 @@ export function useSeoReportFiles(
       timeZoneName: "short",
     });
     const label = report("reportFiles.version", { checkType, date });
-    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    const entry = labelCounts.get(label);
+    if (entry) entry.total += 1;
+    else labelCounts.set(label, { total: 1, seen: 0 });
     return { value: taskId, label };
   });
-  const options = candidates.map(({ value, label }) => ({
-    value,
-    label:
-      labelCounts.get(label) === 1
-        ? label
-        : report("reportFiles.taskVersion", { label, taskId: value }),
-  }));
+  const options = candidates.map(({ value, label }) => {
+    const entry = labelCounts.get(label)!;
+    entry.seen += 1;
+    return {
+      value,
+      label:
+        entry.total === 1
+          ? label
+          : report("reportFiles.taskVersion", { label, number: entry.seen }),
+    };
+  });
   const importReport =
     !files.isError &&
     json &&

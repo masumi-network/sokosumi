@@ -61492,6 +61492,17 @@ export const ProjectSeoRunSchema = {
                 }
             ]
         },
+        actionsCount: {
+            anyOf: [
+                {
+                    type: 'integer',
+                    minimum: 0
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         seconds: {
             anyOf: [
                 {

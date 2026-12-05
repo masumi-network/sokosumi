@@ -848,4 +848,46 @@ describe("seoRunBatches", () => {
       check: "observation-task-check",
     });
   });
+
+  it("uses positive actionsCount from Core runs for unloaded full audits and normalizes 0/null/undefined/page_check to null", () => {
+    const { days } = seoRunDays(
+      {
+        runs: [
+          {
+            ...run("2026-12-05T12:00:00Z", 4, "audit_full"),
+            actionsCount: 7,
+          },
+          {
+            ...run("2026-12-03T12:00:00Z", 2, "audit_full"),
+            actionsCount: 0,
+          },
+          {
+            ...run("2026-12-02T12:00:00Z", 1, "page_check"),
+            actionsCount: 0,
+          },
+          {
+            ...run("2026-12-01T12:00:00Z", 6, "audit_full"),
+            actionsCount: null,
+          },
+          run("2026-11-30T12:00:00Z", 3, "audit_full"),
+        ],
+        observations: [],
+      },
+      none,
+    );
+    expect(
+      days.map(({ day, actions, issues, pageCheckOnly }) => ({
+        day,
+        actions,
+        issues,
+        pageCheckOnly,
+      })),
+    ).toEqual([
+      { day: "2026-12-05", actions: 7, issues: 4, pageCheckOnly: false },
+      { day: "2026-12-03", actions: null, issues: 2, pageCheckOnly: false },
+      { day: "2026-12-02", actions: null, issues: 1, pageCheckOnly: true },
+      { day: "2026-12-01", actions: null, issues: 6, pageCheckOnly: false },
+      { day: "2026-11-30", actions: null, issues: 3, pageCheckOnly: false },
+    ]);
+  });
 });

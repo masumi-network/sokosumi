@@ -22,9 +22,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 export function seoTaskName(
   input: Pick<RequestSeoAnalysis, "kind" | "lightAudit">,
 ) {
-  return input.lightAudit
-    ? "Light audit"
-    : `SEO ${input.kind.replaceAll("_", " ")}`;
+  return input.lightAudit ? "Light audit" : KIND_LABELS[input.kind];
 }
 
 /** The readable part of an SEO Task description, above its request line. */

@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import {
   SEO_FULL_AUDIT_MAX_PROVIDER_USD,
+  seoAuditSiteHost,
   seoFullAuditAutoPages,
 } from "@sokosumi/utils";
 import { badRequest } from "@/helpers/error";
@@ -147,7 +148,10 @@ export function validateSeoAnalysis(
       throw badRequest("A full audit accepts one optional target keyword");
     if (input.devices.length !== 2)
       throw badRequest("A full audit checks both mobile and desktop");
-    if (new Set(pageUrls.map((url) => new URL(url).host)).size !== 1)
+    if (
+      new Set(pageUrls.map((url) => seoAuditSiteHost(url) ?? new URL(url).host))
+        .size !== 1
+    )
       throw badRequest("A full related-page audit uses pages on the same host");
     return;
   }

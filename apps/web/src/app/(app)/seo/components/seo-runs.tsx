@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { taskHref } from "@/app/tasks/utils/task-href";
-import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -22,6 +21,7 @@ import { SEO_TASK_LINK_CLASS, SeoRunBatchAlertLine } from "./seo-run-batch";
 import { SeoRunCalendar } from "./seo-run-calendar";
 import { SeoRunDayDialog, SeoRunDayHover } from "./seo-run-day";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
+import { SeoRunSelectedBar } from "./seo-run-selected-bar";
 import {
   type SeoRunBatch,
   seoNextScheduledCheck,
@@ -598,86 +598,31 @@ export function SeoRuns({
                 ) : null}
               </ol>
             </div>
-            {/* Selected-check 1-line summary bar: surfaces the active run's result + direct Details and Open report actions. */}
-            {inView || ranged || model.invalidDates ? (
-              <div
-                data-testid="seo-runs-selected-bar"
-                className="border-border flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-3 py-2 text-xs"
-              >
-                <p className="text-muted-foreground min-w-0">
-                  {model.invalidDates ? (
-                    latest
-                  ) : ranged ? (
-                    <span className="content-in">
-                      {hasDetails && detailsStop === WHOLE && rangeText ? (
-                        <SeoRunDayHover
-                          workspace={model.data}
-                          day={rangeOf(report, reportFormat) ?? rangeText}
-                          nodes={stopOf(WHOLE).nodes}
-                          previewLabel={rangeText}
-                          pinned={previewDay === WHOLE}
-                          allowHover={!previewDay && !detailsOpen}
-                          onPinnedChange={(open) => changePreview(WHOLE, open)}
-                          hasComparison={hasDetails}
-                          onDetails={() => {
-                            returnTo.current = rangeTrigger.current;
-                            openDetails(WHOLE);
-                          }}
-                        >
-                          <button
-                            type="button"
-                            ref={rangeTrigger}
-                            className="hit-area focus-visible:ring-ring rounded-sm underline underline-offset-4 focus-visible:ring-2"
-                          >
-                            {rangeText}
-                          </button>
-                        </SeoRunDayHover>
-                      ) : (
-                        rangeText
-                      )}{" "}
-                      {latest}
-                    </span>
-                  ) : inView ? (
-                    <span className="content-in">
-                      <span className="text-foreground font-medium">
-                        {picked
-                          ? t("runs.earlier", { day: dayOf(inView.at) })
-                          : inView.kind === "audit_full"
-                            ? t("runs.fullAuditOf", { day: dayOf(inView.at) })
-                            : t("runs.checkOf", { day: dayOf(inView.at) })}
-                      </span>
-                      {selectedSummaryParts.length
-                        ? ` · ${selectedSummaryParts.join(" · ")}`
-                        : ""}
-                      {picked ? <> {latest}</> : null}
-                    </span>
-                  ) : null}
-                </p>
-                {hasDetails || selectedAuditReport ? (
-                  <div className="ms-auto flex flex-wrap items-center gap-1.5">
-                    {hasDetails && detailsStop ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={(event) => {
-                          returnTo.current = event.currentTarget;
-                          openDetails(detailsStop);
-                        }}
-                      >
-                        {t("runs.viewDetails")}
-                      </Button>
-                    ) : null}
-                    {selectedAuditReport && !ranged ? (
-                      <SeoReportFiles
-                        model={model}
-                        versions={[selectedAuditReport]}
-                        label={t("runs.batch.openReport")}
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            <SeoRunSelectedBar
+              model={model}
+              inView={inView}
+              ranged={ranged}
+              picked={picked}
+              latest={latest}
+              rangeText={rangeText}
+              rangeLabel={rangeOf(report, reportFormat)}
+              wholeKey={WHOLE}
+              detailsStop={detailsStop}
+              hasDetails={hasDetails}
+              previewDay={previewDay}
+              detailsOpen={detailsOpen}
+              rangeTrigger={rangeTrigger}
+              selectedSummaryParts={selectedSummaryParts}
+              selectedAuditReport={selectedAuditReport}
+              dayOf={dayOf}
+              stopNodes={(day) => stopOf(day).nodes}
+              onChangePreview={changePreview}
+              onOpenDetails={(day, trigger) => {
+                returnTo.current = trigger;
+                openDetails(day);
+              }}
+              t={t}
+            />
           </div>
         ) : null}
       </div>
@@ -686,7 +631,10 @@ export function SeoRuns({
         <SeoRunBatchAlertLine
           key={`${model.viewerKey}:${batch.id}`}
           batch={batch}
-          onDetails={() => openBatchDetails(batch)}
+          onDetails={(trigger) => {
+            returnTo.current = trigger;
+            openBatchDetails(batch);
+          }}
         />
       ))}
       <SeoRunDayDialog
