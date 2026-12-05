@@ -13,6 +13,7 @@ import {
   objectName,
   publicCatalog,
   qualified,
+  quote,
   RehearsalError,
   readCatalog,
   readSplitCatalog,
@@ -683,7 +684,7 @@ function renderReport(
               .filter(
                 (name) => !placementSchemas.some((schema) => schema === name),
               )
-              .map(cell)
+              .map((name) => cell(quote(name)))
               .join(", ") || "none"
           }.`,
         ]
@@ -890,7 +891,9 @@ export async function rehearse(
     if (reverse) {
       if (
         !Array.isArray(baseline?.schemas) ||
-        !baseline.schemas.every((name) => typeof name === "string")
+        !baseline.schemas.every((name) => typeof name === "string") ||
+        // A forward run records public in every baseline it writes.
+        !baseline.schemas.includes("public")
       ) {
         throw new RehearsalError(
           "The baseline has no valid schema set. Discard the copy from the older runner.",
@@ -1094,9 +1097,11 @@ export async function rehearse(
             (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
           );
       const schemas = await userSchemas(db);
-      const expected = reverse
-        ? schemasBefore
-        : [...new Set([...schemasBefore, ...placementSchemas])];
+      const expected = (
+        reverse
+          ? schemasBefore
+          : [...new Set([...schemasBefore, ...placementSchemas])]
+      ).toSorted();
       (reverse ? gates : catalogChecks).push({
         name: reverse
           ? "Schemas are the baseline's"
