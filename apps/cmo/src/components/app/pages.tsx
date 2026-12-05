@@ -1,6 +1,10 @@
 "use client";
 
-import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
+import type {
+  CmoOverview,
+  CmoResults,
+  CmoSubscriptionPlan,
+} from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
@@ -33,6 +37,7 @@ import { MeasureFunnel } from "../strategy-core";
 import { SubmitButton } from "../submit-button";
 import { type StartTopUp, TopUpButton } from "../top-up";
 import { ConnectAgentCard } from "./connect-agent-card";
+import { ResultsRoiCard } from "./results-roi-card";
 import {
   type ChangePlan,
   type OpenPortal,
@@ -63,6 +68,7 @@ export function ResultsPage({
   overview,
   compose,
   openUpdate,
+  loadResults,
   connectMeasurement,
   measureError = null,
   ads,
@@ -71,6 +77,7 @@ export function ResultsPage({
 }: PageProps & {
   openView: (view: View) => void;
   openUpdate: (id: string) => void;
+  loadResults?: () => Promise<CmoResults | null>;
   connectMeasurement: ConnectMeasurement;
   measureError?: string | null;
   ads: Pick<
@@ -148,30 +155,36 @@ export function ResultsPage({
         onChange={onChange}
         openView={openView}
       />
-      <section className="card">
-        <h3>Views and clicks</h3>
-        <p className="muted">
-          {connected ? (
-            review ? (
-              <>
-                No numbers yet: your networks report views and clicks after a
-                post has been out for a while. The first ones arrive with the
-                weekly report on{" "}
-                <LocalDay at={review.at} serverZone={review.zone} time />.
-              </>
-            ) : (
-              `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
-            )
-          ) : (
-            `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
-          )}
-        </p>
-        {month.length === 0 ? askWorked : null}
-        <ComingUp
-          overview={overview}
-          openCalendar={() => openView("calendar")}
-        />
-      </section>
+      <ResultsRoiCard
+        projectId={overview.projectId}
+        loadResults={loadResults}
+        fallback={
+          <section className="card">
+            <h3>Views and clicks</h3>
+            <p className="muted">
+              {connected ? (
+                review ? (
+                  <>
+                    No numbers yet: your networks report views and clicks after
+                    a post has been out for a while. The first ones arrive with
+                    the weekly report on{" "}
+                    <LocalDay at={review.at} serverZone={review.zone} time />.
+                  </>
+                ) : (
+                  `Your networks haven't reported views or clicks yet. ${AGENT_NAME} says so in each weekly report instead of guessing.`
+                )
+              ) : (
+                `Views and clicks show here once you connect an account and ${AGENT_NAME}'s posts go out. Until then there is nothing to measure.`
+              )}
+            </p>
+            {month.length === 0 ? askWorked : null}
+            <ComingUp
+              overview={overview}
+              openCalendar={() => openView("calendar")}
+            />
+          </section>
+        }
+      />
       <section className="card">
         <h3>Weekly reports</h3>
         {weekly.length === 0 ? (

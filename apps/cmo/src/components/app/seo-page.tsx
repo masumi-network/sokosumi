@@ -17,6 +17,11 @@ import {
   withoutAuditIds,
 } from "../../lib/seo-copy";
 import {
+  markdownToHtmlDocument,
+  markdownWithFrontmatter,
+  seoExportStem,
+} from "../../lib/seo-export";
+import {
   changeText,
   isSiteFix,
   NEXT_SHOWN,
@@ -117,21 +122,57 @@ function Evidence({ items }: { items: CmoSeoEvidence[] }) {
   );
 }
 
-function DownloadButton({ text, title }: { text: string; title: string }) {
-  const name = `${title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 60)}.md`;
+function downloadFile(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function DownloadButtons({
+  text,
+  title,
+  keyword,
+}: {
+  text: string;
+  title: string;
+  keyword?: string | null;
+}) {
+  const stem = seoExportStem(title);
   return (
-    <a
-      className="button button-secondary button-small"
-      download={name}
-      href={`data:text/markdown;charset=utf-8,${encodeURIComponent(text)}`}
-    >
-      <Download size={14} aria-hidden="true" />
-      Download
-    </a>
+    <>
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        onClick={() =>
+          downloadFile(
+            markdownWithFrontmatter({ title, keyword, markdown: text }),
+            `${stem}.md`,
+            "text/markdown",
+          )
+        }
+      >
+        <Download size={14} aria-hidden="true" />
+        Download Markdown
+      </button>
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        onClick={() =>
+          downloadFile(
+            markdownToHtmlDocument({ title, keyword, markdown: text }),
+            `${stem}.html`,
+            "text/html",
+          )
+        }
+      >
+        <Download size={14} aria-hidden="true" />
+        Download HTML
+      </button>
+    </>
   );
 }
 
@@ -437,7 +478,11 @@ function Article({
         {article.draft ? (
           <>
             <CopyButton text={article.draft} label="Copy" />
-            <DownloadButton text={article.draft} title={article.title} />
+            <DownloadButtons
+              text={article.draft}
+              title={article.title}
+              keyword={article.keyword}
+            />
           </>
         ) : (
           <form action={write}>
@@ -548,7 +593,11 @@ function LandingPage({
         {page.draft ? (
           <>
             <CopyButton text={page.draft} label="Copy" />
-            <DownloadButton text={page.draft} title={page.title} />
+            <DownloadButtons
+              text={page.draft}
+              title={page.title}
+              keyword={page.keyword}
+            />
           </>
         ) : null}
         {live ? (

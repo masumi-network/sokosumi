@@ -18,6 +18,7 @@ import {
   type CmoMeasurement,
   type CmoOverview,
   type CmoPictures,
+  type CmoResults,
   type CmoSeo,
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
@@ -46,6 +47,7 @@ import {
   getCmoOverviewForProject,
   getCmoPicturesForProject,
   getCmoReferral,
+  getCmoResultsForProject,
   getCmoSeoForProject,
   getCmoTrendPostForProject,
   getCmoTrendWatchlistForProject,
@@ -1559,6 +1561,18 @@ export async function clearPresenter(
   return {
     error: data ? null : errorText(error, "Could not remove the photo"),
   };
+}
+
+/** The 28-day Results ROI rollup (social stats + cached Search Console). */
+export async function loadResults(
+  projectId: string,
+): Promise<CmoResults | null> {
+  const core = await requireCore();
+  const { data } = await getCmoResultsForProject({
+    ...core,
+    path: { projectId },
+  });
+  return data?.data ?? null;
 }
 
 /** The SEO tab: the weekly audit, Search Console, suggestions and keyword searches. */
