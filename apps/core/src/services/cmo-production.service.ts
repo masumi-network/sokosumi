@@ -1,4 +1,4 @@
-import type { SokoBotTurnStatus } from "@sokosumi/database";
+import type { MarketingStrategy, SokoBotTurnStatus } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
@@ -58,7 +58,6 @@ import {
 } from "@/services/cmo-industry.service";
 import {
   advanceCmoMedia,
-  type CmoMediaJob,
   cmoFailedVisuals,
   cmoMediaState,
   cmoPicksPictures,
@@ -1105,18 +1104,42 @@ interface ProductionRead {
 }
 
 /** Where the month's production stands; reads only, never starts a run. */
+export async function readCmoProductionCalendar(version: MarketingStrategy) {
+  const timeZone =
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? planTimeZone(version.projectId)
+      : Promise.resolve("UTC");
+  const [posts, files, zone] = await Promise.all([
+    listMarketingStrategyPosts(version, prisma, timeZone),
+    listMarketingStrategyFiles(version),
+    timeZone,
+  ]);
+  return { version, posts, files, timeZone: zone };
+}
+
+export type CmoProductionCalendar = Awaited<
+  ReturnType<typeof readCmoProductionCalendar>
+>;
+
 export async function readCmoProduction(
   cuso: Cuso,
   context: {
-    connected: ReadonlySet<string>;
-    subscribed: boolean;
+    connected: ReadonlySet<string> | Promise<ReadonlySet<string>>;
+    subscribed: boolean | Promise<boolean>;
     now: Date;
     onlyForEntryIds?: readonly string[];
+    calendar?: {
+      version: MarketingStrategy;
+      contents: Promise<CmoProductionCalendar>;
+    } | null;
   },
 ): Promise<ProductionRead> {
-  const { connected, now } = context;
+  const { now } = context;
   // Only the approved version is made; a draft is never produced.
-  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const approved =
+    context.calendar === undefined
+      ? await approvedMarketingStrategy(cuso.projectId)
+      : (context.calendar?.version ?? null);
   const plan = parseMarketingPlan(approved?.plan);
   const approvedAt = approved?.approvedAt ?? null;
   if (!approved || !plan || !approvedAt)
@@ -1152,16 +1175,70 @@ export async function readCmoProduction(
       working: false,
       restart: false,
     };
-  const [posts, files, timeZone, videoSettings] = await Promise.all([
-    listMarketingStrategyPosts(approved),
-    listMarketingStrategyFiles(approved),
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? planTimeZone(cuso.projectId)
-      : Promise.resolve("UTC"),
-    typeof prisma.project?.findUnique === "function"
-      ? getCmoVideoSettings(cuso.projectId)
-      : Promise.resolve(undefined),
-  ]);
+  // cmo-v22: Core writes the month after payment, from its own first day.
+  const byCore = cmoMonthByCore(plan);
+  // The month is written at the top volume; the plan bought decides how much
+  // of it is made, and a bigger plan makes more of the same month.
+  const productionRunsRead = Promise.all([
+    cmoPlanLevel(cuso.projectId, now),
+    context.subscribed,
+  ]).then(async ([level, subscribed]) => {
+    if (!subscribed) return { level, state: "waiting" } as const;
+    // Paid: Core writes the month's calendar before any piece is made. A
+    // month Core stopped writing is stuck on our side, with no retry time.
+    if (byCore && cmoMonthCalendarStopped(plan.monthWriter, level))
+      return { level, state: "stuck" } as const;
+    if (byCore && !cmoMonthCalendarWritten(plan.monthWriter, level))
+      return { level, state: "planning" } as const;
+    // A follow-up a run left behind (wait_for) works on the same pieces, and an
+    // active foreground owner chat turn can still edit posts or report updates.
+    // Only the follow-up makes the month read as running; the chat turn only
+    // holds back a new run, so a stopped month stays stopped while the owner chats.
+    const [[runsNow, all], following, ownerChatting] = await Promise.all([
+      // Runs' createdAt is PostgreSQL time, so their day is measured on it.
+      databaseNow().then(
+        async (runsNow) =>
+          [
+            runsNow,
+            await productionRuns(cuso.sokoBotId, approvedAt, runsNow),
+          ] as const,
+      ),
+      prisma.sokoBotTurn.count({
+        where: {
+          sokoBotId: cuso.sokoBotId,
+          status: { in: [...RUN_ACTIVE] },
+          clientTurnId: { startsWith: "watch:" },
+        },
+      }),
+      prisma.sokoBotTurn.count({
+        where: {
+          sokoBotId: cuso.sokoBotId,
+          status: { in: [...RUN_ACTIVE] },
+          source: "CHAT",
+          parentTurnId: null,
+        },
+      }),
+    ]);
+    return {
+      level,
+      state: "started",
+      runsNow,
+      all,
+      following,
+      ownerChatting,
+    } as const;
+  });
+  const [{ posts, files, timeZone }, runsRead, jobs, connected, videoSettings] =
+    await Promise.all([
+      context.calendar?.contents ?? readCmoProductionCalendar(approved),
+      productionRunsRead,
+      listCmoMediaJobs(cuso.projectId, approved.id),
+      context.connected,
+      typeof prisma.project?.findUnique === "function"
+        ? getCmoVideoSettings(cuso.projectId)
+        : Promise.resolve(undefined),
+    ]);
+  const { level } = runsRead;
   const pieceEntryIds = new Map<string, string>();
   const postRevisions = new Map<string, number>();
   const unpublishedCopyIdsByParent = new Map<string, string[]>();
@@ -1191,11 +1268,6 @@ export async function readCmoProduction(
     withSocialPostCalendar(plan, posts),
     files,
   );
-  // The month is written at the top volume; the plan bought decides how much
-  // of it is made, and a bigger plan makes more of the same month.
-  const level = await cmoPlanLevel(cuso.projectId, now);
-  // cmo-v22: Core writes the month after payment, from its own first day.
-  const byCore = cmoMonthByCore(plan);
   const inPlan = cmoMonthAtLevel(
     strategy.calendar,
     level,
@@ -1242,10 +1314,6 @@ export async function readCmoProduction(
   const parkedForChannel = parked.map((piece) => piece.id);
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
-  const jobs: CmoMediaJob[] = await listCmoMediaJobs(
-    cuso.projectId,
-    approved.id,
-  );
   const media = new Map(
     pieces.map((piece) => [piece.id, cmoMediaState(piece, jobs)]),
   );
@@ -1355,41 +1423,13 @@ export async function readCmoProduction(
     working,
     restart,
   });
-  if (!context.subscribed) return read("waiting");
-  // Paid: Core writes the month's calendar before any piece is made. A
-  // month Core stopped writing is stuck on our side, with no retry time.
-  if (byCore && cmoMonthCalendarStopped(plan.monthWriter, level)) {
-    writerFailed = true;
-    return read("stuck");
+  if (runsRead.state !== "started") {
+    writerFailed = runsRead.state === "stuck";
+    return read(runsRead.state);
   }
-  if (byCore && !cmoMonthCalendarWritten(plan.monthWriter, level))
-    return read("planning");
-  // Runs' createdAt is PostgreSQL time, so their day is measured on it.
-  const runsNow = await databaseNow();
-  const all = await productionRuns(cuso.sokoBotId, approvedAt, runsNow);
+  const { runsNow, all, following, ownerChatting } = runsRead;
   const prefix = approvalRunPrefix(cuso.sokoBotId, approvedAt);
   const runs = all.filter((run) => run.clientTurnId.startsWith(prefix));
-  // A follow-up a run left behind (wait_for) works on the same pieces, and an
-  // active foreground owner chat turn can still edit posts or report updates.
-  // Only the follow-up makes the month read as running; the chat turn only
-  // holds back a new run, so a stopped month stays stopped while the owner chats.
-  const [following, ownerChatting] = await Promise.all([
-    prisma.sokoBotTurn.count({
-      where: {
-        sokoBotId: cuso.sokoBotId,
-        status: { in: [...RUN_ACTIVE] },
-        clientTurnId: { startsWith: "watch:" },
-      },
-    }),
-    prisma.sokoBotTurn.count({
-      where: {
-        sokoBotId: cuso.sokoBotId,
-        status: { in: [...RUN_ACTIVE] },
-        source: "CHAT",
-        parentTurnId: null,
-      },
-    }),
-  ]);
   const producing =
     Boolean(all[0] && RUN_ACTIVE.has(all[0].status)) || following > 0;
   const working = producing || ownerChatting > 0;

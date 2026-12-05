@@ -14866,7 +14866,10 @@
         "markerEvent": "{kind}: {label}",
         "day": "Day",
         "markerEvents": "Events",
-        "markerLater": "{day} (no search data yet): {events}"
+        "markerLater": "{day} (no search data yet): {events}",
+        "markerPending": "{events} · {days} (Google Search data pending)",
+        "markerPendingTitle": "Why is Google Search data pending?",
+        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them."
       },
       "keywords": {
         "title": "Keywords",
@@ -15212,9 +15215,9 @@
         "draftBefore": "Current opening",
         "draftAfter": "Suggested opening",
         "copyDraft": "Copy draft",
-        "draftNote": "The SEO bot compared the numbers and names in the draft with the page. This check can miss a false claim. Read the draft before you publish it.",
+        "draftNote": "Sokosumi SEO compared the numbers and names in the draft with the page. This check can miss a false claim. Read the draft before you publish it.",
         "draftDevice": "This draft is only for the {device, select, mobile {mobile} desktop {desktop} other {{device}}} page.",
-        "draftHeldBack": "The SEO bot held its draft back: {reason}",
+        "draftHeldBack": "Sokosumi SEO held its draft back: {reason}",
         "recommended": "Recommended",
         "unavailable": "Task unavailable",
         "task_created": "Draft task created",
@@ -15288,7 +15291,6 @@
         "publishedOn": "Published {date}",
         "revisedOn": "Revised {date}",
         "rankingEvidence": "Keywords this page ranked for",
-        "sourceRecords": "{count, plural, one {# source reference} other {# source references}}",
         "change": "The change",
         "filter": {
           "label": "Filter actions",
@@ -15437,7 +15439,7 @@
           "deadline": "The audit ran out of time.",
           "robots": "Robots permission was missing.",
           "access_limit": "The site limited access.",
-          "unavailable": "The worker could not verify a public response."
+          "unavailable": "Could not verify a public response."
         },
         "suppliedSitemap_read": "The audit read the supplied sitemap.",
         "suppliedSitemap_blocked": "The audit could not confirm site scope and crawl permission for the supplied sitemap.",
@@ -15534,7 +15536,7 @@
         "title": "Report files",
         "run": "Check",
         "version": "{checkType} · {date}",
-        "taskVersion": "{label} · Task {taskId}",
+        "taskVersion": "{label} · #{number}",
         "loading": "Loading files…",
         "failed": "Could not load the files for this run.",
         "empty": "This run has no report files available.",
@@ -16133,18 +16135,11 @@
         "skippedForNow": "Skipped for now:",
         "revisitWhen": "Revisit when:",
         "followUpDiscussion": "Follow-up discussion",
-        "scorecard": {
-          "demandValue": "{total} / mo",
-          "demandDetail": "{count, plural, one {demand in # keyword} other {demand in # keywords}}",
-          "rankingValue": "{found} of {read}",
-          "ranking": "ranking",
-          "clicksImpressions": "{clicks} clicks ({impressions} impr.)",
+        "evidence": {
+          "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
-          "checks": "{count, plural, one {# check} other {# checks}}",
-          "competitors": "{count, plural, one {# competitor} other {# competitors}}",
-          "foundValue": "{count} found",
-          "foundSplit": "{firstWave} first wave · {more} more",
-          "foundFirstWave": "{firstWave, plural, one {# first-wave move} other {# first-wave moves}}"
+          "tests": "{count, plural, one {# test} other {# tests}}",
+          "competitors": "{count, plural, one {# competitor} other {# competitors}}"
         },
         "demand": {
           "title": "Where the demand sits",
@@ -16246,6 +16241,7 @@
         "searchPerformance": "Search performance",
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
+        "selectMetricHint": "Click a metric to plot it below",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
@@ -16349,6 +16345,18 @@
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
         "next": "Next check",
+        "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
+        "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
+        "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
+        "pageCheckClean": "Page check · 0 rule issues",
+        "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
+        "pageCheckSummary": "{count, plural, one {Page check: # rule issue} other {Page check: # rule issues}}",
+        "pageCheckPages": "{count, plural, one {# page} other {# pages}}",
+        "viewDetails": "View details",
+        "fullAuditOf": "{day} full audit",
+        "checkOf": "{day} check",
+        "queuedSummary": "{pages, plural, one {Full audit + # page} other {Full audit + # pages}}",
+        "pagesChecked": "{count, plural, one {# page checked} other {# pages checked}}",
         "batch": {
           "title": "{count, plural, one {# full audit} other {# full audits}}",
           "state": {
@@ -16480,8 +16488,8 @@
       },
       "setup": {
         "pausedStart": "Start audit",
-        "pausedReason": "This workspace has no available SEO worker to run a check. Google statistics still work.",
-        "pausedPreviewReason": "This preview has no SEO worker available for this workspace. Google statistics still work.",
+        "pausedReason": "SEO checks are currently unavailable for this workspace. Google statistics still work.",
+        "pausedPreviewReason": "SEO checks are unavailable in this preview for this workspace. Google statistics still work.",
         "goal": {
           "pausedDraft": "This choice is saved only when you start an audit.",
           "reviewChanged": "The page goal changed. Return to setup to review it before starting.",
@@ -16526,8 +16534,8 @@
         "checkLate": "It takes longer than usual.",
         "checkAttentionBadge": "Needs attention",
         "checkAttention": "Its Task waits for you.",
-        "checkRejected": "The last report was rejected. Its Task is still open: wait for it to finish, or cancel it.",
-        "checkRejectedHidden": "The last report was rejected. Its Task is still open.",
+        "checkRejected": "The latest report could not be saved. Its task is still open: wait for it to finish, or cancel it.",
+        "checkRejectedHidden": "The latest report could not be saved. Its task is still open.",
         "checkProgress": "Progress of the check (estimate)",
         "googleTitle": "Search statistics"
       },
@@ -16925,7 +16933,7 @@
           },
           "6": {
             "title": "Core Web Vitals in the SEO tab",
-            "missing": "Real-user measurements require a CrUX sample for the URL or its origin."
+            "missing": "Real-user measurements require enough Chrome user experience data for the URL or its site."
           },
           "7": {
             "title": "Site migration check",
@@ -17128,7 +17136,7 @@
           "local_business": "The audit skipped the market comparison for this local business.",
           "missing_baseline": "The audit could not identify a starting country and language.",
           "time_limit": "The audit reached its time limit before comparing markets.",
-          "budget_limit": "The audit reached its spending limit before comparing markets.",
+          "budget_limit": "Market comparison was skipped because this audit reached its data limit.",
           "read_error": "The audit could not read the market comparison.",
           "strategy_unavailable": "The audit could not read the site strategy evidence needed for the comparison.",
           "unverified_competitors": "The audit had no verified competing products to compare.",
@@ -17400,7 +17408,7 @@
           "button": "Crawl the next 500 pages",
           "title": "Crawl the next 500 pages?",
           "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
-          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "price": "Starts at 100 credits (final price depends on crawl size). Sokosumi charges it when the crawl finishes.",
           "confirm": "Start the crawl",
           "cancel": "Cancel",
           "started": "The crawl of the next pages started.",

@@ -495,10 +495,7 @@ it("shows the alternative, evidence and next check for a strategy action", async
   ])
     expect(detail.getByText(text)).toBeVisible();
   expect(detail.getByText("Keywords this page ranked for")).toBeVisible();
-  const records = detail.getByText("c".repeat(64)).closest("details");
-  expect(records).not.toHaveAttribute("open");
-  await user.click(records!.querySelector("summary")!);
-  expect(records).toHaveAttribute("open");
+  expect(detail.queryByText("c".repeat(64))).not.toBeInTheDocument();
   expect(detail.getByText(/9 occurrences of sign_up/)).toBeVisible();
   expect(detail.getByText(/different numbers of some weekdays/)).toBeVisible();
   expect(

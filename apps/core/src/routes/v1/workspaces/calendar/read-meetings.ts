@@ -1,7 +1,8 @@
-import { CalendarVisibility, MemberRole } from "@sokosumi/database";
+import { CalendarVisibility } from "@sokosumi/database";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 
 import { forbidden } from "@/helpers/error";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import {
@@ -240,7 +241,7 @@ async function readNativeEvents(
 export const readMeetings: CalendarReader = async (ctx) => {
   const { workspaceId, userId, query } = ctx;
   const viewerId = query.viewAs ?? userId;
-  const connections = await prisma.sokoBotIntegration.findMany({
+  const connectionsRead = prisma.sokoBotIntegration.findMany({
     where: {
       status: "ACTIVE",
       provider: { in: [...CALENDAR_PROVIDERS] },
@@ -266,44 +267,53 @@ export const readMeetings: CalendarReader = async (ctx) => {
       },
     },
   });
-  const perConnection = await Promise.all(
-    connections.map(async (row) => {
-      const owner = row.sokoBot.user;
-      if (!owner) return [];
-      // A private calendar is not even read for a teammate.
-      if (
-        owner.id !== viewerId &&
-        row.calendarVisibility === CalendarVisibility.PRIVATE
-      )
-        return [];
-      const events = await cachedEvents(row, query.from, query.to);
-      return events.flatMap((event) => {
-        const seen = meetingAsSeen(row, owner, event, viewerId, workspaceId);
-        return seen ? [seen] : [];
-      });
-    }),
-  );
-  return pageInMemory(
-    [...(await readNativeEvents(ctx, viewerId)), ...perConnection.flat()],
-    ctx,
-  );
+  const [nativeEvents, perConnection] = await Promise.all([
+    readNativeEvents(ctx, viewerId),
+    connectionsRead.then((connections) =>
+      Promise.all(
+        connections.map(async (row) => {
+          const owner = row.sokoBot.user;
+          if (!owner) return [];
+          // A private calendar is not even read for a teammate.
+          if (
+            owner.id !== viewerId &&
+            row.calendarVisibility === CalendarVisibility.PRIVATE
+          )
+            return [];
+          const events = await cachedEvents(row, query.from, query.to);
+          return events.flatMap((event) => {
+            const seen = meetingAsSeen(
+              row,
+              owner,
+              event,
+              viewerId,
+              workspaceId,
+            );
+            return seen ? [seen] : [];
+          });
+        }),
+      ),
+    ),
+  ]);
+  return pageInMemory([...nativeEvents, ...perConnection.flat()], ctx);
 };
 
 /** Owners and admins may read the Calendar as another member sees it. */
 export async function assertCanViewAs(
   userId: string,
   organizationId: string | null,
+  membershipRole?: string,
 ): Promise<void> {
-  const member = organizationId
-    ? await prisma.member.findUnique({
-        where: { userId_organizationId: { userId, organizationId } },
-        select: { role: true },
-      })
+  const role = organizationId
+    ? (membershipRole ??
+      (
+        await prisma.member.findUnique({
+          where: { userId_organizationId: { userId, organizationId } },
+          select: { role: true },
+        })
+      )?.role)
     : null;
-  if (
-    !member ||
-    (member.role !== MemberRole.OWNER && member.role !== MemberRole.ADMIN)
-  ) {
+  if (!role || !isOrganizationOwnerOrAdmin(role)) {
     throw forbidden(
       "Only the organization's owner or an admin may view as someone else",
     );

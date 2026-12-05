@@ -26,14 +26,18 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoRunBatchSummary } from "./seo-run-batch";
 import { SeoRunDiff } from "./seo-run-diff";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
+import type { SeoRunBatch } from "./seo-runs-model";
 import { SeoTimeline } from "./seo-timeline";
 import {
   type SeoStopNode,
   seoNodeResult,
+  seoObservationActionCount,
   seoStopDigest,
 } from "./seo-timeline-model";
+import type { SeoReportFileProps } from "./use-seo-report-files";
 
 /** Long enough that a pointer passing over the line opens no card. */
 const HOVER_OPEN_MS = 300;
@@ -48,6 +52,8 @@ export function SeoRunDayHover({
   previewLabel,
   nodes,
   issues,
+  actions = null,
+  pageCheckOnly = false,
   pinned,
   allowHover,
   onPinnedChange,
@@ -55,6 +61,7 @@ export function SeoRunDayHover({
   selectLabel,
   onDetails,
   hasComparison = false,
+  directSelect = false,
   children,
 }: {
   workspace: ProjectSeoWorkspace;
@@ -63,6 +70,10 @@ export function SeoRunDayHover({
   previewLabel: string;
   nodes: SeoStopNode[];
   issues?: number | null;
+  /** Open actions for this stop's audit when loaded, used when timeline nodes are filtered out. */
+  actions?: number | null;
+  /** True when the stop only ran a free/standalone page check (no full or lite audit). */
+  pageCheckOnly?: boolean;
   /** A pinned preview stays open while the reader chooses a date or opens its details. */
   pinned: boolean;
   allowHover: boolean;
@@ -72,6 +83,8 @@ export function SeoRunDayHover({
   onDetails: () => void;
   /** The stop compares a check, so its details have something to show also without events. */
   hasComparison?: boolean;
+  /** When true, clicking the trigger selects directly without opening an intermediate popover; desktop hover still previews. */
+  directSelect?: boolean;
   /** The stop button anchors both the hover preview and the interactive popover. */
   children: ReactNode;
 }) {
@@ -84,8 +97,45 @@ export function SeoRunDayHover({
   const digest = seoStopDigest(nodes);
   const newest = digest.newestCheck;
   const result = newest ? seoNodeResult(workspace, newest) : null;
+  const actionsCount = seoObservationActionCount(
+    workspace,
+    newest?.observation,
+  );
   const coverage = newest?.observation?.coverage;
   const hasDetails = nodes.length > 0 || hasComparison;
+  const headlineText = (() => {
+    if (digest.pageCheckOnly && result !== null) {
+      return result === 0
+        ? report("runs.pageCheckClean")
+        : report("runs.pageCheckIssues", { count: result });
+    }
+    if (actionsCount !== null) {
+      return report("runs.actionsToFixLong", { count: actionsCount });
+    }
+    if (result !== null) {
+      return report("timeline.result", { count: result });
+    }
+    return null;
+  })();
+  const fallbackHeadline = (() => {
+    if (nodes.length) return null;
+    if (pageCheckOnly && issues != null) {
+      return issues === 0
+        ? report("runs.pageCheckClean")
+        : report("runs.pageCheckIssues", { count: issues });
+    }
+    if (actions != null) {
+      return report("runs.actionsToFixLong", { count: actions });
+    }
+    if (issues != null) {
+      return report("timeline.result", { count: issues });
+    }
+    return null;
+  })();
+  const hasIssues = Boolean(
+    (actionsCount !== null && actionsCount > 0) ||
+      (result !== null && result > 0),
+  );
   const counts = [
     digest.checks ? report("runs.checks", { count: digest.checks }) : null,
     digest.failedChecks
@@ -108,22 +158,23 @@ export function SeoRunDayHover({
         <p lang="en" className="text-muted-foreground text-xs">
           {day}
         </p>
-        {result !== null && coverage ? (
+        {headlineText !== null && coverage ? (
           // The result is the headline of the card; the tests behind it sit under it.
           <div lang="en" className="flex gap-3">
             <span className="text-muted-foreground -mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border">
-              {result ? (
+              {hasIssues ? (
                 <CircleAlert className="size-3.5" />
               ) : (
                 <CircleCheck className="size-3.5" />
               )}
             </span>
             <div className="min-w-0 space-y-0.5">
-              <p className="font-medium">
-                {report("timeline.result", { count: result })}
-              </p>
+              <p className="font-medium">{headlineText}</p>
               <p className="text-muted-foreground text-xs">
                 {[
+                  actionsCount !== null && result !== null && result > 0
+                    ? report("runs.ruleIssues", { count: result })
+                    : null,
                   report("timeline.checkSummary", {
                     checked: coverage.checked,
                   }),
@@ -139,9 +190,9 @@ export function SeoRunDayHover({
             </div>
           </div>
         ) : null}
-        {!nodes.length && issues != null && (
+        {fallbackHeadline && (
           <p lang="en" className="font-medium">
-            {report("timeline.result", { count: issues })}
+            {fallbackHeadline}
           </p>
         )}
         {!nodes.length && (
@@ -189,6 +240,24 @@ export function SeoRunDayHover({
       )}
     </>
   );
+  if (directSelect) {
+    return (
+      <HoverCard
+        openDelay={HOVER_OPEN_MS}
+        open={open && allowHover}
+        onOpenChange={(next) => setOpen(next && allowHover)}
+      >
+        <HoverCardTrigger asChild onFocus={(event) => event.preventDefault()}>
+          {children}
+        </HoverCardTrigger>
+        {allowHover && (
+          <HoverCardContent className="w-72 max-w-[calc(100vw-2rem)] p-0 text-sm">
+            {preview}
+          </HoverCardContent>
+        )}
+      </HoverCard>
+    );
+  }
   return (
     <Popover
       open={pinned}
@@ -232,6 +301,8 @@ export function SeoRunDayDialog({
   title,
   description,
   nodes,
+  batches,
+  model,
   checkId,
   onClose,
   onCloseAutoFocus,
@@ -243,6 +314,9 @@ export function SeoRunDayDialog({
   /** What the stop holds: since when, or up to when. */
   description: string;
   nodes: SeoStopNode[];
+  /** Batches belonging to this stop, rendered on demand inside the dialog (with collapsible page URLs). */
+  batches?: readonly SeoRunBatch[];
+  model?: SeoReportFileProps["model"];
   /** The check the stop counts its issues from. A stop without one compares its newest check. */
   checkId?: string | null;
   onClose: () => void;
@@ -265,6 +339,13 @@ export function SeoRunDayDialog({
           <DialogTitle lang="en">{title}</DialogTitle>
           <DialogDescription lang="en">{description}</DialogDescription>
         </DialogHeader>
+        {batches?.length && model ? (
+          <div className="space-y-3">
+            {batches.map((batch) => (
+              <SeoRunBatchSummary key={batch.id} batch={batch} model={model} />
+            ))}
+          </div>
+        ) : null}
         {diff ? <SeoRunDiff diff={diff} titled /> : null}
         <SeoTimeline workspace={workspace} nodes={nodes} />
       </DialogContent>

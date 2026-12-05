@@ -906,6 +906,32 @@ describe("TaskActivitySection", () => {
     expect(screen.getByText("charged 750 credits")).toBeInTheDocument();
   });
 
+  it("hides internal SEO cost-pending worker notices from regular task activity", () => {
+    const events: TaskEvent[] = [
+      createEvent("running-start", {
+        createdAt: "2026-01-01T12:00:00.000Z",
+        status: TaskStatus.RUNNING,
+        comment: "SEO audit started.",
+      }),
+      createEvent("cost-pending-internal", {
+        createdAt: "2026-01-01T13:30:00.000Z",
+        status: null,
+        comment:
+          "The audit is finished. We are checking the final cost, then we attach the report. No credits are charged until then.",
+      }),
+    ];
+
+    render(
+      <TaskActivitySection {...baseProps} events={events} commentCount={2} />,
+    );
+
+    expect(screen.getByText("SEO audit started.")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/checking the final cost/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("commented")).not.toBeInTheDocument();
+  });
+
   describe("task creation event", () => {
     const owner = { name: "Ada Lovelace", image: null };
 

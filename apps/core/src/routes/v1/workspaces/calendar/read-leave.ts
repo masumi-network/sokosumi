@@ -24,11 +24,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Each day sits at its start in the caller's time zone.
  */
 export const readLeave: CalendarReader = async (ctx) => {
-  const { workspaceId, userId, query } = ctx;
+  const { workspaceId, userId, query, options } = ctx;
   const timeZone = query.timeZone ?? "UTC";
   const firstDay = toLocalDateKey(query.from, timeZone);
   const lastDay = toLocalDateKey(new Date(query.to.getTime() - 1), timeZone);
-  const manage = await managesCompany(workspaceId, userId);
+  const manage =
+    options.viewerManagesCompany ?? (await managesCompany(workspaceId, userId));
   const rows = await prisma.companyLeave.findMany({
     where: {
       ...leaveVisibleWhere(workspaceId, manage),

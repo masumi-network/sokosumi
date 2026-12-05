@@ -194,4 +194,313 @@ describe("SEO trend chart site events", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("renders count series as an area curve and collapses pending post-data audits into one legend chip", () => {
+    const { container } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-04", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(container.querySelector("polygon")).not.toBeNull();
+    expect(container.querySelector("polyline")).not.toBeNull();
+    expect(screen.queryByTestId("seo-trend-bar")).toBeNull();
+    expect(screen.getAllByTestId("seo-trend-dot")).toHaveLength(1);
+    expect(
+      screen.getByText(/Audit · Dec 3.*4 \(Google Search data pending\)/),
+    ).toBeVisible();
+    expect(screen.queryByText(/no search data yet/)).toBeNull();
+  });
+
+  it("lists non-consecutive pending post-data dates separately instead of as a continuous range", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-06", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(
+      screen.getByText("Audit · Dec 3 and Dec 6 (Google Search data pending)"),
+    ).toBeVisible();
+    expect(screen.queryByText(/Dec 3\s*[–-]\s*6/)).toBeNull();
+  });
+
+  it("omits both visible and screen-reader updates-as-of notes when hideUpdatesAsOf is set", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-11-08", value: 1 },
+            { date: "2026-11-12", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          hideUpdatesAsOf
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.queryByText(/Google updates known until/)).toBeNull();
+    expect(
+      screen.getByText("November 2026 core update: since Nov 10"),
+    ).toBeVisible();
+  });
+
+  it("opens the GSC-lag explanation popover when the grouped pending audit chip is clicked", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-04", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    const trigger = screen.getByTestId("seo-pending-audit-trigger");
+    expect(
+      screen.queryByText(messages.App.Seo.overview.markerPendingTitle),
+    ).toBeNull();
+    fireEvent.click(trigger);
+    expect(
+      screen.getByText(messages.App.Seo.overview.markerPendingTitle),
+    ).toBeVisible();
+    expect(
+      screen.getByText(messages.App.Seo.overview.markerPendingHelp),
+    ).toBeVisible();
+    const popover = screen
+      .getByText(messages.App.Seo.overview.markerPendingTitle)
+      .closest("[data-slot='popover-content']");
+    expect(popover).toHaveClass("max-w-[calc(100vw-2rem)]");
+  });
+
+  it("ignores a stale pinned Google update when a narrower window drops it and keeps focus preview intact across mouseLeave", () => {
+    const fullWindow = [
+      { date: "2026-09-20", value: 1 },
+      { date: "2026-10-05", value: 2 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    const novemberOnly = [
+      { date: "2026-11-08", value: 1 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    const { rerender } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={fullWindow}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const toggles = screen.getAllByTestId("seo-trend-update-toggle");
+    expect(toggles).toHaveLength(2);
+    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted.
+    fireEvent.focus(toggles[1]);
+    fireEvent.mouseLeave(toggles[0]);
+    expect(screen.getAllByTestId("seo-trend-update")[1]).toHaveAttribute(
+      "data-highlighted",
+      "true",
+    );
+    fireEvent.blur(toggles[1]);
+
+    // Pin the September update, then narrow the window so only November remains.
+    fireEvent.click(toggles[0]);
+    expect(toggles[0]).toHaveAttribute("aria-pressed", "true");
+    rerender(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={novemberOnly}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const remainingBand = screen.getByTestId("seo-trend-update");
+    expect(remainingBand).not.toHaveAttribute("data-highlighted");
+    expect(remainingBand.getAttribute("class")).toContain("fill-quinary");
+    expect(remainingBand.getAttribute("class")).not.toContain("fill-senary");
+  });
+
+  it("highlights and pins a Google update band on hover and click when interactiveUpdates is enabled", () => {
+    const points = Array.from({ length: 10 }, (_, index) => ({
+      date: `2026-11-${String(8 + index).padStart(2, "0")}`,
+      value: index % 2,
+    }));
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={points}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const toggle = screen.getByTestId("seo-trend-update-toggle");
+    const band = screen.getByTestId("seo-trend-update");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(band).not.toHaveAttribute("data-highlighted");
+    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+
+    // Hovering highlights the band and shows the pill; leaving clears it.
+    fireEvent.mouseEnter(toggle);
+    expect(band).toHaveAttribute("data-highlighted", "true");
+    expect(screen.getByTestId("seo-trend-update-pill")).toHaveTextContent(
+      "November 2026 core update",
+    );
+    fireEvent.mouseLeave(toggle);
+    expect(band).not.toHaveAttribute("data-highlighted");
+    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+
+    // Clicking pins the band even after pointer leaves; clicking again unpins cleanly.
+    fireEvent.mouseEnter(toggle);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.mouseLeave(toggle);
+    expect(band).toHaveAttribute("data-highlighted", "true");
+    expect(screen.getByTestId("seo-trend-update-pill")).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(band).not.toHaveAttribute("data-highlighted");
+    expect(screen.queryByTestId("seo-trend-update-pill")).toBeNull();
+  });
+
+  it("keeps dense area curves free of spike dots and omits area fill on inverted position charts", () => {
+    const densePoints = Array.from({ length: 20 }, (_, index) => ({
+      date: `2026-11-${String(1 + index).padStart(2, "0")}`,
+      value: 10 + index,
+    }));
+    const { container, rerender } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={densePoints}
+          unit="count"
+          label="Search impressions"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "impressions" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(container.querySelector("polygon")).not.toBeNull();
+    expect(screen.queryAllByTestId("seo-trend-dot")).toHaveLength(0);
+
+    rerender(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={densePoints}
+          unit="position"
+          label="Average position"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "average_position" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(container.querySelector("polygon")).toBeNull();
+    expect(container.querySelector("polyline")).not.toBeNull();
+  });
 });

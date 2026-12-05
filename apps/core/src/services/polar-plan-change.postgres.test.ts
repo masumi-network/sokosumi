@@ -48,15 +48,6 @@ vi.mock("@/clients/polar.client", () => ({
 vi.mock("@/services/marketing-strategy.service", () => ({
   mayApproveMarketingStrategy: async () => true,
 }));
-// The caller is a member of the Cuso's organization.
-vi.mock("@/lib/image-studio/access", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/image-studio/access")>()),
-  requireProjectAccessForUser: async () => ({
-    workspaceId: WORKSPACE,
-    organizationId: ORGANIZATION,
-  }),
-}));
-
 const { sharedTable } = createSqlTables(sqlTableLayoutFromEnv(process.env));
 
 const url = process.env.DATABASE_URL;
@@ -75,6 +66,7 @@ const { ORGANIZATION, WORKSPACE } = vi.hoisted(() => ({
   WORKSPACE: crypto.randomUUID(),
 }));
 const PROJECT = randomUUID();
+const USER_ID = randomUUID();
 const SUBSCRIPTION = `sub-${randomUUID()}`;
 const DAY_MS = 86_400_000;
 const PERIOD_START = new Date(Date.now() - 5 * DAY_MS);
@@ -133,7 +125,7 @@ function database() {
 
 function change(tier: string) {
   return changePolarPlan({
-    userId: "user-1",
+    userId: USER_ID,
     projectId: PROJECT,
     tier,
   });
@@ -143,6 +135,20 @@ describe.skipIf(!db)("two plan changes for one Cuso", () => {
   beforeAll(async () => {
     if (!db) return;
     await db.$executeRaw`INSERT INTO ${sharedTable("organization")} ("id", "name", "slug", "createdAt") VALUES (${ORGANIZATION}, 'Polar Org', ${ORGANIZATION}, NOW())`;
+    await db.user.create({
+      data: {
+        id: USER_ID,
+        name: "Polar owner",
+        email: `${USER_ID}@example.test`,
+        emailVerified: true,
+        createdAt: PERIOD_START,
+        updatedAt: PERIOD_START,
+      },
+    });
+    // The caller is a member of the Cuso's organization.
+    await db.member.create({
+      data: { userId: USER_ID, organizationId: ORGANIZATION, role: "owner" },
+    });
     await db.$executeRaw`INSERT INTO ${sharedTable("workspace")} ("id", "createdAt", "updatedAt", "userId", "organizationId") VALUES (${WORKSPACE}::uuid, NOW(), NOW(), NULL, ${ORGANIZATION})`;
     await db.$executeRaw`INSERT INTO ${sharedTable("project")} ("id", "createdAt", "updatedAt", "workspaceId", "name") VALUES (${PROJECT}::uuid, NOW(), NOW(), ${WORKSPACE}::uuid, 'Cuso project')`;
     await db.sokoBot.create({
@@ -185,6 +191,7 @@ describe.skipIf(!db)("two plan changes for one Cuso", () => {
     await db.$executeRaw`DELETE FROM ${sharedTable("project")} WHERE "id" = ${PROJECT}::uuid`;
     await db.$executeRaw`DELETE FROM ${sharedTable("workspace")} WHERE "id" = ${WORKSPACE}::uuid`;
     await db.$executeRaw`DELETE FROM ${sharedTable("organization")} WHERE "id" = ${ORGANIZATION}`;
+    await db.user.delete({ where: { id: USER_ID } });
     await db.$disconnect();
   });
 

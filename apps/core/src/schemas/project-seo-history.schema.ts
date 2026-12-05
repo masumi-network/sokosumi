@@ -31,6 +31,10 @@ export const seoRunSchema = z
     observedAt: dateTimeSchema,
     /** Critical, major and minor findings on the selected pages. Null where the run read only some of them. */
     issues: z.union([z.number().int().nonnegative(), z.null()]),
+    /** Recommended actions on the selected pages in this run. Null where the run read only some of them. */
+    actionsCount: z
+      .union([z.number().int().nonnegative(), z.null()])
+      .optional(),
     /** Seconds from the request to the saved result. Null where no request of this workspace started the run. */
     seconds: z.union([z.number().int().nonnegative(), z.null()]),
     /** The SEO monitor whose scheduled Run made this result. Null for a one-off check. */

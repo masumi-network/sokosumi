@@ -483,31 +483,45 @@ export function cmoAuditSummary(
 }
 
 /** The weekly audit as the SEO tab shows it. */
-export async function readCmoSeoAudit(cuso: Cuso): Promise<CmoSeoAudit> {
+export async function readCmoSeoAudit(
+  cuso: Cuso,
+  latestAudit = latestCmoSeoAudit(cuso.projectId),
+): Promise<CmoSeoAudit> {
   const { enabled, executor } = getSeoAnalysisExecution();
-  const monitors = await cmoSeoMonitors(cuso.projectId);
-  const live = monitors.find((schedule) => schedule.state !== "ENDED");
-  const [skipped, analyses, latest] = await Promise.all([
-    monitors.length
-      ? prisma.taskScheduleRun.findMany({
-          where: {
-            scheduleId: { in: monitors.map((schedule) => schedule.id) },
-            state: "SKIPPED",
-          },
-          orderBy: { effectiveScheduledAt: "desc" },
-          take: 4,
-          select: { effectiveScheduledAt: true },
-        })
-      : [],
-    prisma.projectSeoAnalysis.findMany({
-      where: { projectId: cuso.projectId, kind: "audit_full" },
-      orderBy: { createdAt: "desc" },
-      take: 1,
-      select: { status: true, createdAt: true, updatedAt: true, taskId: true },
-    }),
-    latestCmoSeoAudit(cuso.projectId),
+  const [[monitors, skipped], last, latest] = await Promise.all([
+    cmoSeoMonitors(cuso.projectId).then(
+      async (monitors) =>
+        [
+          monitors,
+          monitors.length
+            ? await prisma.taskScheduleRun.findMany({
+                where: {
+                  scheduleId: { in: monitors.map((schedule) => schedule.id) },
+                  state: "SKIPPED",
+                },
+                orderBy: { effectiveScheduledAt: "desc" },
+                take: 4,
+                select: { effectiveScheduledAt: true },
+              })
+            : [],
+        ] as const,
+    ),
+    prisma.projectSeoAnalysis
+      .findMany({
+        where: { projectId: cuso.projectId, kind: "audit_full" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+          taskId: true,
+        },
+      })
+      .then(([last]) => last),
+    latestAudit,
   ]);
-  const [last] = analyses;
+  const live = monitors.find((schedule) => schedule.state !== "ENDED");
   const task = last?.taskId
     ? await prisma.task.findUnique({
         where: { id: last.taskId },

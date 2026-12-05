@@ -15020,6 +15020,7 @@ export type ProjectSeoRun = {
     kind: string;
     observedAt: Date;
     issues: number | null;
+    actionsCount?: number | null;
     seconds: number | null;
     monitorId?: string | null;
     runDiff?: ProjectSeoRunDiff;
@@ -73156,7 +73157,7 @@ export type GetProjectsByIdCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 1000)
+         * Number of Calendar entries after folding (max 3000). The response may stop earlier at the byte limit.
          */
         limit?: number;
     };
@@ -127445,7 +127446,7 @@ export type GetWorkspacesCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 1000)
+         * Number of Calendar entries after folding (max 3000). The response may stop earlier at the byte limit.
          */
         limit?: number;
     };

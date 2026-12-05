@@ -858,6 +858,33 @@ describe("the Project's brand research", () => {
     expect(files.list).not.toHaveBeenCalled();
   });
 
+  it("shares the Blob listing until a linked research file is rewritten", async () => {
+    const target = {
+      projectId: "cache-project",
+      websiteUrl: "https://acme.io",
+      brain: null,
+    };
+    const home = researchFile("cache-home", "home.jpg");
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { ...home.resource, contentRevision: 1 } },
+    ]);
+
+    const [first, concurrent] = await Promise.all([
+      cmoBrandMedia(target),
+      cmoBrandMedia(target),
+    ]);
+    expect(first?.pages).toHaveLength(1);
+    expect(concurrent).toEqual(first);
+    expect(await cmoBrandMedia(target)).toEqual(first);
+    expect(files.list).toHaveBeenCalledTimes(1);
+
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { ...home.resource, contentRevision: 2 } },
+    ]);
+    await cmoBrandMedia(target);
+    expect(files.list).toHaveBeenCalledTimes(2);
+  });
+
   it("returns the dark logo's fileId when research saved only logo-dark.png", async () => {
     db.fileProjectLink.findMany.mockResolvedValue([
       researchFile("f-dark-logo", "Logo/logo-dark.png"),

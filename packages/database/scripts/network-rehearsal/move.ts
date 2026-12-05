@@ -26,12 +26,20 @@ import {
   linkTables,
   nonemptyPreprodGate,
   orphanGate,
+  type Summary,
   sokoBotCatchUpGate,
   sokoBotScheduleTagsGate,
+  summarizeTable,
   taskEventTagsGate,
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+
+import {
+  lockSchemas,
+  lockSplitRelations,
+  placementSchemas,
+} from "./placement.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -261,14 +269,21 @@ async function verifyCloneAccess(db: Client, catalog: CatalogObject[]) {
       "Custom public schema owner or ACL. Review the grants before moving.",
     );
   }
-  if (
-    catalog.some(
-      (row) => row.kind === "default privileges" && row.details.schemaScoped,
-    )
-  ) {
-    throw new RehearsalError(
-      "Schema-scoped default privileges require an explicit split policy before moving.",
+  const scoped = catalog.filter(
+    (row) => row.kind === "default privileges" && row.details.schemaScoped,
+  );
+  if (scoped.length) {
+    const { rowCount } = await db.query(
+      `SELECT pg_catalog.pg_get_userbyid(a.defaclrole) AS role
+       FROM pg_catalog.pg_default_acl a
+       JOIN pg_catalog.pg_namespace n ON n.oid = a.defaclnamespace
+       WHERE n.nspname = ANY($1) AND pg_catalog.pg_has_role(a.defaclrole, 'MEMBER')`,
+      [scoped.map(({ schema }) => schema)],
     );
+    if (rowCount)
+      throw new RehearsalError(
+        "Schema-scoped default privileges of the moving role or a role it is a member of require an explicit split policy before moving.",
+      );
   }
   const {
     rows: [role],
@@ -321,9 +336,21 @@ export const crossingKeys = (catalog: CatalogObject[]) =>
 async function applyCrossingKeyDecision(): Promise<void> {}
 async function reverseCrossingKeyDecision(): Promise<void> {}
 
+async function refuseEnabledEventTrigger(db: Client) {
+  const { rows } = await db.query<{ evtname: string }>(
+    "SELECT evtname FROM pg_catalog.pg_event_trigger WHERE evtenabled <> 'D' ORDER BY evtname LIMIT 1",
+  );
+  if (rows.length)
+    throw new RehearsalError(
+      `Enabled event trigger ${quote(rows[0].evtname)}.`,
+    );
+}
+
+export class CommitRolledBack extends RehearsalError {}
+
 async function transaction(
   db: Client,
-  dryRun: boolean,
+  mode: "move" | "dry-run" | "rollback",
   time: Time,
   run: () => Promise<void>,
 ) {
@@ -337,16 +364,27 @@ async function transaction(
       await step("Rehearsal advisory lock (40, 45)", () =>
         db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
       );
+      if (mode === "rollback") await refuseEnabledEventTrigger(db);
     });
     await run();
-    if (dryRun) await time("Rollback", () => db.query("ROLLBACK"));
+    if (mode === "dry-run") await time("Rollback", () => db.query("ROLLBACK"));
     else
       await time("Commit", async () => {
-        if ((await db.query("COMMIT")).command !== "COMMIT")
-          throw new RehearsalError("Commit: transaction rolled back.");
+        if ((await db.query("COMMIT")).command !== "COMMIT") {
+          const RollbackError =
+            mode === "move" ? CommitRolledBack : RehearsalError;
+          throw new RollbackError("Commit: transaction rolled back.");
+        }
       });
   } catch (first) {
-    await time("Rollback", () => db.query("ROLLBACK")).catch(() => {});
+    const deadline = setTimeout(() => db.connection.stream.destroy(), 5_000);
+    try {
+      await time("Rollback", () => db.query("ROLLBACK"));
+    } catch {
+      db.connection.stream.destroy();
+    } finally {
+      clearTimeout(deadline);
+    }
     throw first;
   }
 }
@@ -360,12 +398,19 @@ async function step<T>(label: string, run: () => Promise<T>) {
   }
 }
 
+// The marker covers the objects the mover moved or created in the three split
+// schemas. After COMMIT the runner compares public's catalog and the schema set.
+// The window runbook captures database ACLs and role memberships before and
+// after the move. The mover neither writes nor relies on either. Its locks and
+// catalog reads do not hold them, so both comparisons exclude them.
 function markerChecksum(catalog: CatalogObject[]) {
   return digest(
     JSON.stringify(
       publicCatalog(
         catalog.filter(
-          (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
+          (row) =>
+            row.schema !== "public" &&
+            (row.kind !== "schema comment" || row.schema !== "mainnet"),
         ),
       ),
     ),
@@ -388,29 +433,52 @@ export async function move(
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
+  gate?: (
+    rows: Record<string, Summary>,
+    xid: string,
+    started?: string,
+  ) => Promise<void>,
 ) {
   const time: Time = (name, run) => step(name, () => measure(name, run));
-  await transaction(db, mode === "dry-run", time, async () => {
-    const schemas = await userSchemas(db);
-    const expected =
+  await transaction(db, mode, time, async () => {
+    if (mode === "rollback") {
+      if (!gate) throw new RehearsalError("Gate: row comparison is required.");
+      await time("Lock placement schemas", () => lockSchemas(db));
+      await time("Lock split layout", () =>
+        lockSplitRelations(db, ["shared", "mainnet", "preprod"]),
+      );
+    }
+    const schemas =
       mode === "rollback"
-        ? ["mainnet", "preprod", "public", "shared"]
-        : ["public"];
-    if (JSON.stringify(schemas) !== JSON.stringify(expected)) {
+        ? await time("Check schemas", () => userSchemas(db))
+        : await userSchemas(db);
+    const placement = schemas.filter((name) =>
+      placementSchemas.some((schema) => schema === name),
+    );
+    const expected =
+      mode === "rollback" ? placementSchemas.toSorted() : ["public"];
+    if (JSON.stringify(placement) !== JSON.stringify(expected)) {
       throw new RehearsalError(
         `Expected schemas ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
       );
     }
 
     if (mode === "rollback") {
-      const split = await readSplitCatalog(db);
-      if (!matchesMoveMarker(split, runId)) {
-        throw new RehearsalError(
-          "Move marker or catalog digest differs from this run. No schemas were reversed.",
-        );
-      }
+      const split = await time("Check move marker", async () => {
+        const catalog = await readSplitCatalog(db);
+        if (!matchesMoveMarker(catalog, runId)) {
+          throw new RehearsalError(
+            "Move marker or catalog digest differs from this run. No schemas were reversed.",
+          );
+        }
+        return catalog;
+      });
       const originals = split.filter((row) => row.schema !== "preprod");
       verifyInventory(originals, true);
+      const dropSchema = (schema: string) =>
+        step(`Drop schema ${schema}`, () =>
+          db.query(`DROP SCHEMA ${schema} RESTRICT`),
+        );
       await time("Ticket 54 reversal (pending)", reverseCrossingKeyDecision);
       await time("Remove empty Preprod", async () => {
         const preprod = split.filter((row) => row.schema === "preprod");
@@ -423,8 +491,10 @@ export async function move(
           for (const name of names) {
             const {
               rows: [row],
-            } = await db.query<{ occupied: boolean }>(
-              `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
+            } = await step(`Check that ${name} is empty`, () =>
+              db.query<{ occupied: boolean }>(
+                `SELECT EXISTS (SELECT FROM ${name}) AS occupied`,
+              ),
             );
             if (row.occupied)
               throw new RehearsalError(`Rollback requires empty ${name}.`);
@@ -439,7 +509,7 @@ export async function move(
             );
           }
         }
-        await db.query("DROP SCHEMA preprod RESTRICT");
+        await dropSchema("preprod");
       });
       await time("Restore public objects", async () => {
         for (const row of originals.filter(
@@ -448,9 +518,45 @@ export async function move(
             ddlKinds.has(row.kind) &&
             !row.details.ownedBy,
         )) {
-          await db.query(setSchema(row, "public"));
+          await step(`Restore ${row.kind} ${objectIdentifier(row)}`, () =>
+            db.query(setSchema(row, "public")),
+          );
         }
-        await db.query("DROP SCHEMA mainnet, shared RESTRICT");
+        await dropSchema("mainnet");
+        await dropSchema("shared");
+      });
+      await time("Finish deferred work", async () => {
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        // Holdable cursors must be closed before the row gate read.
+        const { rows } = await db.query<{ name: string }>(
+          "SELECT name FROM pg_catalog.pg_cursors WHERE is_holdable ORDER BY name LIMIT 1",
+        );
+        if (rows.length)
+          throw new RehearsalError(
+            `Open holdable cursor ${quote(rows[0].name)}.`,
+          );
+      });
+      await time("Check event triggers", () => refuseEnabledEventTrigger(db));
+      const rows: Record<string, Summary> = {};
+      await time("Read recorded rows", async () => {
+        for (const row of originals) {
+          if (row.schema !== "public" && row.kind === "table")
+            rows[row.name] = await step(
+              `Read table ${qualified("public", row.name)}`,
+              () =>
+                summarizeTable(db, { schema: "public", name: row.name }, true),
+            );
+        }
+      });
+      await time("Gate", async () => {
+        if (!gate)
+          throw new RehearsalError("Gate: row comparison is required.");
+        const {
+          rows: [transaction],
+        } = await db.query<{ xid: string }>(
+          "SELECT pg_catalog.pg_current_xact_id()::text AS xid",
+        );
+        await gate(rows, transaction.xid);
       });
       return;
     }
@@ -458,7 +564,7 @@ export async function move(
     const catalog = await time(
       "Validate source and resolve placement",
       async () => {
-        const rows = await readCatalog(db, schemas);
+        const rows = await readCatalog(db, placement);
         verifyInventory(rows);
         await verifyCloneAccess(db, rows);
         return rows;
@@ -616,6 +722,20 @@ export async function move(
       await db.query(
         `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
       );
+      if (mode === "move" && gate) {
+        const {
+          rows: [transaction],
+        } = await db.query<{ xid: string; started: string | null }>(
+          `SELECT pg_catalog.pg_current_xact_id()::text AS xid,
+             (SELECT backend_start::text FROM pg_catalog.pg_stat_activity
+              WHERE pid = pg_catalog.pg_backend_pid()) AS started`,
+        );
+        if (!transaction.started)
+          throw new RehearsalError(
+            `Missing backend start time for transaction ${transaction.xid}.`,
+          );
+        await gate({}, transaction.xid, transaction.started);
+      }
     });
   });
 }

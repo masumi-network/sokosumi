@@ -784,8 +784,8 @@ describe("SEO report file versions", () => {
     expect(list.closest("[lang]")).toHaveAttribute("lang", "en");
     const options = within(list).getAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
-      expect.stringContaining("Task older"),
-      expect.stringContaining("Task newer"),
+      expect.stringContaining("#1"),
+      expect.stringContaining("#2"),
     ]);
   });
 

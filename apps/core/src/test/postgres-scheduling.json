@@ -121,6 +121,7 @@
     "src/services/soko-bot-archive.postgres.test.ts",
     "src/services/soko-bot-cron-statements.postgres.test.ts",
     "src/services/soko-bot-event-inbox.postgres.test.ts",
+    "src/services/soko-bot-event-network.postgres.test.ts",
     "src/services/soko-bot-follow-up-media.postgres.test.ts",
     "src/services/soko-bot-follow-ups.postgres.test.ts",
     "src/services/soko-bot-integrations.service.postgres.test.ts",

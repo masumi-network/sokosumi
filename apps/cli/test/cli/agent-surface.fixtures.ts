@@ -626,6 +626,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar": {
@@ -637,6 +639,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "from=2026-11-01T00:00:00.000Z",
       "--query",
       "to=2026-12-01T00:00:00.000Z",
+      "--query",
+      "limit=3000",
     ],
   },
   "GET /workspaces/calendar/sources": {

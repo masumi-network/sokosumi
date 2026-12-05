@@ -14,13 +14,16 @@ import {
   canWriteTaskSchedule,
   taskScheduleVisibilityWhere,
 } from "@/services/task-schedule-read.service";
-
 import {
   type CalendarCursor,
   type CalendarReader,
   calendarPerson,
+  compareEntries,
+  layerPage,
+  readWithCalendarTotal,
   type WorkspaceCalendarReadOptions,
 } from "./read-shared.js";
+import { readTaskDays } from "./read-task-days.js";
 
 /** Run ids are UUID columns; only a UUID can break a tie among Runs. */
 function hasUuidId(cursor: CalendarCursor): boolean {
@@ -49,12 +52,8 @@ function getRunAtTaskSourceFilter(
  * Skipped Runs are left out; planned Runs of a Paused schedule too, since
  * they do not run until it resumes. Queued Tasks show at their Run at.
  */
-export const readTasks: CalendarReader = async ({
-  workspaceId,
-  userId,
-  query,
-  options,
-}) => {
+export const readTasks: CalendarReader = async (ctx) => {
+  const { workspaceId, userId, query, options } = ctx;
   const { cursor, from, to } = query;
   const maxCandidates = query.limit + 1;
   const sourceFilter: Prisma.TaskScheduleRunWhereInput = options.sourceId
@@ -151,74 +150,87 @@ export const readTasks: CalendarReader = async ({
         ],
       }
     : null;
-  const [runs, runTotal, runAtTasks, runAtTotal] = await Promise.all([
-    prisma.taskScheduleRun.findMany({
-      where: cursorFilter
+  const folded = query.collapse === "day" ? await readTaskDays(ctx) : undefined;
+  const runsRead = prisma.taskScheduleRun.findMany({
+    where: folded
+      ? { ...baseWhere, id: { in: [...folded.counts.keys()] } }
+      : cursorFilter
         ? { ...baseWhere, AND: [runVisibility, cursorFilter] }
         : baseWhere,
-      take: maxCandidates,
-      orderBy: [{ effectiveScheduledAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        originalScheduledAt: true,
-        effectiveScheduledAt: true,
-        state: true,
-        sourceWorkspaceId: true,
-        sourceType: true,
-        sourceProjectId: true,
-        schedule: {
-          select: {
-            id: true,
-            name: true,
-            ownerId: true,
-            visibility: true,
-            state: true,
-            revision: true,
-            creatorCoworkerId: true,
-            assigneeId: true,
-            assigneeUserId: true,
-            assignee: { select: { vendorId: true } },
-            owner: { select: { id: true, name: true, image: true } },
-          },
-        },
-        releasedTask: {
-          select: {
-            id: true,
-            name: true,
-            ownerId: true,
-            status: true,
-            assigneeId: true,
-            assigneeUserId: true,
-            owner: { select: { id: true, name: true, image: true } },
-            assigneeUser: { select: { id: true, name: true, image: true } },
-          },
+    take: maxCandidates,
+    orderBy: [{ effectiveScheduledAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      originalScheduledAt: true,
+      effectiveScheduledAt: true,
+      state: true,
+      sourceWorkspaceId: true,
+      sourceType: true,
+      sourceProjectId: true,
+      schedule: {
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          visibility: true,
+          state: true,
+          revision: true,
+          creatorCoworkerId: true,
+          assigneeId: true,
+          assigneeUserId: true,
+          assignee: { select: { vendorId: true } },
+          owner: { select: { id: true, name: true, image: true } },
         },
       },
-    }),
-    prisma.taskScheduleRun.count({ where: baseWhere }),
-    runAtTaskWhere
-      ? prisma.task.findMany({
-          where: runAtCursorFilter
-            ? { ...runAtTaskWhere, AND: [...taskFilters, runAtCursorFilter] }
-            : runAtTaskWhere,
-          take: maxCandidates,
-          orderBy: [{ runAt: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            name: true,
-            ownerId: true,
-            status: true,
-            assigneeId: true,
-            assigneeUserId: true,
-            runAt: true,
-            workspaceId: true,
-            projectId: true,
-            owner: { select: { id: true, name: true, image: true } },
-            assigneeUser: { select: { id: true, name: true, image: true } },
-          },
-        })
-      : [],
-    runAtTaskWhere ? prisma.task.count({ where: runAtTaskWhere }) : 0,
+      releasedTask: {
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          status: true,
+          assigneeId: true,
+          assigneeUserId: true,
+          owner: { select: { id: true, name: true, image: true } },
+          assigneeUser: { select: { id: true, name: true, image: true } },
+        },
+      },
+    },
+  });
+  const runAtTasksRead = runAtTaskWhere
+    ? prisma.task.findMany({
+        where: runAtCursorFilter
+          ? { ...runAtTaskWhere, AND: [...taskFilters, runAtCursorFilter] }
+          : runAtTaskWhere,
+        take: maxCandidates,
+        orderBy: [{ runAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          ownerId: true,
+          status: true,
+          assigneeId: true,
+          assigneeUserId: true,
+          runAt: true,
+          workspaceId: true,
+          projectId: true,
+          owner: { select: { id: true, name: true, image: true } },
+          assigneeUser: { select: { id: true, name: true, image: true } },
+        },
+      })
+    : [];
+  const [[runs, runTotal], [runAtTasks, runAtTotal]] = await Promise.all([
+    folded
+      ? Promise.all([runsRead, folded.total])
+      : readWithCalendarTotal(
+          runsRead,
+          () => prisma.taskScheduleRun.count({ where: baseWhere }),
+          ctx,
+        ),
+    readWithCalendarTotal(
+      runAtTasksRead,
+      () => (runAtTaskWhere ? prisma.task.count({ where: runAtTaskWhere }) : 0),
+      ctx,
+    ),
   ]);
 
   const now = new Date();
@@ -252,6 +264,7 @@ export const readTasks: CalendarReader = async ({
         scheduledAt: run.effectiveScheduledAt.toISOString(),
         originalScheduledAt: run.originalScheduledAt?.toISOString() ?? null,
         state: run.state,
+        count: folded?.counts.get(run.id),
         sourceId: getCalendarSourceId(run),
         sourceWorkspaceId: run.sourceWorkspaceId,
         sourceType: run.sourceType,
@@ -295,8 +308,9 @@ export const readTasks: CalendarReader = async ({
     ];
   });
 
-  return {
-    items: [...runItems, ...runAtItems],
-    total: runTotal + runAtTotal,
-  };
+  return layerPage(
+    [...runItems, ...runAtItems].sort(compareEntries),
+    query.limit,
+    runTotal + runAtTotal,
+  );
 };

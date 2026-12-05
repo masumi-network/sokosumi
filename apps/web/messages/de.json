@@ -14866,7 +14866,10 @@
         "markerEvent": "{kind}: {label}",
         "day": "Tag",
         "markerEvents": "Ereignisse",
-        "markerLater": "{day} (noch keine Suchdaten): {events}"
+        "markerLater": "{day} (noch keine Suchdaten): {events}",
+        "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)",
+        "markerPendingTitle": "Warum stehen Google-Search-Daten noch aus?",
+        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht."
       },
       "keywords": {
         "title": "Keywords",
@@ -15212,9 +15215,9 @@
         "draftBefore": "Aktueller Einstieg",
         "draftAfter": "Vorgeschlagener Einstieg",
         "copyDraft": "Entwurf kopieren",
-        "draftNote": "Der SEO-Bot hat die Zahlen und Namen im Entwurf mit der Seite verglichen. Diese Prüfung kann eine falsche Aussage übersehen. Lies den Entwurf, bevor du ihn veröffentlichst.",
+        "draftNote": "Sokosumi SEO hat die Zahlen und Namen im Entwurf mit der Seite verglichen. Diese Prüfung kann eine falsche Aussage übersehen. Lies den Entwurf, bevor du ihn veröffentlichst.",
         "draftDevice": "Dieser Entwurf gilt nur für die Seite auf {device, select, mobile {Mobilgeräten} desktop {dem Desktop} other {{device}}}.",
-        "draftHeldBack": "Der SEO-Bot hat seinen Entwurf zurückgehalten: {reason}",
+        "draftHeldBack": "Sokosumi SEO hat seinen Entwurf zurückgehalten: {reason}",
         "recommended": "Empfohlen",
         "unavailable": "Aufgabe nicht verfügbar",
         "task_created": "Entwurfsaufgabe erstellt",
@@ -15288,7 +15291,6 @@
         "publishedOn": "Published {date}",
         "revisedOn": "Revised {date}",
         "rankingEvidence": "Suchbegriffe, für die diese Seite in den Suchergebnissen erschien",
-        "sourceRecords": "{count, plural, one {# Quellenverweis} other {# Quellenverweise}}",
         "change": "Die Änderung",
         "filter": {
           "label": "Aktionen filtern",
@@ -15534,7 +15536,7 @@
         "title": "Berichtsdateien",
         "run": "Prüfung",
         "version": "{checkType} · {date}",
-        "taskVersion": "{label} · Aufgabe {taskId}",
+        "taskVersion": "{label} · #{number}",
         "loading": "Dateien werden geladen…",
         "failed": "Die Dateien für diese Prüfung konnten nicht geladen werden.",
         "empty": "Für diese Prüfung sind keine Berichtsdateien verfügbar.",
@@ -16133,18 +16135,11 @@
         "skippedForNow": "Vorerst zurückgestellt:",
         "revisitWhen": "Erneut prüfen, wenn:",
         "followUpDiscussion": "Anschlussgespräch",
-        "scorecard": {
-          "demandValue": "{total} / Monat",
-          "demandDetail": "{count, plural, one {Nachfrage bei # Keyword} other {Nachfrage bei # Keywords}}",
-          "rankingValue": "{found} von {read}",
-          "ranking": "im Ranking",
-          "clicksImpressions": "{clicks} Klicks ({impressions} Impr.)",
+        "evidence": {
+          "basedOn": "Basiert auf dem vollständigen Audit vom {day}",
           "pages": "{count, plural, one {# Seite} other {# Seiten}}",
-          "checks": "{count, plural, one {# Prüfung} other {# Prüfungen}}",
-          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}",
-          "foundValue": "{count} gefunden",
-          "foundSplit": "{firstWave} erste Welle · {more} weitere",
-          "foundFirstWave": "{firstWave, plural, one {# Schritt der ersten Welle} other {# Schritte der ersten Welle}}"
+          "tests": "{count, plural, one {# Test} other {# Tests}}",
+          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
         },
         "demand": {
           "title": "Wo die Nachfrage liegt",
@@ -16246,6 +16241,7 @@
         "searchPerformance": "Suchleistung",
         "searchThrough": "Google-Suchdaten bis {day}",
         "searchWindow": "Google-Suchzeitraum {from} bis {to}",
+        "selectMetricHint": "Metrik zum Anzeigen anklicken",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {
@@ -16349,6 +16345,18 @@
         "shownUntil": "Zeitraum bis {day}.",
         "scheduled": "Geplant",
         "next": "Nächste Prüfung",
+        "actionsToFix": "{count, plural, one {# zu beheben} other {# zu beheben}}",
+        "actionsToFixLong": "{count, plural, one {# Maßnahme zu beheben} other {# Maßnahmen zu beheben}}",
+        "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
+        "pageCheckClean": "Seitencheck · 0 Regelprobleme",
+        "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",
+        "pageCheckSummary": "{count, plural, one {Seitencheck: # Regelproblem} other {Seitencheck: # Regelprobleme}}",
+        "pageCheckPages": "{count, plural, one {# Seite} other {# Seiten}}",
+        "viewDetails": "Details ansehen",
+        "fullAuditOf": "Vollständiges Audit vom {day}",
+        "checkOf": "Prüfung vom {day}",
+        "queuedSummary": "{pages, plural, one {Audit + # Seite} other {Audit + # Seiten}}",
+        "pagesChecked": "{count, plural, one {# Seite geprüft} other {# Seiten geprüft}}",
         "batch": {
           "title": "{count, plural, one {# vollständiges Audit} other {# vollständige Audits}}",
           "state": {
@@ -16480,8 +16488,8 @@
       },
       "setup": {
         "pausedStart": "Audit starten",
-        "pausedReason": "In diesem Workspace ist kein SEO-Worker für eine Prüfung verfügbar. Die Google-Statistiken funktionieren weiterhin.",
-        "pausedPreviewReason": "In dieser Vorschau ist für diesen Workspace kein SEO-Worker verfügbar. Die Google-Statistiken funktionieren weiterhin.",
+        "pausedReason": "SEO-Prüfungen sind für diesen Workspace derzeit nicht verfügbar. Die Google-Statistiken funktionieren weiterhin.",
+        "pausedPreviewReason": "SEO-Prüfungen sind in dieser Vorschau für diesen Workspace nicht verfügbar. Die Google-Statistiken funktionieren weiterhin.",
         "goal": {
           "pausedDraft": "Diese Auswahl wird erst gespeichert, wenn du ein Audit startest.",
           "reviewChanged": "Das Seitenziel hat sich geändert. Prüfe es vor dem Start erneut in der Einrichtung.",
@@ -16526,8 +16534,8 @@
         "checkLate": "Es dauert länger als üblich.",
         "checkAttentionBadge": "Braucht Aufmerksamkeit",
         "checkAttention": "Die Aufgabe wartet auf dich.",
-        "checkRejected": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
-        "checkRejectedHidden": "Der letzte Bericht wurde abgelehnt. Seine Aufgabe ist noch offen.",
+        "checkRejected": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen: Warte, bis sie fertig ist, oder brich sie ab.",
+        "checkRejectedHidden": "Der letzte Bericht konnte nicht gespeichert werden. Seine Aufgabe ist noch offen.",
         "checkProgress": "Fortschritt der Prüfung (Schätzung)",
         "googleTitle": "Suchstatistiken"
       },
@@ -16925,7 +16933,7 @@
           },
           "6": {
             "title": "Core Web Vitals im SEO-Tab",
-            "missing": "Reale Nutzerdaten erfordern eine CrUX-Stichprobe für die URL oder ihren Ursprung."
+            "missing": "Echte Nutzerdaten erfordern ausreichend Chrome-Nutzererfahrungsdaten für die URL oder ihre Website."
           },
           "7": {
             "title": "Prüfung eines Website-Umzugs",
@@ -17128,7 +17136,7 @@
           "local_business": "The audit skipped the market comparison for this local business.",
           "missing_baseline": "The audit could not identify a starting country and language.",
           "time_limit": "The audit reached its time limit before comparing markets.",
-          "budget_limit": "The audit reached its spending limit before comparing markets.",
+          "budget_limit": "Der Marktvergleich wurde übersprungen, weil dieses Audit sein Datenlimit erreicht hat.",
           "read_error": "The audit could not read the market comparison.",
           "strategy_unavailable": "Die für den Vergleich nötigen Daten zur Website-Strategie waren nicht verfügbar.",
           "unverified_competitors": "The audit had no verified competing products to compare.",
@@ -17400,7 +17408,7 @@
           "button": "Crawl the next 500 pages",
           "title": "Crawl the next 500 pages?",
           "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
-          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "price": "Ab 100 Credits (der Endpreis hängt vom Umfang des Crawls ab). Sokosumi berechnet ihn, wenn der Crawl abgeschlossen ist.",
           "confirm": "Start the crawl",
           "cancel": "Cancel",
           "started": "The crawl of the next pages started.",

@@ -1,6 +1,7 @@
 import type { Prisma, Task } from "@sokosumi/database";
 import {
   hideSeoAuditRequest,
+  removeSeoTaskRequest,
   removeTaskContextAttachmentLinks,
 } from "@sokosumi/utils";
 
@@ -16,7 +17,7 @@ const SEO_EXECUTION_FIELDS = [
 ] as const;
 type SeoExecutionFields = Pick<Task, (typeof SEO_EXECUTION_FIELDS)[number]>;
 const SEO_EXECUTION_FROZEN_MESSAGE =
-  "This SEO analysis request is frozen. Request a new check to change its scope, limits, Workspace, Project or executor.";
+  "This SEO analysis request is frozen. Request a new check to change its scope, limits, workspace, project or assigned service.";
 
 /** A dispatched analysis keeps its approved scope, payer's Project and reviewed executor. */
 export async function requireSeoTaskExecutionUnchanged(
@@ -60,12 +61,20 @@ export function seoAuditTextUnchanged(
   stored: string | null,
   edited: string | null | undefined,
 ): boolean {
-  const shown = hideSeoAuditRequest(stored);
-  if (!stored || typeof edited !== "string" || shown === stored) return false;
+  if (!stored || typeof edited !== "string") return false;
+  const shownVariants = [
+    hideSeoAuditRequest(stored),
+    removeSeoTaskRequest(stored),
+  ].filter(
+    (candidate): candidate is string =>
+      candidate !== null && candidate !== stored,
+  );
+  if (shownVariants.length === 0) return false;
   // The Edit page leaves out Context links; a link the edit adds is a change.
   const text = sameLines(edited);
-  return (
-    text === sameLines(shown ?? "") ||
-    text === sameLines(removeTaskContextAttachmentLinks(shown ?? ""))
+  return shownVariants.some(
+    (shown) =>
+      text === sameLines(shown) ||
+      text === sameLines(removeTaskContextAttachmentLinks(shown)),
   );
 }

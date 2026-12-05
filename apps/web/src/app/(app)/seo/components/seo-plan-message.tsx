@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -21,21 +21,17 @@ import {
   seoPlanLead,
 } from "./seo-plan-message-model";
 import { SeoPlanDemandSample, SeoPlanPosture } from "./seo-plan-posture";
-import { SeoPlanScorecard } from "./seo-plan-scorecard";
-import { SeoDate } from "./seo-shared";
-import type { seoSearchTraffic } from "./seo-statistics-model";
-import { seoKeywordDemand } from "./seo-summary-model";
+import { seoKeywordDemand, seoSummary } from "./seo-summary-model";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const TOP_DEMAND_ROWS = 5;
 
 /**
- * Unified 2B-3 + A1 Strategy & Conversation card on the Agent tab:
- * 1. Top audit-at-a-glance scorecard strip.
- * 2. Sokosumi SEO's Strategy brief as Message #1 (thesis, situation/direction prose, trade-offs, demand sample,
- *    and 5-lever posture table) with a single handoff banner to Actions.
- * 3. Seamless inline continuation of the shared SEO agent conversation inside the exact same white card.
+ * Unified Strategy & Conversation card on the Agent tab:
+ * 1. Sokosumi SEO's Strategy brief as Message #1 (with one concise audit-scope evidence line under the byline,
+ *    thesis, situation/direction prose, trade-offs, demand sample, and 5-lever posture table) plus a handoff banner to Actions.
+ * 2. Seamless inline continuation of the shared SEO agent conversation inside the exact same white card.
  */
 export function SeoPlanMessage({
   model,
@@ -44,8 +40,6 @@ export function SeoPlanMessage({
   titleRef,
   pdf,
   status,
-  traffic = null,
-  propertyTotals = null,
 }: {
   model: SeoWorkspaceModel;
   selected: ReturnType<typeof useSelectedSeoPlan>;
@@ -54,20 +48,41 @@ export function SeoPlanMessage({
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** The link to the audit's PDF. */
   pdf?: ReactNode;
-  /** A check that runs, or statistics that refresh. */
+  /** Statistics refresh status (or check status when the Checks timeline is hidden). */
   status?: ReactNode;
-  traffic?: ReturnType<typeof seoSearchTraffic>;
-  propertyTotals?: {
-    clicks: number | null;
-    impressions: number | null;
-  } | null;
 }) {
   const ui = useTranslations("App.Seo");
+  const format = useFormatter();
   const reportText = useSeoResultTranslations("App.Seo");
   const reportFormat = useSeoResultFormatter();
   const regionTitleId = useId();
   const selector = useId();
   const { options, report, setPicked } = selected;
+  const numbers = seoSummary(model.data);
+  const pageCount = report?.pageIds.length || model.data.scope.pageIds.length;
+  const checkCount = report
+    ? report.coverage.checked + report.coverage.skipped + report.coverage.failed
+    : (numbers.tests?.total ?? 0);
+  const competitorCount = model.data.competitors.length;
+  const evidenceParts = [
+    options.length <= 1 && report
+      ? ui("planMessage.evidence.basedOn", {
+          day: format.dateTime(new Date(report.observedAt), {
+            dateStyle: "medium",
+            timeZone: "UTC",
+          }),
+        })
+      : null,
+    pageCount > 0
+      ? ui("planMessage.evidence.pages", { count: pageCount })
+      : null,
+    checkCount > 0
+      ? ui("planMessage.evidence.tests", { count: checkCount })
+      : null,
+    competitorCount > 0
+      ? ui("planMessage.evidence.competitors", { count: competitorCount })
+      : null,
+  ].filter((part): part is string => part !== null);
   const {
     lead: planLead,
     summaryRest,
@@ -146,32 +161,28 @@ export function SeoPlanMessage({
         {ui("planMessage.title")}
       </h2>
 
-      <SeoPlanScorecard
-        model={model}
-        report={report}
-        message={message}
-        traffic={traffic}
-        propertyTotals={propertyTotals}
-      />
-
       {/* Message #1: Sokosumi SEO authors the Strategy brief */}
       <div className="space-y-4 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <SeoAgentOrb className="size-7" />
-            <span className="text-foreground text-sm font-semibold">
-              {ui("planMessage.authorName")}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {"· "}
-              {ui("planMessage.briefLabel")}
-              {options.length <= 1 && report ? (
-                <>
-                  {" · "}
-                  <SeoDate report day value={report.observedAt} />
-                </>
-              ) : null}
-            </span>
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <SeoAgentOrb className="size-7" />
+              <span className="text-foreground text-sm font-semibold">
+                {ui("planMessage.authorName")}
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {"· "}
+                {ui("planMessage.briefLabel")}
+              </span>
+            </div>
+            {evidenceParts.length > 0 ? (
+              <p
+                data-testid="seo-plan-evidence"
+                className="text-muted-foreground text-xs tabular-nums"
+              >
+                {evidenceParts.join(" · ")}
+              </p>
+            ) : null}
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
             {options.length > 1 ? (
@@ -294,7 +305,7 @@ export function SeoPlanMessage({
               size="sm"
               variant="outline"
               onClick={model.showActions}
-              className="shrink-0"
+              className="h-auto min-h-8 max-w-full shrink-0 py-1 whitespace-normal"
             >
               {ui("planMessage.handoff.openActions", {
                 count: totalActionCount,

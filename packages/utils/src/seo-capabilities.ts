@@ -145,7 +145,7 @@ export const SEO_CAPABILITIES: readonly SeoCapability[] = [
     title: "Core Web Vitals in the SEO tab",
     status: "partial",
     missing:
-      "Real-user measurements require a CrUX sample for the URL or its origin.",
+      "Real-user measurements require enough Chrome user experience data for the URL or its site.",
     unlocks: [DEV],
   },
   {

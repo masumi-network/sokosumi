@@ -2110,11 +2110,10 @@ describe("SEO workspace integration", () => {
     expect(
       within(notes).queryByRole("button", { name: "Show all" }),
     ).toBeNull();
-    // The details of the day in view link the check's results.
+    // Clicking the selected day opens its details dialog directly (and links the check's results).
     await user.click(
       screen.getByRole("button", { name: /^Jan 3/, pressed: true }),
     );
-    await user.click(screen.getByRole("button", { name: "Details" }));
     expect(
       within(await screen.findByRole("dialog"))
         .getAllByRole("link", { name: /View results$/ })
@@ -2325,10 +2324,19 @@ describe("SEO workspace integration", () => {
         { name: /^Nov 12/ },
       ),
     ).toHaveTextContent("Partly done");
-    const summary = screen.getByRole("region", {
+    // The compact alert strip surfaces the partial failure above the tabs; full per-site table + collapsible pages live in View details.
+    const alert = screen.getByRole("region", {
       name: "2 full audits · Partly done: a check failed",
     });
-    const [audits, checks] = within(summary).getAllByRole("table");
+    expect(alert).toHaveTextContent("a.example.com");
+    expect(alert).toHaveTextContent("b.example.com");
+    expect(alert).toHaveTextContent("Failed");
+    expect(within(alert).queryByRole("table")).toBeNull();
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "View details" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const audits = within(dialog).getByRole("table");
     expect(
       within(audits)
         .getAllByRole("row")
@@ -2348,10 +2356,12 @@ describe("SEO workspace integration", () => {
         name: "Open report for a.example.com",
       }),
     ).toBeEnabled();
-    expect(checks).toHaveAccessibleName("Free page check · Done · No result");
-    // The caption names the table over it, not under the page list.
-    expect(checks).toHaveClass("caption-top");
-    expect(within(checks).getByText("https://c.example.com/")).toBeVisible();
+    expect(
+      within(dialog).getByText("Free page check · Done · No result"),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText("https://c.example.com/"),
+    ).toBeInTheDocument();
   });
 
   it("shows a batch that failed before the first run, and a page check alone without an empty audit table", () => {
@@ -2376,10 +2386,10 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
-    const summary = screen.getByRole("region", {
+    const alert = screen.getByRole("region", {
       name: "Free page check · Failed",
     });
-    expect(within(summary).getAllByRole("table")).toHaveLength(1);
+    expect(alert).toHaveTextContent("Free page check · Failed");
     expect(screen.queryByText(/0 full audits/)).toBeNull();
   });
 
@@ -2407,11 +2417,11 @@ describe("SEO workspace integration", () => {
       vi.fn(async () => Response.json(workspace)),
     );
     renderWorkspace(workspace, "?tab=traffic");
-    const summary = screen.getByRole("region", {
+    const alert = screen.getByRole("region", {
       name: "Free page check · Running",
     });
-    expect(within(summary).getByRole("table")).toHaveAccessibleName(
-      "Free page check · Running · It takes longer than usual. · No result yet",
+    expect(alert).toHaveTextContent(
+      "Free page check · Running · It takes longer than usual.",
     );
   });
 
@@ -2493,14 +2503,13 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=traffic");
     const runs = screen.getByRole("group", { name: "Checks" });
     expect(
-      within(runs)
-        .getAllByRole("button", { pressed: undefined })
+      within(within(runs).getByRole("list"))
+        .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual([
-      "Oct 287 issues in this check",
-      "Nov 106 issues in this check",
-      "Nov 125 issues in this check",
-      "Other dates",
+      "Oct 287 rule issues",
+      "Nov 106 rule issues-1",
+      "Nov 125 rule issues-1",
     ]);
     // The timeline holds the one date filter: the header and the filter block have none.
     expect(screen.queryByRole("button", { name: "Filter by date" })).toBeNull();
@@ -2549,11 +2558,8 @@ describe("SEO workspace integration", () => {
         name: "Other dates",
       }),
     ).toBeNull();
-    // With no range, the calendar boxes the day the page shows: a picked check, not the newest and not today.
+    // Clicking an unselected stop switches directly to that day without an intermediate popover.
     await user.click(within(runs).getByRole("button", { name: /^Nov 10/ }));
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
-    );
     await user.click(dates);
     const picked = await screen.findByRole("dialog");
     expect(
@@ -2630,7 +2636,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=actions");
     const stops = within(screen.getByRole("group", { name: "Checks" }));
     expect(
-      stops.getByRole("button", { name: /Jan 3 5 issues in this check/ }),
+      stops.getByRole("button", { name: /Jan 3.*5 rule issues/ }),
     ).toBeVisible();
     expect(screen.getByTestId("seo-summary-issues")).toHaveTextContent(/^5/);
     const earlier = screen
@@ -2640,10 +2646,7 @@ describe("SEO workspace integration", () => {
     expect(earlier).toHaveTextContent("Previous finding 2");
     expect(earlier).not.toHaveTextContent("Current finding");
     await user.click(
-      stops.getByRole("button", { name: /Jan 1 2 issues in this check/ }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Jan 1" }),
+      stops.getByRole("button", { name: /Jan 1.*2 rule issues/ }),
     );
     await waitFor(() =>
       expect(screen.getByTestId("seo-summary-issues")).toHaveTextContent(/^2/),
@@ -2678,7 +2681,7 @@ describe("SEO workspace integration", () => {
     );
   });
 
-  it("shows a day's issue count only where it changed from the day before", () => {
+  it("shows every day's issue count on the timeline and marks deltas only when the count changed", () => {
     const workspace = seoTestWorkspace();
     workspace.metrics = [seoTestMetric()];
     const run = (observedAt: string, issues: number) => ({
@@ -2704,9 +2707,9 @@ describe("SEO workspace integration", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual([
-      "Oct 287 issues in this check",
-      "Nov 105 issues in this check",
-      "Nov 12",
+      "Oct 287 rule issues",
+      "Nov 105 rule issues-2",
+      "Nov 125 rule issues",
     ]);
   });
 
@@ -2946,9 +2949,6 @@ describe("SEO workspace integration", () => {
         "button",
         { name: /^Nov 10/ },
       ),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Show the check from Nov 10" }),
     );
     expect(screen.getByRole("heading", { name: "Fresh read" })).toBeVisible();
     // The page says that its numbers are not of the picked day yet.
@@ -3289,24 +3289,17 @@ describe("SEO workspace integration", () => {
     expect(
       screen.queryByText("Show the check from Jan 3", { ignore: "[hidden]" }),
     ).toBeNull();
-    // The way for the keyboard: the footer opens the details of the day in view, and focus comes back to it.
+    // The selected-check bar exposes View details directly without needing an intermediate popover; keyboard Enter on the selected stop opens Details directly.
     const selectedDay = screen.getByRole("button", {
       name: /^Jan 5/,
       pressed: true,
     });
-    const footer = screen
-      .getByRole("button", { name: "Other dates" })
-      .closest("footer")!;
+    const selectedBar = screen.getByTestId("seo-runs-selected-bar");
     expect(
-      within(footer).queryByRole("button", { name: /Details/ }),
-    ).toBeNull();
+      within(selectedBar).getByRole("button", { name: "View details" }),
+    ).toBeVisible();
     selectedDay.focus();
     await user.keyboard("{Enter}");
-    const preview = within(
-      await screen.findByRole("dialog", { name: "Preview for Jan 5" }),
-    );
-    expect(preview.queryByText("Title changed")).toBeNull();
-    await user.click(preview.getByRole("button", { name: "Details" }));
     expect(
       within(await screen.findByRole("dialog", { name: "Jan 5" })).getByText(
         "Title changed",
@@ -3314,10 +3307,7 @@ describe("SEO workspace integration", () => {
     ).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(selectedDay).toHaveFocus());
-    // A stop not in view says what a press does: to the keyboard as its description, and in its card.
-    expect(
-      screen.getByRole("button", { name: /^Jan 3/ }),
-    ).toHaveAccessibleDescription("Preview for Jan 3");
+    // Hovering an unselected stop still previews its summary cleanly.
     await user.hover(screen.getByRole("button", { name: /^Jan 3/ }));
     expect(
       await screen.findByText("Show the check from Jan 3", {
@@ -3425,7 +3415,6 @@ describe("SEO workspace integration", () => {
         fireEvent.click(
           screen.getByRole("button", { name: /^Jan 3/, pressed: true }),
         );
-        fireEvent.click(screen.getByRole("button", { name: "Details" }));
       }
       expect(
         screen.getByText(
@@ -6116,7 +6105,7 @@ describe("SEO workspace integration", () => {
     expect(
       setup.getByRole("button", { name: "Start audit" }),
     ).toHaveAccessibleDescription(
-      "This workspace has no available SEO worker to run a check. Google statistics still work.",
+      "SEO checks are currently unavailable for this workspace. Google statistics still work.",
     );
     await user.click(action);
     await user.click(await screen.findByRole("option", { name: "Buy" }));
@@ -6192,7 +6181,7 @@ describe("SEO workspace integration", () => {
     const setup = within(screen.getByTestId("seo-setup"));
     const run = setup.getByRole("button", { name: "Start audit" });
     const reason =
-      "This preview has no SEO worker available for this workspace. Google statistics still work.";
+      "SEO checks are unavailable in this preview for this workspace. Google statistics still work.";
     expect(run).toBeVisible();
     expect(run).toHaveAttribute("aria-disabled", "true");
     expect(run).toHaveAccessibleDescription(reason);

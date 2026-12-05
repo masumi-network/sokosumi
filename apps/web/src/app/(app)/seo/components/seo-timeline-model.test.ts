@@ -328,4 +328,60 @@ describe("seoStops", () => {
       "oldest",
     ]);
   });
+
+  it("prefers a full audit over a newer free page check on the same stop so 0 page-check issues never mask audit issues", () => {
+    const workspace = seoTestWorkspace();
+    const auditObs: Observation = {
+      ...check("obs-audit", "2026-12-05T10:00:00Z"),
+      kind: "audit_full",
+      issues: 2,
+      pageIds: workspace.scope.pageIds,
+    };
+    const pageCheckObs: Observation = {
+      ...check("obs-page-check", "2026-12-05T10:15:00Z"),
+      kind: "page_check",
+      issues: 0,
+      coverage: { checked: 175, skipped: 0, failed: 0 },
+      pageIds: workspace.scope.pageIds,
+    };
+    workspace.observations = [auditObs, pageCheckObs];
+    workspace.timeline = [
+      {
+        id: "ev-audit",
+        kind: "audit",
+        title: "Full audit",
+        status: "completed",
+        detail: "",
+        at: auditObs.observedAt,
+        pageIds: auditObs.pageIds,
+        taskId: "task-audit",
+        observationId: auditObs.id,
+      },
+      {
+        id: "ev-check",
+        kind: "check",
+        title: "Free page check",
+        status: "completed",
+        detail: "",
+        at: pageCheckObs.observedAt,
+        pageIds: pageCheckObs.pageIds,
+        taskId: "task-check",
+        observationId: pageCheckObs.id,
+      },
+    ];
+    const stopsByDay = seoStops(workspace, ["2026-12-05"]);
+    const digest = seoStopDigest(stopsByDay.get("2026-12-05")!.nodes);
+    expect(digest.newestCheck?.observation?.id).toBe("obs-audit");
+    expect(digest.pageCheckOnly).toBe(false);
+
+    // When only a page check ran on a day, pageCheckOnly is true so UI qualifies it instead of claiming "No issues found".
+    workspace.observations = [pageCheckObs];
+    workspace.timeline = [workspace.timeline[1]];
+    const checkOnlyStops = seoStops(workspace, ["2026-12-05"]);
+    const checkOnlyDigest = seoStopDigest(
+      checkOnlyStops.get("2026-12-05")!.nodes,
+    );
+    expect(checkOnlyDigest.newestCheck?.observation?.id).toBe("obs-page-check");
+    expect(checkOnlyDigest.pageCheckOnly).toBe(true);
+  });
 });

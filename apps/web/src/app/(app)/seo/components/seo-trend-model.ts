@@ -55,6 +55,48 @@ export function seoChartEvents(
   );
 }
 
+export interface SeoPendingMarkerGroup {
+  events: string;
+  kind: SeoMarkerKind;
+  /** Contiguous inclusive [from, to] date runs, so non-consecutive days never collapse into a misleading range. */
+  runs: [string, string][];
+}
+
+/** Splits sorted ISO calendar days (YYYY-MM-DD) into contiguous inclusive [from, to] runs. */
+export function seoDateRuns(dates: readonly string[]): [string, string][] {
+  const runs: [string, string][] = [];
+  for (const date of dates) {
+    const last = runs.at(-1);
+    if (last && dayNumber(date) - dayNumber(last[1]) === 1) last[1] = date;
+    else if (!last || last[1] !== date) runs.push([date, date]);
+  }
+  return runs;
+}
+
+/**
+ * Groups unplotted post-data events (e.g. consecutive recent audits awaiting Google Search Console lag)
+ * by their formatted event label, preserving first-seen order and splitting non-consecutive dates into separate runs.
+ */
+export function seoPendingMarkerGroups<
+  T extends { date: string; kind: SeoMarkerKind },
+>(
+  changes: readonly T[],
+  formatEvents: (date: string) => string,
+): SeoPendingMarkerGroup[] {
+  const groups: { events: string; kind: SeoMarkerKind; dates: string[] }[] = [];
+  for (const change of changes) {
+    const events = formatEvents(change.date);
+    const existing = groups.find((group) => group.events === events);
+    if (existing) existing.dates.push(change.date);
+    else groups.push({ events, kind: change.kind, dates: [change.date] });
+  }
+  return groups.map(({ events, kind, dates }) => ({
+    events,
+    kind,
+    runs: seoDateRuns(dates),
+  }));
+}
+
 /** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
 export interface SeoMarkerSlot {
   from: number;

@@ -34,8 +34,7 @@ import {
   type CmoLearningState,
   type Cuso,
   type CusoTarget,
-  cmoPayer,
-  findCusoForProject,
+  findCusoProjectForMember,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import {
@@ -61,6 +60,7 @@ import {
   cmoCalendarMedia,
   cmoSocialPostMedia,
 } from "@/services/cmo-media.service";
+import type { CmoProductionCalendar } from "@/services/cmo-production.service";
 import {
   type CmoUpdateRecord,
   listCmoReports,
@@ -74,8 +74,6 @@ import { contactListNameKey } from "@/services/contact-lists.service";
 import {
   approvedMarketingStrategy,
   listMarketingStrategies,
-  listMarketingStrategyFiles,
-  listMarketingStrategyPosts,
   type MarketingStrategyFilePiece,
   type MarketingStrategyVersion,
   mayApproveMarketingStrategy,
@@ -291,103 +289,89 @@ export async function getCmoOverview(
   now: Date = new Date(),
 ): Promise<CmoOverview | null> {
   const { userId } = target;
-  const cuso = await findCusoForProject(target);
-  if (!cuso) return null;
-  const payer = await cmoPayer(cuso);
-  const [organization, project, bot, channels] = await Promise.all([
-    payer.organizationId
-      ? prisma.organization.findUnique({
-          where: { id: payer.organizationId },
-          select: { slug: true },
-        })
-      : null,
-    prisma.project.findUnique({
-      where: { id: cuso.projectId },
-      select: {
-        name: true,
-        logo: true,
-        designMdUrl: true,
-        sitePlatform: true,
-        presenterFileId: true,
-        presenterConsentAt: true,
-        cmoVideoSettings: true,
-      },
-    }),
-    prisma.sokoBot.findUnique({
-      where: { id: cuso.sokoBotId },
-      select: {
-        id: true,
-        workspaceId: true,
-        status: true,
-        sharedRoomId: true,
-        ingestTimezone: true,
-        versionId: true,
-        workspace: { select: { organizationId: true } },
-      },
-    }),
-    listCmoChannels(cuso.projectId),
-  ]);
-  const [adConnections, mailingListSize, measurement, comments] =
-    await Promise.all([
-      // An ad connection counts once an ad account is attached to it.
-      prisma.projectAdAccount.findMany({
-        where: { projectId: cuso.projectId, connection: { status: "active" } },
-        select: { provider: true },
-      }),
-      cmoMailingListSize(cuso),
-      listCmoMeasurement(cuso.sokoBotId, project?.sitePlatform ?? null),
-      recentHandledSocialComments(cuso.projectId, now),
-    ]);
-  if (project && project.sitePlatform === null) {
+  const found = await findCusoProjectForMember(target);
+  if (!found) return null;
+  const { cuso, project, bot } = found;
+  const { organizationId } = project.workspace;
+  if (!organizationId) throw new Error("Cuso's workspace has no organization");
+  if (project.sitePlatform === null) {
     waitUntil(runAsBackgroundWork(() => learnCmoSitePlatform(cuso)));
   }
-  const postGroups = await prisma.socialPost.groupBy({
-    by: ["status"],
-    where: { projectId: cuso.projectId },
-    _count: { _all: true },
-  });
   // The chat is Cuso's shared room with every member (ADR 0061).
-  if (!bot?.sharedRoomId || !project) return null;
-  const [newest, approved, [strategyVersions]] = await Promise.all([
-    newestMarketingStrategy(cuso.projectId),
-    approvedMarketingStrategy(cuso.projectId),
-    // shortcut: CMO lists the newest 50 versions only; page through the
-    // Project route once a business keeps more.
-    listMarketingStrategies(cuso.projectId, {
-      cursor: undefined,
-      take: 50,
-      skip: undefined,
-    }),
-  ]);
+  if (!bot.sharedRoomId) return null;
+
+  const productionService = import("@/services/cmo-production.service");
   // Once approved, a version's social pieces are the Project's Social posts
   // and its other written pieces the Project's Files.
-  const [posts, files] = approved
-    ? await Promise.all([
-        listMarketingStrategyPosts(approved),
-        listMarketingStrategyFiles(approved),
-      ])
-    : [[], new Map<string, MarketingStrategyFilePiece>()];
-  const planOf = (version: typeof newest) => {
-    const plan = withoutSkippedPieces(parseMarketingPlan(version?.plan));
-    return plan && version?.approvedAt
-      ? withMarketingFiles(withSocialPostCalendar(plan, posts), files)
-      : plan;
-  };
-  const strategy = planOf(newest);
-  // Up next is what is carried out: the approved version's calendar.
-  const running = approved ? planOf(approved) : strategy;
-  const web = getWebAppBaseUrl().replace(/\/+$/, "");
+  const approvedCalendar = Promise.all([
+    productionService,
+    approvedMarketingStrategy(cuso.projectId),
+  ]).then(([{ readCmoProductionCalendar }, version]) =>
+    version ? { version, contents: readCmoProductionCalendar(version) } : null,
+  );
+  const channelsRead = listCmoChannels(cuso.projectId);
+  const subscribedRead = isCmoSubscribed(cuso);
+  const brandBrain = parseBrandBrain(cuso.brandBrain);
+  const fileViewer = Promise.resolve(
+    bot.workspaceId === cuso.workspaceId
+      ? project.workspace
+      : prisma.workspace.findUniqueOrThrow({
+          where: { id: bot.workspaceId },
+          select: { organizationId: true },
+        }),
+  ).then((workspace) => ({
+    userId,
+    workspaceId: bot.workspaceId,
+    ...workspace,
+  }));
   const [
+    organization,
+    channels,
+    adConnections,
+    mailingListSize,
+    measurement,
+    comments,
+    postGroups,
+    calendar,
     credits,
     viewerCanApprove,
     billing,
     maySkipSubscription,
     vipFreeMonthEligible,
+    subscribed,
+    reportUpdates,
+    drafts,
+    hiredAt,
+    production,
+    [learning, work, activity],
+    [brandMedia, brandVisual],
+    schedules,
+    searchCheck,
+    upgrade,
   ] = await Promise.all([
+    prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { slug: true },
+    }),
+    channelsRead,
+    // An ad connection counts once an ad account is attached to it.
+    prisma.projectAdAccount.findMany({
+      where: { projectId: cuso.projectId, connection: { status: "active" } },
+      select: { provider: true },
+    }),
+    cmoMailingListSize(cuso),
+    listCmoMeasurement(cuso.sokoBotId, project.sitePlatform),
+    recentHandledSocialComments(cuso.projectId, now),
+    prisma.socialPost.groupBy({
+      by: ["status"],
+      where: { projectId: cuso.projectId },
+      _count: { _all: true },
+    }),
+    readOverviewCalendar(cuso, fileViewer, approvedCalendar),
     buildCreditsPayload({
       userId,
-      organizationId: payer.organizationId,
-      referenceId: payer.referenceId,
+      organizationId,
+      referenceId: organizationId,
       projectId: cuso.projectId,
       scope: createNetworkScope("mainnet"),
     }),
@@ -396,7 +380,7 @@ export async function getCmoOverview(
       {
         id: cuso.workspaceId,
         userId: null,
-        organizationId: payer.organizationId,
+        organizationId,
       },
       prisma,
       cuso.projectId,
@@ -406,85 +390,79 @@ export async function getCmoOverview(
     import("@/helpers/cmo-waitlist").then(({ hasCmoVipFreeMonthEligibility }) =>
       hasCmoVipFreeMonthEligibility(userId),
     ),
-  ]);
-  const subscribed = await isCmoSubscribed(cuso);
-  const updates = await listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN);
-  const [drafts, attachments] = await Promise.all([
+    subscribedRead,
+    Promise.all([
+      listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN),
+      fileViewer,
+    ]).then(async ([updates, viewer]) => {
+      const attachments = await cmoReportAttachments({
+        reports: updates,
+        projectId: cuso.projectId,
+        ...viewer,
+      });
+      return updates.map((update) => ({
+        ...cmoReportForOwner(update),
+        posts: attachments.get(update.id)?.posts ?? [],
+        media: attachments.get(update.id)?.media ?? [],
+      }));
+    }),
     listCmoDrafts(cuso.projectId),
-    cmoReportAttachments({
-      reports: updates,
-      projectId: cuso.projectId,
-      workspaceId: bot.workspaceId,
-      organizationId: bot.workspace.organizationId,
+    Promise.all([productionService, approvedCalendar]).then(
+      ([{ cmoHiredAt }, calendar]) =>
+        cmoHiredAt(cuso.sokoBotId, calendar?.version.approvedAt ?? null),
+    ),
+    Promise.all([productionService, approvedCalendar]).then(
+      ([{ readCmoProduction }, calendar]) =>
+        readCmoProduction(cuso, {
+          connected: channelsRead.then(
+            (channels) =>
+              new Set(
+                channels
+                  .filter((channel) => channel.status === "ACTIVE")
+                  .map((channel) => channel.provider.toLowerCase()),
+              ),
+          ),
+          subscribed: subscribedRead,
+          now,
+          calendar,
+        }),
+    ),
+    (async () => {
+      // Learning and work can both expire the same stalled turn. Activity
+      // reads the resulting turn state.
+      const learning = await cmoLearningState(cuso);
+      const work = await cmoWork(cuso);
+      return [learning, work, await cmoActivity(cuso)] as const;
+    })(),
+    readOverviewBrand(cuso, project, brandBrain),
+    mainnetSchedules().sokoBotSchedule.findMany({
+      where: { sokoBotId: cuso.sokoBotId, systemKey: { not: null } },
+      select: {
+        systemKey: true,
+        nextRunAt: true,
+        enabled: true,
+        timezone: true,
+      },
+    }),
+    import("@/services/cmo-seo-audit.service").then(({ cmoSeoAuditRoutine }) =>
+      cmoSeoAuditRoutine(cuso, bot.ingestTimezone),
+    ),
+    cmoUpgradeFor({
+      sokoBotId: cuso.sokoBotId,
+      versionId: bot.versionId,
       userId,
     }),
   ]);
-  const mediaOf = (plan: typeof strategy) =>
-    cmoCalendarMedia({
-      strategy: plan,
-      workspaceId: bot.workspaceId,
-      organizationId: bot.workspace.organizationId,
-      userId,
-    });
-  const media = [
-    ...(await mediaOf(strategy)),
-    // The month being made, when a newer version waits for approval.
-    ...(approved && approved.id !== newest?.id ? await mediaOf(running) : []),
-    ...cmoSocialPostMedia(posts),
-  ].filter(
-    (item, index, all) =>
-      all.findIndex((other) => other.entryId === item.entryId) === index,
-  );
-  const { cmoHiredAt, readCmoProduction } = await import(
-    "@/services/cmo-production.service"
-  );
-  const hiredAt = await cmoHiredAt(
-    cuso.sokoBotId,
-    approved?.approvedAt ?? null,
-  );
-  const production = await readCmoProduction(cuso, {
-    connected: new Set(
-      channels
-        .filter((channel) => channel.status === "ACTIVE")
-        .map((channel) => channel.provider.toLowerCase()),
-    ),
-    subscribed,
-    now,
-  });
-  const learning = await cmoLearningState(cuso);
-  const work = await cmoWork(cuso);
-  const activity = await cmoActivity(cuso);
-  const brandBrain = parseBrandBrain(cuso.brandBrain);
-  // Blob storage not answering leaves the research out, not the page.
-  const brandMedia = await cmoBrandMedia({
-    projectId: cuso.projectId,
-    websiteUrl: cuso.websiteUrl,
-    brain: brandBrain,
-  }).catch((error) => {
-    recordCoreWarning(
-      { operation: "cmo_overview", project: { id: cuso.projectId } },
-      {
-        message: "Could not read the brand media for the CMO overview",
-        why: "Blob storage did not answer",
-        fix: "The overview shows no research pictures until storage answers again. If it keeps failing, read the error under warnings[].cause.",
-        cause: error,
-      },
-    );
-    return null;
-  });
-  const brandVisual = await cmoBrandVisual(
-    project,
-    brandMedia?.pictures.map((picture) => picture.url) ?? [],
-  );
-  const schedules = await mainnetSchedules().sokoBotSchedule.findMany({
-    where: { sokoBotId: cuso.sokoBotId, systemKey: { not: null } },
-    select: {
-      systemKey: true,
-      nextRunAt: true,
-      enabled: true,
-      timezone: true,
-    },
-  });
+  const {
+    approved,
+    newest,
+    strategy,
+    running,
+    strategyVersions,
+    media,
+    posts,
+  } = calendar;
+  const web = getWebAppBaseUrl().replace(/\/+$/, "");
   const rhythms = SOKO_BOT_CMO_RHYTHMS.map((routine) => {
     const row = schedules.find((s) => s.systemKey === routine.key);
     return {
@@ -496,10 +474,6 @@ export async function getCmoOverview(
       timezone: row?.timezone ?? null,
     };
   });
-  const { cmoSeoAuditRoutine } = await import(
-    "@/services/cmo-seo-audit.service"
-  );
-  const searchCheck = await cmoSeoAuditRoutine(cuso, bot.ingestTimezone);
   const routines = searchCheck ? [...rhythms, searchCheck] : rhythms;
   return {
     cuso,
@@ -526,11 +500,7 @@ export async function getCmoOverview(
       project.presenterFileId && project.presenterConsentAt,
     ),
     videoSettings: parseCmoVideoSettings(project.cmoVideoSettings),
-    upgrade: await cmoUpgradeFor({
-      sokoBotId: cuso.sokoBotId,
-      versionId: bot.versionId,
-      userId,
-    }),
+    upgrade,
     routines,
     timeZone: bot.ingestTimezone,
     organizationSlug: organization?.slug ?? null,
@@ -550,11 +520,7 @@ export async function getCmoOverview(
     strategyVersions,
     hiredAt,
     botStatus: bot.status,
-    updates: updates.map((update) => ({
-      ...cmoReportForOwner(update),
-      posts: attachments.get(update.id)?.posts ?? [],
-      media: attachments.get(update.id)?.media ?? [],
-    })),
+    updates: reportUpdates,
     drafts,
     channels,
     upNext: cmoUpNext(
@@ -588,6 +554,106 @@ export async function getCmoOverview(
       postGroups.map((group) => [group.status, group._count._all]),
     ),
   };
+}
+
+async function readOverviewCalendar(
+  cuso: Cuso,
+  fileViewer: Promise<{
+    workspaceId: string;
+    organizationId: string | null;
+    userId: string;
+  }>,
+  approvedCalendar: Promise<{
+    contents: Promise<CmoProductionCalendar>;
+  } | null>,
+) {
+  const [viewer, newest, calendar, [strategyVersions]] = await Promise.all([
+    fileViewer,
+    newestMarketingStrategy(cuso.projectId),
+    approvedCalendar.then((calendar) => calendar?.contents ?? null),
+    // shortcut: CMO lists the newest 50 versions only; page through the
+    // Project route once a business keeps more.
+    listMarketingStrategies(cuso.projectId, {
+      cursor: undefined,
+      take: 50,
+      skip: undefined,
+    }),
+  ]);
+  const approved = calendar?.version ?? null;
+  const posts = calendar?.posts ?? [];
+  const files =
+    calendar?.files ?? new Map<string, MarketingStrategyFilePiece>();
+  const planOf = (version: typeof newest) => {
+    const plan = withoutSkippedPieces(parseMarketingPlan(version?.plan));
+    return plan && version?.approvedAt
+      ? withMarketingFiles(withSocialPostCalendar(plan, posts), files)
+      : plan;
+  };
+  const strategy = planOf(newest);
+  // Up next is what is carried out: the approved version's calendar.
+  const running = approved ? planOf(approved) : strategy;
+  const mediaOf = (plan: typeof strategy) =>
+    cmoCalendarMedia({
+      strategy: plan,
+      ...viewer,
+    });
+  const [draftMedia, runningMedia] = await Promise.all([
+    mediaOf(strategy),
+    // The month being made, when a newer version waits for approval.
+    approved && approved.id !== newest?.id ? mediaOf(running) : [],
+  ]);
+  const seen = new Set<string>();
+  const media = [
+    ...draftMedia,
+    ...runningMedia,
+    ...cmoSocialPostMedia(posts),
+  ].filter((item) => {
+    if (seen.has(item.entryId)) return false;
+    seen.add(item.entryId);
+    return true;
+  });
+  return {
+    approved,
+    newest,
+    strategy,
+    running,
+    strategyVersions,
+    media,
+    posts,
+  };
+}
+
+async function readOverviewBrand(
+  cuso: Cuso,
+  project: { logo: string | null; designMdUrl: string | null },
+  brandBrain: ReturnType<typeof parseBrandBrain>,
+) {
+  // Blob storage not answering leaves the research out, not the page.
+  const brandMedia = cmoBrandMedia({
+    projectId: cuso.projectId,
+    websiteUrl: cuso.websiteUrl,
+    brain: brandBrain,
+  }).catch((error) => {
+    recordCoreWarning(
+      { operation: "cmo_overview", project: { id: cuso.projectId } },
+      {
+        message: "Could not read the brand media for the CMO overview",
+        why: "Blob storage did not answer",
+        fix: "The overview shows no research pictures until storage answers again. If it keeps failing, read the error under warnings[].cause.",
+        cause: error,
+      },
+    );
+    return null;
+  });
+  return Promise.all([
+    brandMedia,
+    cmoBrandVisual(
+      project,
+      brandMedia.then(
+        (media) => media?.pictures.map((picture) => picture.url) ?? [],
+      ),
+    ),
+  ]);
 }
 
 /**
