@@ -46,7 +46,7 @@ import { SeoPropertyPerformance } from "./seo-property-performance";
 import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
 import { seoLinkBaseline, seoRunDiffOf } from "./seo-run-diff-model";
-import { seoRunsDateCheck } from "./seo-runs-model";
+import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
 import { SeoSearchPerformance } from "./seo-search-performance";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
@@ -175,22 +175,8 @@ function SeoAgentPanel({
     ? null
     : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
   // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
-  const planAuditReport =
-    !model.filters.pageId &&
-    !model.filters.scopeId &&
-    !model.filters.from &&
-    selectedPlan.report?.sourceTaskId
-      ? model.data.auditSearchConsole?.find(
-          (row) =>
-            row.taskId === selectedPlan.report?.sourceTaskId &&
-            row.propertyTotals,
-        )
-      : undefined;
-  const planTraffic = planAuditReport
-    ? null
-    : selectedPlan.historical
-      ? null
-      : traffic;
+  const { days: runTimelineDays } = seoRunDays(model.data, model.filters);
+  const timelineShowsRunning = seoRunsRow(runTimelineDays, checkRunning);
   const steps = setup
     ? []
     : brief.steps.filter(
@@ -420,8 +406,6 @@ function SeoAgentPanel({
             model={model}
             message={message}
             titleRef={verdict}
-            traffic={planTraffic}
-            propertyTotals={planAuditReport?.propertyTotals ?? null}
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink
@@ -434,7 +418,9 @@ function SeoAgentPanel({
             }
             status={
               <>
-                <SeoCheckRunning workspace={model.data} />
+                {!timelineShowsRunning ? (
+                  <SeoCheckRunning workspace={model.data} />
+                ) : null}
                 {upkeep}
               </>
             }

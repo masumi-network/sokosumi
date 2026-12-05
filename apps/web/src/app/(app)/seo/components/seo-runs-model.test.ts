@@ -5,7 +5,9 @@ import {
   seoRunBatchesInView,
   seoRunBatchPartialDays,
   seoRunCountDays,
+  seoRunDayDeltas,
   seoRunDays,
+  seoRunInlineAlerts,
   seoRunsDateCheck,
   seoRunsNameSpan,
   seoStopRuleCheck,
@@ -326,10 +328,10 @@ describe("seoNextScheduledCheck", () => {
   });
 });
 
-describe("seoRunCountDays", () => {
+describe("seoRunCountDays and seoRunDayDeltas", () => {
   const day = (date: string, issues: number | null) => ({ day: date, issues });
 
-  it("shows the oldest count and each count that changed, newest first in", () => {
+  it("shows every day that has a count, including when consecutive days match", () => {
     expect([
       ...seoRunCountDays([
         day("2026-11-13", 4),
@@ -338,24 +340,88 @@ describe("seoRunCountDays", () => {
         day("2026-11-10", 6),
         day("2026-11-09", 6),
       ]),
-    ]).toEqual(["2026-11-09", "2026-11-12"]);
-  });
-
-  it("shows no count where every day has the same one", () => {
+    ]).toEqual(["2026-11-13", "2026-11-12", "2026-11-10", "2026-11-09"]);
     expect(
       seoRunCountDays([day("2026-11-13", 3), day("2026-11-12", 3)]).size,
-    ).toBe(0);
-    expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(0);
+    ).toBe(2);
+    expect(seoRunCountDays([day("2026-11-13", 3)]).size).toBe(1);
   });
 
-  it("shows a count that comes back after a change", () => {
-    expect([
-      ...seoRunCountDays([
+  it("computes non-zero signed deltas only where a count changed from the prior stop", () => {
+    expect(
+      seoRunDayDeltas([
         day("2026-11-13", 2),
         day("2026-11-12", 5),
-        day("2026-11-11", 2),
+        day("2026-11-11", 5),
+        day("2026-11-10", 7),
       ]),
-    ]).toEqual(["2026-11-11", "2026-11-12", "2026-11-13"]);
+    ).toEqual({
+      "2026-11-11": -2,
+      "2026-11-13": -3,
+    });
+  });
+
+  it("keeps inline batch alerts strictly for needsAttention, multi-site running, late, or failed/partial batches", () => {
+    const base = {
+      id: "b1",
+      day: "2026-12-04",
+      days: ["2026-12-04"],
+      failed: 0,
+      pageCheck: null,
+    };
+    const audit = (overrides: Record<string, unknown> = {}) => ({
+      analysisId: "a1",
+      taskId: "t1",
+      status: "completed" as const,
+      needsAttention: false,
+      late: false,
+      site: "battery-sensei.app",
+      pageUrls: ["https://battery-sensei.app/"],
+      issues: 2,
+      report: null,
+      ...overrides,
+    });
+    const completedSingle = {
+      ...base,
+      id: "done-1",
+      state: "completed" as const,
+      audits: [audit()],
+    };
+    const queuedSingle = {
+      ...base,
+      id: "queued-1",
+      state: "running" as const,
+      audits: [audit({ status: "requested" as const, issues: null })],
+    };
+    const runningMulti = {
+      ...base,
+      id: "multi-1",
+      state: "running" as const,
+      audits: [
+        audit({ analysisId: "a1", status: "running" as const, issues: null }),
+        audit({
+          analysisId: "a2",
+          site: "shop.example.com",
+          status: "requested" as const,
+          issues: null,
+        }),
+      ],
+    };
+    const partial = {
+      ...base,
+      id: "partial-1",
+      state: "partial" as const,
+      failed: 1,
+      audits: [audit({ status: "failed" as const, issues: null })],
+    };
+    expect(
+      seoRunInlineAlerts([
+        completedSingle,
+        queuedSingle,
+        runningMulti,
+        partial,
+      ]).map((b) => b.id),
+    ).toEqual(["multi-1", "partial-1"]);
   });
 });
 

@@ -2,6 +2,7 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoFocusSite } from "./seo-focus-pages-model";
 import type { SeoReportVersion } from "./seo-report-files-model";
 import { SEO_CHECK_STALE_MS } from "./seo-setup-model";
+import { seoObservationActionCount } from "./seo-timeline-model";
 
 /** The checks that test the rules of a page: their issue count is the result of the run. */
 export function isSeoRuleCheck(kind: string) {
@@ -12,7 +13,16 @@ export function isSeoRuleCheck(kind: string) {
 /** The newest days in the row. An older day shows only while it is the one in view. */
 const SEO_RUN_DAYS = 5;
 
-type SeoRunsWorkspace = Pick<ProjectSeoWorkspace, "runs">;
+type SeoRunsWorkspace = Pick<ProjectSeoWorkspace, "runs"> &
+  Partial<
+    Pick<ProjectSeoWorkspace, "observations" | "actions" | "reviewDismissals">
+  >;
+
+export type SeoRunDayKind =
+  | "audit_full"
+  | "audit_lite"
+  | "page_check"
+  | "other";
 
 export interface SeoRunDay {
   /** The UTC day of the run: the day the period filter compares. */
@@ -20,6 +30,12 @@ export interface SeoRunDay {
   at: Date;
   /** Null where the checks of the day tested no page rules. */
   issues: number | null;
+  /** Open actions/recommendations for this day's audit when loaded on the workspace. */
+  actions: number | null;
+  /** Primary check kind for the day (full/lite audit preferred over a free page check). */
+  kind: SeoRunDayKind;
+  /** True when the day only has a page check and no full/lite audit. */
+  pageCheckOnly: boolean;
   /** The newest check of the day that tested page rules: the check the page shows when this day is picked. */
   check: string | null;
   /** The newest check of the day of any kind: a day without a page check compares it. */
@@ -30,6 +46,12 @@ export interface SeoRunDay {
   /** Inside a range of days the reader set: a range with a start marks no one run. */
   inRange: boolean;
   newest: boolean;
+}
+
+function toRunDayKind(kind: string): SeoRunDayKind {
+  if (kind === "audit_full" || kind === "audit_lite" || kind === "page_check")
+    return kind;
+  return "other";
 }
 
 /**
@@ -45,7 +67,10 @@ export function seoRunDays(
   const counted = new Set<string>();
   // The page check of a batch gives a day its count only where no other rule check ran that day: it read the pages
   // the full audits of its batch did not read.
-  const batchCheckOf = new Map<string, { issues: number | null; id: string }>();
+  const batchCheckOf = new Map<
+    string,
+    { issues: number | null; id: string; kind: SeoRunDayKind }
+  >();
   // Core does not promise an order.
   const runs = (workspace.runs ?? [])
     .map((run) => ({ ...run, at: new Date(run.observedAt) }))
@@ -53,11 +78,15 @@ export function seoRunDays(
   for (const run of runs) {
     const day = run.at.toISOString().slice(0, 10);
     const rule = isSeoRuleCheck(run.kind);
+    const runKind = toRunDayKind(run.kind);
     if (!days.has(day))
       days.set(day, {
         day,
         at: run.at,
         issues: null,
+        actions: null,
+        kind: runKind,
+        pageCheckOnly: runKind === "page_check",
         check: null,
         latest: run.observationId,
         selected: false,
@@ -70,13 +99,19 @@ export function seoRunDays(
     if (rule && !counted.has(day)) {
       if (run.batchPageCheck) {
         if (!batchCheckOf.has(day))
-          batchCheckOf.set(day, { issues: run.issues, id: run.observationId });
+          batchCheckOf.set(day, {
+            issues: run.issues,
+            id: run.observationId,
+            kind: runKind,
+          });
         continue;
       }
       counted.add(day);
       const entry = days.get(day)!;
       entry.issues = run.issues;
       entry.check = run.observationId;
+      entry.kind = runKind;
+      entry.pageCheckOnly = runKind === "page_check";
     }
   }
   for (const [day, check] of batchCheckOf)
@@ -84,7 +119,23 @@ export function seoRunDays(
       const entry = days.get(day)!;
       entry.issues = check.issues;
       entry.check = check.id;
+      entry.kind = check.kind;
+      entry.pageCheckOnly = check.kind === "page_check";
     }
+  if (workspace.observations?.length && workspace.actions) {
+    const actionCtx = {
+      actions: workspace.actions,
+      reviewDismissals: workspace.reviewDismissals ?? [],
+    };
+    for (const entry of days.values()) {
+      const obs = entry.check
+        ? workspace.observations.find((item) => item.id === entry.check)
+        : undefined;
+      if (obs && !entry.pageCheckOnly) {
+        entry.actions = seoObservationActionCount(actionCtx, obs);
+      }
+    }
+  }
   const all = [...days.values()];
   const { from, to } = filters;
   // A period with a start is a range of days, not the view of one run.
@@ -119,17 +170,66 @@ export function seoRunDays(
 }
 
 /**
- * The days whose issue count the row shows: the oldest count, then each count that differs from the one before.
- * A count equal to the day before tells nothing new, and a row of equal counts shows none.
+ * Every day on the timeline that carries an issue or action count shows it directly
+ * so stops never collapse into bare dates.
  */
-export function seoRunCountDays(days: Pick<SeoRunDay, "day" | "issues">[]) {
-  const counted = days.filter((entry) => entry.issues !== null).toReversed();
-  const shown = new Set<string>();
-  counted.forEach((entry, index) => {
-    if (index === 0 || entry.issues !== counted[index - 1].issues)
-      shown.add(entry.day);
-  });
-  return shown.size > 1 ? shown : new Set<string>();
+export function seoRunCountDays(
+  days: readonly (Pick<SeoRunDay, "day" | "issues"> & {
+    actions?: number | null;
+  })[],
+) {
+  return new Set(
+    days
+      .filter(
+        (entry) =>
+          entry.issues !== null ||
+          (entry.actions !== undefined && entry.actions !== null),
+      )
+      .map((entry) => entry.day),
+  );
+}
+
+/**
+ * Signed delta vs. the immediately preceding comparable stop on the timeline (oldest -> newest).
+ * Only non-zero deltas are returned so unchanged days stay visually quiet.
+ */
+export function seoRunDayDeltas(
+  days: readonly (Pick<SeoRunDay, "day" | "issues"> & {
+    actions?: number | null;
+    pageCheckOnly?: boolean;
+  })[],
+): Record<string, number> {
+  const ordered = [...days].reverse();
+  const deltas: Record<string, number> = {};
+  let prev: {
+    value: number;
+    metric: "actions" | "issues";
+    pageCheckOnly: boolean;
+  } | null = null;
+  for (const entry of ordered) {
+    const pageCheckOnly = Boolean(entry.pageCheckOnly);
+    const metric =
+      entry.actions !== undefined && entry.actions !== null
+        ? ("actions" as const)
+        : entry.issues !== null
+          ? ("issues" as const)
+          : null;
+    if (!metric) continue;
+    const value =
+      metric === "actions"
+        ? (entry.actions as number)
+        : (entry.issues as number);
+    if (
+      prev &&
+      prev.metric === metric &&
+      prev.pageCheckOnly === pageCheckOnly
+    ) {
+      const diff = value - prev.value;
+      if (diff !== 0) deltas[entry.day] = diff;
+    }
+    prev = { value, metric, pageCheckOnly };
+  }
+  return deltas;
 }
 
 /**
@@ -380,6 +480,33 @@ export function seoRunBatchesInView(
           ? batch.days.some((item) => item >= from && (!to || item <= to))
           : day !== undefined && batch.days.includes(day)),
   );
+}
+
+/**
+ * Batches that warrant a compact inline alert/status strip above the tabs:
+ * - any check waiting on the owner (`needsAttention`),
+ * - any running multi-site batch (`audits.length > 1`) or late check,
+ * - any failed or partly-done batch so failures remain immediately visible.
+ * Routine completed batches and single-site queued runs stay inside the timeline + Details dialog.
+ */
+export function seoRunInlineAlerts(
+  batches: readonly SeoRunBatch[],
+  _hasTimelineStops?: boolean,
+): SeoRunBatch[] {
+  return batches.filter((batch) => {
+    const allChecks = [
+      ...batch.audits,
+      ...(batch.pageCheck ? [batch.pageCheck] : []),
+    ];
+    if (allChecks.some((check) => check.needsAttention)) return true;
+    if (
+      batch.state === "running" &&
+      (batch.audits.length > 1 || allChecks.some((check) => check.late))
+    )
+      return true;
+    if (batch.state === "failed" || batch.state === "partial") return true;
+    return false;
+  });
 }
 
 /** The days the runs row marks partly done: the newest batch on each of its days says how that day ended. */

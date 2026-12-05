@@ -16136,18 +16136,11 @@
         "skippedForNow": "Skipped for now:",
         "revisitWhen": "Revisit when:",
         "followUpDiscussion": "Follow-up discussion",
-        "scorecard": {
-          "demandValue": "{total} / mo",
-          "demandDetail": "{count, plural, one {demand in # keyword} other {demand in # keywords}}",
-          "rankingValue": "{found} of {read}",
-          "ranking": "ranking",
-          "clicksImpressions": "{clicks} clicks ({impressions} impr.)",
+        "evidence": {
+          "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
-          "checks": "{count, plural, one {# check} other {# checks}}",
-          "competitors": "{count, plural, one {# competitor} other {# competitors}}",
-          "foundValue": "{count} found",
-          "foundSplit": "{firstWave} first wave · {more} more",
-          "foundFirstWave": "{firstWave, plural, one {# first-wave move} other {# first-wave moves}}"
+          "tests": "{count, plural, one {# test} other {# tests}}",
+          "competitors": "{count, plural, one {# competitor} other {# competitors}}"
         },
         "demand": {
           "title": "Where the demand sits",
@@ -16353,6 +16346,18 @@
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
         "next": "Next check",
+        "actionsToFix": "{count, plural, one {# to fix} other {# to fix}}",
+        "actionsToFixLong": "{count, plural, one {# action to fix} other {# actions to fix}}",
+        "ruleIssues": "{count, plural, one {# rule issue} other {# rule issues}}",
+        "pageCheckClean": "Page check · 0 rule issues",
+        "pageCheckIssues": "{count, plural, one {Page check · # rule issue} other {Page check · # rule issues}}",
+        "pageCheckSummary": "{count, plural, one {Page check: # rule issue} other {Page check: # rule issues}}",
+        "pageCheckPages": "{count, plural, one {# page} other {# pages}}",
+        "viewDetails": "View details",
+        "fullAuditOf": "{day} full audit",
+        "checkOf": "{day} check",
+        "queuedSummary": "{pages, plural, one {Full audit + # page} other {Full audit + # pages}}",
+        "pagesChecked": "{count, plural, one {# page checked} other {# pages checked}}",
         "batch": {
           "title": "{count, plural, one {# full audit} other {# full audits}}",
           "state": {

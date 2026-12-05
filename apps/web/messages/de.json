@@ -16136,18 +16136,11 @@
         "skippedForNow": "Vorerst zurückgestellt:",
         "revisitWhen": "Erneut prüfen, wenn:",
         "followUpDiscussion": "Anschlussgespräch",
-        "scorecard": {
-          "demandValue": "{total} / Monat",
-          "demandDetail": "{count, plural, one {Nachfrage bei # Keyword} other {Nachfrage bei # Keywords}}",
-          "rankingValue": "{found} von {read}",
-          "ranking": "im Ranking",
-          "clicksImpressions": "{clicks} Klicks ({impressions} Impr.)",
+        "evidence": {
+          "basedOn": "Basiert auf dem vollständigen Audit vom {day}",
           "pages": "{count, plural, one {# Seite} other {# Seiten}}",
-          "checks": "{count, plural, one {# Prüfung} other {# Prüfungen}}",
-          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}",
-          "foundValue": "{count} gefunden",
-          "foundSplit": "{firstWave} erste Welle · {more} weitere",
-          "foundFirstWave": "{firstWave, plural, one {# Schritt der ersten Welle} other {# Schritte der ersten Welle}}"
+          "tests": "{count, plural, one {# Test} other {# Tests}}",
+          "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
         },
         "demand": {
           "title": "Wo die Nachfrage liegt",
@@ -16353,6 +16346,18 @@
         "shownUntil": "Zeitraum bis {day}.",
         "scheduled": "Geplant",
         "next": "Nächste Prüfung",
+        "actionsToFix": "{count, plural, one {# zu beheben} other {# zu beheben}}",
+        "actionsToFixLong": "{count, plural, one {# Maßnahme zu beheben} other {# Maßnahmen zu beheben}}",
+        "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
+        "pageCheckClean": "Seitencheck · 0 Regelprobleme",
+        "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",
+        "pageCheckSummary": "{count, plural, one {Seitencheck: # Regelproblem} other {Seitencheck: # Regelprobleme}}",
+        "pageCheckPages": "{count, plural, one {# Seite} other {# Seiten}}",
+        "viewDetails": "Details ansehen",
+        "fullAuditOf": "Vollständiges Audit vom {day}",
+        "checkOf": "Prüfung vom {day}",
+        "queuedSummary": "{pages, plural, one {Audit + # Seite} other {Audit + # Seiten}}",
+        "pagesChecked": "{count, plural, one {# Seite geprüft} other {# Seiten geprüft}}",
         "batch": {
           "title": "{count, plural, one {# vollständiges Audit} other {# vollständige Audits}}",
           "state": {

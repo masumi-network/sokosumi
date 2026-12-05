@@ -1,9 +1,12 @@
 "use client";
 
+import { ChevronDown, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { taskHref } from "@/app/tasks/utils/task-href";
+import { Button } from "@/components/ui/button";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import {
   Table,
   TableBody,
@@ -12,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import { SeoReportFiles } from "./seo-report-files";
 import type { SeoRunBatch, SeoRunBatchCheck } from "./seo-runs-model";
 import type { SeoReportFileProps } from "./use-seo-report-files";
@@ -60,6 +64,7 @@ export function SeoRunBatchSummary({
   model: SeoReportFileProps["model"];
 }) {
   const t = useTranslations("App.Seo.runs.batch");
+  const runs = useTranslations("App.Seo.runs");
   const setup = useTranslations("App.Seo.setup");
   const titleId = useId();
   const issuesOf = (check: SeoRunBatchCheck) =>
@@ -137,31 +142,134 @@ export function SeoRunBatchSummary({
         </Table>
       ) : null}
       {pageCheck ? (
-        <Table className="caption-top">
-          <caption className="text-muted-foreground px-2 py-1 text-start text-xs">
+        <div className="space-y-1.5">
+          <p className="text-muted-foreground text-xs">
             {[t("pageCheck"), statusOf(pageCheck), issuesOf(pageCheck)].join(
               " · ",
             )}
             <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
-          </caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("page")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pageCheck.pageUrls.map((url) => (
-              <TableRow key={url}>
-                <TableCell
-                  className="max-w-64 truncate sm:max-w-md"
-                  title={url}
-                >
-                  {url}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+          </p>
+          {pageCheck.pageUrls.length ? (
+            <details className="group border-border rounded-md border px-2.5 py-1.5 text-xs">
+              <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer list-none items-center justify-between gap-2 font-medium">
+                <span>
+                  {runs("pagesChecked", { count: pageCheck.pageUrls.length })}
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <ul className="text-muted-foreground mt-2 space-y-1 break-all">
+                {pageCheck.pageUrls.map((url) => (
+                  <li key={url} title={url}>
+                    {url}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Compact 1-line inline status/alert strip shown above the tabs ONLY when a batch needs attention,
+ * runs multiple sites in parallel, runs late, or failed before the first timeline stop.
+ */
+export function SeoRunBatchAlertLine({
+  batch,
+  onDetails,
+}: {
+  batch: SeoRunBatch;
+  onDetails?: () => void;
+}) {
+  const t = useTranslations("App.Seo.runs.batch");
+  const runs = useTranslations("App.Seo.runs");
+  const setup = useTranslations("App.Seo.setup");
+  const titleId = useId();
+  const { audits, pageCheck } = batch;
+  const statusOf = (check: SeoRunBatchCheck) =>
+    check.needsAttention
+      ? [
+          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
+          setup("checkAttentionBadge"),
+        ].join(" · ")
+      : [
+          t(`checkStatus.${check.status}`),
+          ...(check.late ? [setup("checkLate")] : []),
+        ].join(" · ");
+  const hasAttention = [...audits, ...(pageCheck ? [pageCheck] : [])].some(
+    (check) => check.needsAttention || check.status === "failed",
+  );
+  return (
+    <section
+      aria-labelledby={titleId}
+      data-testid="seo-run-batch-alert"
+      className={cn(
+        HOLDER_ITEM_CLASS,
+        "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 text-xs",
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        {hasAttention ? (
+          <CircleAlert
+            aria-hidden
+            className="bg-semantic-warning text-semantic-warning-foreground size-4 shrink-0 rounded-full"
+          />
+        ) : null}
+        <h4 id={titleId} className="text-foreground font-medium">
+          {audits.length
+            ? t("title", { count: audits.length })
+            : t("pageCheck")}
+          <span className="text-muted-foreground font-normal">
+            {" · "}
+            {t(`state.${batch.state}`, {
+              count: batch.failed,
+              audits: audits.length || 1,
+            })}
+          </span>
+        </h4>
+        {audits.map((audit) => (
+          <span
+            key={audit.analysisId}
+            className="text-muted-foreground inline-flex flex-wrap items-center gap-1"
+          >
+            <span className="text-foreground font-medium">{audit.site}</span>
+            <span>· {statusOf(audit)}</span>
+            {audit.issues !== null ? (
+              <span>· {t("issueCount", { count: audit.issues })}</span>
+            ) : null}
+            <SeoBatchTaskLink check={audit} site={audit.site} />
+          </span>
+        ))}
+        {pageCheck &&
+        (pageCheck.needsAttention ||
+          pageCheck.status === "failed" ||
+          pageCheck.late ||
+          audits.length === 0) ? (
+          <span className="text-muted-foreground inline-flex flex-wrap items-center gap-1">
+            <span>
+              {[
+                t("pageCheck"),
+                statusOf(pageCheck),
+                pageCheck.issues !== null
+                  ? t("issueCount", { count: pageCheck.issues })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <SeoBatchTaskLink check={pageCheck} site={t("pageCheck")} />
+          </span>
+        ) : null}
+      </div>
+      {onDetails ? (
+        <Button size="sm" variant="ghost" onClick={onDetails}>
+          {runs("viewDetails")}
+        </Button>
       ) : null}
     </section>
   );
