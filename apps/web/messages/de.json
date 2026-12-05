@@ -12779,7 +12779,11 @@
         "moreAria": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}}"
       },
       "team": {
-        "person": "Person"
+        "person": "Person",
+        "newTask": "Neue Aufgabe für {name} am {date}",
+        "openDay": "Tag von {name} öffnen, {date}",
+        "dueThatDay": "{name} hat am {date} bereits {count, plural, one {# offene Aufgabe} other {# offene Aufgaben}} fällig.",
+        "awayOnCellDay": "{name} ist am {date} abwesend."
       },
       "detail": {
         "label": "Entry details",

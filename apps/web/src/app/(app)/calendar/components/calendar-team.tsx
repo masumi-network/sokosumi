@@ -4,6 +4,7 @@ import type {
   CalendarPerson,
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
+import { Plus } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   awayOn,
@@ -47,7 +48,8 @@ function busyHours(
  * People in rows across the weekdays of two weeks. A cell is a thin bar of
  * the working day that is busy and, when anything is there, one number; a
  * day away is hatched with the first letter of its kind. People with
- * nothing in range wait behind "Show all". A click opens that person's Day.
+ * nothing in range wait behind "Show all". A click opens that person's Day;
+ * the cell's + hands that member a new Task due that day.
  */
 export function CalendarTeam({
   entries,
@@ -59,6 +61,7 @@ export function CalendarTeam({
   selectedId: _selectedId,
   onSelect,
   onOpenDay,
+  onNewTask,
   compact,
 }: {
   entries: readonly WorkspaceCalendarEntry[];
@@ -70,6 +73,8 @@ export function CalendarTeam({
   selectedId: string | null;
   onSelect: (entry: WorkspaceCalendarEntry, from?: Element | null) => void;
   onOpenDay: (day: string, personId: string) => void;
+  /** Only members: a Company team row without an account cannot hold a Task. */
+  onNewTask: (day: string, userId: string, from: HTMLElement) => void;
   compact: boolean;
 }) {
   const t = useTranslations("App.Calendar");
@@ -80,14 +85,20 @@ export function CalendarTeam({
 
   return (
     <div
-      className="app-scrollbar flex-1 overflow-auto"
+      aria-label={t("view.team")}
+      className={cn(
+        "app-scrollbar min-w-0 flex-1 overflow-auto",
+        compact && "scroll-ps-28",
+      )}
       data-testid="calendar-team"
+      role="region"
+      tabIndex={compact ? 0 : undefined}
     >
       <table className="w-full table-fixed border-separate border-spacing-0">
         <colgroup>
           <col className={compact ? "w-28" : "w-48"} />
           {days.map((day) => (
-            <col key={day} />
+            <col key={day} className={compact ? "w-10" : undefined} />
           ))}
         </colgroup>
         <thead>
@@ -178,10 +189,19 @@ export function CalendarTeam({
                       ? t("header.outOfOffice")
                       : t(`leaveKind.${away.kind}`)
                     : null;
+                  // ponytail: no + on a phone, where a tap opens the Day.
+                  const canHandOut =
+                    !compact && !person.id.startsWith("person:");
+                  const date = format.dateTime(new Date(`${day}T12:00:00Z`), {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  });
                   return (
                     <td
                       className={cn(
-                        "border-border hover:bg-quinary h-12 cursor-pointer border-b p-1.5 align-middle",
+                        "group border-border hover:bg-quinary relative h-12 cursor-pointer border-b p-1.5 align-middle",
                         away && "calendar-hatched",
                       )}
                       data-day={day}
@@ -192,7 +212,10 @@ export function CalendarTeam({
                       {away ? (
                         <button
                           aria-label={label ?? undefined}
-                          className="text-muted-foreground block w-full text-center text-xs font-medium"
+                          className={cn(
+                            "text-muted-foreground absolute inset-0 text-center text-xs font-medium",
+                            canHandOut && "pe-7",
+                          )}
                           onClick={(event) => {
                             event.stopPropagation();
                             onSelect(away.entry);
@@ -202,7 +225,23 @@ export function CalendarTeam({
                           {label?.charAt(0)}
                         </button>
                       ) : (
-                        <>
+                        // The cell's own click for a keyboard: open that person's Day.
+                        <button
+                          aria-label={t("team.openDay", {
+                            name: person.name,
+                            date,
+                          })}
+                          // The whole cell is the target, including the space around the bar.
+                          className={cn(
+                            "absolute inset-0 flex flex-col justify-center p-1.5",
+                            canHandOut && "pe-8",
+                          )}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenDay(day, person.id);
+                          }}
+                          type="button"
+                        >
                           <div
                             aria-hidden
                             className="bg-quinary h-1 overflow-hidden rounded-full"
@@ -218,8 +257,24 @@ export function CalendarTeam({
                               {cell.length}
                             </span>
                           ) : null}
-                        </>
+                        </button>
                       )}
+                      {canHandOut ? (
+                        <button
+                          aria-label={t("team.newTask", {
+                            name: person.name,
+                            date,
+                          })}
+                          className="bg-background border-border text-muted-foreground hover:text-foreground absolute end-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md border opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:border-transparent pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onNewTask(day, person.id, event.currentTarget);
+                          }}
+                          type="button"
+                        >
+                          <Plus aria-hidden className="size-3.5" />
+                        </button>
+                      ) : null}
                     </td>
                   );
                 })}
