@@ -279,7 +279,13 @@ export async function readWorkspaceCalendar(
     meetings: !options.projectId && !hasTaskOnlyFilter,
   };
   const requested = requestedTypes(query);
-  const fingerprint = calendarQueryFingerprint(query, requested);
+  const fingerprint = calendarQueryFingerprint(
+    query,
+    requested,
+    workspaceId,
+    userId,
+    options,
+  );
   const decoded = query.requestedCursor
     ? decodeCalendarCursor(query.requestedCursor)
     : null;

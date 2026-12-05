@@ -122,6 +122,26 @@ describe.runIf(enabled)("Calendar Layer visibility and entry details", () => {
     });
   }
 
+  it("hides scheduled Newsletter issues when the workspace has no Newsletter access", async () => {
+    const scheduled = await issue();
+    const where = { id: world.organizationId };
+    await prisma.organization.update({
+      where,
+      data: { slug: `calendar-${randomUUID()}` },
+    });
+    try {
+      const result = await read({ types: ["newsletter"] });
+      expect(result.items).toEqual([]);
+      expect(result.pagination).toMatchObject({ total: 0, nextCursor: null });
+    } finally {
+      await prisma.organization.update({
+        where,
+        data: { slug: NEWSLETTER_BETA_ORGANIZATION_SLUG },
+      });
+      await prisma.newsletterIssue.delete({ where: { id: scheduled.id } });
+    }
+  });
+
   it("keeps newsletter issues off the Social Layer and returns scheduled or sent issues with their author", async () => {
     const scheduled = await issue({ sentAt: new Date(FROM.getTime() + DAY) });
     const sentAt = new Date(FROM.getTime() + 2 * DAY);

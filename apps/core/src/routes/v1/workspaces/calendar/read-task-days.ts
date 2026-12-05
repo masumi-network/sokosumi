@@ -9,6 +9,7 @@ import {
 import prisma from "@/lib/db/prisma";
 
 import {
+  type CalendarDay,
   calendarDayStart,
   calendarDays,
   calendarTimeZone,
@@ -40,7 +41,7 @@ export async function readTaskDays(ctx: CalendarReadContext) {
     !countTotal && dayStart && dayStart > query.from ? dayStart : query.from;
   // Use the same timezone rules as the other adapters, including Intl aliases
   // and fixed offsets which PostgreSQL interprets differently in AT TIME ZONE.
-  const bounds = JSON.stringify([...calendarDays(lower, query.to, timeZone)]);
+  const days = [...calendarDays(lower, query.to, timeZone)];
   const source = options.projectId
     ? PrismaRaw.sql`AND r."sourceProjectId" = ${options.projectId}::uuid AND r."sourceType" = 'PROJECT'`
     : options.sourceId
@@ -78,10 +79,11 @@ export async function readTaskDays(ctx: CalendarReadContext) {
     FROM (SELECT DISTINCT "scheduleId", date FROM visible) groups
   `
     : PrismaRaw.sql`SELECT 0 AS total`;
-  const rows = await prisma.$queryRaw<FoldedRunRow[]>`
+  function readWindows(windows: readonly CalendarDay[], limit: number) {
+    return prisma.$queryRaw<FoldedRunRow[]>`
     WITH visible AS (
       SELECT r.id, r."scheduleId", r."effectiveScheduledAt", d.date
-      FROM jsonb_to_recordset(${bounds}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
+      FROM jsonb_to_recordset(${JSON.stringify(windows)}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
       JOIN ${sharedTable("task_schedule_run")} r
         ON r."effectiveScheduledAt" >= (d."from" AT TIME ZONE 'UTC')
         AND r."effectiveScheduledAt" < (d."to" AT TIME ZONE 'UTC')
@@ -104,12 +106,36 @@ export async function readTaskDays(ctx: CalendarReadContext) {
     ), page AS (
       SELECT id, "effectiveScheduledAt", count FROM first_runs r
       WHERE TRUE ${after(query.cursor)}
-      ORDER BY "effectiveScheduledAt", id LIMIT ${query.limit + 1}
+      ORDER BY "effectiveScheduledAt", id LIMIT ${limit}
     )
     SELECT page.id, page.count, totals.total
     FROM (${total}) totals LEFT JOIN page ON TRUE
     ORDER BY page."effectiveScheduledAt", page.id
-  `;
+    `;
+  }
+
+  const pageSize = query.limit + 1;
+  const rows = countTotal ? await readWindows(days, pageSize) : [];
+  if (!countTotal) {
+    // Calendar dates can span multiple windows when the offset rolls back.
+    const lastWindowByDate = new Map(
+      days.map(({ date }, index) => [date, index]),
+    );
+    let batchSize = Math.max(7, pageSize);
+    for (let start = 0; start < days.length && rows.length < pageSize; ) {
+      let end = Math.min(start + batchSize, days.length);
+      for (let index = start; index < end; index++) {
+        end = Math.max(end, lastWindowByDate.get(days[index]!.date)! + 1);
+      }
+      const page = await readWindows(
+        days.slice(start, end),
+        pageSize - rows.length,
+      );
+      rows.push(...page.filter(({ id }) => id !== null));
+      start = end;
+      batchSize *= 2;
+    }
+  }
   return {
     counts: new Map(
       rows.flatMap(({ id, count }) =>

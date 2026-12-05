@@ -7,6 +7,7 @@ import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import mountProject from "@/routes/v1/projects/[id]/calendar/get";
+import { recordStatements } from "@/test/record-statements";
 import {
   cleanScheduleReadersWorld,
   type ScheduleReadersWorld,
@@ -439,6 +440,7 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
               activeOrganizationMembership: { id: membership.id, role },
             }
           : undefined;
+      const sql = recordStatements();
       try {
         const query = { types: "meetings,leave", viewAs: world.otherId };
         const workspace = await request("/calendar", query, verified);
@@ -467,7 +469,12 @@ describe.runIf(enabled)("Calendar request checks on both routes", () => {
         );
         expect(project.status).toBe(200);
         expect(await project.json()).toMatchObject({ data: [] });
+        // Both requests check the seat. A verified role needs no second membership read.
+        expect(
+          sql.texts.filter((text) => /\bFROM "[^"]+"\."member"/.test(text)),
+        ).toHaveLength(verified ? 2 : 4);
       } finally {
+        sql.restore();
         await prisma.member.update({ where, data: { role: "member" } });
       }
     },

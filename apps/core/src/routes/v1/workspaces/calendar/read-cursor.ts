@@ -7,7 +7,10 @@ import {
   CALENDAR_TYPES,
 } from "@/schemas/workspace-calendar.schema";
 
-import type { WorkspaceCalendarReadQuery } from "./read-shared.js";
+import type {
+  WorkspaceCalendarReadOptions,
+  WorkspaceCalendarReadQuery,
+} from "./read-shared.js";
 
 const positionSchema = z.strictObject({
   id: z.string(),
@@ -49,15 +52,28 @@ export function encodeCalendarCursor(cursor: CalendarRangeCursor): string {
 export function calendarQueryFingerprint(
   query: WorkspaceCalendarReadQuery,
   types: readonly string[],
+  workspaceId: string,
+  userId: string,
+  { projectId, sourceId }: WorkspaceCalendarReadOptions,
 ): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
+        workspaceId,
+        userId,
+        projectId,
+        sourceId,
         query.from,
         query.to,
         types.toSorted(),
         query.collapse,
         query.timeZone,
+        query.scope,
+        query.status,
+        query.assigneeId,
+        query.assigneeUserId,
+        query.viewAs,
+        query.agendaOnly,
       ]),
     )
     .digest("base64url")

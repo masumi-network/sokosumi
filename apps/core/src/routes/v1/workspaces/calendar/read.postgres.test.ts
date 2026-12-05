@@ -176,6 +176,19 @@ describe.runIf(enabled)("Calendar range read", () => {
         })),
       });
     }
+    const lateRunAt = new Date(to.getTime() + 40 * DAY);
+    await prisma.taskScheduleRun.create({
+      data: {
+        scheduleId: schedule.id,
+        epochId,
+        originalScheduledAt: lateRunAt,
+        effectiveScheduledAt: lateRunAt,
+        state: "PLANNED",
+        sourceWorkspaceId: world.workspaceId,
+        sourceType: "WORKSPACE",
+        timezone: "UTC",
+      },
+    });
     const task = await prisma.task.create({
       data: {
         workspaceId: world.workspaceId,
@@ -187,7 +200,7 @@ describe.runIf(enabled)("Calendar range read", () => {
     });
     try {
       const query = {
-        to: to.toISOString(),
+        to: new Date(lateRunAt.getTime() + DAY).toISOString(),
         types: ["tasks"],
         collapse: "day" as const,
         timeZone: "Europe/Berlin",
@@ -195,22 +208,39 @@ describe.runIf(enabled)("Calendar range read", () => {
       const all = await read(query);
       expect(
         all.items.flatMap((item) => (item.kind === "RUN" ? [item.count] : [])),
-      ).toEqual([1_440, 1_440, 1_440, 1_440, 1_440, 1_380, 1_440]);
+      ).toEqual([1_440, 1_440, 1_440, 1_440, 1_440, 1_380, 1_440, 1]);
       expect(all.items.find((item) => item.id === task.id)).toMatchObject({
         kind: "RUN_AT",
       });
       const items = [];
       let cursor: string | null = null;
       do {
-        const page = await read({
-          ...query,
-          limit: 2,
-          cursor: cursor ?? undefined,
-        });
-        expect(page.items).toHaveLength(2);
-        expect(page.pagination.total).toBe(8);
-        items.push(...page.items);
-        cursor = page.pagination.nextCursor;
+        const sql = items.length === 2 ? recordStatements() : undefined;
+        try {
+          const page = await read({
+            ...query,
+            limit: 2,
+            cursor: cursor ?? undefined,
+          });
+          expect(page.items).toHaveLength(
+            Math.min(2, all.items.length - items.length),
+          );
+          expect(page.pagination.total).toBe(9);
+          items.push(...page.items);
+          cursor = page.pagination.nextCursor;
+        } finally {
+          sql?.restore();
+        }
+        if (sql) {
+          // Page two fills before the gap, so its fold need not reach the late Run.
+          const foldedWindows = sql.texts.flatMap((text, index) =>
+            text.includes("jsonb_to_recordset") ? [sql.statements[index]] : [],
+          );
+          expect(foldedWindows).toHaveLength(1);
+          expect(JSON.stringify(foldedWindows)).not.toContain(
+            lateRunAt.toISOString(),
+          );
+        }
       } while (cursor && items.length <= all.items.length);
       expect(items).toEqual(all.items);
       expect(cursor).toBeNull();
@@ -425,6 +455,51 @@ describe.runIf(enabled)("Calendar range read", () => {
       status: 400,
       message: "cursor is invalid",
     });
+  });
+
+  it("rejects cursors reused with a different workspace, source, Project, or filter", async () => {
+    const query = { types: ["sokoBot"], limit: 1 };
+    const { pagination } = await read(query);
+    expect(pagination.nextCursor).not.toBeNull();
+    const cursor = pagination.nextCursor ?? undefined;
+    const rejects = {
+      status: 400,
+      message: "cursor belongs to a different query",
+    };
+    const filters = [
+      { scope: "owned" },
+      { status: "READY" },
+      { assigneeId: randomUUID() },
+      { assigneeUserId: world.memberId },
+      { viewAs: world.otherId },
+      { agendaOnly: "true" },
+    ] satisfies Partial<Query>[];
+    for (const filter of filters) {
+      await expect(read({ ...query, ...filter, cursor })).rejects.toMatchObject(
+        rejects,
+      );
+    }
+    for (const options of [
+      { projectId: randomUUID() },
+      { sourceId: `workspace:${world.workspaceId}` },
+    ]) {
+      await expect(read({ ...query, cursor }, options)).rejects.toMatchObject(
+        rejects,
+      );
+    }
+    const parsed = parseWorkspaceCalendarQuery({
+      ...query,
+      cursor,
+      scope: "workspace",
+      from: FROM.toISOString(),
+      to: new Date(FROM.getTime() + 2 * DAY).toISOString(),
+    });
+    await expect(
+      readWorkspaceCalendar(world.personalWorkspaceId, world.memberId, parsed),
+    ).rejects.toMatchObject(rejects);
+    await expect(
+      readWorkspaceCalendar(world.workspaceId, world.otherId, parsed),
+    ).rejects.toMatchObject(rejects);
   });
 
   it("budgets UTF-8 bytes and resumes long Meeting pages", async () => {
