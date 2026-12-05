@@ -8,7 +8,15 @@ import {
 } from "@sokosumi/soko-bot";
 import { generateText, NoOutputGeneratedError, Output } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
@@ -118,6 +126,13 @@ function budgetSensitiveJudgeModel() {
     },
   });
 }
+
+// Plan mode wraps the global fetch in the Gateway guard. The unit worker runs
+// other files after this one, so put back the fetch this file started with.
+const fetchBefore = globalThis.fetch;
+afterAll(() => {
+  globalThis.fetch = fetchBefore;
+});
 
 describe("soko-bot lab judge generateText", () => {
   it.each([800, 8_000])(
