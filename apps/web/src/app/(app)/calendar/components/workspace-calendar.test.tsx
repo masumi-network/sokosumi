@@ -485,6 +485,8 @@ describe("WorkspaceCalendar", () => {
     );
     expect(openTaskMock).toHaveBeenCalledTimes(1);
     const [defaults] = openTaskMock.mock.calls[0];
+    // An unscoped Calendar starts the follow-up in the Workspace, no pick needed.
+    expect(defaults.projectId).toBeNull();
     expect(defaults.name).toBe('followUp.name {"title":"Board call"}');
     expect(defaults.prompt).toContain('"title":"Board call"');
     expect(defaults.prompt).toContain("detail.guests: sascha@example.com");

@@ -868,9 +868,10 @@ function WorkspaceCalendarView({
     onHideMeeting: (item) => void hideMeeting(item),
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
+    // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
     onFollowUpMeeting: (item, when) =>
       handleOpenWithDefaults({
-        projectId: projectId ?? undefined,
+        projectId,
         ...followUpTask(item, when, {
           untitled: t("followUp.untitled"),
           name: (title) => t("followUp.name", { title }),
