@@ -1,13 +1,13 @@
 /*
- * Minimal interactive Strategy Deck: calm left chapter rail inside a grey tray
- * paired with one focused slide card. Follows design-system.md strictly: 1px
- * hairlines, scale type sizes, no colour literals, no shadows on pickers or
- * static cards.
+ * Interactive Strategy Deck: calm left chapter rail inside a soft tray paired
+ * with one focused slide card. Harmonized with CMO's hairline system: 1px
+ * var(--border) on static cards and containers, 1px var(--line) reserved for
+ * interactive/selected controls and the narrowing funnel SVG.
  */
 
 .ob-deck {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 216px minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
   width: 100%;
@@ -18,7 +18,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
@@ -44,7 +44,7 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
-  border: 1px solid var(--clear);
+  border: var(--line-width) solid var(--clear);
   border-radius: var(--radius);
   background: none;
   color: var(--muted);
@@ -87,7 +87,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius-mark);
   background: var(--card);
   color: var(--muted);
@@ -113,16 +113,17 @@
 .ob-deck-rail-foot {
   margin-top: auto;
   padding: 10px 4px 0;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-width) solid var(--border);
 }
 
+/* Main slide stage: matches .card hairline across Launch, Brand, and Today. */
 .ob-deck-stage {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   min-width: 0;
   padding: 24px 28px;
-  border: 1px solid var(--line);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
 }
@@ -146,13 +147,25 @@
 .ob-deck-tag {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--primary);
+  padding: 2px 8px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ob-deck-pill-ok {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
+  background: var(--ok);
   color: var(--primary-foreground);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ob-deck-content {
@@ -164,14 +177,62 @@
 .ob-deck-title {
   margin: 0;
   font-size: 1.5rem;
-  line-height: 1.24;
+  line-height: 1.2;
   text-wrap: balance;
 }
 
 .ob-deck-lead {
+  margin: 0;
   color: var(--muted);
   font-size: 0.875rem;
-  line-height: 1.55;
+  line-height: 1.5;
+}
+
+/* Slide 01: Thesis executive statement and target outcome */
+.ob-deck-thesis {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-deck-thesis-text {
+  max-width: none;
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.ob-deck-outcome {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.ob-deck-outcome-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 0.875rem;
+}
+
+.ob-deck-outcome-values {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-deck-arrow {
+  color: var(--muted);
 }
 
 .ob-deck-grid-2 {
@@ -182,19 +243,30 @@
 
 .ob-deck-box {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   align-content: start;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   font-size: 0.875rem;
   line-height: 1.45;
 }
 
-.ob-deck-box-strong {
-  border-color: var(--line);
+.ob-deck-box p {
+  margin: 0;
+}
+
+.ob-deck-box-card {
   background: var(--card);
+}
+
+.ob-deck-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
 }
 
 .ob-deck-box-label {
@@ -205,9 +277,109 @@
   text-transform: uppercase;
 }
 
+.ob-deck-emphasis {
+  font-weight: 600;
+}
+
 .ob-deck-block {
   display: grid;
   gap: 10px;
+}
+
+/* Slide 02: Target customer ICP dossier */
+.ob-deck-icp {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-deck-icp-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ob-deck-icp-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: var(--line-width) solid var(--border);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.ob-deck-icp-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ob-deck-icp-copy p {
+  margin: 0;
+}
+
+.ob-deck-icp-name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ob-deck-icp-where {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.ob-deck-icp-nets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ob-deck-mix-bar {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-mark);
+}
+
+.ob-deck-mix-seg {
+  display: block;
+  min-width: 8px;
+  height: 100%;
+}
+
+.ob-deck-mix-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ob-deck .fill-iris {
+  background: var(--primary);
+}
+
+.ob-deck .fill-yellow {
+  background: var(--warn);
+}
+
+.ob-deck .fill-green {
+  background: var(--ok);
+}
+
+.ob-deck .fill-ink {
+  background: var(--strip);
 }
 
 .ob-deck-pillars {
@@ -224,10 +396,20 @@
   gap: 4px;
   align-content: start;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--card);
   font-size: 0.875rem;
+}
+
+.ob-deck-pillar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-deck-pillar-head .num {
+  margin-left: auto;
 }
 
 .ob-deck-list {
@@ -239,11 +421,187 @@
   line-height: 1.45;
 }
 
+/* Slide 03: Dedicated Offer slide */
+.ob-deck-offer-hero {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.ob-deck-offer-hero p {
+  margin: 0;
+}
+
+.ob-deck-offer-name {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.ob-deck-offer-pos {
+  padding-top: 10px;
+  border-top: var(--line-width) solid var(--border);
+  font-size: 0.875rem;
+}
+
+.ob-deck-ladder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-ladder-step {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 14px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.ob-deck-ladder-core {
+  background: var(--card);
+}
+
+.ob-deck-fixes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-fix {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: none;
+  padding: 12px 14px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 0.875rem;
+}
+
+.ob-deck-fix-copy {
+  display: grid;
+  gap: 2px;
+}
+
+/* Slide 04: Visual tapering funnel inside deck */
+.ob-deck-funnel {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 16px 24px;
+  align-items: start;
+}
+
+.ob-deck-funnel-shape {
+  position: relative;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.ob-deck-funnel-shape svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ob-deck-funnel-slice-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--primary-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ob-deck-funnel-slice-label.paper {
+  color: var(--foreground);
+}
+
+.ob-deck-funnel-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-funnel-steps > .ob-deck-funnel-step {
+  max-width: none;
+}
+
+.ob-deck-funnel-step {
+  display: grid;
+  gap: 4px;
+  padding: 12px 0;
+}
+
+.ob-deck-funnel-step:first-child {
+  padding-top: 0;
+}
+
+.ob-deck-funnel-step:last-child {
+  padding-bottom: 0;
+}
+
+.ob-deck-funnel-step + .ob-deck-funnel-step {
+  border-top: var(--line-width) solid var(--border);
+}
+
+.ob-deck-funnel-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-deck-funnel-step-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ob-deck-funnel-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ob-deck-funnel-metric {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ob-deck-funnel-goal {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.ob-deck-funnel-step .ob-small {
+  margin: 0;
+}
+
+/* Slide 05: Channels */
 .ob-deck-alts {
   display: grid;
   gap: 10px;
   padding-top: 12px;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-alts-bar {
@@ -256,21 +614,16 @@
 
 .ob-deck-tiers {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ob-deck-tier {
   display: grid;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-}
-
-.ob-deck-tier-primary {
-  border-color: var(--line);
-  background: var(--card);
 }
 
 .ob-deck-tier-head {
@@ -278,15 +631,15 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .ob-deck-tier-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
   background: var(--card);
   color: var(--foreground);
   font-size: 0.75rem;
@@ -294,16 +647,10 @@
 }
 
 .ob-deck-tier-badge-primary {
-  border-color: var(--line);
+  border-color: var(--border);
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 700;
-}
-
-.ob-deck-tier-nets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .ob-deck-net-chip {
@@ -311,50 +658,82 @@
   align-items: center;
   gap: 6px;
   padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius-mark);
   background: var(--card);
   font-size: 0.75rem;
   font-weight: 600;
 }
 
-.ob-deck-tier-reasons {
+.ob-deck-ch-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  list-style: none;
+}
+
+.ob-deck-ch-rows > .ob-deck-ch-row {
+  max-width: none;
+}
+
+.ob-deck-ch-row {
+  display: grid;
+  grid-template-columns: 128px auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.ob-deck-ch-row + .ob-deck-ch-row {
+  border-top: var(--line-width) solid var(--border);
+}
+
+.ob-deck-ch-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-deck-ch-cadence {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ob-deck-ch-why {
+  color: var(--muted);
+}
+
+.ob-deck-leftout {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: var(--line-width) solid var(--border);
+}
+
+.ob-deck-leftout-list {
   display: grid;
   gap: 4px;
   margin: 0;
   padding: 0;
-  list-style: none;
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.45;
+  list-style: none;
 }
 
-.ob-deck-tier-reasons strong {
+.ob-deck-leftout-list strong {
   color: var(--foreground);
   font-weight: 600;
 }
 
-.ob-deck-stages {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ob-deck-stage-card {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: 0.8125rem;
-  line-height: 1.45;
-}
-
+/* Slide 06: Examples & tracking */
 .ob-deck-examples {
   display: grid;
   gap: 8px;
@@ -364,7 +743,7 @@
   display: grid;
   gap: 4px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
@@ -389,10 +768,26 @@
   outline-offset: 2px;
 }
 
+.ob-deck-example-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .ob-deck-example-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.ob-deck-example-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--muted);
   font-size: 0.75rem;
   font-weight: 500;
@@ -404,6 +799,25 @@
   line-height: 1.35;
 }
 
+.ob-deck-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-deck-metric {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
 .ob-deck-foot {
   display: flex;
   flex-wrap: wrap;
@@ -412,7 +826,7 @@
   gap: 10px;
   margin-top: auto;
   padding-top: 16px;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-foot-right {
@@ -453,7 +867,25 @@
     padding: 18px 16px;
   }
 
-  .ob-deck-grid-2 {
+  .ob-deck-grid-2,
+  .ob-deck-metrics {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ob-deck-funnel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ob-deck-funnel-shape {
+    width: min(100%, 210px);
+    margin: 0 auto;
+  }
+
+  .ob-deck-ch-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ob-deck-ch-why {
+    grid-column: 1 / -1;
   }
 }
