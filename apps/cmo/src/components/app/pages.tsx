@@ -352,6 +352,7 @@ export function ChannelsPage({
   disconnect,
   setChannelMode,
   openSeo,
+  openNewsletter,
   connectMeasurement,
   measureError = null,
 }: PageProps & {
@@ -374,6 +375,8 @@ export function ChannelsPage({
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
+  /** Opens the Newsletter tab, where list, sender and issues live. */
+  openNewsletter?: () => void;
   connectMeasurement: ConnectMeasurement;
   /** Why the measurement connection that sent the founder back did not finish. */
   measureError?: string | null;
@@ -717,6 +720,7 @@ export function ChannelsPage({
           size={overview.mailingListSize}
           add={addMailingList}
           onChange={onChange}
+          openNewsletter={openNewsletter}
         />
       </section>
       <section className="card">
@@ -754,10 +758,16 @@ interface MailingListProps {
   size: number;
   add: AddMailingList;
   onChange: (overview: CmoOverview) => void;
+  openNewsletter?: () => void;
 }
 
-/** The addresses Cuso writes the newsletter for; the owner sends each issue. */
-function MailingList({ size, add, onChange }: MailingListProps) {
+/** The addresses Cuso writes the newsletter for; the owner sends each issue from CMO. */
+function MailingList({
+  size,
+  add,
+  onChange,
+  openNewsletter,
+}: MailingListProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -765,18 +775,25 @@ function MailingList({ size, add, onChange }: MailingListProps) {
   return (
     <>
       <p className="muted">
-        {AGENT_NAME} writes each issue for the people on your list. You find it
-        in your Calendar and send it yourself.
+        {AGENT_NAME} writes each issue for the people on your list. Approve and
+        send directly from Newsletter.
       </p>
       <div className="li">
         <span className="grow">
           <b>Send from here</b>
           <br />
           <span className="note">
-            {AGENT_NAME} sends each issue to your list himself.
+            Set up your sender, manage subscribers, and approve and send issues
+            in one place.
           </span>
         </span>
-        <span className="tag">Soon</span>
+        <ViewLink
+          view="newsletter"
+          open={() => openNewsletter?.()}
+          className="button button-secondary button-small"
+        >
+          Open Newsletter
+        </ViewLink>
       </div>
       <div className="li">
         <span className="grow">
@@ -788,7 +805,7 @@ function MailingList({ size, add, onChange }: MailingListProps) {
             <span className="muted">No list yet</span>
           )}
         </span>
-        {open ? null : (
+        {openNewsletter ? null : open ? null : (
           <button
             type="button"
             className="button button-secondary button-small"

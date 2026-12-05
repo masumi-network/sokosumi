@@ -5,6 +5,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
 import { NEWSLETTER_BETA_SCOPE } from "@/lib/newsletter/feature";
 import {
+  matchesNewsletterBetaScope,
   NEWSLETTER,
   NEWSLETTER_ISSUE,
   NEWSLETTER_NOW,
@@ -78,14 +79,15 @@ describe("public newsletter archive", () => {
     async (slug) => {
       const workspace = newsletterWorkspace(slug);
       m.newsletter.mockImplementation(({ where }) =>
-        where.project?.workspace.organization.slug ===
-        workspace.organization?.slug
+        matchesNewsletterBetaScope(where.project, workspace.organization?.slug)
           ? NEWSLETTER
           : null,
       );
       m.issue.mockImplementation(({ where }) =>
-        where.newsletter?.project?.workspace.organization.slug ===
-        workspace.organization?.slug
+        matchesNewsletterBetaScope(
+          where.newsletter?.project,
+          workspace.organization?.slug,
+        )
           ? SENT_ISSUE
           : null,
       );

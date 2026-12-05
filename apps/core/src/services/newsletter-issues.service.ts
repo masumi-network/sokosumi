@@ -334,12 +334,12 @@ export function sokoBotNewsletterTaskContext(
   };
 }
 
-/** Runs in the caller's transaction when given one, else in its own. */
+/** Runs in the caller's transaction when given one, else in its own. Pass `null` for `context` when a first-party screen (such as CMO) approves directly without creating a Sokosumi Task. */
 export function submitNewsletterIssue(
   scope: NewsletterScope,
   issueId: string,
   revision: number,
-  context: NewsletterTaskContext,
+  context: NewsletterTaskContext | null,
   client?: Prisma.TransactionClient,
 ) {
   return transitionNewsletterIssue(
@@ -353,6 +353,7 @@ export function submitNewsletterIssue(
       approvedByUserId: null,
     },
     async (issue, tx) => {
+      if (!context) return;
       if (issue.taskId) {
         const task = await setApprovalTaskStatus(
           tx,

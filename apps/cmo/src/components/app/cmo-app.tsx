@@ -18,6 +18,7 @@ import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
 import {
   monthStatus,
@@ -76,6 +77,7 @@ import {
   CalendarPage,
   ChannelsPage,
   CompetitorsPage,
+  NewsletterPage,
   PicturesPage,
   preloadView,
   preloadViewsInTurn,
@@ -146,6 +148,7 @@ export interface CmoAppActions
   ) => Promise<DraftResult>;
   competitors: CompetitorActions;
   trends: TrendActions;
+  newsletter?: NewsletterActions;
   pictures: PictureActions;
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
@@ -884,6 +887,11 @@ export function CmoApp({
                     actions={actions.trends}
                     compose={compose}
                   />
+                ) : view === "newsletter" && actions.newsletter ? (
+                  <NewsletterPage
+                    actions={actions.newsletter}
+                    onListSizeChange={() => void refresh()}
+                  />
                 ) : view === "brain" ? (
                   <BrandBrainPage
                     overview={overview}
@@ -910,6 +918,7 @@ export function CmoApp({
                     disconnect={actions.disconnectChannel}
                     setChannelMode={actions.setChannelMode}
                     openSeo={() => go("seo")}
+                    openNewsletter={() => go("newsletter")}
                     connectMeasurement={(provider) =>
                       actions.connectMeasurement(provider, "channels")
                     }

@@ -151,7 +151,7 @@ it("counts as drafts only the written posts the plan makes", () => {
   expect(html).not.toContain("149");
 });
 
-it("lists sending the newsletter as soon, and TikTok once, only where it can be connected", () => {
+it("links directly to Newsletter from Channels, and lists TikTok once, only where it can be connected", () => {
   const html = renderToStaticMarkup(
     <ChannelsPage
       overview={cmoOverview()}
@@ -161,11 +161,13 @@ it("lists sending the newsletter as soon, and TikTok once, only where it can be 
       addMailingList={async () => ({ overview: null, error: null })}
       onChange={() => {}}
       openSeo={() => {}}
+      openNewsletter={() => {}}
       connectMeasurement={async () => ({ url: null, error: null })}
     />,
   );
   expect(html).not.toContain("<b>TikTok</b>");
   expect(text(html)).toContain("Send from here");
+  expect(text(html)).toContain("Open Newsletter");
   // Where Core lets TikTok connect, the row is the real one, once.
   const enabled = renderToStaticMarkup(
     <ChannelsPage

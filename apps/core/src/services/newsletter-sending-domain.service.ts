@@ -49,6 +49,7 @@ import {
   warmupDay,
 } from "@/lib/newsletter/sending-domain-warmup";
 import { newsletterDnsRecordsSchema } from "@/schemas/newsletter-sending-domain.schema";
+import { isCmoProject } from "@/services/cmo-cuso.service";
 
 /** A pending domain is re-read from Resend at most this often on its own. */
 const LAZY_REFRESH_MS = 60_000;
@@ -392,6 +393,18 @@ export async function resolveNewsletterSendingContext(newsletter: {
       dmarc: false,
     },
   );
+  const usableCustomDomain =
+    row && (row.status === "VERIFIED" || row.warmupPausedAt) ? row : null;
+  // CMO projects must send only from a verified own domain so Sokosumi's shared domain never leaks.
+  if (
+    !usableCustomDomain &&
+    typeof prisma.sokoBot?.findFirst === "function" &&
+    (await isCmoProject(newsletter.projectId))
+  ) {
+    throw conflict(
+      "Verify your own sending address before sending emails from CMO",
+    );
+  }
   return {
     // Preserve the custom sender while paused; the dispatch gate blocks it.
     sender: newsletterSenderOptions(
@@ -400,8 +413,7 @@ export async function resolveNewsletterSendingContext(newsletter: {
         ? { fromAddress: row.fromAddress, status: "VERIFIED" }
         : row,
     ),
-    domain:
-      row && (row.status === "VERIFIED" || row.warmupPausedAt) ? row : null,
+    domain: usableCustomDomain,
   };
 }
 
