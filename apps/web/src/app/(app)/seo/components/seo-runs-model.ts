@@ -95,9 +95,9 @@ export function seoRunDays(
         newest: days.size === 0,
       });
     if (run.monitorId) days.get(day)!.scheduled = true;
-    // The newest check of the day that tested rules gives the count, or none where it read only some pages.
+    // Prefer full/lite audits over any page_check on the same day so a clean page check never masks an audit's issues.
     if (rule && !counted.has(day)) {
-      if (run.batchPageCheck) {
+      if (run.batchPageCheck || runKind === "page_check") {
         if (!batchCheckOf.has(day))
           batchCheckOf.set(day, {
             issues: run.issues,
@@ -111,7 +111,7 @@ export function seoRunDays(
       entry.issues = run.issues;
       entry.check = run.observationId;
       entry.kind = runKind;
-      entry.pageCheckOnly = runKind === "page_check";
+      entry.pageCheckOnly = false;
     }
   }
   for (const [day, check] of batchCheckOf)
@@ -491,7 +491,6 @@ export function seoRunBatchesInView(
  */
 export function seoRunInlineAlerts(
   batches: readonly SeoRunBatch[],
-  _hasTimelineStops?: boolean,
 ): SeoRunBatch[] {
   return batches.filter((batch) => {
     const allChecks = [

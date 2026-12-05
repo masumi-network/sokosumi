@@ -70,17 +70,18 @@ describe("SEO runs of a site", () => {
     expect(picked).toBe(false);
   });
 
-  it("takes the count of a day from its newest rule check, also where that check read only some pages", () => {
+  it("keeps the full audit's count when a later page_check read only some pages, and uses null when only that page_check ran", () => {
     const partial = {
       ...run("2026-11-12T15:00:00Z", 0, "page_check"),
       issues: null,
     };
-    const { days } = seoRunDays(
+    const withAudit = seoRunDays(
       { runs: [partial, run("2026-11-12T10:00:00Z", 5)] },
       none,
     );
-    // The full check of the morning says less about the page of that day than the later check of one page.
-    expect(days.map((entry) => entry.issues)).toEqual([null]);
+    expect(withAudit.days.map((entry) => entry.issues)).toEqual([5]);
+    const onlyPartial = seoRunDays({ runs: [partial] }, none);
+    expect(onlyPartial.days.map((entry) => entry.issues)).toEqual([null]);
   });
 
   it("marks the run that an end date shows, and no run for a range of days", () => {
@@ -422,6 +423,38 @@ describe("seoRunCountDays and seoRunDayDeltas", () => {
         partial,
       ]).map((b) => b.id),
     ).toEqual(["multi-1", "partial-1"]);
+  });
+
+  it("prefers a full audit over a standalone page_check later on the same UTC day", () => {
+    const { days } = seoRunDays(
+      {
+        runs: [
+          {
+            observationId: "check-later",
+            kind: "page_check",
+            observedAt: new Date("2026-12-05T14:00:00Z"),
+            issues: 0,
+            seconds: 30,
+          },
+          {
+            observationId: "audit-earlier",
+            kind: "audit_full",
+            observedAt: new Date("2026-12-05T10:00:00Z"),
+            issues: 2,
+            seconds: 600,
+          },
+        ],
+      },
+      { from: null, to: null },
+    );
+    expect(days).toHaveLength(1);
+    expect(days[0]).toMatchObject({
+      day: "2026-12-05",
+      check: "audit-earlier",
+      kind: "audit_full",
+      issues: 2,
+      pageCheckOnly: false,
+    });
   });
 });
 

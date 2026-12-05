@@ -23,6 +23,7 @@ import { SeoRunCalendar } from "./seo-run-calendar";
 import { SeoRunDayDialog, SeoRunDayHover } from "./seo-run-day";
 import { seoRunDiffOf, seoStopCheckId } from "./seo-run-diff-model";
 import {
+  type SeoRunBatch,
   seoNextScheduledCheck,
   seoRunBatches,
   seoRunBatchesInView,
@@ -50,11 +51,10 @@ const STOP_BUTTON_CLASS =
   "group text-muted-foreground hover:text-foreground hover:bg-accent aria-pressed:bg-quinary aria-pressed:text-foreground focus-visible:ring-ring press relative -mt-1 flex min-h-10 flex-col items-center rounded-md border border-transparent px-2.5 py-1 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-control-border aria-pressed:font-medium";
 
 /**
- * The checks of the site over the tabs, in a card of their own: the run on its title line, and a timeline of one
- * stop per day with its result, oldest on the left and the newest on the right, then a check in flight and the next
- * scheduled check. A press opens the preview, where the reader can choose the day or inspect its events. "Other dates" below the timeline opens a
- * calendar of the days with a check: both choose the time the page shows. It stands on every tab, so the days stand
- * at the same place on each.
+ * The checks of the site over the tabs, in a compact card of their own: title, "Other dates" calendar, reports, and
+ * run control on one header line; a single white card holding the timeline (with per-stop counts and direct 1-click
+ * selection) plus a 1-line selected-check summary bar with View details and Open report actions. Standing alerts
+ * appear below only for multi-site running, late, failed/partial, or needs-attention batches.
  */
 export function SeoRuns({
   model,
@@ -78,12 +78,20 @@ export function SeoRuns({
     model.data,
     model.filters,
   );
-  // The stop whose details are open: what happened there, in a dialog over the page.
-  // The day stays when the dialog closes, so its content does not empty while it fades.
+  // The stop (or standalone alert batch) whose details are open in the dialog.
+  // Kept while closing so content does not empty while the dialog fades.
   const [detailsDay, setDetailsDay] = useState<string | null>(null);
+  const [detailsBatchId, setDetailsBatchId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const openDetails = (day: string) => {
     setDetailsDay(day);
+    setDetailsBatchId(null);
+    setDetailsOpen(true);
+  };
+  const openBatchDetails = (batch: SeoRunBatch) => {
+    const matchedDay = batch.days.find((d) => stopsByDay.has(d)) ?? null;
+    setDetailsDay(matchedDay);
+    setDetailsBatchId(batch.id);
     setDetailsOpen(true);
   };
   const [previewDay, setPreviewDay] = useState<string | null>(null);
@@ -150,7 +158,7 @@ export function SeoRuns({
     from: model.filters.from,
     to: model.filters.to,
   });
-  const inlineAlerts = seoRunInlineAlerts(batchesInView, days.length > 0);
+  const inlineAlerts = seoRunInlineAlerts(batchesInView);
   if (!shown && !runButton && !showReports && !inlineAlerts.length) return null;
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
@@ -180,8 +188,12 @@ export function SeoRuns({
         )
       : undefined) ??
     null;
-  const detailsBatches =
-    detailsDay === WHOLE
+  const detailsBatch = detailsBatchId
+    ? (batches.find((batch) => batch.id === detailsBatchId) ?? null)
+    : null;
+  const detailsBatches = detailsBatch
+    ? [detailsBatch]
+    : detailsDay === WHOLE
       ? batchesInView
       : detailsDay
         ? batches.filter((batch) => batch.days.includes(detailsDay))
@@ -190,9 +202,9 @@ export function SeoRuns({
   // A range the reader set in the calendar: no one check is in view then.
   const ranged = Boolean(from || (to && !picked));
   const utcDay = (day: string) => new Date(`${day}T00:00:00Z`);
-  // A refetch can take the open stop off the row: the dialog closes with it.
+  // A refetch can take the open stop/batch off the row: the dialog closes with it.
   const details = detailsDay ? stopsByDay.get(detailsDay) : undefined;
-  if (detailsOpen && !details) setDetailsOpen(false);
+  if (detailsOpen && !details && !detailsBatch) setDetailsOpen(false);
   if (previewDay === WHOLE && !ranged) setPreviewDay(null);
   // The stop whose details the footer opens: the day in view, or every event of a range.
   const detailsStop =
@@ -390,6 +402,8 @@ export function SeoRuns({
                         day={dayOf(entry.at, reportFormat)}
                         nodes={stopOf(entry.day).nodes}
                         issues={entry.issues}
+                        actions={entry.actions}
+                        pageCheckOnly={entry.pageCheckOnly}
                         hasComparison={comparesAt(entry.day)}
                         pinned={false}
                         allowHover={!detailsOpen}
@@ -672,20 +686,20 @@ export function SeoRuns({
         <SeoRunBatchAlertLine
           key={`${model.viewerKey}:${batch.id}`}
           batch={batch}
-          onDetails={
-            shown && detailsStop ? () => openDetails(detailsStop) : undefined
-          }
+          onDetails={() => openBatchDetails(batch)}
         />
       ))}
       <SeoRunDayDialog
         workspace={model.data}
         open={detailsOpen}
         title={
-          !detailsDay
-            ? ""
-            : detailsDay === WHOLE
-              ? report("runs.details")
-              : dayOf(utcDay(detailsDay), reportFormat)
+          detailsDay === WHOLE
+            ? report("runs.details")
+            : detailsDay
+              ? dayOf(utcDay(detailsDay), reportFormat)
+              : detailsBatch
+                ? dayOf(utcDay(detailsBatch.day), reportFormat)
+                : ""
         }
         description={
           details?.after
@@ -696,7 +710,9 @@ export function SeoRuns({
               ? (rangeOf(report, reportFormat) ?? "")
               : details?.newest
                 ? report("runs.sinceAll")
-                : report("runs.sinceStart")
+                : details
+                  ? report("runs.sinceStart")
+                  : ""
         }
         nodes={details?.nodes ?? []}
         batches={detailsBatches}

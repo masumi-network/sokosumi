@@ -52,6 +52,8 @@ export function SeoRunDayHover({
   previewLabel,
   nodes,
   issues,
+  actions = null,
+  pageCheckOnly = false,
   pinned,
   allowHover,
   onPinnedChange,
@@ -68,6 +70,10 @@ export function SeoRunDayHover({
   previewLabel: string;
   nodes: SeoStopNode[];
   issues?: number | null;
+  /** Open actions for this stop's audit when loaded, used when timeline nodes are filtered out. */
+  actions?: number | null;
+  /** True when the stop only ran a free/standalone page check (no full or lite audit). */
+  pageCheckOnly?: boolean;
   /** A pinned preview stays open while the reader chooses a date or opens its details. */
   pinned: boolean;
   allowHover: boolean;
@@ -100,14 +106,29 @@ export function SeoRunDayHover({
   const headlineText = (() => {
     if (digest.pageCheckOnly && result !== null) {
       return result === 0
-        ? t("runs.pageCheckClean")
-        : t("runs.pageCheckIssues", { count: result });
+        ? report("runs.pageCheckClean")
+        : report("runs.pageCheckIssues", { count: result });
     }
     if (actionsCount !== null) {
-      return t("runs.actionsToFixLong", { count: actionsCount });
+      return report("runs.actionsToFixLong", { count: actionsCount });
     }
     if (result !== null) {
       return report("timeline.result", { count: result });
+    }
+    return null;
+  })();
+  const fallbackHeadline = (() => {
+    if (nodes.length) return null;
+    if (pageCheckOnly && issues != null) {
+      return issues === 0
+        ? report("runs.pageCheckClean")
+        : report("runs.pageCheckIssues", { count: issues });
+    }
+    if (actions != null) {
+      return report("runs.actionsToFixLong", { count: actions });
+    }
+    if (issues != null) {
+      return report("timeline.result", { count: issues });
     }
     return null;
   })();
@@ -152,7 +173,7 @@ export function SeoRunDayHover({
               <p className="text-muted-foreground text-xs">
                 {[
                   actionsCount !== null && result !== null && result > 0
-                    ? t("runs.ruleIssues", { count: result })
+                    ? report("runs.ruleIssues", { count: result })
                     : null,
                   report("timeline.checkSummary", {
                     checked: coverage.checked,
@@ -169,9 +190,9 @@ export function SeoRunDayHover({
             </div>
           </div>
         ) : null}
-        {!nodes.length && issues != null && (
+        {fallbackHeadline && (
           <p lang="en" className="font-medium">
-            {report("timeline.result", { count: issues })}
+            {fallbackHeadline}
           </p>
         )}
         {!nodes.length && (
