@@ -17,28 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { markdownToSafeHtml } from "@/lib/utils/sanitizeMarkdown";
-
-/**
- * Puts the result on the clipboard as rendered HTML, so Gmail, Docs or Word keep headings, links, lists
- * and tables, with the Markdown as plain text for plain editors. Resolves false where the browser can
- * only copy text. The HTML goes in as a promise so Safari still counts the copy as part of the click.
- */
-async function copyResult(markdown: string): Promise<boolean> {
-  if (typeof ClipboardItem === "undefined") {
-    await navigator.clipboard.writeText(markdown);
-    return false;
-  }
-  await navigator.clipboard.write([
-    new ClipboardItem({
-      "text/html": markdownToSafeHtml(markdown).then(
-        (html) => new Blob([html], { type: "text/html" }),
-      ),
-      "text/plain": new Blob([markdown], { type: "text/plain" }),
-    }),
-  ]);
-  return true;
-}
+import { copyFormatted } from "@/lib/utils/copy-formatted.client";
 
 /** Copies a Task's result with its formatting, or downloads it as a PDF or Word file named after the Task, to hand on outside Sokosumi. */
 export function TaskResultDownload({
@@ -54,7 +33,9 @@ export function TaskResultDownload({
     try {
       toast.success(
         t(
-          (await copyResult(markdown)) ? "copyFormattedSuccess" : "copySuccess",
+          (await copyFormatted(markdown))
+            ? "copyFormattedSuccess"
+            : "copySuccess",
         ),
       );
     } catch {
