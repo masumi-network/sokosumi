@@ -12815,6 +12815,7 @@
         "join": "Join",
         "edit": "Edit",
         "duplicate": "Duplicate",
+        "followUp": "Follow up",
         "delete": "Delete",
         "more": "More"
       },
@@ -12969,7 +12970,13 @@
         "sokoBot": "What your Soko Bots run and when",
         "social": "Scheduled and published posts"
       },
-      "offline": "You're offline. Changes won't save until you're back."
+      "offline": "You're offline. Changes won't save until you're back.",
+      "followUp": {
+        "untitled": "Meeting",
+        "name": "Follow up: {title}",
+        "from": "Follow-up from the meeting “{title}” on {when}.",
+        "event": "Event"
+      }
     },
     "You": {
       "Metadata": {

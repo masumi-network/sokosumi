@@ -11,11 +11,13 @@ import { getStoredTasksReturnPath } from "./task-navigation";
 
 const {
   taskFormPropsSpy,
+  taskFormModalPropsSpy,
   routerReplaceMock,
   routerRefreshMock,
   loadCreateTaskModalDataMock,
 } = vi.hoisted(() => ({
   taskFormPropsSpy: vi.fn(),
+  taskFormModalPropsSpy: vi.fn(),
   routerRefreshMock: vi.fn(),
   routerReplaceMock: vi.fn(),
   loadCreateTaskModalDataMock: vi.fn(),
@@ -48,9 +50,10 @@ vi.mock("@/app/tasks/actions", () => ({
 }));
 
 vi.mock("./task-form-modal", () => ({
-  TaskFormModal: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  TaskFormModal: (props: { children: React.ReactNode }) => {
+    taskFormModalPropsSpy(props);
+    return <div>{props.children}</div>;
+  },
 }));
 
 vi.mock("./task-form", () => ({
@@ -68,7 +71,11 @@ const RUN_AT = {
 function CalendarSlotButton({
   defaults,
 }: {
-  defaults: { projectId?: string | null };
+  defaults: {
+    projectId?: string | null;
+    followUp?: { name: string; prompt: string };
+    returnFocus?: () => HTMLElement | null;
+  };
 }) {
   const { handleOpenWithDefaults } = useCreateTaskModal();
 
@@ -97,7 +104,7 @@ function getLatestProjectId() {
 }
 
 async function openFromCalendar(
-  defaults: { projectId?: string | null },
+  defaults: Parameters<typeof CalendarSlotButton>[0]["defaults"],
   { initialProjectId }: { initialProjectId?: string | null } = {},
 ) {
   const user = userEvent.setup();
@@ -195,6 +202,58 @@ describe("CreateTaskModal", () => {
       initialValues: { runAt?: string | null };
     };
     expect(props.initialValues.runAt).toBe("2030-01-02T09:00:00.000Z");
+  });
+
+  it("opens a meeting follow-up Private and a Draft, with its name and brief", async () => {
+    await openFromCalendar({
+      followUp: {
+        name: "Follow up: Board call",
+        prompt: "Follow-up from the meeting",
+      },
+    });
+
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: Record<string, unknown>;
+    };
+    expect(props.initialValues).toMatchObject({
+      name: "Follow up: Board call",
+      description: "Follow-up from the meeting",
+      visibility: "PRIVATE",
+      status: "DRAFT",
+    });
+  });
+
+  it("returns focus to the caller's target when the modal closes", async () => {
+    const target = document.createElement("button");
+    document.body.append(target);
+    await openFromCalendar({
+      followUp: { name: "n", prompt: "p" },
+      returnFocus: () => target,
+    });
+
+    const { onCloseAutoFocus } = taskFormModalPropsSpy.mock.calls.at(
+      -1,
+    )?.[0] as {
+      onCloseAutoFocus: (event: Event) => void;
+    };
+    const event = new Event("focusout", { cancelable: true });
+    onCloseAutoFocus(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(target);
+    target.remove();
+  });
+
+  it("leaves focus to the dialog when no target is given", async () => {
+    await openFromCalendar({});
+
+    const { onCloseAutoFocus } = taskFormModalPropsSpy.mock.calls.at(
+      -1,
+    )?.[0] as {
+      onCloseAutoFocus: (event: Event) => void;
+    };
+    const event = new Event("focusout", { cancelable: true });
+    onCloseAutoFocus(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("keeps the Workspace default when a caller omits the project", async () => {
