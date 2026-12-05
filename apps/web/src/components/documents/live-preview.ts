@@ -9,6 +9,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { cellText, tableCells } from "@/lib/documents/paste-table";
 
 export { markdownLanguage };
 
@@ -79,16 +80,6 @@ class ImageWidget extends WidgetType {
   }
 }
 
-/** Cells of one pipe-table row. */
-function cellsOf(row: string): string[] {
-  return row
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.trim());
-}
-
 class TableWidget extends WidgetType {
   constructor(
     readonly source: string,
@@ -101,7 +92,7 @@ class TableWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const [head, rule, ...body] = this.source.split("\n");
-    const align = cellsOf(rule ?? "").map((c) =>
+    const align = tableCells(rule ?? "").map((c) =>
       /^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "left",
     );
     const table = document.createElement("table");
@@ -113,12 +104,13 @@ class TableWidget extends WidgetType {
       fontSize: "14px",
       lineHeight: "22px",
       cursor: "text",
+      fontVariantNumeric: "tabular-nums",
     });
     const row = (cells: string[], tag: "th" | "td") => {
       const tr = document.createElement("tr");
       cells.forEach((text, i) => {
         const cell = document.createElement(tag);
-        cell.textContent = text.replaceAll("\\|", "|");
+        cell.textContent = cellText(text);
         cell.style.textAlign = align[i] ?? "left";
         cell.style.padding = "8px 16px 8px 0";
         cell.style.borderBottom = "1px solid var(--border)";
@@ -130,11 +122,11 @@ class TableWidget extends WidgetType {
       });
       return tr;
     };
-    const headCells = cellsOf(head ?? "");
+    const headCells = tableCells(head ?? "");
     // An all-empty header (a pasted range without one) would only draw a blank row.
     if (headCells.some(Boolean)) table.appendChild(row(headCells, "th"));
     for (const r of body)
-      if (r.trim()) table.appendChild(row(cellsOf(r), "td"));
+      if (r.trim()) table.appendChild(row(tableCells(r), "td"));
     // Clicking puts the caret in the table, which swaps this back for its source.
     table.onmousedown = (e) => {
       e.preventDefault();

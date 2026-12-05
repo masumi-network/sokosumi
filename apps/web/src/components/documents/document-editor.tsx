@@ -20,7 +20,7 @@ import { tags } from "@lezer/highlight";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
-import { pastedTable } from "@/lib/documents/paste-table";
+import { tablePasteAt } from "@/lib/documents/paste-table";
 import { AccessoryBar } from "./accessory-bar";
 import {
   documentTheme,
@@ -345,11 +345,10 @@ export default function DocumentEditor(props: Props) {
             const data = e.clipboardData;
             if (!data) return false;
             // Before images: Excel also puts a picture of the range on the clipboard.
-            const from = view.state.selection.main.from;
-            const table = pastedTable(
+            const table = tablePasteAt(
+              view.state,
               data.getData("text/plain"),
               data.getData("text/html"),
-              view.state.sliceDoc(Math.max(0, from - 2), from),
             );
             if (table) {
               e.preventDefault();
