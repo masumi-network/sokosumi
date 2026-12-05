@@ -8,7 +8,7 @@ import {
 import { SearchX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useContext, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { toast } from "sonner";
 import { useWorkspaceSwitcher } from "@/app/components/user-avatar/workspace-switcher";
 import { NotificationsSkeletonRows } from "@/app/notifications/components/notifications-loading-view";
@@ -18,8 +18,8 @@ import { NotificationEmptyState } from "@/components/notifications/notification-
 import { NotificationOlderBoundaryRow } from "@/components/notifications/notification-older-boundary-row";
 import { useNeedsYouTasks } from "@/components/notifications/notification-waiting-tasks";
 import {
-  PageListSearchContext,
   usePageListSearch,
+  usePageSearchClear,
   usePageSearchPagination,
   usePageSearchQuery,
 } from "@/components/page-list-search";
@@ -86,7 +86,7 @@ export function NotificationCenterList({
     loadOlder,
   } = useNotifications();
   const search = usePageSearchQuery();
-  const setSearch = useContext(PageListSearchContext)?.setQuery;
+  const clearSearch = usePageSearchClear();
   const { data: waitingTasks, isLoading: isLoadingWaitingTasks } =
     useNeedsYouTasks(view === "needs-action" && Boolean(search));
   const [pendingNotificationId, setPendingNotificationId] = useState<
@@ -287,12 +287,12 @@ export function NotificationCenterList({
   // and may still match.
   if (
     search &&
-    setSearch &&
+    clearSearch &&
     matchingNotifications.length === 0 &&
     !showOlderBoundary &&
     view !== "needs-action"
   ) {
-    return <NotificationSearchEmpty query={search} onClear={setSearch} />;
+    return <NotificationSearchEmpty query={search} onClear={clearSearch} />;
   }
 
   return (
@@ -402,7 +402,8 @@ function LeavingRow({
 
 interface NotificationSearchEmptyProps {
   query: string;
-  onClear: (value: string) => void;
+  /** Empties the page's field and focuses it: this button leaves with the message. */
+  onClear: () => void;
 }
 
 /** What the card says when the page's filter leaves it no row. */
@@ -420,7 +421,9 @@ function NotificationSearchEmpty({
       >
         <SearchX className="size-4" />
       </span>
-      <p className="text-sm font-medium text-pretty">
+      {/* The query is the reader's own text: a long pasted token has no
+          space to wrap at, so it may break anywhere inside the card. */}
+      <p className="max-w-xs text-sm font-medium text-pretty [overflow-wrap:anywhere]">
         {t("noMatches", { query })}
       </p>
       <Button
@@ -428,14 +431,7 @@ function NotificationSearchEmpty({
         variant="ghost"
         size="sm"
         className="mt-3"
-        onClick={() => {
-          onClear("");
-          // The button leaves with this message; the field is where the
-          // reader types next.
-          document
-            .querySelector<HTMLInputElement>('input[type="search"]')
-            ?.focus();
-        }}
+        onClick={onClear}
       >
         {t("clearSearch")}
       </Button>

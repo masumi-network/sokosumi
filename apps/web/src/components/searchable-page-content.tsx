@@ -35,6 +35,7 @@ export function SearchablePageContent({
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const [totals, setTotals] = useState({ lists: 0, hits: 0, partial: 0 });
   const register = useCallback((size: number, hasMore: boolean) => {
     function update(delta: number) {
@@ -47,11 +48,15 @@ export function SearchablePageContent({
     update(1);
     return () => update(-1);
   }, []);
+  const clear = useCallback(() => {
+    setQuery("");
+    field.current?.focus();
+  }, []);
   const context = useMemo(
-    () => ({ query, setQuery, register }),
-    [query, register],
+    () => ({ query, setQuery, clear, register }),
+    [query, clear, register],
   );
-  const props = { content, query, setQuery, ...totals };
+  const props = { content, field, query, setQuery, ...totals };
   return (
     <>
       {sidebar ? (
@@ -76,6 +81,7 @@ export function SearchablePageContent({
 
 interface ToolbarProps {
   content: RefObject<HTMLDivElement | null>;
+  field: RefObject<HTMLInputElement | null>;
   query: string;
   setQuery: (value: string) => void;
   lists: number;
@@ -121,6 +127,7 @@ function SidebarSearchToolbar(props: ToolbarProps) {
 
 function SearchToolbar({
   content,
+  field,
   query,
   setQuery,
   lists,
@@ -139,6 +146,7 @@ function SearchToolbar({
     <>
       <PageSearchField
         inHeader
+        inputRef={field}
         placeholder={t(lists ? "filter" : "find")}
         value={query}
         onValueChange={setQuery}

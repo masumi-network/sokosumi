@@ -664,10 +664,13 @@ describe("Notification Center, both frames", () => {
   // body, and the only way back was the field's small clear button.
   it("says when the filter matches no row and clears it from the card", async () => {
     getNotificationsMock.mockResolvedValue(page([row("only")]));
+    // Another search field earlier in the document must not take the focus.
+    render(<input type="search" aria-label="elsewhere" />);
     await renderPage();
     const user = userEvent.setup();
+    const field = screen.getByRole("searchbox", { name: "filter" });
 
-    await user.type(screen.getByRole("searchbox"), "invoice");
+    await user.type(field, "invoice");
     await settle();
 
     expect(screen.queryByText("only")).toBeNull();
@@ -676,8 +679,26 @@ describe("Notification Center, both frames", () => {
     await settle();
 
     expect(screen.getByText("only")).toBeTruthy();
-    expect(screen.getByRole("searchbox")).toHaveValue("");
-    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+  });
+
+  // A modified click opens the page in a new tab and navigates nothing here,
+  // so the panel stays and Escape still hands focus back to the bell.
+  it("keeps the panel open and focus restorable after a modified View all click", async () => {
+    await renderPanel();
+    const user = userEvent.setup();
+    const bell = screen.getByRole("button", { name: /^notifications$/ });
+
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("link", { name: "viewAll" }));
+    await user.keyboard("{/Control}");
+    await settle();
+
+    expect(screen.getByRole("dialog", { name: "title" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await settle();
+    expect(bell).toHaveFocus();
   });
 
   it("says the Notification Center is empty when it is", async () => {

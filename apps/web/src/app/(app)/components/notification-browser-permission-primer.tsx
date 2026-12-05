@@ -314,7 +314,7 @@ export function NotificationBrowserPermissionPrimer({
         variant="outline"
         className={notificationRequestActionClassName}
       >
-        <Link href={NOTIFICATION_PREFERENCES_HREF} onClick={onNavigate}>
+        <Link href={NOTIFICATION_PREFERENCES_HREF} onNavigate={onNavigate}>
           {t("browserPermissionOpenSettings")}
         </Link>
       </Button>
