@@ -1,2 +1,3 @@
--- Owner preferences for Cuso's talking and short videos (music, B-roll, default presenter, default voice).
+SET lock_timeout = '5s';
 ALTER TABLE "project" ADD COLUMN IF NOT EXISTS "cmoVideoSettings" JSONB;
+RESET lock_timeout;
