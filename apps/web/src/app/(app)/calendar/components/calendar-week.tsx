@@ -185,9 +185,14 @@ export function CalendarWeek({
   // Half-hour zones print minutes, which a 12-hour clock makes wider.
   const secondWidth = refShift % 60 ? "64px " : "48px ";
   const columns = `${second ? secondWidth : ""}48px repeat(${days.length}, minmax(0, 1fr))`;
+  // The viewer's zone can differ on the server, so zone text waits for the
+  // browser like the now-line; the columns render on both, so nothing shifts.
   const zoneName = (zone: string, day: string) =>
-    formatTimezoneLabel(zone, locale, instantAt(day, 12, zone), "short");
+    hydrated
+      ? formatTimezoneLabel(zone, locale, instantAt(day, 12, zone), "short")
+      : "";
   const secondHour = (hour: number) => {
+    if (!hydrated) return "";
     const at = instantAt(refDay, hour, timeZone);
     return format.dateTime(at, refShift % 60 ? "time" : "hour", {
       timeZone: second ?? "UTC",
@@ -424,13 +429,17 @@ export function CalendarWeek({
             <div
               className="bg-background text-muted-foreground sticky top-0 z-10 flex flex-col items-end justify-end pe-2 pb-1 text-2xs leading-tight tabular-nums"
               data-testid="calendar-second-zone-head"
-              title={formatTimezoneLabel(
-                second,
-                locale,
-                instantAt(refDay, 12, second),
-              )}
+              title={
+                hydrated
+                  ? formatTimezoneLabel(
+                      second,
+                      locale,
+                      instantAt(refDay, 12, second),
+                    )
+                  : undefined
+              }
             >
-              <span>{shiftLabel(refShift)}</span>
+              <span>{hydrated ? shiftLabel(refShift) : null}</span>
               <span className="max-w-full truncate">
                 {zoneName(second, refDay)}
               </span>
@@ -466,7 +475,7 @@ export function CalendarWeek({
                   )}
                 >
                   <span className="min-w-0 truncate">{weekday(day)}</span>
-                  {second && shift !== refShift ? (
+                  {hydrated && second && shift !== refShift ? (
                     <span
                       className="text-muted-foreground shrink-0 text-2xs font-normal tabular-nums"
                       data-testid="calendar-zone-shift"

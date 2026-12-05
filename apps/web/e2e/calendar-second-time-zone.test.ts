@@ -85,7 +85,8 @@ for (const { name: size, ...viewport } of PROJECTS) {
         .getByRole("button", { name: "Second time zone None", exact: true })
         .click();
       await page.getByPlaceholder("Search time zones").fill("New York");
-      await page.getByRole("option", { name: /America\/New York/ }).click();
+      await page.getByRole("option", { name: /America\/New York/ }).waitFor();
+      await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
 
       await hours.waitFor();
@@ -95,7 +96,14 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await shot("1-chosen");
 
       await page.reload();
-      await hours.waitFor();
+      // On a phone the grid mounts twice while the page loads; wait for one.
+      await hours.first().waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll(
+            '[data-testid="calendar-second-zone-hours"]',
+          ).length === 1,
+      );
       await shot("2-reloaded");
 
       const overflow = await page.evaluate(
