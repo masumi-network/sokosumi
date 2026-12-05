@@ -39,7 +39,10 @@ function run(id: string, scheduleId: string, at: string): CalendarEntry {
   };
 }
 
-function botRun(scheduleId: string, at: string): CalendarEntry {
+function botRun(
+  scheduleId: string,
+  at: string,
+): Extract<CalendarEntry, { kind: "sokoBotRun" }> {
   return {
     id: `sokobot:${scheduleId}:${at}`,
     kind: "sokoBotRun",
@@ -96,6 +99,21 @@ describe("collapseRunsByDay", () => {
         "UTC",
       ),
     ).toHaveLength(2);
+  });
+
+  it("sums history and upcoming counts on a daylight-saving day", () => {
+    const schedule = "44444444-4444-7444-8444-444444444444";
+    const first = botRun(schedule, "2026-03-28T23:00:00.000Z");
+    const next = botRun(schedule, "2026-03-29T08:00:00.000Z");
+    expect(
+      collapseRunsByDay(
+        [
+          { ...first, count: 540 },
+          { ...next, count: 840 },
+        ],
+        "Europe/Berlin",
+      ),
+    ).toEqual([{ ...first, count: 1_380 }]);
   });
 
   it("keeps schedules apart and leaves plans alone", () => {

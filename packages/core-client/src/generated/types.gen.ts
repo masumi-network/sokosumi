@@ -73121,7 +73121,7 @@ export type GetProjectsByIdCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 3000)
+         * Number of Calendar entries after folding (max 3000). The response may stop earlier at the byte limit.
          */
         limit?: number;
     };
@@ -127123,7 +127123,7 @@ export type GetWorkspacesCalendarData = {
          */
         cursor?: string;
         /**
-         * Number of items to return (max 3000)
+         * Number of Calendar entries after folding (max 3000). The response may stop earlier at the byte limit.
          */
         limit?: number;
     };

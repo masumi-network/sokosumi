@@ -1,0 +1,65 @@
+import { createHash } from "node:crypto";
+import { z } from "@hono/zod-openapi";
+
+import { badRequest } from "@/helpers/error";
+import {
+  CALENDAR_CURSOR_LIMIT,
+  CALENDAR_TYPES,
+} from "@/schemas/workspace-calendar.schema";
+
+import type { WorkspaceCalendarReadQuery } from "./read-shared.js";
+
+const positionSchema = z.strictObject({
+  id: z.string(),
+  scheduledAt: z.iso.datetime(),
+});
+
+const rangeCursorSchema = z.strictObject({
+  version: z.literal(1),
+  fingerprint: z.string().length(22),
+  total: z.number().int().nonnegative(),
+  positions: z.partialRecord(z.enum(CALENDAR_TYPES), positionSchema.nullable()),
+  legacyFoldFrom: positionSchema.optional(),
+});
+
+export type CalendarRangeCursor = z.infer<typeof rangeCursorSchema>;
+
+export function decodeCalendarCursor(cursor: string) {
+  try {
+    if (!/^[\w-]+$/.test(cursor) || cursor.length > CALENDAR_CURSOR_LIMIT) {
+      throw new Error("Invalid encoding");
+    }
+    const value: unknown = JSON.parse(
+      Buffer.from(cursor, "base64url").toString("utf8"),
+    );
+    return z.union([rangeCursorSchema, positionSchema]).parse(value);
+  } catch {
+    throw badRequest("cursor is invalid");
+  }
+}
+
+export function encodeCalendarCursor(cursor: CalendarRangeCursor): string {
+  const encoded = Buffer.from(JSON.stringify(cursor)).toString("base64url");
+  if (encoded.length > CALENDAR_CURSOR_LIMIT) {
+    throw new Error("Calendar cursor exceeds 4,096 characters");
+  }
+  return encoded;
+}
+
+export function calendarQueryFingerprint(
+  query: WorkspaceCalendarReadQuery,
+  types: readonly string[],
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        query.from,
+        query.to,
+        types.toSorted(),
+        query.collapse,
+        query.timeZone,
+      ]),
+    )
+    .digest("base64url")
+    .slice(0, 22);
+}

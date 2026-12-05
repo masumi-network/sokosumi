@@ -11,15 +11,12 @@ import {
   calendarEntrySource,
   calendarPerson,
   idFilterAtCursorTime,
+  layerPage,
   readWithCalendarTotal,
 } from "./read-shared.js";
 
-export const readSocial: CalendarReader = async ({
-  workspaceId,
-  userId,
-  query,
-  options,
-}) => {
+export const readSocial: CalendarReader = async (ctx) => {
+  const { workspaceId, userId, query, options } = ctx;
   const { cursor, from, to } = query;
   const maxCandidates = query.limit + 1;
   const socialBaseWhere: Prisma.SocialPostWhereInput = {
@@ -96,7 +93,7 @@ export const readSocial: CalendarReader = async ({
       },
     }),
     () => prisma.socialPost.count({ where: socialBaseWhere }),
-    query,
+    ctx,
   );
   const socialItems = posts.map((post) => {
     const media = parseSocialPostMedia(post.media, post.id);
@@ -141,5 +138,5 @@ export const readSocial: CalendarReader = async ({
       person: calendarPerson(post.scheduledByUser),
     });
   });
-  return { items: socialItems, total: postCount };
+  return layerPage(socialItems, query.limit, postCount);
 };

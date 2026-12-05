@@ -343,7 +343,7 @@ export interface CoworkerTaskAccessSqlParams {
   hasWorkspaceGrant: boolean;
 }
 
-function buildCoworkerVendorFamilySql(
+export function buildCoworkerVendorFamilySql(
   coworkerId: string,
   vendorId: string,
 ): PrismaRaw.Sql {
