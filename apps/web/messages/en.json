@@ -14398,7 +14398,7 @@
         "closes": "closes {date}",
         "targetLine": "Target {amount}",
         "preMoneyLine": "Pre-money {amount}",
-        "pricedLine": "If priced at target: {postMoney} post · {sold} sold",
+        "pricedLine": "If priced at target: {postMoney} post · {sold} sold",
         "pricedHint": "Priced at the full target, the company is worth {postMoney} after the round and investors own {sold}. A SAFE or note converts later, so treat this as an estimate.",
         "pricedHintEmpty": "Add a target and a pre-money to see the post-money and the share sold.",
         "rooms": {
@@ -14438,7 +14438,7 @@
           "CLOSED": "Closed"
         },
         "target": "target {amount}",
-        "priced": "If priced at target: {postMoney} post · {sold} sold",
+        "priced": "If priced at target: {postMoney} post · {sold} sold",
         "committed": "{amount} committed on the board",
         "committedNotTracked": "Committed amount not tracked here",
         "openFundraising": "Open fundraising",

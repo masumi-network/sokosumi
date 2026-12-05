@@ -47,9 +47,10 @@ describe("FundraisingPanel round pricing", () => {
   it("shows post-money and the share sold on a round", () => {
     renderPanel([round]);
 
-    expect(
-      screen.getByText("If priced at target: $6M post · 16.7% sold"),
-    ).toBeVisible();
+    const line = screen.getByText("If priced at target: $6M post · 16.7% sold");
+    expect(line).toBeVisible();
+    // "16.7% sold" never wraps apart.
+    expect(line.textContent).toContain("16.7%\u00a0sold");
   });
 
   it("shows nothing priced without a pre-money", () => {
