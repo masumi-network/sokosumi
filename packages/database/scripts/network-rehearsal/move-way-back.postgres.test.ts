@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -16,7 +16,7 @@ import { quote, RehearsalError, readCatalog, userSchemas } from "./catalog.js";
 import { layouts, ledger } from "./checks.js";
 import { crossingKeys, move } from "./move.js";
 import { placementSchemas } from "./placement.js";
-import { guardedUrl, type Move, rehearse } from "./runner.js";
+import { guardedUrl, type Move, rehearse, reportError } from "./runner.js";
 
 // A committed reversal verifies the recorded tables after COMMIT against the baseline.
 // An aborted reversal preserves the split catalog, rows and balances.
@@ -31,6 +31,8 @@ describe.skipIf(!databaseUrl)(
     const prefix = `wayback_${randomBytes(5).toString("hex")}`;
     const template = `${prefix}_seed`;
     const owner = `${prefix}_owner`;
+    const platform = `${prefix}_platform`;
+    const grantee = `${prefix}_grantee`;
     // CI's PostgreSQL asks for a password; a role without one cannot log in.
     const ownerPassword = randomBytes(24).toString("hex");
     const databases = new Set<string>();
@@ -100,6 +102,8 @@ describe.skipIf(!databaseUrl)(
       await admin.query(
         `CREATE ROLE ${quote(owner)} LOGIN PASSWORD '${ownerPassword}'`,
       );
+      await admin.query(`CREATE ROLE ${quote(platform)} NOLOGIN`);
+      await admin.query(`CREATE ROLE ${quote(grantee)} NOLOGIN`);
       // The forward run counts trigger calls.
       await admin.query(
         `GRANT SET ON PARAMETER track_functions TO ${quote(owner)}`,
@@ -209,7 +213,9 @@ describe.skipIf(!databaseUrl)(
         await admin.query(
           `REVOKE SET ON PARAMETER track_functions FROM ${quote(owner)}`,
         );
-        await admin.query(`DROP ROLE IF EXISTS ${quote(owner)}`);
+        await admin.query(
+          `DROP ROLE IF EXISTS ${quote(owner)}, ${quote(platform)}, ${quote(grantee)}`,
+        );
       } finally {
         await admin?.end();
         if (output) await rm(output, { force: true, recursive: true });
@@ -217,7 +223,7 @@ describe.skipIf(!databaseUrl)(
     }, 60_000);
 
     async function execute(
-      mode: "run" | "rollback",
+      mode: "run" | "rollback" | "dry-run",
       database: string,
       runMove?: Move,
     ) {
@@ -247,6 +253,10 @@ describe.skipIf(!databaseUrl)(
           );
         }
         return exit;
+      } catch (error) {
+        if (mode !== "dry-run" || !(error instanceof RehearsalError))
+          throw error;
+        return reportError(error);
       } finally {
         log.mockRestore();
       }
@@ -349,6 +359,255 @@ describe.skipIf(!databaseUrl)(
       databases.add(database);
       return database;
     }
+
+    async function platformCopy(name: string, initialPrivileges = true) {
+      const database = await copy(name);
+      await within(
+        database,
+        async (db) => {
+          await db.query(`
+          CREATE SCHEMA auth;
+          CREATE FUNCTION auth.fixture() RETURNS int LANGUAGE sql AS 'SELECT 1';
+          CREATE SCHEMA neon_auth AUTHORIZATION ${quote(owner)};
+          SET ROLE ${quote(owner)};
+          CREATE TABLE neon_auth.accounts (id integer);
+          INSERT INTO neon_auth.accounts VALUES (1), (2), (3);
+          RESET ROLE;
+          CREATE SCHEMA pgrst;
+        `);
+          if (initialPrivileges)
+            await db.query(`
+          ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(platform)} IN SCHEMA public
+            GRANT SELECT ON TABLES TO ${quote(grantee)};
+          ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(platform)} IN SCHEMA public
+            GRANT SELECT ON SEQUENCES TO ${quote(grantee)};
+        `);
+        },
+        true,
+      );
+      return database;
+    }
+
+    async function platformState(database: string) {
+      return within(
+        database,
+        async (db) => {
+          const schemas = (await userSchemas(db)).filter(
+            (name) => !placementSchemas.some((placement) => placement === name),
+          );
+          const { rows: objects } = await db.query(
+            `SELECT n.oid AS namespace, n.nspname, item.*
+           FROM pg_catalog.pg_namespace n LEFT JOIN LATERAL (
+             SELECT 'relation' AS kind, oid, relname AS name FROM pg_catalog.pg_class WHERE relnamespace = n.oid
+             UNION ALL
+             SELECT 'function', oid, proname FROM pg_catalog.pg_proc WHERE pronamespace = n.oid
+             UNION ALL
+             SELECT 'type', oid, typname FROM pg_catalog.pg_type WHERE typnamespace = n.oid
+           ) item ON true
+           WHERE n.nspname = ANY($1) ORDER BY n.oid, item.kind, item.oid`,
+            [schemas],
+          );
+          const { rows: accounts } = await db.query(
+            "SELECT count(*), md5(array_agg(id ORDER BY id)::text) AS digest FROM neon_auth.accounts",
+          );
+          const { rows: privileges } = await db.query(
+            `SELECT defaclrole, defaclnamespace, defaclobjtype, defaclacl::text
+           FROM pg_catalog.pg_default_acl ORDER BY defaclrole, defaclnamespace, defaclobjtype`,
+          );
+          return { objects, accounts, privileges };
+        },
+        true,
+      );
+    }
+
+    const changePlatformGrant = (database: string) =>
+      within(
+        database,
+        (db) =>
+          db.query(
+            `ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(platform)} IN SCHEMA public
+         GRANT INSERT ON TABLES TO ${quote(grantee)}`,
+          ),
+        true,
+      );
+
+    it("preserves platform objects, rows and default privileges across the move and way back", async () => {
+      const database = await platformCopy("platform_clean");
+      const baseline = await platformState(database);
+      expect(baseline.privileges).toHaveLength(2);
+      expect(baseline.accounts[0].count).toBe("3");
+      expect(await execute("run", database)).toBe(0);
+      expect(await platformState(database)).toEqual(baseline);
+      expect(await execute("rollback", database)).toBe(0);
+      expect(await platformState(database)).toEqual(baseline);
+    }, 30_000);
+
+    it.each([true, false])(
+      "detects changed platform privileges after the forward commit (existing grant: %s)",
+      async (existing) => {
+        const database = await platformCopy(
+          `platform_forward_${existing}`,
+          existing,
+        );
+        const baseline = await platformState(database);
+        const runMove: Move = async (...args) => {
+          await move(...args);
+          await changePlatformGrant(database);
+        };
+        expect(await execute("run", database, runMove)).toBe(1);
+        expect((await platformState(database)).privileges).not.toEqual(
+          baseline.privileges,
+        );
+      },
+      30_000,
+    );
+
+    it.each([true, false])(
+      "commits the way back and reports changed platform privileges as drift (existing grant: %s)",
+      async (existing) => {
+        const database = await platformCopy(
+          `platform_reverse_${existing}`,
+          existing,
+        );
+        const baseline = await platformState(database);
+        expect(await execute("run", database)).toBe(0);
+        const run = before("Restore public objects", () =>
+          changePlatformGrant(database),
+        );
+        expect(await execute("rollback", database, run.runMove)).toBe(1);
+        expect(await report(database)).toContain("## Way back: PASS");
+        expect((await platformState(database)).privileges).not.toEqual(
+          baseline.privileges,
+        );
+      },
+      30_000,
+    );
+
+    const publicRecord = (database: string) =>
+      attemptRecord(database, undefined, layouts.public);
+
+    it("dry-runs the platform layout with every catalog and row restored", async () => {
+      const database = await platformCopy("dry_platform");
+      const baseline = await publicRecord(database);
+      const schemas = await within(database, userSchemas);
+      expect(await execute("dry-run", database)).toBe(0);
+      expect(await publicRecord(database)).toEqual(baseline);
+      expect(await within(database, userSchemas)).toEqual(schemas);
+    }, 30_000);
+
+    it("commits the way back with schema drift introduced before reversal", async () => {
+      const database = await platformCopy("late_schema");
+      const baseline = await within(database, userSchemas);
+      expect(await execute("run", database)).toBe(0);
+      await within(
+        database,
+        (db) => db.query("CREATE SCHEMA late_platform"),
+        true,
+      );
+      expect(await execute("rollback", database)).toBe(1);
+      expect(await report(database)).toContain("## Way back: PASS");
+      expect(await within(database, userSchemas)).toEqual(
+        [...baseline, "late_platform"].toSorted(),
+      );
+    }, 30_000);
+
+    it.each(["mainnet", "shared"])(
+      "refuses an existing %s before the move",
+      async (name) => {
+        const database = await copy(`existing_${name}`);
+        await within(database, (db) =>
+          db.query(`CREATE SCHEMA ${quote(name)}`),
+        );
+        const baseline = await publicRecord(database);
+        const run = hooked({});
+        expect(await execute("run", database, run.runMove)).toBe(1);
+        expect(run.calls.moves).toBe(0);
+        expect(await publicRecord(database)).toEqual(baseline);
+      },
+      30_000,
+    );
+
+    it("refuses a baseline without schemas before opening a database session", async () => {
+      const database = await copy("older_baseline");
+      expect(await execute("run", database)).toBe(0);
+      const path = join(output, database, "baseline.json");
+      const baseline = JSON.parse(await readFile(path, "utf8"));
+      delete baseline.schemas;
+      await writeFile(path, JSON.stringify(baseline));
+      const connect = vi.spyOn(Client.prototype, "connect");
+      try {
+        const [exit, active] = await Promise.all([
+          execute("rollback", database),
+          admin.query(
+            "SELECT FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND datname = $2",
+            [owner, database],
+          ),
+        ]);
+        expect(exit).toBe(1);
+        expect(active.rowCount).toBe(0);
+        expect(connect).not.toHaveBeenCalled();
+        expect(await report(database)).toContain("Read baseline | FAIL");
+      } finally {
+        connect.mockRestore();
+      }
+    }, 30_000);
+
+    it("detects a schema created after the forward commit", async () => {
+      const database = await copy("after_schema");
+      const baseline = await within(database, userSchemas);
+      const runMove: Move = async (...args) => {
+        await move(...args);
+        await within(
+          database,
+          (db) => db.query("CREATE SCHEMA late_schema"),
+          true,
+        );
+      };
+      expect(await execute("run", database, runMove)).toBe(1);
+      expect(await within(database, userSchemas)).toEqual(
+        [
+          ...new Set([...baseline, ...placementSchemas, "late_schema"]),
+        ].toSorted(),
+      );
+    }, 30_000);
+
+    it.each(["self", "without inheritance"])(
+      "refuses default privileges of a member role (%s) before DDL",
+      async (membership) => {
+        const member = membership === "without inheritance";
+        const database = await copy(member ? "member_acl" : "own_acl");
+        const role = member ? platform : owner;
+        if (member)
+          await admin.query(
+            `GRANT ${quote(platform)} TO ${quote(owner)} WITH INHERIT FALSE`,
+          );
+        try {
+          await within(
+            database,
+            (db) =>
+              db.query(
+                `ALTER DEFAULT PRIVILEGES FOR ROLE ${quote(role)} IN SCHEMA public GRANT SELECT ON TABLES TO ${quote(grantee)}`,
+              ),
+            true,
+          );
+          const baseline = await publicRecord(database);
+          for (const mode of ["run", "dry-run"] as const) {
+            const run = hooked({});
+            expect(await execute(mode, database, run.runMove)).toBe(1);
+            expect(run.calls.stages).toContain(
+              "Validate source and resolve placement",
+            );
+            expect(run.calls.stages).not.toContain("Create schemas");
+            expect(await publicRecord(database)).toEqual(baseline);
+            expect(await within(database, userSchemas)).toEqual(["public"]);
+          }
+        } finally {
+          if (member)
+            await admin.query(`REVOKE ${quote(platform)} FROM ${quote(owner)}`);
+        }
+      },
+      30_000,
+    );
 
     async function moved(name: string) {
       const database = await copy(name);
@@ -704,7 +963,11 @@ describe.skipIf(!databaseUrl)(
 
     type Source = Awaited<ReturnType<typeof record>>;
 
-    async function attemptRecord(database: string, externalChange?: string) {
+    async function attemptRecord(
+      database: string,
+      externalChange?: string,
+      layout = layouts.split,
+    ) {
       return within(
         database,
         async (db) => {
@@ -753,11 +1016,7 @@ describe.skipIf(!databaseUrl)(
            FROM pg_catalog.pg_sequences WHERE schemaname = ANY($1) ORDER BY 1`,
               [schemas],
             );
-            const balances = await ledger(
-              db,
-              layouts.split,
-              new Date("2100-01-01"),
-            );
+            const balances = await ledger(db, layout, new Date("2100-01-01"));
             return {
               state: {
                 catalog,

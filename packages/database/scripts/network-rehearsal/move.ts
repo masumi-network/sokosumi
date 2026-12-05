@@ -35,7 +35,11 @@ import {
   validatedKeysGate,
 } from "./checks.js";
 
-import { lockSchemas, lockSplitRelations } from "./placement.js";
+import {
+  lockSchemas,
+  lockSplitRelations,
+  placementSchemas,
+} from "./placement.js";
 
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
@@ -265,14 +269,21 @@ async function verifyCloneAccess(db: Client, catalog: CatalogObject[]) {
       "Custom public schema owner or ACL. Review the grants before moving.",
     );
   }
-  if (
-    catalog.some(
-      (row) => row.kind === "default privileges" && row.details.schemaScoped,
-    )
-  ) {
-    throw new RehearsalError(
-      "Schema-scoped default privileges require an explicit split policy before moving.",
+  const scoped = catalog.filter(
+    (row) => row.kind === "default privileges" && row.details.schemaScoped,
+  );
+  if (scoped.length) {
+    const { rowCount } = await db.query(
+      `SELECT pg_catalog.pg_get_userbyid(a.defaclrole) AS role
+       FROM pg_catalog.pg_default_acl a
+       JOIN pg_catalog.pg_namespace n ON n.oid = a.defaclnamespace
+       WHERE n.nspname = ANY($1) AND pg_catalog.pg_has_role(a.defaclrole, 'MEMBER')`,
+      [scoped.map(({ schema }) => schema)],
     );
+    if (rowCount)
+      throw new RehearsalError(
+        "Schema-scoped default privileges of the moving role or a role it is a member of require an explicit split policy before moving.",
+      );
   }
   const {
     rows: [role],
@@ -425,11 +436,12 @@ export async function move(
       mode === "rollback"
         ? await time("Check schemas", () => userSchemas(db))
         : await userSchemas(db);
+    const placement = schemas.filter((name) =>
+      placementSchemas.some((schema) => schema === name),
+    );
     const expected =
-      mode === "rollback"
-        ? ["mainnet", "preprod", "public", "shared"]
-        : ["public"];
-    if (JSON.stringify(schemas) !== JSON.stringify(expected)) {
+      mode === "rollback" ? placementSchemas.toSorted() : ["public"];
+    if (JSON.stringify(placement) !== JSON.stringify(expected)) {
       throw new RehearsalError(
         `Expected schemas ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
       );
@@ -536,7 +548,7 @@ export async function move(
     const catalog = await time(
       "Validate source and resolve placement",
       async () => {
-        const rows = await readCatalog(db, schemas);
+        const rows = await readCatalog(db, placement);
         verifyInventory(rows);
         await verifyCloneAccess(db, rows);
         return rows;
