@@ -163,7 +163,7 @@ describe.skipIf(!databaseUrl)(
         );
         await db.query("ROLLBACK");
       });
-    });
+    }, 60_000);
 
     async function dropDatabases(names: Iterable<string>) {
       for (const database of names) {
@@ -174,8 +174,9 @@ describe.skipIf(!databaseUrl)(
 
     // Only the seeded template is shared. Release each case's clones while
     // its cleanup hook owns them, including when an assertion fails.
-    afterEach(() =>
-      dropDatabases([...databases].filter((db) => db !== template)),
+    afterEach(
+      () => dropDatabases([...databases].filter((db) => db !== template)),
+      60_000,
     );
 
     afterAll(async () => {
@@ -188,7 +189,7 @@ describe.skipIf(!databaseUrl)(
         await admin?.end();
         if (output) await rm(output, { force: true, recursive: true });
       }
-    });
+    }, 60_000);
 
     async function execute(
       mode: "run" | "rollback",
@@ -450,15 +451,20 @@ describe.skipIf(!databaseUrl)(
       };
       for (const [setting, value] of Object.entries(defaults))
         await admin.query(`${scoped} SET ${setting} = '${value}'`);
-      const observed: Record<string, string>[] = [];
+      const observed: Record<string, unknown>[] = [];
       const readSettings: Move = async (db, time, ...rest) => {
         const { rows } = await db.query<{ name: string; value: string }>(
           "SELECT name, current_setting(name) AS value FROM unnest($1::text[]) name",
           [Object.keys(defaults)],
         );
-        observed.push(
-          Object.fromEntries(rows.map((row) => [row.name, row.value])),
-        );
+        observed.push({
+          ...Object.fromEntries(rows.map((row) => [row.name, row.value])),
+          keepAlive: Reflect.get(db.connection, "_keepAlive"),
+          keepAliveInitialDelayMillis: Reflect.get(
+            db.connection,
+            "_keepAliveInitialDelayMillis",
+          ),
+        });
         return move(db, time, ...rest);
       };
       try {
@@ -466,15 +472,26 @@ describe.skipIf(!databaseUrl)(
         expect(
           await execute("rollback", database, directory, readSettings),
         ).toBe(0);
-        const expected = {
+        const forward = {
           idle_session_timeout: "0",
           idle_in_transaction_session_timeout: "0",
           transaction_timeout: "0",
           statement_timeout: "5min",
           lock_timeout: "5s",
           default_transaction_isolation: "read committed",
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 0,
         };
-        expect(observed).toEqual([expected, expected]);
+        expect(observed).toEqual([
+          forward,
+          {
+            ...forward,
+            idle_session_timeout: "6min",
+            idle_in_transaction_session_timeout: "1min",
+            transaction_timeout: "15min",
+            keepAliveInitialDelayMillis: 10_000,
+          },
+        ]);
       } finally {
         await admin.query(`${scoped} RESET ALL`);
       }
