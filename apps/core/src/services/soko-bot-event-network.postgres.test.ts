@@ -31,7 +31,10 @@ import mountEvents from "@/routes/sync/soko-bot-events/get";
 import mountTurns from "@/routes/sync/soko-bot-turns/get";
 import { stubMasumiSyncHttp } from "@/test/masumi-sync-http";
 import { drainWaitUntil } from "@/test/wait-until";
-import { decisionSellerResponse } from "@/test-fixtures/decision-job";
+import {
+  atLastAccessDecision,
+  decisionSellerResponse,
+} from "@/test-fixtures/decision-job";
 import {
   createFixtureDelegation,
   createLinkedFixtureDelegations,
@@ -77,7 +80,7 @@ import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { FOLLOW_UP_RETRY_SUFFIX } from "@/lib/soko-bot/follow-up-retry";
 import type { StartSokoBotTurnInput } from "@/lib/soko-bot/turn-start";
-import { expectCoreLog } from "@/test/core-log";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -2027,7 +2030,9 @@ describe.runIf(onSplitLayout)(
   },
 );
 
-async function followPreprodJob(switchOff: boolean) {
+type Interruption = "a1" | "a2" | "b1" | "b2" | "b3" | "c1" | "c2" | "c3";
+
+async function followPreprodJob(switchOff: boolean, variant?: Interruption) {
   flag.on = true;
   await setControl("open", String(GENERATION));
   const preprodRows = () => prisma.$queryRaw`
@@ -2153,6 +2158,28 @@ async function followPreprodJob(switchOff: boolean) {
   const byBot = { where: { sokoBotId }, orderBy };
   const turns = () =>
     prisma.sokoBotTurn.findMany({ ...byBot, include: children });
+  const wakesOf = async () =>
+    (await turns()).filter(
+      (turn) => turn.source === "EVENT" && turn.id !== origin,
+    );
+  // An interruption: the pause (a), the member's access (b), the generation (c).
+  const atInput = variant === "b2" || variant === "b3";
+  const inStart = variant === "a2" || variant === "b1" || variant === "c2";
+  const setPause = (cursorId: string) =>
+    prisma.syncMetadata.update({
+      where: { key: PREPROD_PAUSE_KEY },
+      data: { cursorId },
+    });
+  const interrupt = {
+    a: () => setPause("paused"),
+    b: () =>
+      prisma.user.update({ ...byId(owner), data: { preprodEnabled: false } }),
+    c: raisePreprodGeneration,
+  }[(variant?.[0] ?? "a") as "a" | "b" | "c"];
+  const delegatedWork = () =>
+    coreLogEvents()
+      .map((event) => event.result)
+      .findLast(Boolean);
   const preprodState = async () => ({
     rows: await preprodRows(),
     cursors: await cursorRows(),
@@ -2196,10 +2223,27 @@ async function followPreprodJob(switchOff: boolean) {
   let input: Record<string, unknown> = hire;
   let writer: "hire_agent" | "provide_job_input" = "hire_agent";
   vi.spyOn(runtime, "createSession").mockImplementation(async (start) => {
-    const session = await createSession(start);
     const turnId = start.turnId;
-    const turn = await prisma.sokoBotTurn.findUniqueOrThrow(byId(turnId));
-    if (turn.sokoBotId !== sokoBotId) return session;
+    const stored = () => prisma.sokoBotTurn.findUniqueOrThrow(byId(turnId));
+    const turn = await stored();
+    if (turn.sokoBotId !== sokoBotId) return createSession(start);
+    if (variant === "c3" && turn.source === "EVENT") {
+      // The generation is raised while this turn's start is still held.
+      try {
+        await interrupt();
+        await run("soko-bot-turns");
+        const { status, errorKind } = await stored();
+        expect([turn.status, status, errorKind]).toEqual([
+          "STARTING",
+          "STARTING",
+          null,
+        ]);
+      } catch (error) {
+        failure = error;
+      }
+      return createSession(start);
+    }
+    const session = await createSession(start);
     const call = { turnId, sessionId: session.sessionId };
     type Tool = typeof writer | "get_job_status";
     const tool = (capability: Tool, args = input) => {
@@ -2216,6 +2260,12 @@ async function followPreprodJob(switchOff: boolean) {
         denied.push(turnId);
       } else {
         const accepted = { executed: true, status: "ACCEPTED" };
+        if (atInput && writer !== "hire_agent") {
+          await expect(tool(writer)).rejects.toMatchObject({
+            kind: "preprod_access_required",
+          });
+          return session;
+        }
         expect(await tool(writer)).toMatchObject(accepted);
         if (writer !== "hire_agent") return session;
         const job = await hired();
@@ -2314,14 +2364,14 @@ async function followPreprodJob(switchOff: boolean) {
   };
   // Each run names its own Mainnet events by arrival, including the ids hashed into its turns.
   const histories = [];
-  for (const mode of ["off", "open", "absent"]) {
+  for (const mode of variant ? ["open", "absent"] : ["off", "open", "absent"]) {
     if (mode === "absent") {
       flag.on = true;
       await removeP();
       await clearCursors();
       expect(await preprodRows()).toEqual(empty);
     }
-    const open = mode === "open";
+    let open = mode === "open";
     flag.on = open;
     firstCall = seller.mock.calls.length;
     expect(await mainState()).toEqual(seed);
@@ -2348,6 +2398,92 @@ async function followPreprodJob(switchOff: boolean) {
       const before = open ? await hired() : undefined;
       if (open) await check();
       const count = seller.mock.calls.length;
+      const sawEvent = {
+        lastSeenStatus: before?.events.at(-1)?.status,
+        lastSeenEventId: before?.events.at(-1)?.id,
+      };
+      if (before && variant && !atInput) {
+        const start = sokoBotControlPlane.startTurn.bind(sokoBotControlPlane);
+        let attempts = 0;
+        // The change commits right before the real start, which then decides.
+        vi.spyOn(sokoBotControlPlane, "startTurn").mockImplementation(
+          async (args) => {
+            if (args.sokoBotId === sokoBotId && ++attempts === 1 && inStart)
+              await interrupt();
+            return start(args);
+          },
+        );
+        const wakeState = async () =>
+          [await delegation(), await turns()] as const;
+        const bare = (turn: (typeof unseen)[1][number]) => ({
+          ...turn,
+          delegations: [],
+        });
+        const funded = async () => [
+          await funding(owner),
+          await funding(owner, pre),
+        ];
+        const replay = async () => {
+          for (const path of ["preprod/jobs", "soko-bot-events"])
+            await run(path);
+          await run("soko-bot-turns");
+          return [attempts, ...(await wakeState())];
+        };
+        if (variant === "a1" || variant === "c1") await interrupt();
+        const unseen = await wakeState();
+        const jobPage = await cursor(jobCursor);
+        const charged = await funded();
+        await tick("soko-bot-events");
+        const [seen, started] = await wakeState();
+        if (variant === "b1" || variant === "c3")
+          expect(seen).toMatchObject(sawEvent);
+        else expect(seen).toEqual(unseen[0]);
+        if (variant === "c3")
+          expect(started.at(-1)).toMatchObject({
+            source: "EVENT",
+            preprodGeneration: GENERATION,
+            status: "FAILED",
+            errorKind: CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+            pendingDecisions: [],
+            toolCalls: [],
+          });
+        // The refused change is seen on its delegation; no turn row differs.
+        else if (variant === "b1")
+          expect(started.map(bare)).toEqual(unseen[1].map(bare));
+        else expect(started).toEqual(unseen[1]);
+        expect(attempts).toBe(inStart || variant === "c3" ? 1 : 0);
+        const counted = {
+          a2: { deferred: 1 },
+          b1: { failed: 1 },
+          c2: { failed: 1 },
+        }[variant as string];
+        expect(delegatedWork()).toMatchObject({
+          delegatedWork: { deferred: 0, failed: 0, ...counted },
+        });
+        if (variant[0] === "a") {
+          expect(await cursor(jobCursor)).toEqual(jobPage);
+          await setPause("open");
+          const [tries] = await replay();
+          expect(tries).toBe(variant === "a1" ? 1 : 2);
+          expect(await wakesOf()).toMatchObject([
+            {
+              network: "preprod",
+              preprodGeneration: GENERATION,
+              status: "COMPLETED",
+            },
+          ]);
+          expect(await delegation()).toMatchObject(sawEvent);
+        }
+        // Every later tick leaves the change as the first one settled it.
+        const settled = [attempts, ...(await wakeState())];
+        expect(await replay()).toEqual(settled);
+        expect(await funded()).toEqual(charged);
+        expect(writes()).toEqual(expectedWrites.slice(0, 1));
+        vi.mocked(sokoBotControlPlane.startTurn).mockRestore();
+        await check();
+        open = false;
+        continue;
+      }
       await tick("soko-bot-events");
       expect(seller.mock.calls).toHaveLength(count);
       if (!before) continue;
@@ -2357,9 +2493,7 @@ async function followPreprodJob(switchOff: boolean) {
       );
       const event = before.events[i + 1];
       expect(await hired()).toEqual(before);
-      const wakes = (await turns()).filter(
-        (turn) => turn.source === "EVENT" && turn.id !== origin,
-      );
+      const wakes = await wakesOf();
       expect(wakes).toHaveLength(i + 1);
       const wake = wakes[i];
       expect(wake).toMatchObject({
@@ -2372,8 +2506,7 @@ async function followPreprodJob(switchOff: boolean) {
       expect(denied).toEqual(wakes.map((turn) => turn.id));
       expect((await cursor(jobCursor)).cursorId).toBeNull();
       expect(await delegation()).toMatchObject({
-        lastSeenStatus: event.status,
-        lastSeenEventId: event.id,
+        ...sawEvent,
         followUpTurnId: i === 0 ? null : wake.id,
       });
       if (i === 1) {
@@ -2386,7 +2519,39 @@ async function followPreprodJob(switchOff: boolean) {
         ]);
         writer = "provide_job_input";
         input = { eventId: event.id, jobId, inputData: {} };
+        if (atInput) {
+          const reservation = () =>
+            prisma.sokoBotDelegation.findFirst({
+              where: { action: writer, turn: { sokoBotId } },
+            });
+          const when = variant === "b2" ? "before" : "after its first read";
+          atLastAccessDecision({ reservation }, interrupt, when);
+        }
         await chat("Provide the requested input for this report.");
+        if (atInput) {
+          const turn = (await turns()).at(-1)!;
+          const [card] = turn.pendingDecisions;
+          const receipt = turn.toolCalls.find(
+            (call) => call.toolCallId === `decision:${card.id}`,
+          );
+          expect([
+            card.status,
+            turn.delegations.map((row) => row.outcome),
+            receipt?.status,
+            receipt?.disposition,
+          ]).toEqual(
+            variant === "b2"
+              ? ["EXPIRED", ["failed"], "FAILED", "REJECTED"]
+              : ["PROCESSING", ["ambiguous"], "PENDING", "UNKNOWN"],
+          );
+          expect(writes()).toEqual(
+            expectedWrites.slice(0, variant === "b2" ? 1 : 2),
+          );
+          expect((await hired()).events).toEqual(before.events);
+          expect(await funding(owner)).toEqual(funds);
+          open = false;
+          continue;
+        }
         const supplied = (await hired()).events;
         expect(supplied.map((row) => row.input)).toEqual([
           initial.events[0].input,
@@ -2408,7 +2573,7 @@ async function followPreprodJob(switchOff: boolean) {
     }
     await tick("soko-bot-events");
     if (beforeOff) expect(await preprodState()).toEqual(beforeOff);
-    flag.on = open;
+    flag.on = mode === "open";
     await tick("soko-bot-turns");
     if (open) {
       const preFunds = await funding(owner, pre);
@@ -2452,9 +2617,8 @@ async function followPreprodJob(switchOff: boolean) {
     });
     await prisma.sokoBotDelegation.update(restore);
   }
-  const [off, open, absent] = histories;
-  expect(open).toEqual(absent);
-  expect(off).toEqual(absent);
+  const absent = histories.pop();
+  for (const history of histories) expect(history).toEqual(absent);
   const progression = ["RUNNING", "AWAITING_INPUT", "COMPLETED"];
   const events = progression.map((status) => ({ status }));
   expect(absent[4].jobs[0].events).toMatchObject(events);
@@ -2470,6 +2634,39 @@ describe.runIf(onSplitLayout)("Preprod Job follow-up", () => {
       true,
     ],
   ] as const)("%s", (_rule, switchOff) => followPreprodJob(switchOff), 60_000);
+
+  it.each([
+    [
+      "leaves a Job change unseen while paused and wakes once when reopened",
+      "a1",
+    ],
+    [
+      "defers a wake paused right before its start and wakes once when reopened",
+      "a2",
+    ],
+    [
+      "starts no turn for an asker without Preprod access and sees the change once",
+      "b1",
+    ],
+    [
+      "checks the member's current access before an attended input is sent",
+      "b2",
+    ],
+    ["takes an attended input's last access decision from one moment", "b3"],
+    [
+      "leaves an older generation's delegation out of every tick after a raise",
+      "c1",
+    ],
+    ["refuses a wake whose generation is raised right before its start", "c2"],
+    [
+      "ends a turn whose start is held across a generation raise as stale",
+      "c3",
+    ],
+  ] as const)(
+    "%s",
+    (_rule, variant) => followPreprodJob(false, variant),
+    60_000,
+  );
 });
 
 describe.runIf(onSplitLayout)(
