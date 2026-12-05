@@ -47,6 +47,7 @@ import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
+import { documentFolders } from "./document-folders";
 import { documentOutline } from "./document-outline";
 
 const AUTOSAVE_MS = 800;
@@ -112,7 +113,10 @@ export function DocumentPage(props: Props) {
     : { scope: "me" as const };
 
   const ext = /\.\w+$/.exec(props.name)?.[0] ?? ".md";
-  const [title, setTitle] = useState(props.name.replace(/\.\w+$/, ""));
+  // The stored file name, so Share and the exports follow a rename.
+  const [name, setName] = useState(props.name);
+  const baseName = name.replace(/\.\w+$/, "");
+  const [title, setTitle] = useState(baseName);
   const [pathname, setPathname] = useState(props.pathname);
   const [text, setText] = useState(props.initialText);
   // What the editor opens with: a kept copy when there is one.
@@ -253,7 +257,7 @@ export function DocumentPage(props: Props) {
 
   const onUpload = useCallback(
     async (file: File) => {
-      const folder = pathname?.split("/").slice(0, -1).slice(2).join("/");
+      const folder = documentFolders(pathname).join("/");
       const r = await uploadDriveFile(file, {
         ...store,
         folder: folder || undefined,
@@ -263,7 +267,7 @@ export function DocumentPage(props: Props) {
       }`;
       return `![${file.name}](${href})`;
     },
-    [props.pathname, props.organizationId],
+    [pathname, props.organizationId],
   );
 
   async function fetchRemote() {
@@ -277,37 +281,31 @@ export function DocumentPage(props: Props) {
   }
 
   async function commitTitle(next: string) {
-    const name = next.trim();
-    if (
-      !pathname ||
-      props.readOnly ||
-      !name ||
-      name === props.name.replace(/\.\w+$/, "")
-    ) {
-      setTitle(props.name.replace(/\.\w+$/, ""));
+    const typed = next.trim();
+    if (!pathname || props.readOnly || !typed || typed === baseName) {
+      setTitle(baseName);
       return;
     }
     try {
       const res = await patchDriveFilesRename({
         client: getBrowserCoreClient(),
-        body: { oldPathname: pathname, newFilename: name + ext },
+        body: { oldPathname: pathname, newFilename: typed + ext },
         throwOnError: true,
       });
+      // Storage may change the name (spaces become "_"): show what was kept.
+      const stored = res.data.data.name;
       setPathname(res.data.data.pathname);
-      setTitle(name);
-      document.title = name + ext;
+      setName(stored);
+      setTitle(stored.replace(/\.\w+$/, ""));
+      document.title = stored;
     } catch {
-      setTitle(props.name.replace(/\.\w+$/, ""));
+      setTitle(baseName);
       toast.error(t("renameFailed"));
     }
   }
 
-  const folderTrail = useMemo(() => {
-    if (!pathname) return [];
-    const parts = pathname.split("/").filter(Boolean);
-    // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
-    return parts.slice(2, -1);
-  }, [pathname]);
+  // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
+  const folderTrail = useMemo(() => documentFolders(pathname), [pathname]);
 
   const headings = useMemo(() => documentOutline(text), [text]);
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);
@@ -384,14 +382,16 @@ export function DocumentPage(props: Props) {
               <DropdownMenuItem onSelect={() => setFocus((f) => !f)}>
                 {t("focus")}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setOutline((o) => !o)}>
+              {/* The outline panel only fits from `xl`, like its toolbar button. */}
+              <DropdownMenuItem
+                className="hidden xl:flex"
+                onSelect={() => setOutline((o) => !o)}
+              >
                 {t("outline")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onSelect={() =>
-                  download(props.name, "text/markdown", getText())
-                }
+                onSelect={() => download(name, "text/markdown", getText())}
               >
                 {t("exportMarkdown")}
               </DropdownMenuItem>
@@ -401,9 +401,9 @@ export function DocumentPage(props: Props) {
                     "react-dom/server"
                   );
                   download(
-                    props.name.replace(/\.\w+$/, "") + ".html",
+                    baseName + ".html",
                     "text/html",
-                    `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{getText()}</Markdown>)}`,
+                    `<!doctype html><meta charset="utf-8"><title>${name}</title><body>${renderToStaticMarkup(<Markdown>{getText()}</Markdown>)}`,
                   );
                 }}
               >
@@ -607,7 +607,7 @@ export function DocumentPage(props: Props) {
           share
             ? {
                 target: { kind: "file", resourceId: props.id },
-                name: props.name,
+                name,
               }
             : null
         }
