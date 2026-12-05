@@ -83,18 +83,14 @@ export function seoPendingMarkerGroups<
   changes: readonly T[],
   formatEvents: (date: string) => string,
 ): SeoPendingMarkerGroup[] {
-  const groups = new Map<
-    string,
-    { events: string; kind: SeoMarkerKind; dates: string[] }
-  >();
+  const groups: { events: string; kind: SeoMarkerKind; dates: string[] }[] = [];
   for (const change of changes) {
     const events = formatEvents(change.date);
-    const existing = groups.get(events);
+    const existing = groups.find((group) => group.events === events);
     if (existing) existing.dates.push(change.date);
-    else
-      groups.set(events, { events, kind: change.kind, dates: [change.date] });
+    else groups.push({ events, kind: change.kind, dates: [change.date] });
   }
-  return [...groups.values()].map(({ events, kind, dates }) => ({
+  return groups.map(({ events, kind, dates }) => ({
     events,
     kind,
     runs: seoDateRuns(dates),
