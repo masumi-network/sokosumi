@@ -183,14 +183,14 @@ export function SeoPlanMessage({
                   lang="en"
                   id={selector}
                   size="sm"
-                  triggerClassName="py-1"
+                  triggerClassName="py-1 *:data-[slot=select-value]:line-clamp-none *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
                   options={options}
                   value={selected.report?.id ?? ""}
                   onValueChange={setPicked}
                 />
               </div>
             ) : null}
-            {pdf ? <div className="shrink-0">{pdf}</div> : null}
+            {pdf ? <div className="min-w-0 max-w-full">{pdf}</div> : null}
           </div>
         </div>
 
