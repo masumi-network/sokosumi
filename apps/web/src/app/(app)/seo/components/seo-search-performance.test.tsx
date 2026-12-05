@@ -1,0 +1,209 @@
+import type {
+  ProjectSeoMetric,
+  ProjectSeoWorkspace,
+} from "@sokosumi/core-client";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import { createFormats } from "@/i18n/time-format";
+import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import messages from "../../../../../messages/en.json";
+import { SeoSearchPerformance } from "./seo-search-performance";
+import { seoSearchTraffic } from "./seo-statistics-model";
+import {
+  SEO_TEST_PAGE,
+  seoTestKeyword,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+function metricSeries(
+  key: ProjectSeoMetric["key"],
+  unit: ProjectSeoMetric["unit"],
+  values: [string, number][],
+): ProjectSeoMetric {
+  return {
+    id: `sync:${key}`,
+    key,
+    label: "",
+    unit,
+    source: "search_console",
+    propertyId: "sc-domain:sokosumi.com",
+    channel: "organic",
+    from: values[0][0],
+    to: values.at(-1)?.[0] ?? values[0][0],
+    timeZone: "UTC",
+    observedAt: new Date("2026-12-03T00:00:00Z"),
+    coverage: "complete",
+    notes: [],
+    value: values.reduce((sum, [, val]) => sum + val, 0),
+    points: values.map(([date, value]) => ({ date, value })),
+  };
+}
+
+function makeWorkspace(metrics: ProjectSeoMetric[]): ProjectSeoWorkspace {
+  const workspace = seoTestWorkspace();
+  workspace.metricsStatus = "available";
+  workspace.metrics = metrics;
+  workspace.auditSearchConsole = [
+    {
+      taskId: "audit-task-1",
+      propertyId: "sc-domain:sokosumi.com",
+      from: new Date("2026-09-03T00:00:00Z"),
+      to: new Date("2026-12-01T00:00:00Z"),
+      pageUrls: ["https://sokosumi.com/"],
+      measuredPages: [],
+      coverage: "complete",
+      clicks: 8,
+      impressions: 1383,
+      ctr: 0.0058,
+      averagePosition: 8.8,
+      propertyTotals: {
+        clicks: 8,
+        impressions: 1383,
+        ctr: 0.0058,
+        averagePosition: 8.8,
+      },
+      opportunities: [],
+      previous: null,
+      queries: { rows: [], truncated: false },
+    },
+  ];
+  workspace.observations = [
+    {
+      id: "obs-audit-1",
+      kind: "audit_full",
+      source: "seo_coworker",
+      observedAt: new Date("2026-12-04T12:00:00Z"),
+      pageIds: [SEO_TEST_PAGE],
+      scopeVersion: 2,
+      sourceTaskId: "audit-task-1",
+      countryCode: "US",
+      languageCode: "en",
+      devices: ["mobile", "desktop"],
+      rulebookVersion: "v1",
+      artifactHash: "hash-1",
+      issues: 1,
+      coverage: { checked: 10, skipped: 0, failed: 1 },
+    } as ProjectSeoWorkspace["observations"][number],
+  ];
+  workspace.keywords = [
+    seoTestKeyword({
+      id: "kw-1",
+      keyword: "ai agent marketplace",
+      volume: 6600,
+      position: 7,
+      checkedResults: 19,
+      observationId: "obs-audit-1",
+    }),
+    seoTestKeyword({
+      id: "kw-2",
+      keyword: "hire ai agents",
+      volume: 4400,
+      position: 12,
+      checkedResults: 19,
+      observationId: "obs-audit-1",
+    }),
+  ];
+  return workspace;
+}
+
+function renderSearchPerformance(metrics: ProjectSeoMetric[]) {
+  const data = makeWorkspace(metrics);
+  const model = {
+    data,
+    filters: {
+      tab: "agent",
+      pageId: null,
+      scopeId: null,
+      from: null,
+      to: null,
+    },
+    setFilters: vi.fn(async () => {}),
+    setKeywordSearch: vi.fn(),
+  } as unknown as SeoWorkspaceModel;
+  return render(
+    <NextIntlClientProvider
+      locale="en"
+      timeZone="UTC"
+      formats={createFormats()}
+      messages={messages}
+    >
+      <SeoResultMessagesProvider messages={messages.App.Seo}>
+        <SeoSearchPerformance
+          model={model}
+          auditReport={data.auditSearchConsole?.[0]}
+          traffic={seoSearchTraffic(data.metrics)}
+          periodId="period-1"
+          planDiff={null}
+        />
+      </SeoResultMessagesProvider>
+    </NextIntlClientProvider>,
+  );
+}
+
+describe("SeoSearchPerformance KPI metric switching", () => {
+  it("switches the plotted trend metric when clicking a synced KPI tile and keeps unsynced tiles static", () => {
+    renderSearchPerformance([
+      metricSeries("clicks", "count", [
+        ["2026-11-30", 1],
+        ["2026-12-01", 2],
+      ]),
+      metricSeries("impressions", "count", [
+        ["2026-11-30", 42],
+        ["2026-12-01", 65],
+      ]),
+    ]);
+
+    expect(
+      screen.getByText(messages.App.Seo.agent.selectMetricHint),
+    ).toBeVisible();
+
+    const clicksTile = screen.getByTestId("seo-kpi-tile-clicks");
+    const impressionsTile = screen.getByTestId("seo-kpi-tile-impressions");
+    const ctrTile = screen.getByTestId("seo-kpi-tile-ctr");
+    const positionTile = screen.getByTestId("seo-kpi-tile-averagePosition");
+
+    expect(clicksTile.tagName).toBe("BUTTON");
+    expect(impressionsTile.tagName).toBe("BUTTON");
+    expect(ctrTile.tagName).toBe("DIV");
+    expect(positionTile.tagName).toBe("DIV");
+    expect(clicksTile).toHaveAttribute("aria-pressed", "true");
+    expect(impressionsTile).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("group", { name: "Search clicks" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(impressionsTile);
+    expect(impressionsTile).toHaveAttribute("aria-pressed", "true");
+    expect(clicksTile).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
+
+    // Switching to Keyword searches clears active KPI state, and clicking a KPI tile returns to the trend chart.
+    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
+    expect(impressionsTile).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.queryByRole("group", { name: "Search impressions" }),
+    ).toBeNull();
+
+    fireEvent.click(impressionsTile);
+    expect(impressionsTile).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the metric-switch hint when only one Search Console series is synced", () => {
+    renderSearchPerformance([
+      metricSeries("clicks", "count", [
+        ["2026-11-30", 1],
+        ["2026-12-01", 2],
+      ]),
+    ]);
+    expect(
+      screen.queryByText(messages.App.Seo.agent.selectMetricHint),
+    ).toBeNull();
+  });
+});

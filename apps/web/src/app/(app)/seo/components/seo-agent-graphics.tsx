@@ -188,6 +188,7 @@ export function SeoAgentGraphics({
             dense={compact}
             variant="area"
             groupPendingMarkers
+            interactiveUpdates
           />
         ) : (
           <SeoDemandChart

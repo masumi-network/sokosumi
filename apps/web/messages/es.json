@@ -14867,7 +14867,9 @@
         "day": "Día",
         "markerEvents": "Eventos",
         "markerLater": "{day} (aún sin datos de búsqueda): {events}",
-        "markerPending": "{events} · {days} (datos de Google Search pendientes)"
+        "markerPending": "{events} · {days} (datos de Google Search pendientes)",
+        "markerPendingTitle": "¿Por qué están pendientes los datos de Google Search?",
+        "markerPendingHelp": "Las auditorías recientes finalizaron con normalidad. Google Search Console publica datos con un retraso de 2 a 3 días, por lo que los clics e impresiones de estos días aparecerán automáticamente cuando Google los publique."
       },
       "keywords": {
         "title": "Palabras clave",
@@ -16247,6 +16249,7 @@
         "searchPerformance": "Rendimiento en búsquedas",
         "searchThrough": "Datos de búsqueda de Google hasta {day}",
         "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
+        "selectMetricHint": "Haz clic en una métrica para ver su gráfico",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

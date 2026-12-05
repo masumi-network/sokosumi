@@ -44,6 +44,9 @@ export function SeoPropertyPerformance({
   dense = false,
   tray = false,
   activeKey = null,
+  selectableKeys,
+  onSelectKey,
+  selectHint,
 }: {
   evidence: Evidence;
   /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
@@ -54,42 +57,98 @@ export function SeoPropertyPerformance({
   tray?: boolean;
   /** Metric currently plotted below the tray, highlighted with a subtle surface step. */
   activeKey?: AuditMetricKey | null;
+  /** Metrics that have a synced daily series and can be clicked to switch the plot. */
+  selectableKeys?: ReadonlySet<AuditMetricKey>;
+  /** Called when the user clicks a selectable KPI tile to plot that metric. */
+  onSelectKey?: (key: AuditMetricKey) => void;
+  /** Subtle helper text shown beside the heading when multiple KPI tiles can switch the plot. */
+  selectHint?: string;
 }) {
   const report = useSeoResultTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
   const { propertyTotals } = evidence;
   if (!propertyTotals) return null;
   if (tray) {
+    const canSwitch = Boolean(
+      onSelectKey && selectableKeys && selectableKeys.size > 1,
+    );
     return (
-      <section lang="en" className="min-w-0 space-y-2">
-        <h4 className="text-muted-foreground text-xs font-medium">
-          {report("reportFiles.propertyPerformance")}
-        </h4>
-        <div className="bg-card-background border-border rounded-lg border p-2">
-          <dl className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-4">
+      <section className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <h4 lang="en" className="text-muted-foreground text-xs font-medium">
+            {report("reportFiles.propertyPerformance")}
+          </h4>
+          {canSwitch && selectHint ? (
+            <p className="text-muted-foreground text-xs">{selectHint}</p>
+          ) : null}
+        </div>
+        <div
+          lang="en"
+          className="bg-card-background border-border rounded-lg border p-2"
+        >
+          <div className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-4">
             {auditMetrics.map(([key, label]) => {
               const active = activeKey === key;
-              return (
+              const interactive = Boolean(
+                onSelectKey && selectableKeys?.has(key),
+              );
+              const tileClass = cn(
+                "min-w-0 rounded-md border px-3 py-2.5 text-left transition-colors",
+                active
+                  ? "bg-chart-5-quinary border-control-border"
+                  : "bg-background border-border",
+                interactive &&
+                  "hover:border-control-border focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2",
+              );
+              const content = (
+                <>
+                  <span className="flex items-center justify-between gap-1.5">
+                    <span
+                      className={cn(
+                        "text-xs leading-tight break-words",
+                        active && interactive
+                          ? "text-foreground font-medium"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {report(`metrics.${label}`)}
+                    </span>
+                    {active && interactive ? (
+                      <span
+                        aria-hidden
+                        className="bg-foreground size-1.5 shrink-0 rounded-full"
+                      />
+                    ) : null}
+                  </span>
+                  <span className="text-foreground mt-1 block text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {number(propertyTotals[key], key)}
+                  </span>
+                </>
+              );
+              return interactive ? (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  data-active={active ? "true" : undefined}
+                  data-testid={`seo-kpi-tile-${key}`}
+                  className={tileClass}
+                  onClick={() => onSelectKey?.(key)}
+                >
+                  {content}
+                </button>
+              ) : (
                 <div
                   key={key}
                   data-active={active ? "true" : undefined}
-                  className={cn(
-                    "min-w-0 rounded-md border px-3 py-2.5",
-                    active
-                      ? "bg-chart-5-quinary border-control-border"
-                      : "bg-background border-border",
-                  )}
+                  data-testid={`seo-kpi-tile-${key}`}
+                  className={tileClass}
                 >
-                  <dt className="text-muted-foreground text-xs leading-tight break-words">
-                    {report(`metrics.${label}`)}
-                  </dt>
-                  <dd className="text-foreground mt-1 text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
-                    {number(propertyTotals[key], key)}
-                  </dd>
+                  {content}
                 </div>
               );
             })}
-          </dl>
+          </div>
         </div>
       </section>
     );

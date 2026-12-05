@@ -1,9 +1,12 @@
 "use client";
 
-import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import type {
+  ProjectSeoMetric,
+  ProjectSeoWorkspace,
+} from "@sokosumi/core-client";
 import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
@@ -12,7 +15,11 @@ import {
   useSeoAgentChartState,
 } from "./seo-agent-graphics";
 import { SeoDemandChart } from "./seo-demand-chart";
-import { SeoPropertyPerformance } from "./seo-property-performance";
+import {
+  type AuditMetricKey,
+  auditMetrics,
+  SeoPropertyPerformance,
+} from "./seo-property-performance";
 import {
   latestSeoMeasurements,
   seoChartMarkers,
@@ -26,10 +33,28 @@ type AuditSearchConsoleEvidence = NonNullable<
   ProjectSeoWorkspace["auditSearchConsole"]
 >[number];
 
+/** Synced Search Console series that have >1 measured day, keyed by audit propertyTotals metric key. */
+function seoSyncedSearchSeries(
+  model: Pick<SeoWorkspaceModel, "data">,
+): Partial<Record<AuditMetricKey, ProjectSeoMetric>> {
+  const latest = latestSeoMeasurements(model.data.metrics).filter(
+    (metric) =>
+      metric.source === "search_console" &&
+      metric.coverage !== "unavailable" &&
+      metric.points.filter((point) => point.value !== null).length > 1,
+  );
+  const byKey: Partial<Record<AuditMetricKey, ProjectSeoMetric>> = {};
+  for (const [auditKey, metricKey] of auditMetrics) {
+    const found = latest.find((metric) => metric.key === metricKey);
+    if (found) byKey[auditKey] = found;
+  }
+  return byKey;
+}
+
 /**
  * Single-column Search performance hero card on the Agent tab:
- * header with period and chart switch, 4-up recessed KPI tray with keyword pills,
- * full-width area-line clicks (or keyword demand) chart, and optional run-diff footer.
+ * header with period and chart switch, interactive 4-up recessed KPI tray with keyword pills,
+ * full-width area-line search metric (or keyword demand) chart, and optional run-diff footer.
  */
 export function SeoSearchPerformance({
   model,
@@ -49,8 +74,23 @@ export function SeoSearchPerformance({
   const searchId = useId();
   const { clicks, demand, both, shown, setPicked } =
     useSeoAgentChartState(model);
-  const hasGraphic = Boolean(clicks || demand.rows.length);
-  const showingClicks = Boolean(clicks && shown === "clicks");
+  const syncedSeries = seoSyncedSearchSeries(model);
+  const selectableKeys = new Set<AuditMetricKey>(
+    Object.keys(syncedSeries) as AuditMetricKey[],
+  );
+  const [pickedMetric, setPickedMetric] = useState<AuditMetricKey>("clicks");
+  const activeMetricKey: AuditMetricKey | null = syncedSeries[pickedMetric]
+    ? pickedMetric
+    : syncedSeries.clicks
+      ? "clicks"
+      : ((Object.keys(syncedSeries)[0] as AuditMetricKey | undefined) ?? null);
+  const activeSeries = activeMetricKey
+    ? (syncedSeries[activeMetricKey] ?? clicks)
+    : clicks;
+  const activeMetricLabelKey =
+    auditMetrics.find(([key]) => key === activeMetricKey)?.[1] ?? "clicks";
+  const hasGraphic = Boolean(activeSeries || demand.rows.length);
+  const showingTrend = Boolean(activeSeries && shown === "clicks");
 
   const isoDay = (value: Date | string) =>
     new Date(value).toISOString().slice(0, 10);
@@ -75,23 +115,41 @@ export function SeoSearchPerformance({
       dateStyle: "medium",
       timeZone: "UTC",
     });
-  const lastClickDay = clicks ? seoReportedPeriod([clicks])?.to : null;
-  const clicksChartShowsUpdatesAsOf = Boolean(
-    showingClicks &&
-      clicks &&
-      (clicks.points.at(-1)?.date ?? "") > GOOGLE_EVENTS_AS_OF,
+  const lastSeriesDay = activeSeries
+    ? seoReportedPeriod([activeSeries])?.to
+    : null;
+  const trendChartShowsUpdatesAsOf = Boolean(
+    showingTrend &&
+      activeSeries &&
+      (activeSeries.points.at(-1)?.date ?? "") > GOOGLE_EVENTS_AS_OF,
   );
-  // Only show the updates-as-of note in the header when the clicks chart is not already showing it in its legend.
+  // Only show the updates-as-of note in the header when the trend chart is not already showing it in its legend.
   const headerUpdatesAsOf =
-    !clicksChartShowsUpdatesAsOf && dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF
+    !trendChartShowsUpdatesAsOf && dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF
       ? GOOGLE_EVENTS_AS_OF
       : null;
-  const clickDateNote =
-    showingClicks && lastClickDay && lastClickDay !== searchThrough ? (
+
+  const seriesDateNote =
+    showingTrend && lastSeriesDay && lastSeriesDay !== searchThrough ? (
       <p className="text-muted-foreground text-xs">
-        {t("agent.searchThrough", { day: day(lastClickDay) })}
+        {t("agent.searchThrough", { day: day(lastSeriesDay) })}
       </p>
     ) : null;
+
+  const formatMetricValue = (value: number, unit: ProjectSeoMetric["unit"]) =>
+    unit === "ratio"
+      ? format.number(value, { style: "percent", maximumFractionDigits: 1 })
+      : format.number(value, {
+          minimumFractionDigits: unit === "position" ? 1 : 0,
+          maximumFractionDigits: unit === "count" ? 0 : 1,
+        });
+
+  const activeSeriesLabel = t(`metrics.${activeMetricLabelKey}`);
+  const showSeriesHeading = Boolean(
+    showingTrend &&
+      activeSeries &&
+      (!both || (activeMetricKey && activeMetricKey !== "clicks")),
+  );
 
   return (
     <section
@@ -136,12 +194,18 @@ export function SeoSearchPerformance({
           ) : null}
         </div>
 
-        {/* Row 2: 4-up recessed KPI tray + keyword summary chips. */}
+        {/* Row 2: Interactive 4-up recessed KPI tray + keyword summary chips. */}
         {auditReport?.propertyTotals ? (
           <SeoPropertyPerformance
             evidence={auditReport}
             tray
-            activeKey={showingClicks ? "clicks" : null}
+            activeKey={showingTrend ? activeMetricKey : null}
+            selectableKeys={selectableKeys}
+            selectHint={t("agent.selectMetricHint")}
+            onSelectKey={(key) => {
+              setPickedMetric(key);
+              if (both && shown !== "clicks") setPicked("clicks");
+            }}
           />
         ) : null}
         <SeoAgentFigures
@@ -154,35 +218,41 @@ export function SeoSearchPerformance({
         {/* Row 3: Full-width single-column plot. */}
         {hasGraphic ? (
           <div className="border-border min-w-0 space-y-2 border-t pt-3">
-            {(!both && clicks) || clickDateNote ? (
+            {showSeriesHeading || seriesDateNote ? (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                {!both && clicks ? (
+                {showSeriesHeading ? (
                   <p
                     aria-hidden
                     className="text-foreground text-xs font-medium"
                   >
-                    {t("metrics.clicks")}
+                    {activeSeriesLabel}
                   </p>
                 ) : (
                   <span />
                 )}
-                {clickDateNote}
+                {seriesDateNote}
               </div>
             ) : null}
-            <div key={shown} className="content-in min-w-0">
-              {showingClicks && clicks ? (
+            <div
+              key={`${shown}:${activeMetricKey ?? "none"}`}
+              className="content-in min-w-0"
+            >
+              {showingTrend && activeSeries ? (
                 <SeoTrendChart
-                  key={clicks.id}
-                  series={clicks}
-                  label={t("metrics.clicks")}
-                  points={clicks.points}
-                  unit={clicks.unit}
+                  key={activeSeries.id}
+                  series={activeSeries}
+                  label={activeSeriesLabel}
+                  points={activeSeries.points}
+                  unit={activeSeries.unit}
                   unavailable={t("none")}
-                  formatValue={(value) => format.number(value)}
-                  markers={seoChartMarkers(model.data, clicks.timeZone)}
+                  formatValue={(value) =>
+                    formatMetricValue(value, activeSeries.unit)
+                  }
+                  markers={seoChartMarkers(model.data, activeSeries.timeZone)}
                   compact
                   variant="area"
                   groupPendingMarkers
+                  interactiveUpdates
                   hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
                 />
               ) : (

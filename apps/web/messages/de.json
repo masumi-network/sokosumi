@@ -14867,7 +14867,9 @@
         "day": "Tag",
         "markerEvents": "Ereignisse",
         "markerLater": "{day} (noch keine Suchdaten): {events}",
-        "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)"
+        "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)",
+        "markerPendingTitle": "Warum stehen Google-Search-Daten noch aus?",
+        "markerPendingHelp": "Die letzten Audits wurden regulär abgeschlossen. Die Google Search Console meldet Daten mit 2–3 Tagen Verzögerung – Klicks und Impressionen für diese Tage erscheinen automatisch, sobald Google sie veröffentlicht."
       },
       "keywords": {
         "title": "Keywords",
@@ -16247,6 +16249,7 @@
         "searchPerformance": "Suchleistung",
         "searchThrough": "Google-Suchdaten bis {day}",
         "searchWindow": "Google-Suchzeitraum {from} bis {to}",
+        "selectMetricHint": "Metrik zum Anzeigen anklicken",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {

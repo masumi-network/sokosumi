@@ -205,10 +205,21 @@ function makeSearchPerfFixture(): ProjectSeoWorkspace {
     "2026-11-30": 1,
   };
   const points: { date: string; value: number }[] = [];
+  const impressionPoints: { date: string; value: number }[] = [];
+  const ctrPoints: { date: string; value: number }[] = [];
+  const positionPoints: { date: string; value: number }[] = [];
   for (let i = 0; i <= 90; i++) {
     const d = new Date(start.getTime() + i * 86_400_000);
     const iso = d.toISOString().slice(0, 10);
-    points.push({ date: iso, value: clickDays[iso] ?? 0 });
+    const dayClicks = clickDays[iso] ?? 0;
+    const dayImpressions = 10 + ((i * 7) % 18) + dayClicks * 12;
+    points.push({ date: iso, value: dayClicks });
+    impressionPoints.push({ date: iso, value: dayImpressions });
+    ctrPoints.push({
+      date: iso,
+      value: dayImpressions ? dayClicks / dayImpressions : 0,
+    });
+    positionPoints.push({ date: iso, value: 9.8 - (i % 6) * 0.3 });
   }
   workspace.metricsStatus = "available";
   workspace.metrics = [
@@ -228,6 +239,57 @@ function makeSearchPerfFixture(): ProjectSeoWorkspace {
       notes: [],
       value: 8,
       points,
+    },
+    {
+      id: "sync:impressions",
+      key: "impressions",
+      label: "",
+      unit: "count",
+      source: "search_console",
+      propertyId: "sc-domain:sokosumi.com",
+      channel: "organic",
+      from: "2026-09-03",
+      to: "2026-12-02",
+      timeZone: "UTC",
+      observedAt: new Date("2026-12-03T00:00:00Z"),
+      coverage: "complete",
+      notes: [],
+      value: 1383,
+      points: impressionPoints,
+    },
+    {
+      id: "sync:ctr",
+      key: "ctr",
+      label: "",
+      unit: "ratio",
+      source: "search_console",
+      propertyId: "sc-domain:sokosumi.com",
+      channel: "organic",
+      from: "2026-09-03",
+      to: "2026-12-02",
+      timeZone: "UTC",
+      observedAt: new Date("2026-12-03T00:00:00Z"),
+      coverage: "complete",
+      notes: [],
+      value: 0.0058,
+      points: ctrPoints,
+    },
+    {
+      id: "sync:average_position",
+      key: "average_position",
+      label: "",
+      unit: "position",
+      source: "search_console",
+      propertyId: "sc-domain:sokosumi.com",
+      channel: "organic",
+      from: "2026-09-03",
+      to: "2026-12-02",
+      timeZone: "UTC",
+      observedAt: new Date("2026-12-03T00:00:00Z"),
+      coverage: "complete",
+      notes: [],
+      value: 8.8,
+      points: positionPoints,
     },
   ];
   workspace.keywords = [

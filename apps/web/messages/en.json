@@ -14867,7 +14867,9 @@
         "day": "Day",
         "markerEvents": "Events",
         "markerLater": "{day} (no search data yet): {events}",
-        "markerPending": "{events} · {days} (Google Search data pending)"
+        "markerPending": "{events} · {days} (Google Search data pending)",
+        "markerPendingTitle": "Why is Google Search data pending?",
+        "markerPendingHelp": "Recent audits completed normally. Google Search Console reports with a 2–3 day delay, so clicks and impressions for these days will appear automatically once Google publishes them."
       },
       "keywords": {
         "title": "Keywords",
@@ -16247,6 +16249,7 @@
         "searchPerformance": "Search performance",
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
+        "selectMetricHint": "Click a metric to plot it below",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
