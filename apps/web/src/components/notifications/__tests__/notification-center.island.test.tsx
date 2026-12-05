@@ -660,6 +660,47 @@ describe("Notification Center, both frames", () => {
     expect(screen.getByText("older")).toBeTruthy();
   });
 
+  // A filter that matched nothing left the card with its strip and an empty
+  // body, and the only way back was the field's small clear button.
+  it("says when the filter matches no row and clears it from the card", async () => {
+    getNotificationsMock.mockResolvedValue(page([row("only")]));
+    // Another search field earlier in the document must not take the focus.
+    render(<input type="search" aria-label="elsewhere" />);
+    await renderPage();
+    const user = userEvent.setup();
+    const field = screen.getByRole("searchbox", { name: "filter" });
+
+    await user.type(field, "invoice");
+    await settle();
+
+    expect(screen.queryByText("only")).toBeNull();
+    expect(screen.getByText("noMatches")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "clearSearch" }));
+    await settle();
+
+    expect(screen.getByText("only")).toBeTruthy();
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+  });
+
+  // A modified click opens the page in a new tab and navigates nothing here,
+  // so the panel stays and Escape still hands focus back to the bell.
+  it("keeps the panel open and focus restorable after a modified View all click", async () => {
+    await renderPanel();
+    const user = userEvent.setup();
+    const bell = screen.getByRole("button", { name: /^notifications$/ });
+
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("link", { name: "viewAll" }));
+    await user.keyboard("{/Control}");
+    await settle();
+
+    expect(screen.getByRole("dialog", { name: "title" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await settle();
+    expect(bell).toHaveFocus();
+  });
+
   it("says the Notification Center is empty when it is", async () => {
     await renderPage();
 
@@ -783,6 +824,32 @@ describe("Notification Center, both frames", () => {
 });
 
 describe("Notification Center view filter", () => {
+  // On a phone the counts arrive after the strip has scrolled to the chosen
+  // tab. Their badges widen the tabs before it and pushed it past the edge.
+  it("scrolls the chosen tab back into view when a count arrives", async () => {
+    const scrollIntoView = vi.fn();
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+      scrollIntoView,
+    );
+    let resolveCounts: (value: unknown) => void = () => {};
+    getNotificationsCountsMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCounts = resolve;
+      }),
+    );
+
+    await renderPage();
+    const callsBefore = scrollIntoView.mock.calls.length;
+
+    resolveCounts({ data: { unread: 3, needsAction: 0, mentions: 0 } });
+    await settle();
+
+    expect(scrollIntoView.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+      screen.getByRole("tab", { selected: true }),
+    );
+  });
+
   it("keeps the choice the panel made when the page shows the same list", async () => {
     const waiting = row("waiting", { isRead: false, readAt: null });
     const handled = row("handled", { isRead: true });

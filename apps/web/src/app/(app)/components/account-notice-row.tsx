@@ -101,7 +101,7 @@ export function AccountNoticeRow({
       />
     ) : (
       <Button asChild variant="outline" size="sm" className={actionClassName}>
-        <Link href={getAccountNoticePath(notice)} onClick={onActionComplete}>
+        <Link href={getAccountNoticePath(notice)} onNavigate={onActionComplete}>
           {actionLabel}
         </Link>
       </Button>

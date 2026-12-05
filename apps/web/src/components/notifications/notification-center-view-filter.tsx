@@ -73,14 +73,24 @@ export function NotificationCenterViewFilter({
 
   // Four labels do not fit the bell panel in every locale, so the strip
   // scrolls. A view chosen by click or restored on load must not sit past
-  // the edge.
+  // the edge. The counts load after the view does, and each badge widens
+  // the tabs before the chosen one, so a new count scrolls again. Only while
+  // the strip is on screen: a count that lands while the reader is down the
+  // list must not pull the page back up to it.
   useScrollIntoViewWhen(
-    () => listRef.current?.querySelector<HTMLElement>('[data-state="active"]'),
+    () => {
+      const list = listRef.current;
+      const bounds = list?.getBoundingClientRect();
+      if (!bounds || bounds.top < 0 || bounds.bottom > window.innerHeight) {
+        return null;
+      }
+      return list?.querySelector<HTMLElement>('[data-state="active"]');
+    },
     true,
     {
       block: "nearest",
       inline: "nearest",
-      resetKey: view,
+      resetKey: `${view}:${unreadCount}:${needsYouCount}:${mentionsCount}`,
     },
   );
 
