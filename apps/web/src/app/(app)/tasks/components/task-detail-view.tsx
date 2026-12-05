@@ -610,6 +610,7 @@ async function TaskDetailActionsSlot({
             }
           : undefined
       }
+      blockTime={!forceReadOnly && Boolean(session?.user.id)}
       sendToChat={
         !forceReadOnly &&
         hasAssignedSeat &&

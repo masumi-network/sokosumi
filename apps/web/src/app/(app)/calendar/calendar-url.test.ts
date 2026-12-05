@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarUrl } from "./calendar-url";
+import { calendarUrl, taskBlockUrl } from "./calendar-url";
 import type { CalendarPageSearchParams } from "./load-calendar-page";
 
 describe("calendarUrl", () => {
@@ -33,5 +33,30 @@ describe("calendarUrl", () => {
 
   it("is bare without params", () => {
     expect(calendarUrl({})).toBe("/calendar");
+  });
+});
+
+describe("taskBlockUrl", () => {
+  it("names the Task by id only, so its title never sits in a URL", () => {
+    const url = new URL(taskBlockUrl("t-1", { timezone: "UTC" }), "http://x");
+
+    expect(url.pathname).toBe("/calendar");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      block: "t-1",
+      timezone: "UTC",
+    });
+  });
+
+  it("names the zone and a phone's view, so the Calendar opens without a second render", () => {
+    const url = new URL(
+      taskBlockUrl("t-1", { timezone: "America/Los_Angeles", view: "agenda" }),
+      "http://x",
+    );
+
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      block: "t-1",
+      timezone: "America/Los_Angeles",
+      view: "agenda",
+    });
   });
 });

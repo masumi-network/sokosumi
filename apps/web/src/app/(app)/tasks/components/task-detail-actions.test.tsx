@@ -1581,6 +1581,44 @@ describe("TaskDetailActions", () => {
     ).toBeInTheDocument();
   });
 
+  it("blocks time for the Task on the Calendar from the menu", async () => {
+    const user = userEvent.setup();
+    renderActions({ blockTime: true });
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+    const href = screen
+      .getByRole("link", { name: "blockTime" })
+      .getAttribute("href")!;
+    const params = new URL(href, "http://x").searchParams;
+    expect(params.get("block")).toBe("task-1");
+    // The browser's zone rides along: the Calendar need not render twice.
+    expect(params.get("timezone")).toBeTruthy();
+    expect(params.has("view")).toBe(false);
+  });
+
+  it("opens a phone's Calendar on Agenda from Block time", async () => {
+    const user = userEvent.setup();
+    isMobileMock.mockReturnValue(true);
+    renderActions({ blockTime: true });
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+    const href = screen
+      .getByRole("link", { name: "blockTime" })
+      .getAttribute("href")!;
+    expect(new URL(href, "http://x").searchParams.get("view")).toBe("agenda");
+  });
+
+  it("offers Block time only where the page allows it", async () => {
+    const user = userEvent.setup();
+    renderActions();
+
+    await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+    expect(screen.queryByRole("link", { name: "blockTime" })).toBeNull();
+  });
+
   it("shows move to workspace when the task can be moved", async () => {
     const user = userEvent.setup();
 
