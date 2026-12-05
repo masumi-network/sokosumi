@@ -1,3 +1,4 @@
+import type { MarketingStrategy } from "@sokosumi/database";
 import {
   type MarketingStrategyPlan,
   SOKO_BOT_CMO_RHYTHMS,
@@ -70,7 +71,6 @@ import {
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
-  approvedMarketingStrategy,
   listMarketingStrategies,
   type MarketingStrategyFilePiece,
   type MarketingStrategyVersion,
@@ -285,6 +285,16 @@ export async function getCmoOverview(
   now: Date = new Date(),
 ): Promise<CmoOverview | null> {
   const { userId } = target;
+  const productionService = import("@/services/cmo-production.service");
+  // Once approved, a version's social pieces are the Project's Social posts
+  // and its other written pieces the Project's Files. The read starts with the
+  // member check, since it needs only the Project id; nothing from it is
+  // returned or awaited unless the check passes.
+  const approvedCalendar = productionService.then(
+    ({ readApprovedCmoProductionCalendar }) =>
+      readApprovedCmoProductionCalendar(target.projectId),
+  );
+  approvedCalendar.then((calendar) => calendar?.contents).catch(() => {});
   const found = await findCusoProjectForMember(target);
   if (!found) return null;
   const { cuso, project, bot } = found;
@@ -296,15 +306,6 @@ export async function getCmoOverview(
   // The chat is Cuso's shared room with every member (ADR 0061).
   if (!bot.sharedRoomId) return null;
 
-  const productionService = import("@/services/cmo-production.service");
-  // Once approved, a version's social pieces are the Project's Social posts
-  // and its other written pieces the Project's Files.
-  const approvedCalendar = Promise.all([
-    productionService,
-    approvedMarketingStrategy(cuso.projectId),
-  ]).then(([{ readCmoProductionCalendar }, version]) =>
-    version ? { version, contents: readCmoProductionCalendar(version) } : null,
-  );
   const channelsRead = listCmoChannels(cuso.projectId);
   const subscribedRead = isCmoSubscribed(cuso);
   const brandBrain = parseBrandBrain(cuso.brandBrain);
@@ -559,20 +560,29 @@ async function readOverviewCalendar(
     userId: string;
   }>,
   approvedCalendar: Promise<{
+    version: MarketingStrategy;
     contents: Promise<CmoProductionCalendar>;
   } | null>,
 ) {
+  // shortcut: CMO lists the newest 50 versions only; page through the
+  // Project route once a business keeps more.
+  const versionsRead = listMarketingStrategies(cuso.projectId, {
+    cursor: undefined,
+    take: 50,
+    skip: undefined,
+  });
+  // The newest version is usually the approved one: its plan is read once.
+  const newestRead = Promise.all([approvedCalendar, versionsRead]).then(
+    ([calendar, [versions]]) =>
+      calendar && versions[0]?.id === calendar.version.id
+        ? calendar.version
+        : newestMarketingStrategy(cuso.projectId),
+  );
   const [viewer, newest, calendar, [strategyVersions]] = await Promise.all([
     fileViewer,
-    newestMarketingStrategy(cuso.projectId),
+    newestRead,
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
-    // shortcut: CMO lists the newest 50 versions only; page through the
-    // Project route once a business keeps more.
-    listMarketingStrategies(cuso.projectId, {
-      cursor: undefined,
-      take: 50,
-      skip: undefined,
-    }),
+    versionsRead,
   ]);
   const approved = calendar?.version ?? null;
   const posts = calendar?.posts ?? [];
@@ -586,7 +596,8 @@ async function readOverviewCalendar(
   };
   const strategy = planOf(newest);
   // Up next is what is carried out: the approved version's calendar.
-  const running = approved ? planOf(approved) : strategy;
+  const running =
+    approved && approved.id !== newest?.id ? planOf(approved) : strategy;
   const mediaOf = (plan: typeof strategy) =>
     cmoCalendarMedia({
       strategy: plan,

@@ -30,6 +30,7 @@ const {
   scheduleUpdateMany,
   approvedStrategy,
   listPosts,
+  listApprovedPosts,
   listFiles,
   advanceCmoMonthReview,
   getBrandBrain,
@@ -60,6 +61,7 @@ const {
   getBrandBrain: vi.fn(),
   approvedStrategy: vi.fn(),
   listPosts: vi.fn(),
+  listApprovedPosts: vi.fn(),
   listFiles: vi.fn(),
   cmoRunnerUserId: vi.fn(),
   listCusos: vi.fn(),
@@ -126,6 +128,7 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
   >()),
   approvedMarketingStrategy: approvedStrategy,
   listMarketingStrategyPosts: listPosts,
+  listApprovedMarketingStrategyPosts: listApprovedPosts,
   listMarketingStrategyFiles: listFiles,
 }));
 
@@ -195,6 +198,7 @@ import {
   cmoReadyPieceIds,
   cmoSyncOrder,
   kickCmoProduction,
+  readApprovedCmoProductionCalendar,
   readCmoProduction,
   syncCmoProduction,
 } from "./cmo-production.service";
@@ -318,6 +322,63 @@ describe("cmoHiredAt", () => {
     );
     turnFindFirst.mockResolvedValueOnce(null);
     expect(await cmoHiredAt("bot-1", null)).toBeNull();
+  });
+});
+
+describe("readApprovedCmoProductionCalendar", () => {
+  const version = { id: "v2", projectId: "p1" } as never;
+  const post = (id: string) => ({ entry: { id } }) as never;
+
+  beforeEach(() => {
+    listFiles.mockResolvedValue(new Map());
+  });
+
+  it("keeps the posts read alongside the version when they are its own", async () => {
+    approvedStrategy.mockResolvedValueOnce(version);
+    listApprovedPosts.mockResolvedValueOnce({
+      versionIds: new Set(["v2"]),
+      posts: [post("a")],
+    });
+    const calendar = await readApprovedCmoProductionCalendar("p1");
+    expect((await calendar?.contents)?.posts).toEqual([post("a")]);
+    expect(listPosts).not.toHaveBeenCalled();
+  });
+
+  it("reads the posts again by id after an approval between the two reads", async () => {
+    approvedStrategy.mockResolvedValueOnce(version);
+    listApprovedPosts.mockResolvedValueOnce({
+      versionIds: new Set(["v1"]),
+      posts: [post("old")],
+    });
+    listPosts.mockResolvedValueOnce([post("new")]);
+    const calendar = await readApprovedCmoProductionCalendar("p1");
+    expect((await calendar?.contents)?.posts).toEqual([post("new")]);
+    expect(listPosts).toHaveBeenCalledWith(
+      version,
+      expect.anything(),
+      expect.any(Promise),
+    );
+  });
+
+  it("reads by id when the early read found no posts", async () => {
+    approvedStrategy.mockResolvedValueOnce(version);
+    listApprovedPosts.mockResolvedValueOnce({
+      versionIds: new Set(),
+      posts: [],
+    });
+    listPosts.mockResolvedValueOnce([]);
+    const calendar = await readApprovedCmoProductionCalendar("p1");
+    expect((await calendar?.contents)?.posts).toEqual([]);
+    expect(listPosts).toHaveBeenCalledOnce();
+  });
+
+  it("is null without an approved version", async () => {
+    approvedStrategy.mockResolvedValueOnce(null);
+    listApprovedPosts.mockResolvedValueOnce({
+      versionIds: new Set(),
+      posts: [],
+    });
+    expect(await readApprovedCmoProductionCalendar("p1")).toBeNull();
   });
 });
 

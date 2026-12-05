@@ -93,6 +93,7 @@ import {
   approvedMarketingStrategy,
   entryMedia,
   isMarketingFilePiece,
+  listApprovedMarketingStrategyPosts,
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
@@ -1095,12 +1096,15 @@ interface ProductionRead {
   restart: boolean;
 }
 
+function calendarTimeZone(projectId: string): Promise<string> {
+  return typeof prisma.sokoBotSchedule?.findMany === "function"
+    ? planTimeZone(projectId)
+    : Promise.resolve("UTC");
+}
+
 /** Where the month's production stands; reads only, never starts a run. */
 export async function readCmoProductionCalendar(version: MarketingStrategy) {
-  const timeZone =
-    typeof prisma.sokoBotSchedule?.findMany === "function"
-      ? planTimeZone(version.projectId)
-      : Promise.resolve("UTC");
+  const timeZone = calendarTimeZone(version.projectId);
   const [posts, files, zone] = await Promise.all([
     listMarketingStrategyPosts(version, prisma, timeZone),
     listMarketingStrategyFiles(version),
@@ -1112,6 +1116,50 @@ export async function readCmoProductionCalendar(version: MarketingStrategy) {
 export type CmoProductionCalendar = Awaited<
   ReturnType<typeof readCmoProductionCalendar>
 >;
+
+/**
+ * The Project's approved version with its production calendar. Its posts,
+ * the largest read, start alongside the version row; when they are not that
+ * version's (none, or an approval between the two reads) they are read again
+ * by its id.
+ */
+export async function readApprovedCmoProductionCalendar(
+  projectId: string,
+): Promise<{
+  version: MarketingStrategy;
+  contents: Promise<CmoProductionCalendar>;
+} | null> {
+  let zoneRead: Promise<string> | undefined;
+  const timeZone = () => {
+    zoneRead ??= calendarTimeZone(projectId);
+    return zoneRead;
+  };
+  const approvedPosts = listApprovedMarketingStrategyPosts(projectId, timeZone);
+  const version = await approvedMarketingStrategy(projectId).catch(
+    (error: unknown) => {
+      approvedPosts.catch(() => {});
+      throw error;
+    },
+  );
+  if (!version) {
+    approvedPosts.catch(() => {});
+    return null;
+  }
+  const contents = Promise.all([
+    approvedPosts,
+    listMarketingStrategyFiles(version),
+    timeZone(),
+  ]).then(async ([{ versionIds, posts }, files, zone]) => ({
+    version,
+    posts:
+      versionIds.size === 1 && versionIds.has(version.id)
+        ? posts
+        : await listMarketingStrategyPosts(version, prisma, timeZone()),
+    files,
+    timeZone: zone,
+  }));
+  return { version, contents };
+}
 
 export async function readCmoProduction(
   cuso: Cuso,

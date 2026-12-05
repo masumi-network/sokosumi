@@ -1947,24 +1947,60 @@ export async function listMarketingStrategyPosts(
 ): Promise<MarketingStrategyPost[]> {
   const posts = await db.socialPost.findMany({
     where: { marketingStrategyId: version.id },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      provider: true,
-      text: true,
-      firstComment: true,
-      media: true,
-      status: true,
-      lastError: true,
-      revision: true,
-      scheduledAt: true,
-      createdAt: true,
-      planning: true,
-    },
+    orderBy: STRATEGY_POSTS_ORDER,
+    select: STRATEGY_POST_SELECT,
   });
+  return strategyPostsFromRows(
+    posts,
+    () => calendarTimeZone ?? planTimeZone(version.projectId, db),
+  );
+}
+
+/**
+ * The Social posts of the Project's approved version, read without waiting
+ * for the version row (one approved version per Project), each with the
+ * version it belongs to so the caller can match it to the version it read.
+ */
+export async function listApprovedMarketingStrategyPosts(
+  projectId: string,
+  calendarTimeZone: () => Promise<string>,
+): Promise<{ versionIds: Set<string>; posts: MarketingStrategyPost[] }> {
+  const rows = await prisma.socialPost.findMany({
+    where: { marketingStrategy: { projectId, approvedAt: { not: null } } },
+    orderBy: STRATEGY_POSTS_ORDER,
+    select: { ...STRATEGY_POST_SELECT, marketingStrategyId: true },
+  });
+  return {
+    versionIds: new Set(rows.map((row) => row.marketingStrategyId ?? "")),
+    posts: await strategyPostsFromRows(rows, calendarTimeZone),
+  };
+}
+
+const STRATEGY_POSTS_ORDER = [
+  { createdAt: "asc" },
+  { id: "asc" },
+] satisfies Prisma.SocialPostOrderByWithRelationInput[];
+
+const STRATEGY_POST_SELECT = {
+  id: true,
+  provider: true,
+  text: true,
+  firstComment: true,
+  media: true,
+  status: true,
+  lastError: true,
+  revision: true,
+  scheduledAt: true,
+  createdAt: true,
+  planning: true,
+} satisfies Prisma.SocialPostSelect;
+
+async function strategyPostsFromRows(
+  posts: Prisma.SocialPostGetPayload<{ select: typeof STRATEGY_POST_SELECT }>[],
+  calendarTimeZone: () => Promise<string>,
+): Promise<MarketingStrategyPost[]> {
   if (posts.length === 0) return [];
-  const timeZone = await (calendarTimeZone ??
-    planTimeZone(version.projectId, db));
+  const timeZone = await calendarTimeZone();
   // Entries read under their post's id, so a talking video's copies name
   // its post too: by its plan id they never found it and were never made.
   // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
