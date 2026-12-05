@@ -10075,6 +10075,9 @@
       "editLoadErrorTitle": "Could not load DESIGN.md",
       "editLoadErrorDescription": "The file could not be fetched. Try again later or go back to your profile.",
       "editBackToProfile": "Back to profile",
+      "editNoFileTitle": "No DESIGN.md yet",
+      "editNoFileDescription": "Upload or generate one on your account page, then edit it here.",
+      "editBackToAccount": "Back to account",
       "discardDialogTitle": "Discard changes?",
       "discardDialogDescription": "Your edits will be lost if you leave without saving.",
       "discardConfirm": "Discard changes"

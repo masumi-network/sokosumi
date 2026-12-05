@@ -10075,6 +10075,9 @@
       "editLoadErrorTitle": "DESIGN.md konnte nicht geladen werden",
       "editLoadErrorDescription": "Die Datei konnte nicht abgerufen werden. Versuche es später erneut oder kehre zu deinem Profil zurück.",
       "editBackToProfile": "Zurück zum Profil",
+      "editNoFileTitle": "Noch keine DESIGN.md",
+      "editNoFileDescription": "Lade auf deiner Kontoseite eine hoch oder lass eine erstellen. Danach kannst du sie hier bearbeiten.",
+      "editBackToAccount": "Zurück zum Konto",
       "discardDialogTitle": "Änderungen verwerfen?",
       "discardDialogDescription": "Deine Bearbeitungen gehen verloren, wenn du ohne Speichern gehst.",
       "discardConfirm": "Änderungen verwerfen"

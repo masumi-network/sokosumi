@@ -10075,6 +10075,9 @@
       "editLoadErrorTitle": "No se pudo cargar DESIGN.md",
       "editLoadErrorDescription": "No se pudo obtener el archivo. Inténtalo más tarde o vuelve a tu perfil.",
       "editBackToProfile": "Volver al perfil",
+      "editNoFileTitle": "Aún no hay DESIGN.md",
+      "editNoFileDescription": "Sube o genera uno en la página de tu cuenta y luego edítalo aquí.",
+      "editBackToAccount": "Volver a la cuenta",
       "discardDialogTitle": "¿Descartar cambios?",
       "discardDialogDescription": "Perderás tus ediciones si sales sin guardar.",
       "discardConfirm": "Descartar cambios"
