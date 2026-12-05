@@ -167,8 +167,9 @@ export function SeoStepRow({
       <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div
           className={cn(
-            "max-w-prose min-w-0 flex-1 basis-48 space-y-0.5",
-            banner && "max-sm:basis-24",
+            "min-w-0 flex-1 basis-48 space-y-0.5",
+            // The banner text cell fills the row, so its button sits at the end; the lines inside keep the measure.
+            banner ? "max-sm:basis-24 *:max-w-prose" : "max-w-prose",
           )}
         >
           {banner ? (
