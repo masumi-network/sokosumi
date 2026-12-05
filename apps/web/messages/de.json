@@ -1120,7 +1120,7 @@
       "kind": {
         "task": "Aufgabe",
         "task_schedule": "Aufgabenzeitplan",
-        "bot_schedule": "Bot-Nachverfolgung",
+        "bot_schedule": "Zeitplan",
         "social_post": "Social-Media-Beitrag",
         "studio_job": "Studio-Generierung",
         "job": "Agent-Ergebnis",
