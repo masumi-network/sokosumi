@@ -253,7 +253,8 @@ export function TableCreateDialog({
     });
     setColumns(next);
     setGuessedIds(
-      next.filter((column) => column.type !== "text").map((c) => c.id),
+      // The hint explains a Number guess only; Email, Date and URL need none.
+      next.filter((column) => column.type === "number").map((c) => c.id),
     );
     setAttempt(null);
     setError("");
