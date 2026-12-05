@@ -7,6 +7,16 @@ export function parseWholeNumber(text: string): number | null | undefined {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined;
 }
 
+/** A round priced at its full target: post-money and the share of the company sold (0–1). Null unless both amounts are above zero. */
+export function roundMath(
+  targetUsd: number | null,
+  preMoneyUsd: number | null,
+): { postMoneyUsd: number; sold: number } | null {
+  if (!targetUsd || !preMoneyUsd) return null;
+  const postMoneyUsd = preMoneyUsd + targetUsd;
+  return { postMoneyUsd, sold: targetUsd / postMoneyUsd };
+}
+
 /** The person's name for a row id, or the id's absence. */
 export function personNameOf(
   people: readonly { id: string | null; name: string }[],

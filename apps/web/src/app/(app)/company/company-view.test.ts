@@ -6,6 +6,7 @@ import {
   personKey,
   personNameOf,
   profileCompleteness,
+  roundMath,
   upcomingLeave,
 } from "./company-view";
 
@@ -24,6 +25,22 @@ describe("parseWholeNumber", () => {
     expect(parseWholeNumber("$2,000,000")).toBe(2_000_000);
     expect(parseWholeNumber("")).toBeNull();
     expect(parseWholeNumber("2.5m")).toBeUndefined();
+  });
+});
+
+describe("roundMath", () => {
+  it("prices the round at its full target", () => {
+    expect(roundMath(1_000_000, 5_000_000)).toEqual({
+      postMoneyUsd: 6_000_000,
+      sold: 1 / 6,
+    });
+  });
+
+  it("needs both a target and a pre-money above zero", () => {
+    expect(roundMath(null, 5_000_000)).toBeNull();
+    expect(roundMath(1_000_000, null)).toBeNull();
+    expect(roundMath(0, 5_000_000)).toBeNull();
+    expect(roundMath(1_000_000, 0)).toBeNull();
   });
 });
 
