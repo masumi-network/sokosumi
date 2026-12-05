@@ -202,6 +202,7 @@ describe("loadWorkspaceCalendarPage", () => {
         "tasks,sokoBot,social,newsletter,marketing,contacts,leave,meetings",
       from: new Date("2026-11-30T00:00:00Z"),
       to: new Date("2026-12-07T00:00:00Z"),
+      limit: 3000,
     });
     expect(query.collapse).toBeUndefined();
     expect(page.view).toBe("week");
@@ -335,8 +336,7 @@ describe("loadWorkspaceCalendarPage", () => {
       "c3",
     ]);
     for (const query of queries) {
-      expect(query).toMatchObject({ collapse: "day" });
-      expect(query).not.toHaveProperty("limit");
+      expect(query).toMatchObject({ collapse: "day", limit: 3000 });
     }
     expect(
       page.items.map((item) => [item.id, "count" in item ? item.count : null]),
@@ -471,6 +471,7 @@ describe("loadWorkspaceCalendarPage", () => {
       "project-1",
       expect.objectContaining({
         types: "tasks,sokoBot,social,newsletter,marketing",
+        limit: 3000,
       }),
     );
     expect(page.sources.map((source) => source.sourceId)).toEqual([

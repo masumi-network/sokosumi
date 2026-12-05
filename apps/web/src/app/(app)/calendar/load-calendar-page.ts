@@ -7,7 +7,11 @@ import type {
   WorkspaceCalendarEntry,
   WorkspaceCalendarSource,
 } from "@sokosumi/core-client";
-import { isValidTimezone, type Session } from "@sokosumi/utils";
+import {
+  CALENDAR_MAX_PAGE_LIMIT,
+  isValidTimezone,
+  type Session,
+} from "@sokosumi/utils";
 import { cacheLife } from "next/cache";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
@@ -227,6 +231,7 @@ export async function readWorkspaceCalendarPage(
       types: typesQuery,
       timeZone: calendarTimezone,
       collapse,
+      limit: CALENDAR_MAX_PAGE_LIMIT,
       viewAs: canViewAs && requested.viewAs ? requested.viewAs : undefined,
     };
     const read = (cursor?: string) => {
