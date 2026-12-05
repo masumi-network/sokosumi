@@ -14,6 +14,7 @@ import { useCmoAppPoll } from "../../hooks/effects/use-cmo-app-poll";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
+import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
@@ -125,6 +126,11 @@ export interface CmoAppActions
     error: string | null;
   }>;
   pauseEntry: (id: string) => Promise<CmoOverview>;
+  /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
+  setChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -729,6 +735,31 @@ export function CmoApp({
                     firstName={name.trim().split(/\s+/)[0] ?? ""}
                     open={go}
                     openEntry={openOnCalendar}
+                    onConnectChannel={async (channel) => {
+                      const key = channel.toLowerCase();
+                      if (isSocialProvider(key)) {
+                        const result = await actions.connectChannel(key);
+                        if (result.url) {
+                          window.location.assign(result.url);
+                          return null;
+                        }
+                        if (result.error) return result.error;
+                      }
+                      go("channels");
+                      return null;
+                    }}
+                    onSetChannelMode={
+                      actions.setChannelMode
+                        ? async (channel, mode) => {
+                            const result = await actions.setChannelMode?.(
+                              channel,
+                              mode,
+                            );
+                            if (result?.overview) setOverview(result.overview);
+                            return result?.error ?? null;
+                          }
+                        : undefined
+                    }
                   />
                 ) : view === "calendar" ? (
                   <CalendarPage
@@ -736,6 +767,31 @@ export function CmoApp({
                     initialOpenId={focusEntry}
                     drafts={draftActions}
                     onConnect={() => go("channels")}
+                    onConnectChannel={async (channel) => {
+                      const key = channel.toLowerCase();
+                      if (isSocialProvider(key)) {
+                        const result = await actions.connectChannel(key);
+                        if (result.url) {
+                          window.location.assign(result.url);
+                          return null;
+                        }
+                        if (result.error) return result.error;
+                      }
+                      go("channels");
+                      return null;
+                    }}
+                    onSetChannelMode={
+                      actions.setChannelMode
+                        ? async (channel, mode) => {
+                            const result = await actions.setChannelMode?.(
+                              channel,
+                              mode,
+                            );
+                            if (result?.overview) setOverview(result.overview);
+                            return result?.error ?? null;
+                          }
+                        : undefined
+                    }
                     loadText={actions.loadPieceText}
                     pieceExtra={(entry) => (
                       <>
@@ -852,6 +908,7 @@ export function CmoApp({
                     adsError={nav.adsError}
                     change={actions.changeChannel}
                     disconnect={actions.disconnectChannel}
+                    setChannelMode={actions.setChannelMode}
                     openSeo={() => go("seo")}
                     connectMeasurement={(provider) =>
                       actions.connectMeasurement(provider, "channels")

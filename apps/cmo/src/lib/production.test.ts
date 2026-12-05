@@ -29,6 +29,7 @@ const production = {
   pillars: null,
   level: "all_in" as const,
   beyondPlan: [],
+  parkedForChannel: [],
   withoutPicture: [],
   retryAt: null,
   writerFailed: false,

@@ -144,6 +144,7 @@ it("counts as drafts only the written posts the plan makes", () => {
     production: {
       ...cmoOverview().production,
       beyondPlan: ["p2"],
+      parkedForChannel: [],
     },
   });
   expect(html).toContain("Written 1 ");

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
+import { type ParkedChannelSummary, parkedByChannel } from "../../lib/parked";
 import {
   type LiveMonthStage,
   type MonthStatus,
@@ -35,23 +36,33 @@ interface TodayPageProps {
   open: (view: View) => void;
   /** Opens one post of the month on the Calendar. */
   openEntry: (entryId: string) => void;
+  /** Starts OAuth for a parked channel (or opens Channels). */
+  onConnectChannel?: (channel: string) => Promise<string | null>;
+  /** Sets how an unconnected channel produces posts (manual, dismissed, parked). */
+  onSetChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<string | null>;
   /** Pins the clock (previews, tests). */
   now?: Date;
 }
 
 /**
  * Home: how far the month is, what goes out this week, urgent actions that
- * need the owner, and recent comments.
+ * need the owner, parked channels, and recent comments.
  */
 export function TodayPage({
   overview,
   firstName,
   open,
   openEntry,
+  onConnectChannel,
+  onSetChannelMode,
   now = new Date(),
 }: TodayPageProps) {
   const needs = needsYou(overview);
-  const entries = monthEntries(overview);
+  const entries = monthEntries(overview, now);
+  const parkedChannels = parkedByChannel(overview);
   const month = monthStatus(overview);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
@@ -122,8 +133,121 @@ export function TodayPage({
 
       <NeedsYouList items={needs} open={open} openEntry={openEntry} />
 
+      <ParkedChannelsCard
+        channels={parkedChannels}
+        open={open}
+        onConnectChannel={onConnectChannel}
+        onSetChannelMode={onSetChannelMode}
+      />
+
       <CommentsList comments={overview.comments} />
     </div>
+  );
+}
+
+function ParkedChannelsCard({
+  channels,
+  open,
+  onConnectChannel,
+  onSetChannelMode,
+}: {
+  channels: ParkedChannelSummary[];
+  open: (view: View) => void;
+  onConnectChannel?: (channel: string) => Promise<string | null>;
+  onSetChannelMode?: (
+    channel: string,
+    mode: "manual" | "dismissed" | "parked",
+  ) => Promise<string | null>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (channels.length === 0) return null;
+  const total = channels.reduce((sum, item) => sum + item.count, 0);
+
+  async function handleConnect(channel: string) {
+    if (busy) return;
+    if (!onConnectChannel) {
+      open("channels");
+      return;
+    }
+    setBusy(`connect:${channel}`);
+    setError(null);
+    try {
+      const refusal = await onConnectChannel(channel);
+      if (refusal) setError(refusal);
+    } catch {
+      setError("Could not connect right now. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDismiss(channel: string) {
+    if (busy || !onSetChannelMode) return;
+    setBusy(`dismiss:${channel}`);
+    setError(null);
+    try {
+      const refusal = await onSetChannelMode(channel, "dismissed");
+      if (refusal) setError(refusal);
+    } catch {
+      setError("Could not turn off this channel. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="card today-parked" aria-labelledby="today-parked">
+      <div className="today-section-head">
+        <h2 id="today-parked">More channels planned</h2>
+        <span className="note num">
+          {total === 1 ? "1 post" : `${total} posts`} · 0 credits used
+        </span>
+      </div>
+      <p className="note">
+        Connect a channel whenever you are ready and {AGENT_NAME} generates its
+        planned posts on demand.
+      </p>
+      <ul className="today-parked-list">
+        {channels.map((item) => {
+          const name = channelLabel(item.channel);
+          return (
+            <li key={item.channel} className="today-parked-row">
+              <ChannelIcon channel={item.channel} size={18} />
+              <span className="today-parked-name">
+                <b>{name}</b>
+                <span className="note num">
+                  {item.count === 1 ? "1 planned" : `${item.count} planned`}
+                </span>
+              </span>
+              {onSetChannelMode ? (
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  disabled={busy !== null}
+                  onClick={() => void handleDismiss(item.channel)}
+                >
+                  {busy === `dismiss:${item.channel}` ? "Hiding…" : "Turn off"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={busy !== null}
+                onClick={() => void handleConnect(item.channel)}
+              >
+                {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

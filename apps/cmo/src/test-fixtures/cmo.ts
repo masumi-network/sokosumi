@@ -160,6 +160,7 @@ export function cmoOverview(patch: Partial<CmoOverview> = {}): CmoOverview {
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,

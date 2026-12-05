@@ -17,6 +17,7 @@ import {
   type CmoVolumeLevel,
   cmoMonthAtLevel,
   cmoMonthFloor,
+  cmoShapedVideoTarget,
   isCmoOwnerConfirmedChannel,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
@@ -133,6 +134,12 @@ export const CMO_PRODUCTION_START_GRACE_MS = 30 * 60 * 1_000;
 export const CMO_PRODUCTION_RETRY_MS = 3 * 60 * 60 * 1_000;
 /** Visuals a piece's picture may fail on before it stays a draft without one. */
 export const CMO_PICTURE_VISUALS = 3;
+/**
+ * Upcoming social samples generated when zero social accounts are connected
+ * and no channel opted into manual drafts, so a founder who skips Launch
+ * still sees real copy and visuals before giving OAuth access.
+ */
+export const CMO_ZERO_CONNECTED_SAMPLES = 2;
 
 const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
   "STARTING",
@@ -271,6 +278,138 @@ export function cmoProductionPieces(
   );
 }
 
+/**
+ * Splits upcoming pieces into active (written & media-made now) vs. parked
+ * placeholders (unconnected social networks waiting for OAuth or manual opt-in).
+ *
+ * - Non-social file pieces (SEO, ads, newsletter) are always active.
+ * - Connected channels and owner-opted `manualChannels` are active.
+ * - Shared videos (`alsoOn` / `videoOf`) activate their parent video as soon
+ *   as any target network is active, while unconnected sibling copies stay parked.
+ * - Already-written or media-attached pieces stay active so existing work is
+ *   never hidden on disconnect or rollout.
+ * - When zero social networks are connected or manual, up to
+ *   `CMO_ZERO_CONNECTED_SAMPLES` earliest upcoming non-dismissed social posts
+ *   stay active so founders who skip Launch still see real output immediately.
+ * - Unconnected `dismissedChannels` are excluded from both active and parked.
+ */
+export function cmoPartitionProductionPieces(
+  allPieces: readonly CmoPiece[],
+  connected: ReadonlySet<string>,
+  options: {
+    manualChannels?: readonly string[];
+    dismissedChannels?: readonly string[];
+    planChannels?: ReadonlyArray<{ channel: string }>;
+    /** Explicitly scoped entry/post ids (owner chat patch) always stay active. */
+    forceActiveIds?: ReadonlySet<string>;
+  } = {},
+): { active: CmoPiece[]; parked: CmoPiece[] } {
+  const connectedLower = new Set(
+    [...connected].map((channel) => channel.toLowerCase()),
+  );
+  const manualLower = new Set(
+    (options.manualChannels ?? []).map((channel) => channel.toLowerCase()),
+  );
+  const dismissedLower = new Set(
+    (options.dismissedChannels ?? [])
+      .map((channel) => channel.toLowerCase())
+      .filter((channel) => !connectedLower.has(channel)),
+  );
+  const activeChannels = new Set([...connectedLower, ...manualLower]);
+
+  // Parent videos whose videoOf sibling sits on an active channel must also
+  // run so the shared video file gets created once.
+  const activeParentIds = new Set<string>();
+  for (const piece of allPieces) {
+    const ch = piece.channel.toLowerCase();
+    if (piece.videoOf && activeChannels.has(ch)) {
+      activeParentIds.add(piece.videoOf);
+    }
+  }
+
+  const pieceHasActiveTarget = (piece: CmoPiece): boolean => {
+    const ch = piece.channel.toLowerCase();
+    if (activeChannels.has(ch)) return true;
+    if (activeParentIds.has(piece.id)) return true;
+    if ((piece.alsoOn ?? []).length > 0) {
+      for (const target of piece.alsoOn ?? []) {
+        const shaped = cmoShapedVideoTarget(target);
+        const targetChannel = (shaped?.channel ?? target).toLowerCase();
+        if (activeChannels.has(targetChannel)) return true;
+      }
+    }
+    return false;
+  };
+
+  const alreadyStarted = (piece: CmoPiece): boolean =>
+    Boolean(
+      piece.draft?.trim() ||
+        piece.fileId ||
+        piece.media.length > 0 ||
+        piece.status === "scheduled",
+    );
+
+  // Zero-connected sample guardrail: pick up to 2 earliest upcoming social
+  // pieces when no social channel is active and nothing has started yet.
+  const sampleIds = new Set<string>();
+  if (activeChannels.size === 0) {
+    const socialCandidates = allPieces.filter(
+      (piece) =>
+        !isMarketingFilePiece(piece) &&
+        !dismissedLower.has(piece.channel.toLowerCase()),
+    );
+    const hasExistingSocialWork = socialCandidates.some(alreadyStarted);
+    if (!hasExistingSocialWork && socialCandidates.length > 0) {
+      const preferredChannel = (options.planChannels ?? [])
+        .map((item) => item.channel.toLowerCase())
+        .find((ch) =>
+          socialCandidates.some((piece) => piece.channel.toLowerCase() === ch),
+        );
+      const sorted = [...socialCandidates].sort((a, b) => {
+        const aPref = preferredChannel
+          ? a.channel.toLowerCase() === preferredChannel
+            ? 0
+            : 1
+          : 0;
+        const bPref = preferredChannel
+          ? b.channel.toLowerCase() === preferredChannel
+            ? 0
+            : 1
+          : 0;
+        return (
+          aPref - bPref ||
+          a.date.localeCompare(b.date) ||
+          (a.time ?? "").localeCompare(b.time ?? "")
+        );
+      });
+      for (const sample of sorted.slice(0, CMO_ZERO_CONNECTED_SAMPLES)) {
+        sampleIds.add(sample.id);
+      }
+    }
+  }
+
+  const active: CmoPiece[] = [];
+  const parked: CmoPiece[] = [];
+  for (const piece of allPieces) {
+    if (isMarketingFilePiece(piece)) {
+      active.push(piece);
+      continue;
+    }
+    const ch = piece.channel.toLowerCase();
+    if (
+      alreadyStarted(piece) ||
+      pieceHasActiveTarget(piece) ||
+      sampleIds.has(piece.id) ||
+      options.forceActiveIds?.has(piece.id)
+    ) {
+      active.push(piece);
+    } else if (!dismissedLower.has(ch)) {
+      parked.push(piece);
+    }
+  }
+  return { active, parked };
+}
+
 export interface CmoProductionStatus {
   /**
    * waiting: not approved and paid yet; planning: paid, and Core is writing
@@ -304,6 +443,11 @@ export interface CmoProductionStatus {
   level: CmoVolumeLevel;
   /** Entries of the month the plan bought does not make; a bigger plan does. */
   beyondPlan: string[];
+  /**
+   * Upcoming social entries parked as placeholders until their network is
+   * connected (or opted into manual drafts). Saves credits and wall-clock time.
+   */
+  parkedForChannel: string[];
   /**
    * Written pieces whose picture failed on every visual Cuso wrote: they stay
    * drafts without one and no longer hold the month back.
@@ -955,7 +1099,12 @@ interface ProductionRead {
 /** Where the month's production stands; reads only, never starts a run. */
 export async function readCmoProduction(
   cuso: Cuso,
-  context: { connected: ReadonlySet<string>; subscribed: boolean; now: Date },
+  context: {
+    connected: ReadonlySet<string>;
+    subscribed: boolean;
+    now: Date;
+    onlyForEntryIds?: readonly string[];
+  },
 ): Promise<ProductionRead> {
   const { connected, now } = context;
   // Only the approved version is made; a draft is never produced.
@@ -975,6 +1124,7 @@ export async function readCmoProduction(
         pillars: null,
         level: "all_in",
         beyondPlan: [],
+        parkedForChannel: [],
         withoutPicture: [],
         retryAt: null,
         writerFailed: false,
@@ -1048,12 +1198,36 @@ export async function readCmoProduction(
         entry.status !== "published",
     )
     .map((entry) => entry.id);
-  const pieces = cmoProductionPieces(
+  const allInPlanPieces = cmoProductionPieces(
     posts,
     now,
     strategy.calendar,
     timeZone,
   ).filter((piece) => inPlan.made.has(piece.id));
+  const forceActiveIds = context.onlyForEntryIds?.length
+    ? new Set(
+        allInPlanPieces
+          .filter((piece) =>
+            matchesCmoProductionEntryScope(
+              piece,
+              new Set(context.onlyForEntryIds),
+              pieceEntryIds,
+            ),
+          )
+          .map((piece) => piece.id),
+      )
+    : undefined;
+  const { active: pieces, parked } = cmoPartitionProductionPieces(
+    allInPlanPieces,
+    connected,
+    {
+      manualChannels: plan.manualChannels,
+      dismissedChannels: plan.dismissedChannels,
+      planChannels: strategy.channels,
+      forceActiveIds,
+    },
+  );
+  const parkedForChannel = parked.map((piece) => piece.id);
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const jobs: CmoMediaJob[] = await listCmoMediaJobs(
@@ -1149,6 +1323,7 @@ export async function readCmoProduction(
       pillars: pillarsOf(runs),
       level,
       beyondPlan,
+      parkedForChannel,
       withoutPicture: withoutPicture.map((piece) => piece.id),
       retryAt,
       writerFailed,
@@ -1281,6 +1456,7 @@ export async function advanceCmoProduction(
     connected,
     subscribed: await isCmoSubscribed(cuso),
     now,
+    onlyForEntryIds: options.onlyForEntryIds,
   });
   const scopeIds = options.onlyForEntryIds
     ? new Set(options.onlyForEntryIds)

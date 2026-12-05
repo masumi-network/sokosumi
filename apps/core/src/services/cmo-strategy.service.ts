@@ -3010,6 +3010,82 @@ export async function pauseCmoCalendarEntry(
 }
 
 /**
+ * Updates how an unconnected social channel is handled in the approved month:
+ * - `manual`: opt in to generating copy & visuals without OAuth (kicks production).
+ * - `dismissed`: hide its upcoming placeholder cards from Calendar and Today.
+ * - `parked`: return to default connected-only placeholder behavior.
+ */
+export async function setCmoChannelProductionMode(
+  input: CusoTarget & {
+    channel: string;
+    mode: "manual" | "dismissed" | "parked";
+  },
+): Promise<void> {
+  const cuso = await requireCuso(input);
+  const approved = await approvedMarketingStrategy(cuso.projectId);
+  const plan = parseMarketingPlan(approved?.plan);
+  if (!approved || !plan) {
+    throw new CmoConflictError("No strategy is approved yet");
+  }
+  const key = input.channel.trim().toLowerCase();
+  const manual = new Set(
+    (plan.manualChannels ?? []).map((item) => item.toLowerCase()),
+  );
+  const dismissed = new Set(
+    (plan.dismissedChannels ?? []).map((item) => item.toLowerCase()),
+  );
+  manual.delete(key);
+  dismissed.delete(key);
+  if (input.mode === "manual") manual.add(key);
+  if (input.mode === "dismissed") dismissed.add(key);
+
+  const nextPlan: MarketingStrategyPlan = {
+    ...plan,
+    ...(manual.size > 0 ? { manualChannels: [...manual] } : {}),
+    ...(dismissed.size > 0 ? { dismissedChannels: [...dismissed] } : {}),
+  };
+  if (manual.size === 0) delete nextPlan.manualChannels;
+  if (dismissed.size === 0) delete nextPlan.dismissedChannels;
+
+  await prisma.marketingStrategy.update({
+    where: { id: approved.id },
+    data: { plan: jsonInput(nextPlan) },
+  });
+
+  if (input.mode === "manual") {
+    const { kickCmoProduction } = await import(
+      "@/services/cmo-production.service"
+    );
+    kickCmoProduction(cuso.sokoBotId);
+  }
+}
+
+/**
+ * Removes a newly connected social channel from `dismissedChannels` on the
+ * approved strategy so its upcoming placeholders wake up immediately.
+ */
+export async function clearDismissedCmoChannel(
+  projectId: string,
+  channel: string,
+): Promise<void> {
+  const approved = await approvedMarketingStrategy(projectId);
+  const plan = parseMarketingPlan(approved?.plan);
+  if (!approved || !plan?.dismissedChannels?.length) return;
+  const key = channel.trim().toLowerCase();
+  const remaining = plan.dismissedChannels.filter(
+    (item) => item.toLowerCase() !== key,
+  );
+  if (remaining.length === plan.dismissedChannels.length) return;
+  const nextPlan: MarketingStrategyPlan = { ...plan };
+  if (remaining.length > 0) nextPlan.dismissedChannels = remaining;
+  else delete nextPlan.dismissedChannels;
+  await prisma.marketingStrategy.update({
+    where: { id: approved.id },
+    data: { plan: jsonInput(nextPlan) },
+  });
+}
+
+/**
  * The words of one approved piece that lives in the Project's Files (an
  * article, a page fix, ad copy, a newsletter issue), for its sheet in CMO.
  */

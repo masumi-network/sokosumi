@@ -78,6 +78,7 @@ import {
   searchCmoKeywordsForProject,
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
+  setCmoChannelProductionModeForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoTimeZoneForProject,
@@ -457,6 +458,27 @@ export async function pauseEntry(
   });
   if (!data) throw new Error("Could not pause this entry");
   return withSkipped(data.data);
+}
+
+/**
+ * Sets how an unconnected social channel produces posts: manual drafts without
+ * OAuth, dismissed (hidden placeholders), or parked (default).
+ */
+export async function setChannelMode(
+  projectId: string,
+  channel: string,
+  mode: "manual" | "dismissed" | "parked",
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoChannelProductionModeForProject({
+    ...core,
+    path: { projectId, channel },
+    body: { mode },
+  });
+  return {
+    overview: data ? await withSkipped(data.data) : null,
+    error: error ? errorText(error, "Could not update this channel") : null,
+  };
 }
 
 /** Starts learning again; a refusal (such as no credits) comes back as text. */

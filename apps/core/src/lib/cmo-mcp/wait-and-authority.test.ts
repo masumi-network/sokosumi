@@ -697,6 +697,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
         pillars: null,
         level: "active",
         beyondPlan: [],
+        parkedForChannel: [],
         withoutPicture: [],
         retryAt: null,
         writerFailed: false,

@@ -75,6 +75,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     "This month",
     "This week",
     "Needs you",
+    "More channels planned",
     "Comments",
   ]);
   const needs = [...container.querySelectorAll(".needs-row b")].map(
@@ -249,6 +250,7 @@ it("shows the full live creation card inside This month and updates empty upcomi
       pillars: null,
       level: "all_in",
       beyondPlan: [],
+      parkedForChannel: [],
       withoutPicture: [],
       retryAt: null,
       writerFailed: false,

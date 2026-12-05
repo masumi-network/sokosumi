@@ -33,6 +33,18 @@ function alsoOnLabel(name: string): string {
 }
 type Media = CmoOverview["media"][number];
 
+/** Actions available when opening a parked placeholder post. */
+export interface ParkedSheetActions {
+  /** Total planned posts parked for this channel. */
+  channelCount: number;
+  /** Starts OAuth for this channel (or opens Channels). */
+  onConnect: () => Promise<string | null>;
+  /** Opts this channel into generating manual drafts without OAuth. */
+  onGenerateManual?: () => Promise<string | null>;
+  /** Turns off this channel so its placeholders stay hidden. */
+  onTurnOffChannel?: () => Promise<string | null>;
+}
+
 /**
  * One planned piece in a side sheet: when and where it goes out, the full
  * text, and why it is in the plan. Wrap it in AnimatePresence.
@@ -50,6 +62,7 @@ export function EntrySheet({
   overview,
   state,
   onEdit,
+  parkedActions,
 }: {
   /** Whose post it is; with it a social post shows as it will on its network. */
   overview?: CmoOverview;
@@ -57,6 +70,8 @@ export function EntrySheet({
   state?: ReactNode;
   /** Saves the owner's own words for the post; a refusal comes back as text. */
   onEdit?: (text: string) => Promise<string | null>;
+  /** Set when opening a planned placeholder parked for an unconnected channel. */
+  parkedActions?: ParkedSheetActions;
   entry: Entry;
   /** The image or video Cuso made for this piece, once he has. */
   media?: Media;
@@ -219,6 +234,12 @@ export function EntrySheet({
               </div>
             ) : filed ? (
               <p className="note">Opening it from your Files…</p>
+            ) : parkedActions ? (
+              <ParkedPanel
+                entry={entry}
+                actions={parkedActions}
+                onClose={onClose}
+              />
             ) : (
               <>
                 {entry.hook ? (
@@ -240,11 +261,125 @@ export function EntrySheet({
             <p>{entry.why}</p>
           </div>
         ) : null}
-        {/* A post already out cannot change, so nothing asks for it. */}
-        {onAsk && entry.status !== "published" ? (
+        {/* A post already out or not generated yet does not ask for edits. */}
+        {onAsk && entry.status !== "published" && !parkedActions ? (
           <ChangePiece entry={entry} onAsk={onAsk} />
         ) : null}
       </motion.aside>
+    </>
+  );
+}
+
+function ParkedPanel({
+  entry,
+  actions,
+  onClose,
+}: {
+  entry: Entry;
+  actions: ParkedSheetActions;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState<"connect" | "manual" | "dismiss" | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const network = channelLabel(entry.channel);
+  const count = actions.channelCount;
+  const noun = count === 1 ? "post" : "posts";
+
+  async function run(
+    kind: "connect" | "manual" | "dismiss",
+    work: () => Promise<string | null>,
+    closeOnSuccess = false,
+  ) {
+    if (busy) return;
+    setBusy(kind);
+    setError(null);
+    try {
+      const refusal = await work();
+      if (refusal) {
+        setError(refusal);
+        setBusy(null);
+        return;
+      }
+      setBusy(null);
+      if (closeOnSuccess) onClose();
+    } catch {
+      setError("That did not go through. Try again.");
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      {entry.hook ? (
+        <p className="sheet-hook">“{withoutLabel(entry.hook)}”</p>
+      ) : null}
+      {entry.brief ? <p>{entry.brief}</p> : null}
+      <div className="sheet-parked">
+        <p className="sheet-parked-title">Not generated yet</p>
+        <p className="note">
+          0 credits used. Connect {network} and {AGENT_NAME} writes and creates{" "}
+          {count === 1
+            ? `this ${network} post`
+            : `all ${count} ${network} ${noun}`}
+          .
+        </p>
+        <div className="sheet-parked-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={busy !== null}
+            onClick={() => void run("connect", actions.onConnect)}
+          >
+            {busy === "connect" ? (
+              <Loader2 size={14} className="spin" aria-hidden="true" />
+            ) : null}
+            Connect {network}
+          </button>
+        </div>
+        {actions.onGenerateManual || actions.onTurnOffChannel ? (
+          <div className="sheet-parked-more">
+            {actions.onGenerateManual ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run(
+                    "manual",
+                    actions.onGenerateManual ?? (async () => null),
+                    true,
+                  )
+                }
+              >
+                {busy === "manual" ? "Starting…" : "Generate as manual drafts"}
+              </button>
+            ) : null}
+            {actions.onTurnOffChannel ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run(
+                    "dismiss",
+                    actions.onTurnOffChannel ?? (async () => null),
+                    true,
+                  )
+                }
+              >
+                {busy === "dismiss" ? "Turning off…" : `Turn off ${network}`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {error ? (
+          <p className="alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </>
   );
 }

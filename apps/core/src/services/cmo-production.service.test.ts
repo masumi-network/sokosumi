@@ -183,6 +183,7 @@ import {
   type CmoPiece,
   cmoHiredAt,
   cmoMixLedger,
+  cmoPartitionProductionPieces,
   cmoPieceLine,
   cmoPieceNeedsProductionRun,
   cmoPieceReady,
@@ -1245,8 +1246,8 @@ describe("advanceCmoProduction", () => {
     pgClock.now = NOW;
     const owner = cuso(
       [
-        post({ id: "e1", draft: "Done." }),
-        post({ id: "e2", draft: "Also done." }),
+        post({ id: "e1", draft: "Done.", status: "scheduled" }),
+        post({ id: "e2", draft: "Also done.", status: "scheduled" }),
         post({ id: "e3" }),
       ],
       [
@@ -1270,7 +1271,7 @@ describe("advanceCmoProduction", () => {
     });
     // ready === 2 <= readyAtStart(:review:2:1 -> 2, NOT chunk index 1), so stall detection sees no progress and waits.
     const stalledRead = await readCmoProduction(owner, {
-      connected: new Set(),
+      connected: new Set(["linkedin"]),
       subscribed: true,
       now: NOW,
     });
@@ -1289,7 +1290,7 @@ describe("advanceCmoProduction", () => {
       },
     ]);
     const progressedRead = await readCmoProduction(owner, {
-      connected: new Set(),
+      connected: new Set(["linkedin"]),
       subscribed: true,
       now: NOW,
     });
@@ -1300,7 +1301,7 @@ describe("advanceCmoProduction", () => {
     // If rewriteRunId points to a turn that was never created, rewriting does not stay stuck true.
     turnFindMany.mockResolvedValue([]);
     const orphaned = await readCmoProduction(owner, {
-      connected: new Set(),
+      connected: new Set(["linkedin"]),
       subscribed: true,
       now: NOW,
     });
@@ -1308,9 +1309,12 @@ describe("advanceCmoProduction", () => {
   });
 
   it("makes what the daily watch adds after the month is made", async () => {
+    listCmoChannels.mockResolvedValue([
+      { provider: "LINKEDIN", status: "ACTIVE" },
+    ]);
     await advanceCmoProduction(
       cuso(
-        [post({ draft: "Done." }), post({ id: "news" })],
+        [post({ draft: "Done.", status: "scheduled" }), post({ id: "news" })],
         [
           {
             clientTurnId: `${RUN}:1:0`,
@@ -1329,6 +1333,9 @@ describe("advanceCmoProduction", () => {
   });
 
   it("still starts the run when the pictures fail, logging no prompt", async () => {
+    listCmoChannels.mockResolvedValue([
+      { provider: "LINKEDIN", status: "ACTIVE" },
+    ]);
     const warnings = expectCoreLogWhys(
       "warn",
       "CMO pictures did not move on this round",
@@ -1339,7 +1346,7 @@ describe("advanceCmoProduction", () => {
     );
     await advanceCmoProduction(
       cuso(
-        [post({ draft: "Done." }), post({ id: "news" })],
+        [post({ draft: "Done.", status: "scheduled" }), post({ id: "news" })],
         [
           {
             clientTurnId: `${RUN}:1:0`,
@@ -1447,10 +1454,28 @@ describe("advanceCmoProduction", () => {
     // NMKR's test copy, 2026-11-21: four runs in 11 minutes made 67 of 171
     // pieces, and the cap then held the rest for a day.
     pgClock.now = NOW;
+    listCmoChannels.mockResolvedValue([
+      { provider: "LINKEDIN", status: "ACTIVE" },
+    ]);
     const posts = [
-      post({ id: "a", date: "2026-11-05", draft: "Done." }),
-      post({ id: "b", date: "2026-11-06", draft: "Done." }),
-      post({ id: "c", date: "2026-11-07", draft: "Done." }),
+      post({
+        id: "a",
+        date: "2026-11-05",
+        draft: "Done.",
+        status: "scheduled",
+      }),
+      post({
+        id: "b",
+        date: "2026-11-06",
+        draft: "Done.",
+        status: "scheduled",
+      }),
+      post({
+        id: "c",
+        date: "2026-11-07",
+        draft: "Done.",
+        status: "scheduled",
+      }),
       post({ id: "d", date: "2026-11-08" }),
     ];
     const runs = [
@@ -2144,7 +2169,7 @@ describe("the month the plan bought", () => {
   const read = async (tier: string | null) => {
     subscriptionFindFirst.mockResolvedValueOnce(tier ? { tier } : null);
     return readCmoProduction(cuso(month), {
-      connected: new Set(),
+      connected: new Set(["x", "instagram", "youtube"]),
       subscribed: true,
       now: NOW,
     });
@@ -2378,5 +2403,161 @@ describe("cmoProofPoints", () => {
       "Book.io sold over 130,000 NFT books with NMKR.",
       "TURF saved weeks of custom minting code using the API.",
     ]);
+  });
+});
+
+describe("connected-only production and parked placeholders", () => {
+  it("generates only connected channels and non-social pieces, parking unconnected social slots", () => {
+    const pieces = [
+      piece({ id: "li-1", channel: "linkedin", date: "2026-11-05" }),
+      piece({ id: "x-1", channel: "x", date: "2026-11-05" }),
+      piece({ id: "ig-1", channel: "instagram", date: "2026-11-06" }),
+      piece({
+        id: "seo-1",
+        channel: "seo",
+        format: "article",
+        date: "2026-11-07",
+      }),
+      piece({
+        id: "nl-1",
+        channel: "newsletter",
+        format: "issue",
+        date: "2026-11-08",
+      }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(["linkedin"]), {
+      manualChannels: [],
+      dismissedChannels: [],
+      planChannels: [
+        { channel: "linkedin" },
+        { channel: "x" },
+        { channel: "instagram" },
+      ],
+    });
+    expect(result.active.map((p) => p.id)).toEqual(["li-1", "seo-1", "nl-1"]);
+    expect(result.parked.map((p) => p.id)).toEqual(["x-1", "ig-1"]);
+  });
+
+  it("generates 2 earliest sample posts on the top planned channel when zero channels are connected", () => {
+    const pieces = [
+      piece({ id: "x-1", channel: "x", date: "2026-11-04" }),
+      piece({ id: "li-1", channel: "linkedin", date: "2026-11-05" }),
+      piece({ id: "li-2", channel: "linkedin", date: "2026-11-07" }),
+      piece({ id: "li-3", channel: "linkedin", date: "2026-11-09" }),
+      piece({ id: "ig-1", channel: "instagram", date: "2026-11-06" }),
+      piece({
+        id: "seo-1",
+        channel: "seo",
+        format: "article",
+        date: "2026-11-05",
+      }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(), {
+      manualChannels: [],
+      dismissedChannels: [],
+      planChannels: [
+        { channel: "linkedin" },
+        { channel: "x" },
+        { channel: "instagram" },
+      ],
+    });
+    expect(result.active.map((p) => p.id)).toEqual(["li-1", "li-2", "seo-1"]);
+    expect(result.parked.map((p) => p.id)).toEqual(["x-1", "li-3", "ig-1"]);
+  });
+
+  it("activates shared parent videos when any alsoOn or videoOf sibling channel is active, leaving unconnected siblings parked", () => {
+    const pieces = [
+      piece({
+        id: "vid-ig",
+        channel: "instagram",
+        format: "short_video",
+        alsoOn: ["youtube", "tiktok"],
+        date: "2026-11-05",
+      }),
+      piece({
+        id: "vid-yt",
+        channel: "youtube",
+        format: "short_video",
+        videoOf: "vid-ig",
+        date: "2026-11-05",
+      }),
+      piece({
+        id: "vid-tt",
+        channel: "tiktok",
+        format: "short_video",
+        videoOf: "vid-ig",
+        date: "2026-11-05",
+      }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(["youtube"]), {
+      manualChannels: [],
+      dismissedChannels: [],
+      planChannels: [
+        { channel: "instagram" },
+        { channel: "youtube" },
+        { channel: "tiktok" },
+      ],
+    });
+    expect(result.active.map((p) => p.id)).toEqual(["vid-ig", "vid-yt"]);
+    expect(result.parked.map((p) => p.id)).toEqual(["vid-tt"]);
+  });
+
+  it("respects manualChannels and omits dismissedChannels from both active and parked lists", () => {
+    const pieces = [
+      piece({ id: "li-1", channel: "linkedin", date: "2026-11-05" }),
+      piece({ id: "ig-1", channel: "instagram", date: "2026-11-06" }),
+      piece({ id: "fb-1", channel: "facebook", date: "2026-11-07" }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(["linkedin"]), {
+      manualChannels: ["instagram"],
+      dismissedChannels: ["facebook"],
+      planChannels: [
+        { channel: "linkedin" },
+        { channel: "instagram" },
+        { channel: "facebook" },
+      ],
+    });
+    expect(result.active.map((p) => p.id)).toEqual(["li-1", "ig-1"]);
+    expect(result.parked.map((p) => p.id)).toEqual([]);
+  });
+
+  it("keeps already-made drafts active even if the channel is not connected", () => {
+    const pieces = [
+      piece({
+        id: "ig-done",
+        channel: "instagram",
+        draft: "Already written.",
+        date: "2026-11-05",
+      }),
+      piece({
+        id: "ig-idea",
+        channel: "instagram",
+        date: "2026-11-07",
+      }),
+    ];
+    const result = cmoPartitionProductionPieces(pieces, new Set(["linkedin"]), {
+      manualChannels: [],
+      dismissedChannels: [],
+      planChannels: [{ channel: "linkedin" }, { channel: "instagram" }],
+    });
+    expect(result.active.map((p) => p.id)).toEqual(["ig-done"]);
+    expect(result.parked.map((p) => p.id)).toEqual(["ig-idea"]);
+  });
+
+  it("reports parkedForChannel in readCmoProduction and excludes parked pieces from active total", async () => {
+    stubProduction();
+    const owner = cuso([
+      post({ id: "li-1", channel: "linkedin", date: "2026-11-05" }),
+      post({ id: "ig-1", channel: "instagram", date: "2026-11-06" }),
+      post({ id: "ig-2", channel: "instagram", date: "2026-11-08" }),
+    ]);
+    const read = await readCmoProduction(owner, {
+      connected: new Set(["linkedin"]),
+      subscribed: true,
+      now: NOW,
+    });
+    expect(read.pieces.map((p) => p.id)).toEqual(["li-1"]);
+    expect(read.status.total).toBe(1);
+    expect(read.status.parkedForChannel).toEqual(["ig-1", "ig-2"]);
   });
 });

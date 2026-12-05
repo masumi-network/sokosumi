@@ -287,6 +287,7 @@ it("counts the month once, as it goes out, whatever Core's run still makes", () 
           ready: 8,
           total: 11,
           beyondPlan: ["beyond"],
+          parkedForChannel: [],
         },
       },
       new Date(`${first.date}T00:00:00Z`),

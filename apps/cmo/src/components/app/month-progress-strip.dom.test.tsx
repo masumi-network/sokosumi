@@ -88,6 +88,7 @@ const production: CmoOverview["production"] = {
   pillars: null,
   level: "all_in",
   beyondPlan: [],
+  parkedForChannel: [],
   withoutPicture: [],
   retryAt: null,
   writerFailed: false,

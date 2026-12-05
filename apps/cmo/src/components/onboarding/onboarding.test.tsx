@@ -1166,7 +1166,7 @@ describe("Launch", () => {
     const html = render(approved());
     expect(html).toContain("One thing, then I start.");
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("1 of 4 posts go here");
+    expect(html).toContain("1 post parked until connected (0 credits)");
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.
@@ -1187,7 +1187,9 @@ describe("Launch", () => {
 
   it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
     const before = render(approved());
-    expect(before).toContain("Connect LinkedIn or X to launch.");
+    expect(before).toContain(
+      "Connect LinkedIn or X to launch, or skip for now and I&#x27;ll still make 2 sample posts right away.",
+    );
     expect(before).toContain("Skip for now, I&#x27;ll connect inside");
     expect(launchOff(before)).toBe(true);
 
