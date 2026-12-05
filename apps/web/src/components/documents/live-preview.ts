@@ -118,7 +118,7 @@ class TableWidget extends WidgetType {
       const tr = document.createElement("tr");
       cells.forEach((text, i) => {
         const cell = document.createElement(tag);
-        cell.textContent = text;
+        cell.textContent = text.replaceAll("\\|", "|");
         cell.style.textAlign = align[i] ?? "left";
         cell.style.padding = "8px 16px 8px 0";
         cell.style.borderBottom = "1px solid var(--border)";
