@@ -37,6 +37,7 @@ import {
   CmoForbiddenError,
   CmoNotFoundError,
   listCusosForUser,
+  startCmoProductionForProject,
 } from "@/services/cmo-cuso.service";
 import {
   declineCmoDraft,
@@ -45,8 +46,13 @@ import {
 } from "@/services/cmo-drafts.service";
 import {
   retryCmoOnboarding,
+  startCmoOnboarding,
   startDeferredCmoResearchForProject,
 } from "@/services/cmo-hiring.service";
+import {
+  clearCmoPresenter,
+  setCmoPresenter,
+} from "@/services/cmo-presenter.service";
 import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
@@ -55,9 +61,12 @@ import {
   readCmoPieceText,
   requestCmoStrategy,
   requireCmoStrategyFitted,
+  setCmoAdBudget,
+  setCmoChannelProductionMode,
 } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
+  approveMarketingStrategy,
   mayApproveMarketingStrategy,
   newestMarketingStrategy,
 } from "@/services/marketing-strategy.service";
@@ -389,6 +398,67 @@ export function createCmoMcpServer(
           hostHeader: context.hostHeader,
         });
         return jsonToolResult({ ...result });
+      }),
+  );
+
+  // ===========================================================================
+  // 2b. cuso_hire (authenticated web-parity brand onboarding)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_hire",
+    {
+      title: "Hire Cuso for a new website",
+      description:
+        "Creates a new CMO.xyz brand on the signed-in OAuth account and starts Brand Brain research right away (matching app.cmo.xyz onboarding: Research -> Brand -> Strategy before Subscribe). Requires an OAuth session.",
+      inputSchema: z.object({
+        websiteUrl: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .describe("Website URL to market (e.g. https://acme.com)."),
+        businessName: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Optional brand name; auto-detected from the website when omitted.",
+          ),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        if (caller.authKind !== "oauth") {
+          return errorToolResult(
+            "forbidden",
+            "cuso_hire requires an interactive OAuth sign-in. Use cuso_register for agent-token signup.",
+          );
+        }
+        const normalizedUrl = /^https?:\/\//i.test(args.websiteUrl)
+          ? args.websiteUrl
+          : `https://${args.websiteUrl}`;
+        const cuso = await startCmoOnboarding({
+          userId: caller.userId,
+          websiteUrl: normalizedUrl,
+          ...(args.businessName ? { businessName: args.businessName } : {}),
+        });
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          businessName: cuso.businessName,
+          websiteUrl: cuso.websiteUrl,
+          stage: "researching",
+          nextAction:
+            "Cuso is researching the website. Call cuso_wait(target='research') to track progress.",
+        });
       }),
   );
 
@@ -911,14 +981,14 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 8. cuso_strategy_approve (ADR 0077 server-verifiable single-use human link)
+  // 8. cuso_strategy_approve (ADR 0077 + first-party CLI direct approval)
   // ===========================================================================
   server.registerTool(
     "cuso_strategy_approve",
     {
-      title: "Request human approval link for marketing strategy",
+      title: "Approve or request human approval link for marketing strategy",
       description:
-        "Validates a specific strategy version (strategyId from cuso_get_status section='strategy') and generates a single-use signed CMO.xyz human approval link. Per ADR 0077, agents cannot approve publishing or monthly production directly; the owner confirms by clicking the link.",
+        "Validates a specific strategy version (strategyId from cuso_get_status section='strategy'). For external agents and agent tokens (ADR 0077), returns a single-use signed human approval link. For a verified human first-party CLI OAuth session passing confirmDirect=true, approves the strategy directly.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         strategyId: z
@@ -926,6 +996,12 @@ export function createCmoMcpServer(
           .uuid()
           .describe(
             "Exact strategy version ID reviewed with the owner (from cuso_get_status section='strategy').",
+          ),
+        confirmDirect: z
+          .boolean()
+          .default(false)
+          .describe(
+            "When true on a first-party human CLI OAuth session, approves directly without a browser redirect. Ignored for external MCP clients and agent tokens.",
           ),
       }),
       annotations: {
@@ -984,6 +1060,28 @@ export function createCmoMcpServer(
         }
         await requireCmoStrategyFitted(cuso, strategy.id);
 
+        if (
+          args.confirmDirect &&
+          caller.authKind === "oauth" &&
+          caller.isFirstPartyCli === true
+        ) {
+          const version = await approveMarketingStrategy({
+            userId: caller.userId,
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            strategyId: strategy.id,
+          });
+          await startCmoProductionForProject(cuso.projectId);
+          return jsonToolResult({
+            status: "approved",
+            projectId: cuso.projectId,
+            strategyId: version.id,
+            approvedAt: version.approvedAt?.toISOString() ?? null,
+            nextAction:
+              "Strategy approved. Subscribe (if not active yet) or connect channels to start generating posts.",
+          });
+        }
+
         const link = await createCmoHumanApprovalLink({
           action: "approve_strategy",
           userId: caller.userId,
@@ -1004,6 +1102,172 @@ export function createCmoMcpServer(
           expiresAt: link.expiresAt,
           instructions:
             "Send approvalUrl directly to the human owner. After reviewing the strategy summary and clicking Approve (no website login needed), monthly production starts automatically. Call cuso_wait(target='production') once approved.",
+        });
+      }),
+  );
+
+  // ===========================================================================
+  // 8b. cuso_ads_budget (Phase 2: set or disable monthly ad budget)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_ads_budget",
+    {
+      title: "Set monthly ad budget on the marketing strategy",
+      description:
+        "Sets the owner's monthly paid-ads budget (0 leaves paid ads out) and asks Cuso to re-plan paid ads around it when needed.",
+      inputSchema: z.object({
+        projectId: z.string().uuid(),
+        monthly: z
+          .number()
+          .min(0)
+          .max(10_000_000)
+          .describe("Monthly ad spend budget (0 disables paid ads)."),
+        currency: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z]{3}$/)
+          .default("USD")
+          .describe("ISO 4217 currency code (e.g. USD, EUR)."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        const cuso = await requireCmoMcpCuso(caller, args.projectId);
+        const started = await setCmoAdBudget({
+          userId: caller.userId,
+          projectId: cuso.projectId,
+          monthly: args.monthly,
+          currency: args.currency.toUpperCase(),
+        });
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          monthly: args.monthly,
+          currency: args.currency.toUpperCase(),
+          ...started,
+        });
+      }),
+  );
+
+  // ===========================================================================
+  // 8c. cuso_channel_mode (Phase 2: manual / dismissed / parked channel mode)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_channel_mode",
+    {
+      title: "Set unconnected channel production mode",
+      description:
+        "Controls how an unconnected social channel is handled in the approved month: 'manual' generates drafts without OAuth, 'dismissed' hides placeholder cards, and 'parked' returns to default connected-only placeholders.",
+      inputSchema: z.object({
+        projectId: z.string().uuid(),
+        channel: z
+          .string()
+          .trim()
+          .min(1)
+          .max(40)
+          .describe(
+            "Social channel key (e.g. linkedin, x, instagram, youtube, tiktok, facebook).",
+          ),
+        mode: z.enum(["manual", "dismissed", "parked"]),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        const cuso = await requireCmoMcpCuso(caller, args.projectId);
+        await setCmoChannelProductionMode({
+          userId: caller.userId,
+          projectId: cuso.projectId,
+          channel: args.channel,
+          mode: args.mode,
+        });
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          channel: args.channel,
+          mode: args.mode,
+          updated: true,
+        });
+      }),
+  );
+
+  // ===========================================================================
+  // 8d. cuso_presenter (Phase 2: upload or clear owner selfie for talking videos)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_presenter",
+    {
+      title: "Upload or clear owner presenter photo",
+      description:
+        "Saves the owner's photo (JPEG, PNG, or WebP, base64 under 3 MB decoded) with explicit consent so Cuso uses it to front talking videos, or clears the saved photo to return to stock presenters.",
+      inputSchema: z.object({
+        projectId: z.string().uuid(),
+        action: z.enum(["set", "clear"]).default("set"),
+        photoBase64: z
+          .string()
+          .min(1)
+          .max(4_200_000)
+          .optional()
+          .describe(
+            "Base64-encoded JPEG, PNG, or WebP photo (required when action='set').",
+          ),
+        consent: z
+          .boolean()
+          .optional()
+          .describe("Must be true when action='set' to confirm owner consent."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireOperationalCaller(context);
+        const cuso = await requireCmoMcpCuso(caller, args.projectId);
+        if (args.action === "clear") {
+          await clearCmoPresenter({
+            userId: caller.userId,
+            projectId: cuso.projectId,
+          });
+          return jsonToolResult({
+            projectId: cuso.projectId,
+            presenterSet: false,
+          });
+        }
+        if (!args.photoBase64) {
+          return errorToolResult(
+            "invalid_input",
+            "photoBase64 is required when action is 'set'.",
+          );
+        }
+        if (args.consent !== true) {
+          return errorToolResult(
+            "invalid_input",
+            "consent must be true to save an owner presenter photo.",
+          );
+        }
+        await setCmoPresenter({
+          userId: caller.userId,
+          projectId: cuso.projectId,
+          photo: new Uint8Array(Buffer.from(args.photoBase64, "base64")),
+        });
+        return jsonToolResult({
+          projectId: cuso.projectId,
+          presenterSet: true,
         });
       }),
   );

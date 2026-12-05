@@ -317,12 +317,14 @@ export function formatCmoMcpStatus(
         hasStrategy: overview.strategy !== null,
         hasApprovedStrategy: overview.approvedStrategy !== null,
         viewerCanApprove: overview.viewerCanApprove,
+        presenterSet: overview.presenterSet,
         subscriptionActive: overview.subscriptionActive,
         billing: {
           tier: overview.billing.tier,
           interval: overview.billing.interval,
           status: overview.billing.status,
           availableCredits: overview.billing.availableCredits,
+          hasTesterCredits: overview.billing.hasTesterCredits,
           periodEnd: overview.billing.periodEnd?.toISOString() ?? null,
           cancelAtPeriodEnd: overview.billing.cancelAtPeriodEnd,
         },
@@ -413,14 +415,19 @@ export function formatCmoMcpStatus(
         })),
       };
 
-    case "channels":
+    case "channels": {
+      const plan = overview.approvedStrategy ?? overview.strategy;
       return {
         ...base,
         channels: overview.channels,
+        manualChannels: plan?.manualChannels ?? [],
+        dismissedChannels: plan?.dismissedChannels ?? [],
+        presenterSet: overview.presenterSet,
         adProviders: overview.adProviders,
         tiktokEnabled: overview.tiktokEnabled,
         measurement: overview.measurement,
       };
+    }
 
     case "billing":
       return {

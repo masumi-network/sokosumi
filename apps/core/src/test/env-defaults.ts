@@ -5,6 +5,7 @@ export const envDefaults: Record<string, string> = {
   DATABASE_URL: "https://example.com/database",
   BETTER_AUTH_SECRET: "test-secret",
   CMO_OAUTH_CLIENT_ID: "cmo-oauth-client",
+  CMO_CLI_OAUTH_CLIENT_ID: "cmo-cli-first-party",
   POLAR_ACCESS_TOKEN: "polar_oat_test",
   POLAR_WEBHOOK_SECRET: "whsec_cG9sYXItd2ViaG9vay10ZXN0LXNlY3JldA==",
   POLAR_ENVIRONMENT: "sandbox",

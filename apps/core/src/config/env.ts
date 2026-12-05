@@ -209,6 +209,15 @@ const baseEnvSchema = z.object({
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
   CMO_OAUTH_CLIENT_ID: z.string().trim().min(1).optional(),
+  // First-party `@cmo-xyz/cli` public PKCE OAuth client id: identifies a human
+  // sitting at our own terminal CLI so interactive strategy approval can happen
+  // in-terminal while external MCP agents stay bound to ADR 0077 browser links.
+  // Auto-provisioned in `oauthClient` on first `/oauth2/authorize` request.
+  CMO_CLI_OAUTH_CLIENT_ID: z
+    .string()
+    .trim()
+    .min(1)
+    .default("cmo-cli-first-party"),
 
   // Polar sells CMO plans and Project top-ups (ADR 0068). All three are needed;
   // without them the Polar routes and the Polar webhook answer 503.

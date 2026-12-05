@@ -42,6 +42,11 @@ export interface SlashCommandSpec {
 
 export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   {
+    name: "/init",
+    usage: "/init [website-url]",
+    description: "Start or resume the 5-step CMO.XYZ onboarding wizard",
+  },
+  {
     name: "/status",
     usage: "/status [section]",
     description:
@@ -149,7 +154,7 @@ export const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
 ];
 
 export interface HarnessTurnResult {
-  kind: "cuso" | "tool" | "system" | "clear" | "exit";
+  kind: "cuso" | "tool" | "system" | "clear" | "exit" | "init";
   title?: string;
   text: string;
   data?: unknown;
@@ -348,6 +353,42 @@ export class CmoHarness {
     }
 
     return cusos;
+  }
+
+  async hireBrand(
+    websiteUrl: string,
+    businessName?: string,
+    callbacks: HarnessCallbacks = {},
+  ): Promise<{ projectId: string; businessName: string; websiteUrl?: string }> {
+    const args: Record<string, unknown> = {
+      websiteUrl: websiteUrl.trim(),
+      ...(businessName?.trim() ? { businessName: businessName.trim() } : {}),
+    };
+    callbacks.onToolStart?.("cuso_hire", args);
+    const res = await this.client.callTool<{
+      projectId?: string;
+      businessName?: string;
+      websiteUrl?: string;
+    }>("cuso_hire", args);
+    const projectId = res.data?.projectId;
+    if (!projectId) {
+      throw new Error(
+        res.text || "CMO.XYZ did not return a projectId when hiring Cuso.",
+      );
+    }
+    const resolvedName =
+      res.data?.businessName ?? businessName?.trim() ?? websiteUrl.trim();
+    this.config = {
+      ...this.config,
+      activeProjectId: projectId,
+      activeBusinessName: resolvedName,
+    };
+    await saveCmoConfig(this.config, this.configStore);
+    return {
+      projectId,
+      businessName: resolvedName,
+      websiteUrl: res.data?.websiteUrl,
+    };
   }
 
   async ensureActiveProjectId(
@@ -572,6 +613,17 @@ export class CmoHarness {
     }
     if (cmd === "/clear") {
       return { kind: "clear", text: "" };
+    }
+    if (cmd === "/init") {
+      const parts = rest.split(/\s+/).filter(Boolean);
+      const websiteUrl = parts[0];
+      const businessName = parts.slice(1).join(" ") || undefined;
+      return {
+        kind: "init",
+        title: "Onboarding",
+        text: "Opening onboarding wizard...",
+        data: { websiteUrl, businessName },
+      };
     }
     if (cmd === "/exit" || cmd === "/quit") {
       return { kind: "exit", text: "Goodbye." };

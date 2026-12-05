@@ -5,6 +5,13 @@ Interactive terminal agent harness and CLI for [CMO.XYZ](https://www.cmo.xyz). T
 ## Quick start
 
 ```bash
+# Start or resume the 5-step onboarding wizard (Research -> Brand -> Strategy -> Plan -> Launch)
+pnpm --filter @cmo-xyz/cli dev init
+pnpm --filter @cmo-xyz/cli dev init https://acme.com
+
+# Check onboarding progress in scripts or CI
+pnpm --filter @cmo-xyz/cli dev init --status --json
+
 # Run in interactive terminal harness mode (Ink TUI)
 pnpm --filter @cmo-xyz/cli dev
 
@@ -29,4 +36,4 @@ Inside `cmo`:
 
 - Type any natural-language message to chat with Cuso (streams live MCP progress).
 - Mention local text files with `@path/to/file.md` to attach them as context.
-- Use slash commands (`/status`, `/brand`, `/plan`, `/calendar`, `/posts`, `/channels`, `/seo`, `/competitors`, `/trends`, `/history`, `/cusos`, `/use`, `/tools`, `/call`, `/plans`, `/register`, `/context`, `/login`, `/logout`, `/clear`, `/help`, `/exit`).
+- Use slash commands (`/init`, `/status`, `/brand`, `/plan`, `/calendar`, `/posts`, `/channels`, `/seo`, `/competitors`, `/trends`, `/history`, `/cusos`, `/use`, `/tools`, `/call`, `/plans`, `/register`, `/context`, `/login`, `/logout`, `/clear`, `/help`, `/exit`).

@@ -883,11 +883,12 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(toolsText).not.toContain("—");
     expect(toolsText).not.toContain("–");
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(29);
+    expect(toolNames).toHaveLength(33);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_plans",
         "cuso_register",
+        "cuso_hire",
         "cuso_list",
         "cuso_get_status",
         "cuso_wait",
@@ -895,6 +896,9 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_strategy_request",
         "cuso_strategy_answer_question",
         "cuso_strategy_approve",
+        "cuso_ads_budget",
+        "cuso_channel_mode",
+        "cuso_presenter",
         "cuso_get_checkout_link",
         "cuso_connect_channel",
         "cuso_chat_send",
