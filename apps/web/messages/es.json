@@ -14359,7 +14359,14 @@
           "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
         },
         "days": "{count, plural, one {# día} other {# días}}",
-        "calendarTitle": "En el calendario"
+        "calendarTitle": "En el calendario",
+        "closure": {
+          "everyone": "Todos ({count})",
+          "hint": "Un registro por persona; se omite a quien ya esté ausente esos días. Vacaciones cuenta para el saldo de cada uno; Otra no.",
+          "done": "{count, plural, =0 {Nadie registrado} one {Registrado para # persona} other {Registrado para # personas}}{skipped, plural, =0 {} other {, # ya ausentes}}{failed, plural, =0 {} other {, # con error}}.",
+          "undo": "Deshacer"
+        },
+        "removeFor": "Quitar la ausencia de {name}"
       },
       "fundraising": {
         "roundsTitle": "Rondas",

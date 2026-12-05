@@ -42,6 +42,28 @@ export function awayOn(
   );
 }
 
+/**
+ * A closure for the whole team, `from` to `to` (YYYY-MM-DD, inclusive): who
+ * gets a leave row, and who is skipped because their leave already overlaps.
+ */
+export function closureSplit(
+  company: Pick<Company, "people" | "leave">,
+  from: string,
+  to: string,
+): { record: Company["people"]; skipped: Company["people"] } {
+  const away = new Set(
+    company.leave
+      .filter((row) => row.from <= to && from <= row.to)
+      .map((row) => row.personId),
+  );
+  const record: Company["people"] = [];
+  const skipped: Company["people"] = [];
+  for (const person of company.people) {
+    (person.id !== null && away.has(person.id) ? skipped : record).push(person);
+  }
+  return { record, skipped };
+}
+
 /** The next stretch of leave starting on or after `day`, soonest first. */
 export function upcomingLeave(
   leave: Company["leave"],
