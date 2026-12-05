@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useMemo } from "react";
+import { TASKS_TOOLBAR_BUTTON_CLASS } from "@/app/tasks/constants";
 import {
   KANBAN_COLUMNS,
   type KanbanColumnId,
@@ -509,6 +510,9 @@ export function TasksViewFilters({
             sections={sections}
             showActiveIndicator={showActiveIndicator}
             align="end"
+            // The search field is 40px tall until the toolbar fits on one
+            // row; the buttons beside it match it, then shrink with it.
+            triggerClassName={TASKS_TOOLBAR_BUTTON_CLASS}
             resetAction={
               chips.length > 0
                 ? {
