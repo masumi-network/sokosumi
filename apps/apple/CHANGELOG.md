@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/masumi-network/sokosumi/compare/macos-v1.2.0...macos-v2.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** 2.0.0 changes four things that scripts written for 1.x may rely on (details under "Upgrading from 1.x" in apps/cli/README.md). `workspaces list` lists every Workspace, the personal one included, with rows `workspaceId, kind, name, organizationId, slug, role, preferred` (`createdAt` and `logo` are gone; `organizations list me` has the old list). `coworkers me` is removed: use `runtime me --coworker-id ID`. Node.js 26 is required. `coworkers api-key --name` is an error (use `--api-key-name`), and `runtime receipt` needs `--coworker-id` (use `tasks receipt` to read as yourself).
+
+### Features
+
+* **cli:** release the CLI through Release Please, attach each release's tarball to GitHub from CI, and update install.sh installs from GitHub (SOKD-571) ([c3d3bf4](https://github.com/masumi-network/sokosumi/commit/c3d3bf47cde08c29e376a8d352b8eae10dbd7bc2))
+
 ## [1.2.0](https://github.com/masumi-network/sokosumi/compare/macos-v1.1.1...macos-v1.2.0) (2026-10-19)
 
 
