@@ -465,17 +465,23 @@ export function CalendarWeek({
                     today ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
-                  {weekday(day)}
+                  <span className="min-w-0 truncate">{weekday(day)}</span>
                   {second && shift !== refShift ? (
                     <span
-                      className="text-muted-foreground truncate text-2xs font-normal tabular-nums"
+                      className="text-muted-foreground shrink-0 text-2xs font-normal tabular-nums"
                       data-testid="calendar-zone-shift"
                       title={t("week.zoneShift", {
                         zone: zoneName(second, day),
                         shift: shiftLabel(shift),
                       })}
                     >
-                      {zoneName(second, day)} {shiftLabel(shift)}
+                      <span aria-hidden>{shiftLabel(shift)}</span>
+                      <span className="sr-only">
+                        {t("week.zoneShift", {
+                          zone: zoneName(second, day),
+                          shift: shiftLabel(shift),
+                        })}
+                      </span>
                     </span>
                   ) : null}
                 </div>
