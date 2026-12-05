@@ -7,13 +7,10 @@ import {
   defaultCalendar,
   foldCounts,
   hourOf,
-  isLoop,
   lanes,
   loopIds,
   majorityMonth,
   recurringMeetingIds,
-  runCount,
-  stitchCollapsed,
   weekStartOf,
 } from "./calendar-model";
 
@@ -107,25 +104,6 @@ describe("loopIds", () => {
       { type: "tasks", count: 4 },
     ]);
     expect(foldCounts(entries, loops, [], "2026-12-01", "UTC")).toEqual([]);
-  });
-});
-
-describe("stitchCollapsed", () => {
-  it("sums a schedule's day that Core split across two pages", () => {
-    const out = stitchCollapsed(
-      [
-        run("a", "2026-12-01T01:00:00.000Z", 3),
-        run("b", "2026-12-01T22:00:00.000Z", 1),
-        run("c", "2026-12-02T01:00:00.000Z", 2),
-      ],
-      "UTC",
-    );
-    expect(out.map((entry) => [entry.id, runCount(entry)])).toEqual([
-      ["a", 4],
-      ["c", 2],
-    ]);
-    expect(isLoop(out[0]!)).toBe(true);
-    expect(isLoop(run("x", "2026-12-01T01:00:00.000Z"))).toBe(false);
   });
 });
 

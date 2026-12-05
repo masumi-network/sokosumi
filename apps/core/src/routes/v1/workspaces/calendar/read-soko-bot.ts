@@ -243,71 +243,51 @@ export const readSokoBot: CalendarReader = async (ctx) => {
     const rangeDays = [
       ...calendarDays(countTotal ? query.from : start, query.to, timeZone),
     ];
-    const legacy = ctx.legacyFoldFrom;
-    const earliestBySchedule = new Map(
-      schedules.map(({ id }) => [id, earliestFoldRun(start, id, legacy)]),
-    );
-    const past = await readHistoryDays(scope, rangeDays, earliestBySchedule);
+    const past = await readHistoryDays(scope, rangeDays, scheduleId.in);
     const groups = new Map<
       string,
-      { first?: CalendarEntry; parts: (() => CalendarEntry)[] }
+      { first: CalendarEntry; parts: (() => CalendarEntry)[] }
     >();
     function add(
       scheduleId: string,
       date: string,
-      first?: CalendarEntry,
-      withCount?: () => CalendarEntry,
+      first: CalendarEntry,
+      withCount: () => CalendarEntry,
     ) {
       const key = `${scheduleId}:${date}`;
-      const group = groups.get(key) ?? { parts: [] };
-      if (first && (!group.first || compareEntries(first, group.first) < 0))
-        group.first = first;
-      if (withCount) group.parts.push(withCount);
+      const group = groups.get(key) ?? { first, parts: [] };
+      if (compareEntries(first, group.first) < 0) group.first = first;
+      group.parts.push(withCount);
       groups.set(key, group);
     }
     for (const run of past) {
-      const [item] = run.count ? historyEntry(run) : [];
-      add(
-        run.scheduleId,
-        run.date,
-        item,
-        item ? () => ({ ...item, count: run.count }) : undefined,
-      );
+      const [item] = historyEntry(run);
+      if (item) {
+        add(run.scheduleId, run.date, item, () => ({
+          ...item,
+          count: run.count,
+        }));
+      }
     }
     for (const day of rangeDays) {
       for (const schedule of running) {
-        const shownFrom = new Date(
-          Math.max(
-            earliestBySchedule.get(schedule.id)!.getTime(),
-            day.from.getTime(),
-          ),
-        );
-        const first =
-          shownFrom < day.to
-            ? iterateRunTimes(schedule, shownFrom, day.to, query.from).next()
-                .value
-            : undefined;
+        const first = iterateRunTimes(
+          schedule,
+          day.from,
+          day.to,
+          query.from,
+        ).next().value;
         if (first) {
           const item = entry(schedule, first, "upcoming");
           add(schedule.id, day.date, item, () => ({
             ...item,
-            count: countRunTimes(schedule, shownFrom, day.to, query.from),
+            count: countRunTimes(schedule, day.from, day.to, query.from),
           }));
-        } else if (
-          countTotal &&
-          shownFrom > day.from &&
-          !iterateRunTimes(schedule, day.from, day.to, query.from).next().done
-        ) {
-          add(schedule.id, day.date);
         }
       }
     }
     const candidates = [...groups.values()]
-      .flatMap(({ first, parts }) =>
-        first && (!position || compareEntries(first, position) > 0)
-          ? [{ first, parts }]
-          : [],
-      )
+      .filter(({ first }) => !position || compareEntries(first, position) > 0)
       .sort((a, b) => compareEntries(a.first, b.first))
       .slice(0, query.limit + 1);
     const items = collapseRunsByDay(
@@ -362,39 +342,19 @@ interface HistoryDay {
 async function readHistoryDays(
   scope: NetworkScope,
   days: readonly CalendarDay[],
-  earliestBySchedule: ReadonlyMap<string, Date>,
+  scheduleIds: readonly string[],
 ) {
   const bounds = JSON.stringify(days);
-  const starts = JSON.stringify(
-    [...earliestBySchedule].map(([id, start]) => ({ id, start })),
-  );
   return scope.networkDb.$queryRaw<HistoryDay[]>`
-    WITH range_runs AS (
-      SELECT r."scheduleId", d.date, r."scheduledFor", r.status,
-        r."scheduledFor" >= (s.start AT TIME ZONE 'UTC') AS shown
-      FROM jsonb_to_recordset(${bounds}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
-      JOIN ${scope.networkTable("soko_bot_schedule_run")} r
-        ON r."scheduledFor" >= (d."from" AT TIME ZONE 'UTC')
-        AND r."scheduledFor" < (d."to" AT TIME ZONE 'UTC')
-      JOIN jsonb_to_recordset(${starts}::jsonb) s(id uuid, start timestamptz)
-        ON r."scheduleId" = s.id
-    )
-    SELECT DISTINCT ON ("scheduleId", date) "scheduleId", date, "scheduledFor", status::text AS status,
-      (COUNT(*) FILTER (WHERE shown) OVER (PARTITION BY "scheduleId", date))::int AS count
-    FROM range_runs
-    ORDER BY "scheduleId", date, shown DESC, "scheduledFor"
+    SELECT DISTINCT ON (r."scheduleId", d.date) r."scheduleId", d.date, r."scheduledFor", r.status::text AS status,
+      COUNT(*) OVER (PARTITION BY r."scheduleId", d.date)::int AS count
+    FROM jsonb_to_recordset(${bounds}::jsonb) d(date text, "from" timestamptz, "to" timestamptz)
+    JOIN ${scope.networkTable("soko_bot_schedule_run")} r
+      ON r."scheduledFor" >= (d."from" AT TIME ZONE 'UTC')
+      AND r."scheduledFor" < (d."to" AT TIME ZONE 'UTC')
+    WHERE r."scheduleId" = ANY(${scheduleIds}::uuid[])
+    ORDER BY r."scheduleId", d.date, r."scheduledFor"
   `;
-}
-
-function earliestFoldRun(
-  start: Date,
-  scheduleId: string,
-  legacy: CalendarCursor | undefined,
-): Date {
-  if (!legacy) return start;
-  const time = Date.parse(legacy.scheduledAt);
-  const id = `sokobot:${scheduleId}:${legacy.scheduledAt}`;
-  return new Date(Math.max(start.getTime(), time + (id <= legacy.id ? 1 : 0)));
 }
 
 function historyCursor(

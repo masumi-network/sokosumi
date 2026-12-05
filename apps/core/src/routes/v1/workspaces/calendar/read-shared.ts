@@ -129,7 +129,6 @@ export interface CalendarReadContext {
   query: WorkspaceCalendarReadQuery & { cursor: CalendarCursor | null };
   options: WorkspaceCalendarReadOptions;
   countTotal?: boolean;
-  legacyFoldFrom?: CalendarCursor;
 }
 
 /** One Layer’s ordered entries, with more after them and its first-page total. */

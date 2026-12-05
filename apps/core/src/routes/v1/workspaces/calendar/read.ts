@@ -286,19 +286,14 @@ export async function readWorkspaceCalendar(
     userId,
     options,
   );
-  const decoded = query.requestedCursor
+  const cursor = query.requestedCursor
     ? decodeCalendarCursor(query.requestedCursor)
     : null;
-  const cursor = decoded && "version" in decoded ? decoded : null;
   if (cursor && cursor.fingerprint !== fingerprint) {
-    throw badRequest("cursor belongs to a different query");
+    throw badRequest(
+      "cursor belongs to a different query. Start over without the cursor.",
+    );
   }
-  const legacy = decoded && "id" in decoded ? decoded : null;
-  // shortcut: legacy cursor remainder, remove once Web stops stitching
-  const legacyFoldFrom =
-    query.collapse === "day"
-      ? (cursor?.legacyFoldFrom ?? (legacy ? foldBoundary(legacy) : undefined))
-      : undefined;
   const types = requested.filter((type) => applies[type]);
 
   if (query.to.getTime() > Date.now() + RUN_HORIZON_MS) {
@@ -343,9 +338,7 @@ export async function readWorkspaceCalendar(
 
   const results = await Promise.all(
     types.flatMap((type) => {
-      const position = cursor
-        ? cursor.positions[type]
-        : legacyLayerPosition(type, legacy);
+      const position = cursor ? cursor.positions[type] : null;
       if (position === undefined) return [];
       return READERS[type]({
         workspaceId,
@@ -353,7 +346,6 @@ export async function readWorkspaceCalendar(
         query: { ...query, cursor: position },
         options,
         countTotal: !cursor,
-        legacyFoldFrom,
       }).then((result) => ({ type, position, ...result }));
     }),
   );
@@ -396,27 +388,8 @@ export async function readWorkspaceCalendar(
             fingerprint,
             total,
             positions,
-            legacyFoldFrom,
           })
         : null,
     },
   };
-}
-
-function legacyLayerPosition(
-  type: CalendarType,
-  position: CalendarCursor | null,
-): CalendarCursor | null {
-  // Only Meetings need the provider id to break a tie within their own Layer.
-  return type !== "meetings" && position?.id.startsWith("meeting:")
-    ? { id: "meeting:", scheduledAt: position.scheduledAt }
-    : position;
-}
-
-function foldBoundary({ id, scheduledAt }: CalendarCursor): CalendarCursor {
-  if (z.uuid().safeParse(id).success || id.startsWith("sokobot:")) {
-    return { id, scheduledAt };
-  }
-  // Only the position relative to the Run and Soko Bot id spaces matters here.
-  return { id: id < "sokobot:" ? "g:" : "z:", scheduledAt };
 }
