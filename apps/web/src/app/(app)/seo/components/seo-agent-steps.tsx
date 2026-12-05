@@ -28,6 +28,7 @@ import { seoActionPlanPriority } from "./seo-report-plan-model";
 import {
   SEO_ROW_ARROW_CLASS,
   SEO_ROW_BUTTON_CLASS,
+  SEO_WRAP_CLASS,
   SeoActionName,
   SeoPriority,
   SeoSeverity,
@@ -93,6 +94,7 @@ export function SeoStepRow({
                 key="sync"
                 size="sm"
                 variant={variant}
+                className={SEO_WRAP_CLASS}
                 onClick={() => model.openStatistics(step.provider)}
               >
                 <Settings2 />
@@ -125,6 +127,7 @@ export function SeoStepRow({
                 key="competitors"
                 size="sm"
                 variant={variant}
+                className={SEO_WRAP_CLASS}
                 onClick={() =>
                   model.setDialog(step.available ? "analysis" : "competitor")
                 }
