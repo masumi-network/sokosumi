@@ -1,5 +1,6 @@
 "use client";
 
+import type { ProjectSeoMetric } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -39,14 +40,17 @@ export function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
 }
 
 /** Shared chart selection state for Search performance and standalone Agent graphics. */
-export function useSeoAgentChartState(model: Pick<SeoWorkspaceModel, "data">) {
-  const clicks = seoAgentClicks(model);
+export function useSeoAgentChartState(
+  model: Pick<SeoWorkspaceModel, "data">,
+  trendOverride?: ProjectSeoMetric,
+) {
+  const clicks = trendOverride ?? seoAgentClicks(model);
   const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
   const hasClicks = Boolean(
     clicks?.points.some((point) => (point.value ?? 0) > 0),
   );
-  // Both pictures share one card. It opens on the one with something to show: the daily clicks once the
-  // site gets clicks, otherwise the searches for the checked keywords.
+  // Both pictures share one card. It opens on the one with something to show: the daily trend once the
+  // site has non-zero measurements, otherwise the searches for the checked keywords.
   const [picked, setPicked] = useState<SeoAgentChart | null>(null);
   const both = Boolean(clicks && demand.rows.length);
   // With one picture left the choice ends, so the default applies when both come back.

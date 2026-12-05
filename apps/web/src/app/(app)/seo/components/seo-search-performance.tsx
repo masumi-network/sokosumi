@@ -72,8 +72,6 @@ export function SeoSearchPerformance({
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const searchId = useId();
-  const { clicks, demand, both, shown, setPicked } =
-    useSeoAgentChartState(model);
   const syncedSeries = seoSyncedSearchSeries(model);
   const selectableKeys = new Set<AuditMetricKey>(
     Object.keys(syncedSeries) as AuditMetricKey[],
@@ -85,8 +83,12 @@ export function SeoSearchPerformance({
       ? "clicks"
       : ((Object.keys(syncedSeries)[0] as AuditMetricKey | undefined) ?? null);
   const activeSeries = activeMetricKey
-    ? (syncedSeries[activeMetricKey] ?? clicks)
-    : clicks;
+    ? syncedSeries[activeMetricKey]
+    : undefined;
+  const { demand, both, shown, setPicked } = useSeoAgentChartState(
+    model,
+    activeSeries,
+  );
   const activeMetricLabelKey =
     auditMetrics.find(([key]) => key === activeMetricKey)?.[1] ?? "clicks";
   const hasGraphic = Boolean(activeSeries || demand.rows.length);
@@ -108,6 +110,7 @@ export function SeoSearchPerformance({
             metric.coverage !== "unavailable",
         ),
       )?.to ??
+      (activeSeries ? seoReportedPeriod([activeSeries])?.to : null) ??
       null);
   const dataEnd = auditWindow?.to ?? searchThrough;
   const day = (value: string) =>

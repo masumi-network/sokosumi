@@ -41,7 +41,8 @@ interface SeoTrendLegendProps {
   interactiveUpdates: boolean;
   activeUpdate: string | null;
   pinnedUpdate: string | null;
-  onHoverUpdate: (name: string | null) => void;
+  onHoverUpdate: (name: string) => void;
+  onLeaveUpdate: (name: string) => void;
   onTogglePinUpdate: (name: string) => void;
   day: (date: string) => string;
   fullDay: (date: string) => string;
@@ -68,6 +69,7 @@ export function SeoTrendLegend({
   activeUpdate,
   pinnedUpdate,
   onHoverUpdate,
+  onLeaveUpdate,
   onTogglePinUpdate,
   day,
   fullDay,
@@ -135,7 +137,7 @@ export function SeoTrendLegend({
               <PopoverContent
                 align="start"
                 side="top"
-                className="w-72 space-y-1 p-3 text-xs"
+                className="w-72 max-w-[calc(100vw-2rem)] space-y-1 p-3 text-xs"
               >
                 <p className="text-foreground font-semibold">
                   {t("markerPendingTitle")}
@@ -178,9 +180,9 @@ export function SeoTrendLegend({
                     : "border-border bg-background text-muted-foreground hover:border-control-border hover:text-foreground",
                 )}
                 onMouseEnter={() => onHoverUpdate(update.name)}
-                onMouseLeave={() => onHoverUpdate(null)}
+                onMouseLeave={() => onLeaveUpdate(update.name)}
                 onFocus={() => onHoverUpdate(update.name)}
-                onBlur={() => onHoverUpdate(null)}
+                onBlur={() => onLeaveUpdate(update.name)}
                 onClick={() => onTogglePinUpdate(update.name)}
               >
                 <span

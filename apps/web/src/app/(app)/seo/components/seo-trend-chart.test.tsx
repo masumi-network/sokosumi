@@ -331,6 +331,76 @@ describe("SEO trend chart site events", () => {
     expect(
       screen.getByText(messages.App.Seo.overview.markerPendingHelp),
     ).toBeVisible();
+    const popover = screen
+      .getByText(messages.App.Seo.overview.markerPendingTitle)
+      .closest("[data-slot='popover-content']");
+    expect(popover).toHaveClass("max-w-[calc(100vw-2rem)]");
+  });
+
+  it("ignores a stale pinned Google update when a narrower window drops it and keeps focus preview intact across mouseLeave", () => {
+    const fullWindow = [
+      { date: "2026-09-20", value: 1 },
+      { date: "2026-10-05", value: 2 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    const novemberOnly = [
+      { date: "2026-11-08", value: 1 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    const { rerender } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={fullWindow}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const toggles = screen.getAllByTestId("seo-trend-update-toggle");
+    expect(toggles).toHaveLength(2);
+    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted.
+    fireEvent.focus(toggles[1]);
+    fireEvent.mouseLeave(toggles[0]);
+    expect(screen.getAllByTestId("seo-trend-update")[1]).toHaveAttribute(
+      "data-highlighted",
+      "true",
+    );
+    fireEvent.blur(toggles[1]);
+
+    // Pin the September update, then narrow the window so only November remains.
+    fireEvent.click(toggles[0]);
+    expect(toggles[0]).toHaveAttribute("aria-pressed", "true");
+    rerender(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={novemberOnly}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const remainingBand = screen.getByTestId("seo-trend-update");
+    expect(remainingBand).not.toHaveAttribute("data-highlighted");
+    expect(remainingBand.getAttribute("class")).toContain("fill-quinary");
+    expect(remainingBand.getAttribute("class")).not.toContain("fill-senary");
   });
 
   it("highlights and pins a Google update band on hover and click when interactiveUpdates is enabled", () => {

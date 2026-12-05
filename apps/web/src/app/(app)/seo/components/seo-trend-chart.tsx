@@ -152,9 +152,6 @@ export function SeoTrendChart({
   const [focused, setFocused] = useState(false);
   const [hoveredUpdate, setHoveredUpdate] = useState<string | null>(null);
   const [pinnedUpdate, setPinnedUpdate] = useState<string | null>(null);
-  const activeUpdate = interactiveUpdates
-    ? (hoveredUpdate ?? pinnedUpdate)
-    : null;
   const model = seoTrendModel(
     points,
     unit,
@@ -163,6 +160,19 @@ export function SeoTrendChart({
     seoChartEvents(series),
     domain,
   );
+  // Ignore stale hovered/pinned names once a narrower date window drops that update.
+  const visibleUpdateNames = model.updates.map((update) => update.name);
+  const activePinnedUpdate =
+    pinnedUpdate && visibleUpdateNames.includes(pinnedUpdate)
+      ? pinnedUpdate
+      : null;
+  const activeHoveredUpdate =
+    hoveredUpdate && visibleUpdateNames.includes(hoveredUpdate)
+      ? hoveredUpdate
+      : null;
+  const activeUpdate = interactiveUpdates
+    ? (activeHoveredUpdate ?? activePinnedUpdate)
+    : null;
   const last = points.length - 1;
   const day = (date: string) =>
     format.dateTime(new Date(`${date}T12:00:00Z`), {
@@ -666,12 +676,15 @@ export function SeoTrendChart({
         end={model.end}
         interactiveUpdates={interactiveUpdates}
         activeUpdate={activeUpdate}
-        pinnedUpdate={pinnedUpdate}
+        pinnedUpdate={activePinnedUpdate}
         onHoverUpdate={setHoveredUpdate}
+        onLeaveUpdate={(name) =>
+          setHoveredUpdate((current) => (current === name ? null : current))
+        }
         onTogglePinUpdate={(name) => {
-          if (pinnedUpdate === name) {
+          if (activePinnedUpdate === name) {
             setPinnedUpdate(null);
-            setHoveredUpdate(null);
+            setHoveredUpdate((current) => (current === name ? null : current));
           } else {
             setPinnedUpdate(name);
           }

@@ -90,7 +90,9 @@ export function SeoPropertyPerformance({
             {auditMetrics.map(([key, label]) => {
               const active = activeKey === key;
               const interactive = Boolean(
-                onSelectKey && selectableKeys?.has(key),
+                onSelectKey &&
+                  selectableKeys?.has(key) &&
+                  (canSwitch || !active),
               );
               const tileClass = cn(
                 "min-w-0 rounded-md border px-3 py-2.5 text-left transition-colors",

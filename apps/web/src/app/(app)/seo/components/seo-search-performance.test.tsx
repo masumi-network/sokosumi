@@ -41,7 +41,10 @@ function metricSeries(
   };
 }
 
-function makeWorkspace(metrics: ProjectSeoMetric[]): ProjectSeoWorkspace {
+function makeWorkspace(
+  metrics: ProjectSeoMetric[],
+  withKeywords = true,
+): ProjectSeoWorkspace {
   const workspace = seoTestWorkspace();
   workspace.metricsStatus = "available";
   workspace.metrics = metrics;
@@ -87,29 +90,34 @@ function makeWorkspace(metrics: ProjectSeoMetric[]): ProjectSeoWorkspace {
       coverage: { checked: 10, skipped: 0, failed: 1 },
     } as ProjectSeoWorkspace["observations"][number],
   ];
-  workspace.keywords = [
-    seoTestKeyword({
-      id: "kw-1",
-      keyword: "ai agent marketplace",
-      volume: 6600,
-      position: 7,
-      checkedResults: 19,
-      observationId: "obs-audit-1",
-    }),
-    seoTestKeyword({
-      id: "kw-2",
-      keyword: "hire ai agents",
-      volume: 4400,
-      position: 12,
-      checkedResults: 19,
-      observationId: "obs-audit-1",
-    }),
-  ];
+  workspace.keywords = withKeywords
+    ? [
+        seoTestKeyword({
+          id: "kw-1",
+          keyword: "ai agent marketplace",
+          volume: 6600,
+          position: 7,
+          checkedResults: 19,
+          observationId: "obs-audit-1",
+        }),
+        seoTestKeyword({
+          id: "kw-2",
+          keyword: "hire ai agents",
+          volume: 4400,
+          position: 12,
+          checkedResults: 19,
+          observationId: "obs-audit-1",
+        }),
+      ]
+    : [];
   return workspace;
 }
 
-function renderSearchPerformance(metrics: ProjectSeoMetric[]) {
-  const data = makeWorkspace(metrics);
+function renderSearchPerformance(
+  metrics: ProjectSeoMetric[],
+  withKeywords = true,
+) {
+  const data = makeWorkspace(metrics, withKeywords);
   const model = {
     data,
     filters: {
@@ -195,7 +203,7 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides the metric-switch hint when only one Search Console series is synced", () => {
+  it("hides the metric-switch hint and keeps the lone active KPI tile static when only one series is synced", () => {
     renderSearchPerformance([
       metricSeries("clicks", "count", [
         ["2026-11-30", 1],
@@ -205,5 +213,43 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     expect(
       screen.queryByText(messages.App.Seo.agent.selectMetricHint),
     ).toBeNull();
+    expect(screen.getByTestId("seo-kpi-tile-clicks").tagName).toBe("DIV");
+  });
+
+  it("plots and switches non-clicks Search Console series even when clicks is unsynced (with or without keywords)", () => {
+    const series = [
+      metricSeries("impressions", "count", [
+        ["2026-11-30", 42],
+        ["2026-12-01", 65],
+      ]),
+      metricSeries("ctr", "ratio", [
+        ["2026-11-30", 0.02],
+        ["2026-12-01", 0.04],
+      ]),
+    ];
+
+    const first = renderSearchPerformance(series, true);
+    expect(
+      screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("seo-kpi-tile-ctr"));
+    expect(
+      screen.getByRole("group", { name: "Click-through rate" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
+    expect(
+      screen.queryByRole("group", { name: "Click-through rate" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByTestId("seo-kpi-tile-impressions"));
+    expect(
+      screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    // Without keyword demand rows, it plots the synced impressions trend directly instead of an empty demand chart.
+    renderSearchPerformance(series, false);
+    expect(
+      screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
   });
 });
