@@ -3,7 +3,6 @@
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { TASKS_BOARD_EDGE_ROW_CLASS } from "@/app/tasks/constants";
 import { Button } from "@/components/ui/button";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { matchesMediaQuery } from "@/hooks/effects/use-media-query";
@@ -30,8 +29,10 @@ function columnsPastEdge(scroller: HTMLElement) {
 
 /**
  * Names the board columns that sit wholly past its right edge, with their
- * counts, so a Task moved to Done stays in reach. It is the reserved row above
- * the board's scroller (`data-board-scroller`), so it never covers a card.
+ * counts, so a Task moved to Done stays in reach. It floats over the column
+ * header band at the board's top right (the board frame is `relative`), so it
+ * takes no row and the columns never move when it appears. The band holds no
+ * cards, only titles and counts.
  */
 export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
   const t = useTranslations("App.Tasks.BoardEdge");
@@ -77,15 +78,15 @@ export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
   const hiddenSet = new Set(hiddenIds);
   const hidden = columns.filter((column) => hiddenSet.has(column.id));
   return (
-    // Scrolls sideways only when the shortcuts outgrow a narrow screen.
+    // Out of flow; the wrapper passes clicks through to the header band.
     <div
       ref={setAnchor}
-      className={cn(TASKS_BOARD_EDGE_ROW_CLASS, "min-w-0 overflow-x-auto")}
+      className="pointer-events-none absolute top-1.5 right-2 z-20 flex max-w-[calc(100%-1rem)] justify-end"
     >
       {hidden.length > 0 && (
         <nav
           aria-label={t("label")}
-          className="ml-auto flex w-max items-center gap-1.5"
+          className="pointer-events-auto flex min-w-0 items-center gap-1.5 overflow-x-auto"
         >
           {hidden.map((column) => (
             <Button
@@ -93,10 +94,10 @@ export function BoardEdgeShortcuts({ columns }: { columns: EdgeColumn[] }) {
               type="button"
               variant="outline"
               size="sm"
-              // The row clips outside it: the focus ring goes inside the pill.
+              // The nav clips outside it: the focus ring goes inside the pill.
               className="h-7 gap-1.5 rounded-full px-2.5 text-xs focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
               onClick={() => show(column.id)}
-              // Tab does not scroll this row on its own: keep the focused
+              // Tab does not scroll this nav on its own: keep the focused
               // shortcut in view on a narrow screen.
               onFocus={(event) =>
                 event.currentTarget.scrollIntoView({
