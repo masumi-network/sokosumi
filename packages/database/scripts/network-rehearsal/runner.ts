@@ -56,6 +56,7 @@ import {
   type Time,
   type Timing,
 } from "./move.js";
+import { placementSchemas } from "./placement.js";
 import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
@@ -605,6 +606,7 @@ function renderReport(
   compared: string[],
   expectedWayBackTables: number,
   verdictRead: boolean,
+  baselineSchemas: string[] | undefined,
 ) {
   const all = [...foreignKeys, ...comparisons, ...gates];
   const wayBackOk = wayBackPassed(all, expectedWayBackTables);
@@ -674,6 +676,19 @@ function renderReport(
     checkTable(gates),
     ...triggerCoverage(triggerCatalog, smokeEvidence),
     "\n## Coverage limits\n",
+    ...(baselineSchemas
+      ? [
+          `- Other schemas at baseline (not read, moved or compared beyond the schema set): ${
+            baselineSchemas
+              .filter(
+                (name) => !placementSchemas.some((schema) => schema === name),
+              )
+              .map(cell)
+              .join(", ") || "none"
+          }.`,
+        ]
+      : []),
+    "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
     "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
     "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
@@ -821,6 +836,7 @@ export async function rehearse(
   let committed = false;
   let recorded: CatalogEntry[] = [];
   let compared: string[] = [];
+  let baselineSchemas: string[] | undefined;
   const time = recordTiming(timings);
   if (mode === "dry-run") {
     try {
@@ -866,10 +882,22 @@ export async function rehearse(
           databaseChecksum: string;
           runId?: string;
           asOf: string;
+          schemas: string[];
           catalog: CatalogEntry[];
           metrics: Metrics;
         })
       : undefined;
+    if (reverse) {
+      if (
+        !Array.isArray(baseline?.schemas) ||
+        !baseline.schemas.every((name) => typeof name === "string")
+      ) {
+        throw new RehearsalError(
+          "The baseline has no valid schema set. Discard the copy from the older runner.",
+        );
+      }
+      baselineSchemas = baseline.schemas;
+    }
     if (baseline && baseline.databaseChecksum !== databaseChecksum) {
       throw new RehearsalError("The baseline belongs to a different database.");
     }
@@ -897,7 +925,13 @@ export async function rehearse(
     if (!reverse) {
       stage = "Validate public layout before capture";
       const schemas = await userSchemas(db);
-      if (!equivalent(schemas, ["public"])) {
+      baselineSchemas = schemas;
+      if (
+        !equivalent(
+          placementSchemas.filter((name) => schemas.includes(name)),
+          ["public"],
+        )
+      ) {
         throw new RehearsalError(
           `Expected today’s public layout. Found ${schemas.join(", ")}.`,
         );
@@ -936,6 +970,7 @@ export async function rehearse(
         databaseChecksum,
         runId,
         asOf,
+        schemas,
         catalog: beforeCatalog,
         metrics: beforeMetrics,
       });
@@ -944,8 +979,9 @@ export async function rehearse(
           "Pre-move gates failed. The move did not run.",
         );
     }
-    if (!beforeCatalog || !beforeMetrics)
+    if (!beforeCatalog || !beforeMetrics || !baselineSchemas)
       throw new RehearsalError("Baseline evidence missing.");
+    const schemasBefore = baselineSchemas;
     const baselineCatalog = beforeCatalog;
     const baselineMetrics = beforeMetrics;
     if (reverse) recorded = baselineCatalog.filter(isRecordedTable);
@@ -1057,17 +1093,17 @@ export async function rehearse(
         : after.filter(
             (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
           );
-      if (reverse) {
-        const schemas = await userSchemas(db);
-        const expected = baselineCatalog
-          .filter(({ kind }) => kind === "schema")
-          .map(({ schema }) => schema);
-        gates.push({
-          name: "Schemas are the baseline's",
-          pass: equivalent(schemas, expected.toSorted()),
-          detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
-        });
-      }
+      const schemas = await userSchemas(db);
+      const expected = reverse
+        ? schemasBefore
+        : [...new Set([...schemasBefore, ...placementSchemas])];
+      (reverse ? gates : catalogChecks).push({
+        name: reverse
+          ? "Schemas are the baseline's"
+          : "Schemas are the baseline's plus placement",
+        pass: equivalent(schemas.toSorted(), expected.toSorted()),
+        detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
+      });
       catalogChecks.push(
         ...compareInventory(
           baselineCatalog,
@@ -1213,6 +1249,7 @@ export async function rehearse(
     compared,
     recorded.length,
     verdictRead,
+    baselineSchemas,
   );
   if (reverse) {
     await writeFile(`${filename}.final`, report + unresolvedRows, {
