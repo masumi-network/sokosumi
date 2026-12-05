@@ -79,7 +79,9 @@ function PricedLine({ round }: { round: CompanyRound }) {
     "compact",
   );
   return line ? (
-    <span className="text-muted-foreground">{t("pricedLine", line)}</span>
+    <span className="text-muted-foreground w-full text-xs tabular-nums">
+      {t("pricedLine", line)}
+    </span>
   ) : null;
 }
 
@@ -171,7 +173,10 @@ export function FundraisingPanel({
         ) : (
           <ul className="flex flex-col gap-2">
             {company.rounds.map((round) => (
-              <li key={round.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
+              <li
+                key={round.id}
+                className={cn(HOLDER_ITEM_CLASS, ROW, "flex-wrap gap-y-1")}
+              >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium">
                     {round.name}
@@ -203,7 +208,6 @@ export function FundraisingPanel({
                       })}
                     </span>
                   ) : null}
-                  <PricedLine round={round} />
                 </span>
                 <span className="flex shrink-0">
                   <Button
@@ -223,6 +227,7 @@ export function FundraisingPanel({
                     <Trash2 aria-hidden className="size-4" />
                   </Button>
                 </span>
+                <PricedLine round={round} />
               </li>
             ))}
           </ul>
