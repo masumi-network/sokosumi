@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Label } from "@/components/ui/label";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -12,7 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SEO_INLINE_CHAT_INPUT_ID, SeoInlineChat } from "./seo-chat-panel";
 import { SeoAgentOrb } from "./seo-chat-turn";
-import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoSelect } from "./seo-form-fields";
 import { SeoPlanInsights } from "./seo-plan-brief";
 import {
   type SeoPlanLeverSummary,
@@ -172,17 +173,22 @@ export function SeoPlanMessage({
               ) : null}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             {options.length > 1 ? (
-              <SeoField id={selector} label={ui("reportFiles.run")}>
+              <div className="min-w-0 max-w-full">
+                <Label htmlFor={selector} className="sr-only">
+                  {ui("reportFiles.run")}
+                </Label>
                 <SeoSelect
                   lang="en"
                   id={selector}
+                  size="sm"
+                  triggerClassName="py-1"
                   options={options}
                   value={selected.report?.id ?? ""}
                   onValueChange={setPicked}
                 />
-              </SeoField>
+              </div>
             ) : null}
             {pdf ? <div className="shrink-0">{pdf}</div> : null}
           </div>
