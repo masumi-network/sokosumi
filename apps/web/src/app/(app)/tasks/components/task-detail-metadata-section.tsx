@@ -124,16 +124,22 @@ export async function TaskMetadataSection({
   });
   // Core PATCH takes assignee and project only while the Task has not started.
   const canEditAssignment = !isReadOnly && isTaskEditableStatus(task.status);
-  const [assigneeOptions, listedProjects, defaultBrand] = canEditAssignment
-    ? await Promise.all([
-        assigneeOptionsPromise,
-        projectOptionsPromise,
-        designMdService.resolveEffectiveDesignMd().catch((error: unknown) => {
-          unstable_rethrow(error);
-          return null;
-        }),
-      ])
-    : [[], [], null];
+  let assigneeOptions: Awaited<typeof assigneeOptionsPromise> = [];
+  let listedProjects: ProjectFilterOption[] | null = [];
+  let defaultBrand: Awaited<
+    ReturnType<typeof designMdService.resolveEffectiveDesignMd>
+  > = null;
+  if (canEditAssignment) {
+    await connection();
+    [assigneeOptions, listedProjects, defaultBrand] = await Promise.all([
+      assigneeOptionsPromise,
+      projectOptionsPromise,
+      designMdService.resolveEffectiveDesignMd().catch((error: unknown) => {
+        unstable_rethrow(error);
+        return null;
+      }),
+    ]);
+  }
   const assigneeUserId =
     task.assignee?.type === "user" &&
     !forceReadOnly &&

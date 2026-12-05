@@ -1236,6 +1236,7 @@ src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-
 src/app/(app)/agents/[agentId]/jobs/_lib/get-cached-my-jobs.ts#<module>|request-cache|cache|2
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#<module>|request-cache|cache|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotDirectory|use cache: private|use cache: private|1
+src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotManagement|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCatalog|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCoworkers|use cache: private|use cache: private|1
 src/app/(app)/calendar/load-calendar-page.ts#readPrivateCachedWorkspaceCalendarPage|use cache: private|use cache: private|1
@@ -1252,6 +1253,7 @@ src/app/(app)/social/social-page-data.ts#readPrivateCachedSocialPageData|use cac
 src/app/(app)/studio/studio-page-data.ts#readPrivateCachedStudioPageData|use cache: private|use cache: private|1
 src/app/(app)/tasks/archived/[taskId]/page.tsx#<module>|request-cache|cache|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAssignedSeat|use cache: private|use cache: private|1
+src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedAvailableAgents|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedMentionableMembers|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedProject|use cache: private|use cache: private|1
 src/app/(app)/tasks/utils/private-task-detail-cache.ts#getPrivateCachedViewerPlan|use cache: private|use cache: private|1

@@ -10,6 +10,14 @@ const taskMetadataMock = vi.fn();
 const taskDetailActionsMock = vi.fn();
 const taskSubtaskSectionMock = vi.fn();
 const listTaskAssigneeOptionsMock = vi.fn();
+const connectionMock = vi.fn<() => Promise<void>>(async () => undefined);
+const listCoworkersMock = vi.fn(async () => []);
+const resolveEffectiveDesignMdMock = vi.fn(async () => null);
+const getMyMembersWithOrganizationsMock = vi.fn(async () => []);
+const getProjectFilterOptionsMock = vi.fn(async () => []);
+const getWorkspaceAccessMock = vi.fn(async () => ({
+  hasPersonalWorkspace: true,
+}));
 const viewer = vi.hoisted(() => ({
   id: "user_admin",
   hasAssignedSeat: false,
@@ -25,6 +33,7 @@ function participantsRowType() {
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+vi.mock("next/server", () => ({ connection: () => connectionMock() }));
 
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => {
@@ -45,10 +54,12 @@ vi.mock("@/lib/services/agent.service", () => ({
   agentService: { getAvailableAgentsWithCreditsPrice: async () => [] },
 }));
 vi.mock("@/lib/services/coworker.service", () => ({
-  coworkerService: { listCoworkers: async () => [] },
+  coworkerService: { listCoworkers: () => listCoworkersMock() },
 }));
 vi.mock("@/lib/services/design-md.service", () => ({
-  designMdService: { resolveEffectiveDesignMd: async () => null },
+  designMdService: {
+    resolveEffectiveDesignMd: () => resolveEffectiveDesignMdMock(),
+  },
 }));
 vi.mock("@/lib/services/organization-seat.service", () => ({
   organizationSeatService: {
@@ -57,6 +68,9 @@ vi.mock("@/lib/services/organization-seat.service", () => ({
 }));
 vi.mock("@/lib/services/project.service", () => ({
   projectService: { getProjectById: async () => null },
+}));
+vi.mock("@/lib/helpers/project-filter-options", () => ({
+  getProjectFilterOptions: () => getProjectFilterOptionsMock(),
 }));
 vi.mock("@/lib/clients/core.client", () => ({
   coreClient: {
@@ -73,8 +87,8 @@ vi.mock("@/lib/clients/core.client", () => ({
 }));
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
-    getMyMembersWithOrganizations: async () => [],
-    getWorkspaceAccess: async () => ({ hasPersonalWorkspace: true }),
+    getMyMembersWithOrganizations: () => getMyMembersWithOrganizationsMock(),
+    getWorkspaceAccess: () => getWorkspaceAccessMock(),
   },
 }));
 vi.mock("@/app/tasks/utils/task-activity-plan", () => ({
@@ -317,13 +331,52 @@ describe("TaskDetailView (rights follow the Owner)", () => {
     );
   });
 
-  it("keeps a focused check's request line in its repeat, so the repeated Task can start", async () => {
+  it("strips a focused check's seo_job line and flags it as a focused SEO check", async () => {
     const description =
       'Page check of example.com\n\nseo_job: {"kind":"page_check"}';
     const { actions } = await renderFor(createTask([], { description }));
 
-    expect(actions.taskBlueprint.description).toBe(description);
+    expect(actions.taskBlueprint.description).toBe("Page check of example.com");
+    expect(actions.isFocusedSeoCheck).toBe(true);
   });
+
+  it("flags a focused SEO check from seoAudit.kind even after Core hides seo_job from description", async () => {
+    const { actions } = await renderFor(
+      createTask([], {
+        description: "SEO page check of 1 selected page:",
+        seoAudit: {
+          auditId: "11111111-1111-7111-8111-111111111111",
+          projectId: null,
+          resultAvailable: true,
+          kind: "page_check",
+        },
+      }),
+    );
+
+    expect(actions.taskBlueprint.description).toBe(
+      "SEO page check of 1 selected page:",
+    );
+    expect(actions.isFocusedSeoCheck).toBe(true);
+  });
+
+  it.each(["audit_full", "crawl_next"] as const)(
+    "does not flag %s as a focused SEO check",
+    async (kind) => {
+      const { actions } = await renderFor(
+        createTask([], {
+          description: "Full SEO audit of 2 selected pages:",
+          seoAudit: {
+            auditId: "11111111-1111-7111-8111-111111111111",
+            projectId: null,
+            resultAvailable: true,
+            kind,
+          },
+        }),
+      );
+
+      expect(actions.isFocusedSeoCheck).toBe(false);
+    },
+  );
 
   it("gives another member of the organization workspace no 'mine' controls but still lets them comment and cancel", async () => {
     const { actions, activity } = await renderFor(createTask([]));
@@ -440,5 +493,52 @@ describe("TaskDetailView (assignee picker reads)", () => {
     ).toEqual([]);
 
     expect(listTaskAssigneeOptionsMock).not.toHaveBeenCalled();
+  });
+
+  it("defers uncached Core reads until connection() settles during runtime prefetch", async () => {
+    const pendingConnection = new Promise<void>(() => {
+      // Simulates a pending prerender-runtime connection() promise.
+    });
+    connectionMock.mockImplementation(() => pendingConnection);
+
+    try {
+      const task = createTask([], { status: "READY" });
+      await TaskDetailView({ task });
+      await Promise.resolve();
+
+      expect(listCoworkersMock).not.toHaveBeenCalled();
+      expect(listTaskAssigneeOptionsMock).not.toHaveBeenCalled();
+      expect(getProjectFilterOptionsMock).not.toHaveBeenCalled();
+      expect(getMyMembersWithOrganizationsMock).not.toHaveBeenCalled();
+      expect(getWorkspaceAccessMock).not.toHaveBeenCalled();
+      expect(resolveEffectiveDesignMdMock).not.toHaveBeenCalled();
+    } finally {
+      connectionMock.mockResolvedValue(undefined);
+    }
+  });
+
+  it("does not emit unhandledRejection when connection() aborts prerender", async () => {
+    const abortError = Object.assign(new Error("prerender aborted"), {
+      digest: "HANGING_PROMISE_REJECTION",
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    connectionMock.mockImplementation(() => Promise.reject(abortError));
+
+    try {
+      const task = createTask([], { status: "READY" });
+      await TaskDetailView({ task });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(unhandled).toEqual([]);
+      expect(listCoworkersMock).not.toHaveBeenCalled();
+      expect(getProjectFilterOptionsMock).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      connectionMock.mockResolvedValue(undefined);
+    }
   });
 });

@@ -3026,6 +3026,7 @@ export type TaskSeoAudit = {
     auditId: string | null;
     projectId: string | null;
     resultAvailable?: boolean;
+    kind?: 'page_check' | 'rankings' | 'links' | 'audit_lite' | 'audit_full' | 'crawl_next';
 };
 
 export type AdminTaskPaymentClaim = {
