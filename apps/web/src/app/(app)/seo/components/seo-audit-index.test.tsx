@@ -628,6 +628,15 @@ describe("SEO audit list", () => {
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
   });
 
+  it("links the crawler page in a new tab, so a site behind bot protection can let the audit in", () => {
+    show([], false);
+    const link = screen.getByRole("link", {
+      name: "Let our crawler in (opens in a new tab)",
+    });
+    expect(link).toHaveAttribute("href", "/bots/seo-bot");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
   it("opens the form for a new Audit when the link asks for it, one time", async () => {
     show([AUDIT], true);
     const dialog = screen.getByRole("dialog", { name: "Create audit" });
