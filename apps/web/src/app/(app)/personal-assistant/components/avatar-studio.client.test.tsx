@@ -148,14 +148,23 @@ describe("AvatarStudio", () => {
         <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
       ),
     );
-    expect(
-      screen.getByText(en.App.SokoBot.AvatarStudio.unreadableHint),
-    ).toBeTruthy();
+    const studio = en.App.SokoBot.AvatarStudio;
     const row = within(screen.getByRole("radiogroup", { name: "Background" }));
     for (const bg of AVATAR_BACKGROUNDS) {
       const swatch = row.getByRole("radio", { name: colours[bg] });
       const crossed = swatch.querySelector("[data-unreadable-mark]") !== null;
       expect(crossed).toBe(!isReadable(bg, fox.body, fox.mark));
+    }
+    // Every colour row: each unavailable swatch is crossed out, and the row
+    // tells a screen reader why.
+    for (const name of [studio.background, studio.body, studio.mark]) {
+      const group = screen.getByRole("radiogroup", { name });
+      expect(group).toHaveAccessibleDescription(studio.unreadableHint);
+      for (const radio of within(group).getAllByRole("radio")) {
+        expect(radio.querySelector("[data-unreadable-mark]") !== null).toBe(
+          (radio as HTMLButtonElement).disabled,
+        );
+      }
     }
   });
 

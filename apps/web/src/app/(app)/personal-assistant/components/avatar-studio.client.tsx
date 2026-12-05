@@ -29,6 +29,7 @@ import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import {
   type ReactNode,
   useCallback,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -79,12 +80,15 @@ function Swatches({
   value,
   onChange,
   isDisabled,
+  hintId,
 }: {
   label: string;
   options: Palette;
   value: AvatarColour;
   onChange: (colour: AvatarColour) => void;
   isDisabled: (colour: AvatarColour) => boolean;
+  /** The line that says why some colours are crossed out. */
+  hintId: string;
 }) {
   const t = useTranslations("App.SokoBot.AvatarStudio.colours");
   const arrows = useArrowChoice();
@@ -96,6 +100,7 @@ function Swatches({
         value={value}
         onValueChange={(next) => onChange(next as AvatarColour)}
         aria-label={label}
+        aria-describedby={hintId}
         className="flex flex-wrap gap-2"
       >
         {options.map((colour) => {
@@ -110,18 +115,26 @@ function Swatches({
               {...arrows.itemProps(() => colour !== value && onChange(colour))}
               style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
               className={cn(
-                "border-border focus-visible:ring-ring relative size-8 overflow-hidden rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-40",
+                "border-border focus-visible:ring-ring relative size-8 overflow-hidden rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed",
                 colour === value &&
                   "ring-foreground ring-2 ring-offset-2 ring-offset-background",
               )}
             >
-              {/* Full size and crossed out, so it reads as unavailable, not as a stray dot. */}
+              {/* Full size and crossed out, so it reads as unavailable, not as a stray dot.
+                  The veil fades only the fill toward the page, so the full-strength
+                  strike stands out on every colour, Ink and White included. */}
               {unreadable && (
-                <span
-                  aria-hidden="true"
-                  data-unreadable-mark=""
-                  className="bg-foreground absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 -rotate-45"
-                />
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="bg-background absolute inset-0 opacity-60"
+                  />
+                  <span
+                    aria-hidden="true"
+                    data-unreadable-mark=""
+                    className="bg-foreground absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 -rotate-45"
+                  />
+                </>
               )}
             </RadioGroupPrimitive.Item>
           );
@@ -209,6 +222,7 @@ export function AvatarStudio({
   onMoreDetailsChange?: (open: boolean) => void;
 }) {
   const t = useTranslations("App.SokoBot.AvatarStudio");
+  const unreadableHintId = useId();
   const look = useMemo(
     () => (value ? parseAvatarCode(value) : null) ?? originalAvatarLook("fox"),
     [value],
@@ -240,12 +254,15 @@ export function AvatarStudio({
 
   const details = (
     <>
-      <p className="text-muted-foreground text-xs">{t("unreadableHint")}</p>
+      <p id={unreadableHintId} className="text-muted-foreground text-xs">
+        {t("unreadableHint")}
+      </p>
       <Swatches
         label={t("background")}
         options={AVATAR_BACKGROUNDS}
         value={look.bg}
         onChange={(bg) => set({ bg: bg as AvatarLook["bg"] })}
+        hintId={unreadableHintId}
         isDisabled={(c) => !isReadable(c, look.body, look.mark)}
       />
       <Swatches
@@ -253,6 +270,7 @@ export function AvatarStudio({
         options={AVATAR_COLOURS}
         value={look.body}
         onChange={(body) => set({ body })}
+        hintId={unreadableHintId}
         isDisabled={(c) => !isReadable(look.bg, c, look.mark)}
       />
       <Swatches
@@ -260,6 +278,7 @@ export function AvatarStudio({
         options={AVATAR_COLOURS}
         value={look.mark}
         onChange={(mark) => set({ mark })}
+        hintId={unreadableHintId}
         isDisabled={(c) => !isReadable(look.bg, look.body, c)}
       />
       <Options

@@ -37,7 +37,7 @@ export default function SignInRow() {
 
   return (
     // One line like Log in's "Don't have an account? Register"; wraps only when a locale needs it.
-    <div className="flex flex-row flex-wrap items-center justify-center gap-x-2">
+    <div className="flex flex-row flex-wrap items-center justify-center gap-x-2 gap-y-1">
       <span className="text-muted-foreground text-sm">
         {t("Login.message")}
       </span>
