@@ -241,6 +241,15 @@ describe("persistedToolResult", () => {
     expect(storedMoved).toContain("from Mon, Dec 1, 09:00 AM");
     expect(storedMoved).toContain("to Thu, Dec 4, 09:00 AM");
     expect(RECORDED_SAVES.write_strategy.confirmed?.(stored)).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "add" }),
+    ).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "remove" }),
+    ).toBe(true);
+    expect(
+      RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "list" }),
+    ).toBe(false);
 
     // Many receipts exceeding 16 KB and the receipt budget report postsChangedMore + retrieval note.
     const manyReceipts = Array.from(

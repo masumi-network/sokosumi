@@ -179,6 +179,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "read_competitor_moves",
   "read_trend_breakouts",
   "read_trend_post",
+  "manage_trend_watchlist",
   "list_social_comments",
   "handle_social_comment",
   "read_seo",
@@ -252,6 +253,23 @@ export function isSokoBotCmoTrendCapability(
   value: string,
 ): value is (typeof SOKO_BOT_CMO_TREND_CAPABILITIES)[number] {
   return (SOKO_BOT_CMO_TREND_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * Opt-in CMO Trend Radar watchlist management tool. Offered only on CMO
+ * versions with `trendWatchlistChat: true`, keeping frozen `cmo-v1..cmo-v30`
+ * and all non-CMO versions untouched.
+ */
+export const SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES = [
+  "manage_trend_watchlist",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoTrendWatchlistCapability(
+  value: string,
+): value is (typeof SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES)[number] {
+  return (
+    SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES as readonly string[]
+  ).includes(value);
 }
 
 /**

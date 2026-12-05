@@ -42,7 +42,7 @@ const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
 describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 advisor dossiers", () => {
   it("stays omitted on every frozen version (enabled only on cmo-v30) and keeps cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
-      const enabled = version.id === "cmo-v30";
+      const enabled = version.id === "cmo-v30" || version.id === "cmo-v31";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );

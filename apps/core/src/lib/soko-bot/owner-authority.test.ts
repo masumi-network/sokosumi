@@ -845,6 +845,49 @@ describe("intersectOwnerAuthority", () => {
         research: false,
       }),
     ).toBe(true);
+
+    const untaintedWatchlist = intersectOwnerAuthority(root, {
+      ...baseLive,
+      offeredCapabilities: ["manage_trend_watchlist"],
+    });
+    expect(
+      isToolCallAllowedByAuthority(
+        untaintedWatchlist,
+        "manage_trend_watchlist",
+        { action: "list" },
+      ),
+    ).toBe(true);
+    expect(
+      isToolCallAllowedByAuthority(
+        untaintedWatchlist,
+        "manage_trend_watchlist",
+        { action: "add", sources: [{ platform: "x", handle: "@linear" }] },
+      ),
+    ).toBe(true);
+
+    const taintedWatchlist = intersectOwnerAuthority(root, {
+      ...baseLive,
+      offeredCapabilities: ["manage_trend_watchlist"],
+      webTainted: true,
+    });
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "list",
+      }),
+    ).toBe(true);
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "add",
+        sources: [{ platform: "x", handle: "@linear" }],
+      }),
+    ).toBe(false);
+    expect(
+      isToolCallAllowedByAuthority(taintedWatchlist, "manage_trend_watchlist", {
+        action: "remove",
+        platform: "x",
+        handle: "@linear",
+      }),
+    ).toBe(false);
   });
 
   it("enforces web taint and carried untrusted content while keeping private room privacy orthogonal", () => {

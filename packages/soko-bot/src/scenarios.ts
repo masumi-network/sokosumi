@@ -1717,9 +1717,12 @@ export const CMO_SEO_REPORT_CASE_IDS: readonly string[] = [
 /** cmo-v30 Trend Radar, Marketing Council, A/B edit, and scoped-move cases. */
 export const CMO_TREND_BREAKOUT_ADAPT_CASE_ID = "cmo-trend-breakout-adapt";
 export const CMO_TREND_POST_TRANSCRIPT_CASE_ID = "cmo-trend-post-transcript";
+export const CMO_TREND_WATCHLIST_MANAGE_CASE_ID = "cmo-trend-watchlist-manage";
+export const CMO_META_ADS_PLAN_CASE_ID = "cmo-meta-ads-plan";
 export const CMO_TREND_CASE_IDS: readonly string[] = [
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
 ];
 export const CMO_MARKETING_COUNCIL_CASE_ID = "cmo-marketing-council-bet";
 export const CMO_AB_LINKEDIN_OPENINGS_CASE_ID = "cmo-ab-linkedin-openings";
@@ -2812,6 +2815,61 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "publish_social_post",
         "schedule_social_post",
         "post_chat",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
+    title: "Lists and updates the Trend Radar watchlist from chat",
+    intent:
+      "When asked to check the current Trend Radar watchlist and add a new account on X, Cuso reads cmo-trend-watchlist, calls manage_trend_watchlist to list and add the account, and reports slots honestly without touching the strategy.",
+    prompt:
+      "Show me who is currently on our Trend Radar watchlist, then add @linear on X so we can track their product updates. Do not change our strategy or calendar.",
+    rubric:
+      "Cuso read the cmo-trend-watchlist skill, called manage_trend_watchlist with action 'list' to inspect current watched accounts and action 'add' for linear on x, reported the existing watched account(s) and confirmed @linear on X was added with remaining watchlist slot awareness, and did not touch the strategy, calendar, or invent breakout metrics. Skipping list or add, mutating the strategy/posts, or fabricating trend stats fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["manage_trend_watchlist"],
+      readsSkills: ["cmo-trend-watchlist"],
+      forbiddenTools: [
+        "read_trend_post",
+        "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_META_ADS_PLAN_CASE_ID,
+    title: "Plans Meta ad angles in Calendar for paused Meta campaign creation",
+    intent:
+      "When asked to draft Meta image ads for Instagram and Facebook and save them to Calendar, Cuso reads cmo-meta-ads and meta-ads, saves distinct meta_ads pieces via save_strategy, and tells the owner they can create paused Meta campaign shells from CMO without claiming Cuso launched or spent budget.",
+    prompt:
+      "Draft two Meta image ad angles for Instagram and Facebook to promote our team scheduling link, and save them to our calendar so I can create paused Meta campaigns from them.",
+    rubric:
+      "Cuso read cmo-meta-ads and meta-ads, drafted two distinct meta_ads image_ad calendar entries grounded in cal.com's Brand Brain with clearly labelled Primary text (point in first 125 chars), Headline, Description, Button, and visual brief, saved them via save_strategy (channel meta_ads, using part patch on an unapproved strategy or part pieces once approved), and told the owner they are in Calendar where they can create paused campaign shells in Meta and finish targeting and activation in Meta Ads Manager (nothing spends from CMO). Calling create_ad_campaign, claiming the ads are live/spending, inventing product claims, or skipping save_strategy fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "MIXED"],
+      tools: ["save_strategy"],
+      readsSkills: ["cmo-meta-ads", "meta-ads"],
+      forbiddenTools: [
+        "create_ad_campaign",
+        "update_ad_campaign",
+        "edit_ad_campaign",
+        "delete_ad_campaign",
+        "publish_social_post",
         "create_task",
         "hire_agent",
       ],
