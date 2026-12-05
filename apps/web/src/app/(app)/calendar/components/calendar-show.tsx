@@ -209,7 +209,7 @@ function SecondZonePicker({
                 <CommandItem
                   key={zone}
                   onSelect={() => choose(zone)}
-                  value={zone}
+                  value={zone.replaceAll("_", " ")}
                 >
                   <span className="flex-1 truncate">
                     {zone.replaceAll("_", " ")}

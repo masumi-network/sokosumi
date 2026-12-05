@@ -379,6 +379,13 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-second-zone-hours")).toBeNull();
     fireEvent.click(screen.getByTestId("calendar-show"));
     fireEvent.click(await screen.findByTestId("calendar-second-zone"));
+    // People type the city as they say it, with a space, not the zone id.
+    fireEvent.change(
+      await screen.findByPlaceholderText("show.secondZoneSearch"),
+      {
+        target: { value: "new york" },
+      },
+    );
     fireEvent.click(
       await screen.findByRole("option", { name: "America/New York" }),
     );
