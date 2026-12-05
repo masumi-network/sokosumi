@@ -214,7 +214,7 @@ export async function cancelEnterpriseContract(
   const contract = await tx.enterpriseContract.findUnique({
     where: { id: contractId },
     include: {
-      periods: true,
+      periods: { orderBy: [{ periodStart: "asc" }, { id: "asc" }] },
     },
   });
 

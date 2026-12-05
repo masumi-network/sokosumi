@@ -660,6 +660,7 @@ export async function handlePolarOrderRefunded(
               ],
             },
           },
+          orderBy: { id: "asc" },
           select: { id: true },
         })
       : await (async () => {
@@ -673,6 +674,7 @@ export async function handlePolarOrderRefunded(
             FROM ${netTable("mainnet", "credit_bucket")}
             WHERE starts_with("referenceId", ${referencePrefix})
               AND "referenceType" = ANY(CAST(${refundableTypes}::text[] AS ${netType("mainnet", "CreditBucketReferenceType")}[]))
+            ORDER BY id ASC
           `;
         })();
     await writeOff({
