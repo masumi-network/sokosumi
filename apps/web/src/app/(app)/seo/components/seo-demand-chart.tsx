@@ -27,10 +27,13 @@ const PLOT_CLASS = "relative mr-14";
 export function SeoDemandChart({
   demand,
   onOpenKeyword,
+  compact = false,
 }: {
   demand: ReturnType<typeof seoKeywordDemand>;
   /** Opens the keyword where its results are listed. */
   onOpenKeyword: (keyword: string) => void;
+  /** Tighter spacing and row height when shown inline beside summary figures. */
+  compact?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const format = useSeoResultFormatter();
@@ -55,11 +58,21 @@ export function SeoDemandChart({
     <figure
       lang="en"
       // The card around it belongs to the Agent tab's pictures.
-      className="space-y-3"
+      className={compact ? "space-y-1.5" : "space-y-3"}
       data-testid="seo-demand-chart"
     >
-      <figcaption className="space-y-0.5">
-        <span className="block text-sm font-medium">
+      <figcaption
+        className={
+          compact
+            ? "flex flex-wrap items-baseline justify-between gap-x-2"
+            : "space-y-0.5"
+        }
+      >
+        <span
+          className={
+            compact ? "block text-xs font-medium" : "block text-sm font-medium"
+          }
+        >
           {t("agent.demand.title")}
         </span>
         <span className="text-muted-foreground block text-xs">
@@ -122,7 +135,7 @@ export function SeoDemandChart({
                     </span>
                   ) : null}
                 </p>
-                <div className={cn(PLOT_CLASS, "h-7")}>
+                <div className={cn(PLOT_CLASS, compact ? "h-6" : "h-7")}>
                   {lines}
                   <span
                     aria-hidden

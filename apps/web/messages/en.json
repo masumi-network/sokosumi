@@ -16246,7 +16246,6 @@
         "searchPerformance": "Search performance",
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
-        "viewSearchTrend": "View search trend",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {

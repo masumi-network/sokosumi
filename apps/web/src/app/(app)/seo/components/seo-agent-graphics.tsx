@@ -23,6 +23,8 @@ type SeoAgentChart = "clicks" | "keywords";
 // a narrow screen a long name wraps to a second line, so the switch and its words stay inside the card.
 const CHART_SWITCH_ITEM_CLASS =
   "h-auto min-h-8 flex-auto px-4 py-1 leading-tight whitespace-normal";
+const COMPACT_CHART_SWITCH_ITEM_CLASS =
+  "h-auto min-h-7 flex-auto px-3 py-1 text-xs leading-tight whitespace-normal";
 
 /**
  * The Agent tab's pictures, each from saved data only: the daily search clicks
@@ -55,11 +57,14 @@ export function seoAgentGraphicAvailable(
 export function SeoAgentGraphics({
   model,
   plain = false,
+  compact = false,
   labelledThrough,
 }: {
   model: SeoWorkspaceModel;
   /** Without the card of its own, inside a card that already has a frame. */
   plain?: boolean;
+  /** Tighter spacing and shorter plot when shown inline beside summary figures. */
+  compact?: boolean;
   /** Audit totals and synced clicks can refer to different days. */
   labelledThrough?: string | null;
 }) {
@@ -82,53 +87,73 @@ export function SeoAgentGraphics({
     (both ? picked : null) ??
     (clicks && (hasClicks || !demand.rows.length) ? "clicks" : "keywords");
   if (!clicks && !demand.rows.length) return null;
+  const switchItemClass = compact
+    ? COMPACT_CHART_SWITCH_ITEM_CLASS
+    : CHART_SWITCH_ITEM_CLASS;
+  const clickDateNote =
+    shown === "clicks" && lastClickDay && lastClickDay !== labelledThrough ? (
+      <p className="text-muted-foreground text-xs">
+        {t("agent.searchThrough", {
+          day: format.dateTime(new Date(`${lastClickDay}T12:00:00Z`), {
+            dateStyle: "medium",
+            timeZone: "UTC",
+          }),
+        })}
+      </p>
+    ) : null;
+  const chartHeader = both ? (
+    <ToggleGroup
+      type="single"
+      aria-label={t("agent.chart")}
+      value={shown}
+      onValueChange={(value) => {
+        // Pressing the chosen picture again would clear the choice; keep it.
+        if (value === "clicks" || value === "keywords") setPicked(value);
+      }}
+    >
+      {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
+      <ToggleGroupItem value="keywords" className={switchItemClass}>
+        <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
+        {t("agent.chartKeywords")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="clicks" className={switchItemClass}>
+        <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
+        {t("metrics.clicks")}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  ) : clicks ? (
+    // Alone, the clicks picture needs a title; the switch names it otherwise. The chart group carries it too.
+    <p
+      aria-hidden
+      className={compact ? "text-xs font-medium" : "text-sm font-medium"}
+    >
+      {t("metrics.clicks")}
+    </p>
+  ) : null;
   return (
     <div
       className={
         plain
-          ? "min-w-0 space-y-4"
+          ? compact
+            ? "min-w-0 space-y-2"
+            : "min-w-0 space-y-4"
           : "bg-background min-w-0 space-y-4 rounded-lg border p-4"
       }
       data-testid="seo-agent-graphics"
     >
-      {both ? (
-        <ToggleGroup
-          type="single"
-          aria-label={t("agent.chart")}
-          value={shown}
-          onValueChange={(value) => {
-            // Pressing the chosen picture again would clear the choice; keep it.
-            if (value === "clicks" || value === "keywords") setPicked(value);
-          }}
-        >
-          {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
-          <ToggleGroupItem value="keywords" className={CHART_SWITCH_ITEM_CLASS}>
-            <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
-            {t("agent.chartKeywords")}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="clicks" className={CHART_SWITCH_ITEM_CLASS}>
-            <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
-            {t("metrics.clicks")}
-          </ToggleGroupItem>
-        </ToggleGroup>
-      ) : clicks ? (
-        // Alone, the clicks picture needs a title; the switch names it otherwise. The chart group carries it too.
-        <p aria-hidden className="text-sm font-medium">
-          {t("metrics.clicks")}
-        </p>
-      ) : null}
-      {shown === "clicks" &&
-      lastClickDay &&
-      lastClickDay !== labelledThrough ? (
-        <p className="text-muted-foreground text-xs">
-          {t("agent.searchThrough", {
-            day: format.dateTime(new Date(`${lastClickDay}T12:00:00Z`), {
-              dateStyle: "medium",
-              timeZone: "UTC",
-            }),
-          })}
-        </p>
-      ) : null}
+      {compact ? (
+        chartHeader || clickDateNote ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {chartHeader}
+            {clickDateNote}
+          </div>
+        ) : null
+      ) : (
+        <>
+          {chartHeader}
+          {clickDateNote}
+        </>
+      )}
       {/* The new picture fades in where the old one was. */}
       <div key={shown} className="content-in min-w-0">
         {clicks && shown === "clicks" ? (
@@ -142,10 +167,12 @@ export function SeoAgentGraphics({
             formatValue={(value) => format.number(value)}
             markers={seoChartMarkers(model.data, clicks.timeZone)}
             compact
+            dense={compact}
           />
         ) : (
           <SeoDemandChart
             demand={demand}
+            compact={compact}
             onOpenKeyword={(keyword) => {
               // The Rankings tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);

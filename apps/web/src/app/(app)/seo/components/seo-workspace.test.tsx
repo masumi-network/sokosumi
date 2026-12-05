@@ -10033,7 +10033,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
       name: "Web search performance for the entire property",
     }),
   ).toBeVisible();
-  await user.click(within(search).getByText("View search trend"));
+  expect(
+    within(search).getByTestId("seo-agent-graphics").closest("details"),
+  ).toBeNull();
   expect(
     within(screen.getByTestId("seo-agent-graphics")).getByText(
       "Google Search data through Jan 2, 2026",
@@ -10990,7 +10992,7 @@ it("keeps long audit text available on demand and background refresh below the s
   expect(firstWave.getByText(/Today\.$/)).toBeVisible();
 });
 
-it("keeps the clicks chart behind the trend control when totals are missing", async () => {
+it("shows the clicks chart directly inside Search performance when totals are missing", async () => {
   const workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
   audit.kind = "audit_full";
@@ -11021,9 +11023,8 @@ it("keeps the clicks chart behind the trend control when totals are missing", as
   );
   renderWorkspace(workspace);
   const plot = await screen.findByTestId("seo-agent-graphics");
-  const disclosure = plot.closest("details");
-  expect(disclosure).toBeInstanceOf(HTMLDetailsElement);
-  expect(disclosure?.open).toBe(false);
+  expect(plot.closest("details")).toBeNull();
+  expect(plot).toBeVisible();
 });
 
 it("keeps an older plan's guide action out of the home step, in its text and in its copied instructions", async () => {

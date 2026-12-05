@@ -16246,7 +16246,6 @@
         "searchPerformance": "Suchleistung",
         "searchThrough": "Google-Suchdaten bis {day}",
         "searchWindow": "Google-Suchzeitraum {from} bis {to}",
-        "viewSearchTrend": "Suchtrend ansehen",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {
