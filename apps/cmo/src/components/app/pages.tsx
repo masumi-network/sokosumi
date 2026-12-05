@@ -40,6 +40,10 @@ import {
 } from "./subscription-card";
 import { type SetTimeZone, TimeZoneSetting } from "./time-zone";
 import { MonthBar, NetworkBars } from "./today-page";
+import {
+  type VideoSettingsActions,
+  VideoSettingsCard,
+} from "./video-settings-card";
 import { ViewLink } from "./view-link";
 
 interface PageProps {
@@ -866,6 +870,8 @@ export function SettingsPage({
   openPortal,
   subscribe,
   openPictures,
+  videoSettings,
+  onChange,
 }: PageProps & {
   name: string;
   email: string;
@@ -884,6 +890,9 @@ export function SettingsPage({
   subscribe: StartTopUp;
   /** Opens every picture Cuso made. */
   openPictures?: () => void;
+  /** Talking/short video and presenter photo controls. */
+  videoSettings?: VideoSettingsActions;
+  onChange?: (overview: CmoOverview) => void;
 }) {
   return (
     <div className="page-body">
@@ -934,6 +943,13 @@ export function SettingsPage({
             </a>
           </div>
         </section>
+      ) : null}
+      {videoSettings ? (
+        <VideoSettingsCard
+          overview={overview}
+          actions={videoSettings}
+          onChange={onChange}
+        />
       ) : null}
       <section className="card">
         <h3>Autonomy</h3>

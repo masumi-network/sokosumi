@@ -17,7 +17,9 @@ import mountAnswerCmoBrandBrainQuestionForProject from "./projects/[projectId]/b
 import mountConfirmCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/confirm/post.js";
 import mountUpdateCmoBrandBrainForProject from "./projects/[projectId]/brand-brain/put.js";
 import mountPauseCmoCalendarEntryForProject from "./projects/[projectId]/calendar/[id]/pause/post.js";
+import mountRegenerateCmoCalendarEntryVisualForProject from "./projects/[projectId]/calendar/[id]/regenerate-visual/post.js";
 import mountGetCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/get.js";
+import mountUpdateCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/patch.js";
 import mountSetCmoChannelProductionModeForProject from "./projects/[projectId]/channels/[channel]/mode/post.js";
 import mountGetCmoChatWorkTableForProject from "./projects/[projectId]/chat-work/[id]/table/get.js";
 import mountGetCmoChatWorkTextForProject from "./projects/[projectId]/chat-work/[id]/text/get.js";
@@ -70,6 +72,7 @@ import mountGetCmoTrendWatchlistForProject from "./projects/[projectId]/trends/w
 import mountAddCmoTrendSourceForProject from "./projects/[projectId]/trends/watchlist/post.js";
 import mountRevertCmoUpdateForProject from "./projects/[projectId]/updates/[id]/revert/post.js";
 import mountMarkCmoUpgradeSeenForProject from "./projects/[projectId]/upgrade-seen/post.js";
+import mountSetCmoVideoSettingsForProject from "./projects/[projectId]/video-settings/put.js";
 import mountClaimCmoReferral from "./referral/claim/post.js";
 import mountGetCmoReferral from "./referral/get.js";
 import mountRedeemCmoVipInvite from "./vip-invites/redeem/post.js";
@@ -138,6 +141,9 @@ mountMarkCmoLandingPageLiveForProject(app);
 mountSkipCmoSubscriptionForProject(app);
 mountSetCmoPresenterForProject(app);
 mountClearCmoPresenterForProject(app);
+mountSetCmoVideoSettingsForProject(app);
+mountUpdateCmoCalendarEntryTextForProject(app);
+mountRegenerateCmoCalendarEntryVisualForProject(app);
 mountSetCmoAdBudgetForProject(app);
 mountApplyCmoPlanAnswersForProject(app);
 mountRequestCmoStrategyForProject(app);

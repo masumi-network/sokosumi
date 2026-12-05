@@ -10,6 +10,7 @@ import {
   channelLabel,
   connectedNetworks,
   formatDay,
+  isSocialProvider,
   pieceMade,
   planWeeks,
   waitsForNetwork,
@@ -129,6 +130,8 @@ export function CalendarPage({
   drafts,
   onAsk,
   loadText,
+  onEditPieceText,
+  onRegenerateVisual,
   pieceExtra,
   onConnect,
   onConnectChannel,
@@ -151,6 +154,10 @@ export function CalendarPage({
   onAsk: (text: string) => Promise<void>;
   /** The words of a piece kept in the owner's Files. */
   loadText?: (entryId: string) => Promise<string | null>;
+  /** Saves edited words for a non-social piece kept in Files. */
+  onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
+  /** Queues a fresh picture or video for an unsent piece. */
+  onRegenerateVisual?: (entryId: string) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -502,6 +509,15 @@ export function CalendarPage({
                       overview.postRevisions[open.socialPostId ?? open.id] ?? 0,
                       text,
                     )
+                : !openParked && fileEditable(open) && onEditPieceText
+                  ? (text) => onEditPieceText(open.id, text)
+                  : undefined
+            }
+            onRegenerateVisual={
+              !openParked &&
+              onRegenerateVisual &&
+              visualRegenerable(open, mediaFor(open))
+                ? () => onRegenerateVisual(open.id)
                 : undefined
             }
             onClose={() => setOpenId(null)}
@@ -535,6 +551,29 @@ function editable(
     Boolean(entry.socialPostId) &&
     (entry.status === "draft" || entry.status === "scheduled") &&
     revisions[entry.socialPostId ?? ""] !== undefined
+  );
+}
+
+/** The owner may edit a non-social Markdown file piece (not structured Google Ads). */
+function fileEditable(entry: Entry): boolean {
+  const channel = entry.channel.toLowerCase();
+  return (
+    !isSocialProvider(channel) &&
+    !entry.socialPostId &&
+    !entry.searchAd &&
+    channel !== "google_ads" &&
+    entry.status !== "published" &&
+    Boolean(entry.fileId || entry.draft)
+  );
+}
+
+/** An unsent piece that carries a generated image or video can be remade in one click. */
+function visualRegenerable(entry: Entry, media?: Media): boolean {
+  if (entry.status === "published") return false;
+  return Boolean(
+    media ||
+      formatHasImage(entry.channel, entry.format) ||
+      formatHasVideo(entry.channel, entry.format),
   );
 }
 

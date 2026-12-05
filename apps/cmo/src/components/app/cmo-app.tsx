@@ -106,6 +106,15 @@ export interface CmoAppActions
   sendMessage: (content: string) => Promise<CusoMessage | null>;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
+  /** Saves the owner's edits to a non-social piece kept in Files. */
+  updatePieceText?: (
+    entryId: string,
+    text: string,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+  /** Queues a fresh picture or video for one unsent calendar piece. */
+  regenerateVisual?: (
+    entryId: string,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   approveStrategy: (versionId?: string) => Promise<CmoOverview>;
   /** A whole new strategy, written as a new hire's first one. */
   requestStrategy: () => Promise<{
@@ -161,6 +170,14 @@ export interface CmoAppActions
   startOver: () => Promise<string | null>;
   /** Moves Cuso's routines to this time zone; a refusal comes back as text. */
   setTimeZone: (timeZone: string) => Promise<string | null>;
+  /** Uploads the owner's consented selfie to front talking videos. */
+  setPresenter?: (photo: string) => Promise<{ error: string | null }>;
+  /** Removes the owner's presenter photo so stock presenters speak again. */
+  clearPresenter?: () => Promise<{ error: string | null }>;
+  /** Saves talking/short video settings (music, B-roll, defaults). */
+  updateVideoSettings?: (
+    settings: Partial<NonNullable<CmoOverview["videoSettings"]>>,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The member closed the dialog that says what Cuso's newer version changed. */
   markUpgradeSeen: (versionId: string) => Promise<void>;
   /** Starts the checkout for a Project top-up of this Cuso. */
@@ -793,6 +810,28 @@ export function CmoApp({
                         : undefined
                     }
                     loadText={actions.loadPieceText}
+                    onEditPieceText={
+                      actions.updatePieceText
+                        ? async (entryId, text) => {
+                            const result = await actions.updatePieceText?.(
+                              entryId,
+                              text,
+                            );
+                            if (result?.overview) setOverview(result.overview);
+                            return result?.error ?? null;
+                          }
+                        : undefined
+                    }
+                    onRegenerateVisual={
+                      actions.regenerateVisual
+                        ? async (entryId) => {
+                            const result =
+                              await actions.regenerateVisual?.(entryId);
+                            if (result?.overview) setOverview(result.overview);
+                            return result?.error ?? null;
+                          }
+                        : undefined
+                    }
                     pieceExtra={(entry) => (
                       <>
                         <SearchAdControl
@@ -931,6 +970,12 @@ export function CmoApp({
                     openPortal={actions.openPortal}
                     subscribe={actions.subscribe}
                     openPictures={() => go("pictures")}
+                    videoSettings={{
+                      setPresenter: actions.setPresenter,
+                      clearPresenter: actions.clearPresenter,
+                      updateVideoSettings: actions.updateVideoSettings,
+                    }}
+                    onChange={setOverview}
                   />
                 )}
               </ChunkBoundary>

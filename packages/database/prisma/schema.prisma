@@ -512,6 +512,9 @@ model Project {
   presenterFileId         String?                 @db.Uuid
   /// When the owner confirmed they may use that photo in videos.
   presenterConsentAt      DateTime?
+  /// Owner preferences for Cuso's talking and short videos:
+  /// `{ music, broll, defaultPresenter, defaultVoice }`. Null uses defaults.
+  cmoVideoSettings        Json?
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?

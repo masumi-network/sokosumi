@@ -9,6 +9,7 @@ import {
   CMO_V22_STRATEGY_SKILL,
   CMO_VARIED_PRODUCTION_SKILL,
   type CmoCalendarEntry,
+  type CmoVideoSettings,
   getSokoBotVersion,
   PICTURE_KINDS,
   type PictureKind,
@@ -576,9 +577,12 @@ export interface CmoMediaPiece
     | "languageCode"
     | "socialPostId"
     | "videoOf"
+    | "mediaRegenVersion"
   > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
+  /** Optional owner video preferences attached at load time for pure key hashing. */
+  videoSettings?: CmoVideoSettings;
 }
 
 /** One studio job Core started for a piece. */
@@ -650,24 +654,45 @@ export function cmoVisualKey(
     | "voice"
     | "shortFormat"
     | "hookLine"
+    | "mediaRegenVersion"
+    | "videoSettings"
   >,
 ): string {
+  // Non-default video settings and regen counts join the key only when set, so
+  // keys of pieces made with defaults do not change or orphan in-flight jobs.
+  const regen =
+    piece.mediaRegenVersion && piece.mediaRegenVersion > 0
+      ? `|regen:${piece.mediaRegenVersion}`
+      : "";
+  const vs = piece.videoSettings;
   // A short is cut from its scene picture, its script, kind and hook line.
-  if (piece.shortFormat)
+  if (piece.shortFormat) {
+    const shortVoice =
+      !piece.voice && vs?.defaultVoice ? `|dv:${vs.defaultVoice}` : "";
     return createHash("sha256")
       .update(
-        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}`,
+        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${shortVoice}${regen}`,
       )
       .digest("hex")
       .slice(0, 10);
+  }
   // A talking video is made from its script and who speaks it.
-  if (piece.script?.trim())
+  if (piece.script?.trim()) {
+    const talkingOpts = [
+      vs?.music === false ? "|music:0" : "",
+      vs?.broll === false ? "|broll:0" : "",
+      !piece.presenter && vs?.defaultPresenter
+        ? `|dp:${vs.defaultPresenter}`
+        : "",
+      !piece.voice && vs?.defaultVoice ? `|dv:${vs.defaultVoice}` : "",
+    ].join("");
     return createHash("sha256")
       .update(
-        `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${piece.voice ?? ""}`,
+        `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${piece.voice ?? ""}${talkingOpts}${regen}`,
       )
       .digest("hex")
       .slice(0, 10);
+  }
   // A style, headline or slide's words joins the key only when set, so the
   // keys of pieces made before them do not change.
   const style = piece.styleReferenceId
@@ -675,7 +700,7 @@ export function cmoVisualKey(
     : "";
   return createHash("sha256")
     .update(
-      `${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}`,
+      `${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}${piece.slides?.length ? `|${piece.slides.join("|")}` : ""}${style}${regen}`,
     )
     .digest("hex")
     .slice(0, 10);
@@ -2160,12 +2185,11 @@ async function withoutOutdatedPictures(
  * consent; without it, or with a presenter or voice no catalog has, a stock
  * presenter and voice speak instead, so the month is not held up.
  */
-/** The stock voice a piece names, or the default one. */
+/** The stock voice a piece names, the Project's default voice, or the catalog default. */
 function pieceVoice(piece: CmoMediaPiece) {
-  return (SOKO_BOT_VOICEOVER_VOICES as readonly string[]).includes(
-    piece.voice ?? "",
-  )
-    ? (piece.voice as (typeof SOKO_BOT_VOICEOVER_VOICES)[number])
+  const candidate = piece.voice ?? piece.videoSettings?.defaultVoice ?? "";
+  return (SOKO_BOT_VOICEOVER_VOICES as readonly string[]).includes(candidate)
+    ? (candidate as (typeof SOKO_BOT_VOICEOVER_VOICES)[number])
     : DEFAULT_TALKING_VIDEO_VOICE;
 }
 
@@ -2174,21 +2198,49 @@ async function talkingVoiceAndPresenter(
   drive: { workspaceId: string; userId: string },
   piece: CmoMediaPiece,
 ) {
-  // When the owner uploaded a consented selfie on the Project, front the
-  // month's talking videos with it even if the script was written earlier.
+  const vs = piece.videoSettings;
+  const defaultPresenter = vs?.defaultPresenter ?? null;
+  // Prefer the owner's consented photo unless they explicitly picked a stock
+  // default presenter in Video settings.
+  const hasOwnerPhoto = await hasConsentedCmoPresenter(context.cuso.projectId);
   const requested =
     piece.presenter === "owner" ||
-    (await hasConsentedCmoPresenter(context.cuso.projectId))
+    (hasOwnerPhoto &&
+      (defaultPresenter === null || defaultPresenter === "owner"))
       ? "owner"
-      : (piece.presenter ?? "");
+      : (piece.presenter ?? defaultPresenter ?? "");
   // Without a consented photo, "owner" falls back to the first stock presenter.
   const presenter = (await talkingVideoPresenter({
     projectId: context.cuso.projectId,
     userId: drive.userId,
     presenter: requested,
   })) ?? { kind: "stock" as const, id: TALKING_VIDEO_PRESENTERS[0]!.id };
-  const voice = resolveTalkingVideoVoice(presenter, piece.voice);
+  const voice = resolveTalkingVideoVoice(
+    presenter,
+    piece.voice ?? vs?.defaultVoice ?? undefined,
+  );
   return { voice, presenter };
+}
+
+/** Whether any studio job for this piece's current visualKey is still running. */
+export async function hasLiveCmoMediaJob(
+  projectId: string,
+  versionId: string,
+  piece: CmoMediaPiece,
+): Promise<boolean> {
+  const jobs = await listCmoMediaJobs(projectId, versionId);
+  const key = cmoVisualKey(piece);
+  const targetId = cmoPieceIsTalking(piece)
+    ? SHARED_VIDEO
+    : mediaPieceId(piece);
+  return jobs.some(
+    (job) =>
+      LIVE.has(job.status) &&
+      job.visualKey === key &&
+      (cmoPieceIsTalking(piece)
+        ? job.step === "talking"
+        : job.pieceId === targetId),
+  );
 }
 
 /** Starts one job; false when the studio refused (credits, the limit). */
@@ -2232,6 +2284,7 @@ async function start(
   };
   try {
     if (action.step === "talking") {
+      const vs = piece.videoSettings;
       await createTalkingVideoJob({
         projectId: scope.projectId,
         workspaceId: scope.workspaceId,
@@ -2241,9 +2294,9 @@ async function start(
         script: piece.script?.trim() ?? "",
         ...(await talkingVoiceAndPresenter(context, drive, piece)),
         languageCode: piece.languageCode ?? "en",
-        // A month's videos carry music, and B-roll where the hook has room.
-        music: true,
-        broll: true,
+        // Respect owner video settings (defaults to music + hook B-roll on).
+        music: vs?.music ?? true,
+        broll: vs?.broll ?? true,
       });
       return true;
     }
