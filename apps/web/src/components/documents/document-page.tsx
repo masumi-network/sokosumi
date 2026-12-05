@@ -4,6 +4,7 @@ import {
   patchDriveFilesRename,
   putDriveResourcesByIdContent,
 } from "@sokosumi/core-client";
+import { driveFolderPathFromSourceId } from "@sokosumi/utils";
 import {
   Bold,
   ChevronLeft,
@@ -47,7 +48,6 @@ import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
-import { documentFolders } from "./document-folders";
 import { documentOutline } from "./document-outline";
 
 const AUTOSAVE_MS = 800;
@@ -257,7 +257,7 @@ export function DocumentPage(props: Props) {
 
   const onUpload = useCallback(
     async (file: File) => {
-      const folder = documentFolders(pathname).join("/");
+      const folder = pathname && driveFolderPathFromSourceId(pathname);
       const r = await uploadDriveFile(file, {
         ...store,
         folder: folder || undefined,
@@ -305,7 +305,10 @@ export function DocumentPage(props: Props) {
   }
 
   // Drop storage prefix (scope/owner) and filename, keeping human folder segments.
-  const folderTrail = useMemo(() => documentFolders(pathname), [pathname]);
+  const folderTrail = useMemo(
+    () => (pathname && driveFolderPathFromSourceId(pathname))?.split("/") ?? [],
+    [pathname],
+  );
 
   const headings = useMemo(() => documentOutline(text), [text]);
   const words = useMemo(() => (text.match(/\S+/g) ?? []).length, [text]);

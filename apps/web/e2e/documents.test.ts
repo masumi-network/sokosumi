@@ -64,20 +64,32 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // New document: a button on wide screens, the More actions menu on small ones.
       await page.goto(`${BASE_URL}/drive?view=workspace`);
       const newDocument = page.getByRole("button", { name: "New document" });
+      const moreActions = page.getByRole("button", { name: "More actions" });
+      await newDocument.or(moreActions).first().waitFor();
       if (await newDocument.isVisible()) await newDocument.click();
       else {
-        await page.getByRole("button", { name: "More actions" }).click();
+        await moreActions.click();
         await page.getByRole("menuitem", { name: "New document" }).click();
       }
       await page.waitForURL(/\/documents\//);
-      const header = page.locator(".documents-page header");
+      const header = page.locator(".documents-page > header");
       await header.getByText("Saved").waitFor();
       assert.doesNotMatch(await header.innerText(), ID, "no storage ID");
 
       // Rename: storage turns the space into "_", and the page says so.
       const title = page.getByRole("textbox", { name: "Document title" });
+      // Enter moves focus to the editor, which commits the title on blur; the
+      // editor loads after first paint, so wait for it first.
+      const editor = page.getByRole("textbox", {
+        name: "Document",
+        exact: true,
+      });
+      await editor.waitFor();
       await title.fill("Launch plan");
       await title.press("Enter");
+      await page.waitForFunction(() =>
+        document.activeElement?.closest(".cm-editor"),
+      );
       await page.waitForFunction(
         () =>
           (
