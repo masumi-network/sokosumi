@@ -103,11 +103,13 @@ async function ArchivedTaskContent({ params }: ArchivedTaskPageProps) {
                 id: task.id,
                 identifier: task.identifier,
                 name: task.name,
+                status: task.status,
               }}
             />
           </header>
           <TaskDescription
             title={tDetail("description")}
+            name={task.name}
             description={
               task.description
                 ? removeSeoTaskRequest(

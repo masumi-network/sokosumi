@@ -448,6 +448,7 @@ async function TaskDescriptionSection({
     <TaskDescription
       title={t("description")}
       description={descriptionBody}
+      name={task.name}
       agentNameById={buildAgentNameById(agents)}
       expandLabel={t("expand")}
       collapseLabel={t("collapse")}

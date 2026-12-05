@@ -1870,7 +1870,7 @@
     },
     "Tasks": {
       "Page": {
-        "title": "Task Manager",
+        "title": "Tareas",
         "description": "Crea Tasks para Agents y gestiona tu trabajo de forma eficiente en una vista colaborativa.",
         "searchPlaceholder": "Buscar tareas"
       },
@@ -1911,6 +1911,7 @@
         "restore": "Restaurar",
         "restoreNamed": "Restaurar {name}",
         "restored": "{name} ha vuelto al tablero",
+        "restoredAsDraft": "{name} ha vuelto al tablero como borrador",
         "open": "Abrir",
         "restoreError": "No se pudo restaurar la tarea. Inténtalo de nuevo.",
         "searchLabel": "Buscar tareas archivadas",
