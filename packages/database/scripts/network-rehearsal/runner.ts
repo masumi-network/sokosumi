@@ -1142,7 +1142,7 @@ export async function rehearse(
           name: "Recorded move marker and catalog digest",
           pass: matchesMoveMarker(after, runId),
           detail:
-            "The marker must identify this rehearsal and its committed catalog.",
+            "The marker must identify this rehearsal and the objects it moved or created.",
         });
       }
 

@@ -398,12 +398,19 @@ async function step<T>(label: string, run: () => Promise<T>) {
   }
 }
 
+// The marker covers the objects the mover moved or created in the three split
+// schemas. After COMMIT the runner compares public's catalog and the schema set.
+// The window runbook captures database ACLs and role memberships before and
+// after the move. The mover neither writes nor relies on either. Its locks and
+// catalog reads do not hold them, so both comparisons exclude them.
 function markerChecksum(catalog: CatalogObject[]) {
   return digest(
     JSON.stringify(
       publicCatalog(
         catalog.filter(
-          (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
+          (row) =>
+            row.schema !== "public" &&
+            (row.kind !== "schema comment" || row.schema !== "mainnet"),
         ),
       ),
     ),
