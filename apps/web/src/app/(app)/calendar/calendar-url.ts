@@ -41,3 +41,18 @@ export function calendarUrl(params: CalendarParams): string {
   const queryString = query.toString();
   return queryString ? `/calendar?${queryString}` : "/calendar";
 }
+
+/**
+ * `/calendar` with New event open for blocking time on a Task. Only the id:
+ * the server reads the name, so a private title never sits in a URL. The
+ * browser's zone and a phone's Agenda ride along, or the Calendar would write
+ * them and render a second time while the form is open.
+ */
+export function taskBlockUrl(
+  taskId: string,
+  { timezone, view }: { timezone: string; view?: "agenda" },
+): string {
+  const query = new URLSearchParams({ block: taskId, timezone });
+  if (view) query.set("view", view);
+  return `/calendar?${query}`;
+}

@@ -48,6 +48,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/hooks/effects/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
+  useIsMobileMedia: () => isMobileMock(),
 }));
 vi.mock("@/lib/ably/calendar-realtime-bridge", () => ({
   CalendarRealtimeBridge: () => null,
@@ -798,6 +799,283 @@ describe("WorkspaceCalendar", () => {
         title: "Lunch",
         visibility: "BUSY",
       });
+    });
+
+    const BLOCK = {
+      id: "t-1",
+      name: "Competitor report",
+      href: "/tasks/SOK-1-competitor-report",
+    };
+    const blockCleared = () =>
+      urlUpdates.some((params) => !params.has("block"));
+
+    it("blocks time for a Task from the link: New event holds its name and link, never a quick-add guess", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e1", link: null } },
+      });
+      renderCalendar("?view=week&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
+      const title = await screen.findByTestId("calendar-event-title");
+      expect(title).toHaveValue("Competitor report");
+      // "report" would read as a Schedule; a Task's time is an event.
+      expect(
+        screen.getByTestId("calendar-event-destination"),
+      ).toHaveTextContent("form.destOwn");
+      const link = `${window.location.origin}${BLOCK.href}`;
+      expect(screen.getByDisplayValue(link)).toBeInTheDocument();
+      // The link stays until the form is done with, so a re-render reopens it.
+      expect(blockCleared()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls[0]![0].body).toMatchObject({
+        connectionId: SOKOSUMI,
+        title: "Competitor report",
+        description: link,
+        visibility: "BUSY",
+      });
+      await waitFor(() => expect(blockCleared()).toBe(true));
+    });
+
+    it("opens a Task's block again when the page remounts before the form is closed, and drops the link on Cancel", async () => {
+      const first = renderCalendar("?timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        loadedView: null,
+      });
+      await screen.findByTestId("calendar-event-title");
+      // The phone's Agenda or the browser's zone renders the page again.
+      first.unmount();
+      renderCalendar("?view=agenda&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        loadedView: "agenda",
+      });
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report",
+      );
+      expect(blockCleared()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-event-title")).toBeNull(),
+      );
+      expect(urlUpdates.length).toBeGreaterThan(0);
+      expect(urlUpdates.at(-1)!.has("block")).toBe(false);
+      // No block to return to: focus goes to New event.
+      await waitFor(() =>
+        expect(screen.getByTestId("calendar-new-event")).toHaveFocus(),
+      );
+    });
+
+    it("waits for a phone's Agenda render before opening a Task's block, so edits are not dropped", async () => {
+      isMobileMock.mockReturnValue(true);
+      renderCalendar("?timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        loadedView: null,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // The URL asks the server for Agenda; the page renders again.
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("waits for the page in the URL's zone before opening a Task's block", async () => {
+      renderCalendar("?view=week&timezone=America/Los_Angeles&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+        renderedTimezone: "UTC",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("opens only the block the server read for the Task the URL names", async () => {
+      renderCalendar("?view=week&timezone=UTC&block=t-2", {
+        connections: [own],
+        items: [],
+        blockTask: BLOCK,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("opens a second Task's block in the same Calendar after the first is closed", async () => {
+      // One mounted Calendar whose URL changes, as a client navigation does.
+      const at = (search: string, blockTask: typeof BLOCK) => (
+        <NuqsTestingAdapter hasMemory searchParams={search}>
+          <WorkspaceCalendar
+            activeOrganizationId="org"
+            blockTask={blockTask}
+            canViewAs
+            connections={[own]}
+            currentUserId={PATRICK.id}
+            initialDate="2026-12-01"
+            items={[]}
+            latestDate="2027-02-28"
+            loadedView="week"
+            people={[PATRICK, ALBINA]}
+            renderedTimezone="UTC"
+            sources={[]}
+            todayKey="2026-11-30"
+            workspaceId="ws"
+          />
+        </NuqsTestingAdapter>
+      );
+      const view = render(at("?view=week&timezone=UTC&block=t-1", BLOCK));
+      await screen.findByTestId("calendar-event-title");
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("calendar-event-title")).toBeNull(),
+      );
+      view.rerender(
+        at("?view=week&timezone=UTC&block=t-2", {
+          id: "t-2",
+          name: "Budget",
+          href: "/tasks/t-2",
+        }),
+      );
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Budget",
+      );
+    });
+
+    // One mounted Calendar whose URL changes, as a client navigation does.
+    const blockAt = (search: string, blockTask: typeof BLOCK) => (
+      <NuqsTestingAdapter hasMemory searchParams={search}>
+        <WorkspaceCalendar
+          activeOrganizationId="org"
+          blockTask={blockTask}
+          canViewAs
+          connections={[own]}
+          currentUserId={PATRICK.id}
+          initialDate="2026-12-01"
+          items={[]}
+          latestDate="2027-02-28"
+          loadedView="week"
+          people={[PATRICK, ALBINA]}
+          renderedTimezone="UTC"
+          sources={[]}
+          todayKey="2026-11-30"
+          workspaceId="ws"
+        />
+      </NuqsTestingAdapter>
+    );
+    const BUDGET = { id: "t-2", name: "Budget", href: "/tasks/t-2" };
+
+    it("swaps an untouched Task form for the next Task the URL names, and saves that Task", async () => {
+      postEventMock.mockResolvedValue({
+        data: { data: { eventId: "e2", link: null } },
+      });
+      const view = render(blockAt("?view=week&timezone=UTC&block=t-1", BLOCK));
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report",
+      );
+      view.rerender(blockAt("?view=week&timezone=UTC&block=t-2", BUDGET));
+      await waitFor(() =>
+        expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+          "Budget",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+      await waitFor(() => expect(postEventMock).toHaveBeenCalled());
+      expect(postEventMock.mock.calls.at(-1)![0].body).toMatchObject({
+        title: "Budget",
+        description: `${window.location.origin}/tasks/t-2`,
+      });
+    });
+
+    it("keeps a typed Task form when the next Task arrives, and opens that Task once it is closed", async () => {
+      const view = render(blockAt("?view=week&timezone=UTC&block=t-1", BLOCK));
+      const title = await screen.findByTestId("calendar-event-title");
+      fireEvent.change(title, {
+        target: { value: "Competitor report, part 1" },
+      });
+      view.rerender(blockAt("?view=week&timezone=UTC&block=t-2", BUDGET));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByTestId("calendar-event-title")).toHaveValue(
+        "Competitor report, part 1",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "form.cancel" }));
+      expect(await screen.findByTestId("calendar-event-title")).toHaveValue(
+        "Budget",
+      );
+    });
+
+    it("opens nothing when the server could not read the Task", async () => {
+      renderCalendar("?view=week&timezone=UTC&block=t-1", {
+        connections: [own],
+        items: [],
+        blockTask: null,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("calendar-event-title")).toBeNull();
+    });
+
+    it("opens the Task from time blocked for it", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [
+          {
+            ...(ITEMS[2] as Extract<
+              WorkspaceCalendarEntry,
+              { kind: "meeting" }
+            >),
+            connectionId: SOKOSUMI,
+            provider: "sokosumi",
+            joinUrl: null,
+            location: null,
+            title: "Competitor report",
+            description: "https://app.sokosumi.com/tasks/t-1",
+          },
+        ],
+      });
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Competitor report"))!,
+      );
+      const detail = screen.getByTestId("calendar-detail");
+      expect(
+        within(detail).getByRole("link", { name: "detail.openTask" }),
+      ).toHaveAttribute("href", "/tasks/t-1");
+      // Open task is the way back: the raw link is not repeated as notes.
+      expect(detail).not.toHaveTextContent("https://app.sokosumi.com");
+      expect(within(detail).queryByText("detail.notes")).toBeNull();
+    });
+
+    it("keeps the notes someone wrote beside a Task's link", () => {
+      renderCalendar("?view=week&timezone=UTC", {
+        connections: [own],
+        items: [
+          {
+            ...(ITEMS[2] as Extract<
+              WorkspaceCalendarEntry,
+              { kind: "meeting" }
+            >),
+            connectionId: SOKOSUMI,
+            provider: "sokosumi",
+            joinUrl: null,
+            location: null,
+            title: "Competitor report",
+            description:
+              "https://app.sokosumi.com/tasks/t-1\nStart with pricing",
+          },
+        ],
+      });
+      fireEvent.click(
+        screen
+          .getAllByTestId("calendar-entry")
+          .find((entry) => entry.textContent?.includes("Competitor report"))!,
+      );
+      const detail = screen.getByTestId("calendar-detail");
+      expect(detail).toHaveTextContent("Start with pricing");
+      expect(detail).not.toHaveTextContent("https://app.sokosumi.com");
     });
   });
 });

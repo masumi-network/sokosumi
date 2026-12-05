@@ -79,7 +79,8 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
-import { useIsMobile } from "@/hooks/effects/use-mobile";
+import { useIsMobile, useIsMobileMedia } from "@/hooks/effects/use-mobile";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { createProjectSocialPost } from "@/lib/actions/project/action";
@@ -144,6 +145,8 @@ export interface WorkspaceCalendarProps {
   /** The view an embed opens on. */
   defaultView?: CalendarView;
   calendarKey?: string;
+  /** The Task a "Block time" link names, read by the server: New event opens for it. */
+  blockTask?: { id: string; name: string; href: string } | null;
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
@@ -162,6 +165,8 @@ type Panel =
       type: "form";
       editing: MeetingCalendarItem | null;
       initial: EventFormValues;
+      /** The Task this form blocks time for: its name is not read as a sentence. */
+      forTask?: string;
     };
 
 /** The address in "Name <a@b.c>" or a bare address: Core takes only addresses. */
@@ -220,7 +225,7 @@ function WorkspaceCalendarView({
   workspaceId,
   initialDate,
   todayKey,
-  loadedView: _loadedView,
+  loadedView,
   freeTimeRange,
   items,
   latestDate,
@@ -234,6 +239,7 @@ function WorkspaceCalendarView({
   preset: embed,
   prefs = NO_PREFS,
   defaultView,
+  blockTask = null,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
@@ -306,7 +312,20 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanelState] = useState<Panel | null>(null);
+  // A Task's block stays in the URL until its form closes, so a render that
+  // remounts the Calendar (the browser's zone, a phone's Agenda) opens it again.
+  // The Task whose block this mount opened; closing its form forgets it.
+  const [handledBlock, setHandledBlock] = useState<string | null>(null);
+  const setPanel = (next: Panel | null) => {
+    const closing = panel?.type === "form" ? panel.forTask : undefined;
+    // Closing a Task's form drops its own intent, never a newer Task's.
+    if (closing && !(next?.type === "form" && next.forTask === closing)) {
+      if (state.block === closing) void setState({ block: null });
+      if (handledBlock === closing) setHandledBlock(null);
+    }
+    setPanelState(next);
+  };
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -534,10 +553,11 @@ function WorkspaceCalendarView({
     editing: MeetingCalendarItem | null = null,
     copy = false,
     from: Element | null = null,
-  ) {
-    if (embed === "social") return;
+    task: { id: string; title: string; link: string } | null = null,
+  ): boolean {
+    if (embed === "social") return false;
     // A typed title is not thrown away by a click on another slot.
-    if (!editing && formDirty.current && panel?.type === "form") return;
+    if (!editing && formDirty.current && panel?.type === "form") return false;
     // An existing event keeps the popover where it is; a new one opens at the slot or the button.
     if (!editing) {
       anchorTo(at?.rect ?? from);
@@ -566,7 +586,7 @@ function WorkspaceCalendarView({
           description: editing.description ?? "",
         },
       });
-      return;
+      return true;
     }
     const now = new Date();
     const nowDay = dayKeyOf(now, timeZone);
@@ -578,8 +598,9 @@ function WorkspaceCalendarView({
     setPanel({
       type: "form",
       editing: null,
+      forTask: task?.id,
       initial: {
-        title: "",
+        title: task?.title ?? "",
         date: at?.day ?? (view === "agenda" ? nowDay : cursor),
         start: clock(start),
         // The day ends at 23:59, so a late slot never ends before it starts.
@@ -588,10 +609,41 @@ function WorkspaceCalendarView({
         visibility: "BUSY",
         guests: [],
         location: "",
-        description: "",
+        description: task?.link ?? "",
       },
     });
+    return true;
   }
+
+  // A Task's "Block time" lands here: open New event for the Task the URL
+  // names, once the server has rendered what the URL asks for. A pending zone
+  // or phone Agenda render would remount the form and drop what was typed.
+  const mobileMedia = useIsMobileMedia();
+  const rendered =
+    state.timezone === renderedTimezone &&
+    mobileMedia !== undefined &&
+    !(mobileMedia && state.view === null && !embed) &&
+    (state.view ?? defaultView ?? null) === loadedView;
+  useTimeout(
+    () => {
+      if (!blockTask) return;
+      // Handled only once open: a typed form keeps it waiting until closed.
+      const opened = openForm(null, null, false, null, {
+        id: blockTask.id,
+        title: blockTask.name,
+        link: `${window.location.origin}${blockTask.href}`,
+      });
+      if (opened) setHandledBlock(blockTask.id);
+    },
+    blockTask &&
+      state.block === blockTask.id &&
+      handledBlock !== blockTask.id &&
+      rendered
+      ? 0
+      : null,
+    // Try again once the panel changes, such as a typed form closing.
+    panel?.type ?? "none",
+  );
 
   useEventListener("document", "keydown", (event) => {
     if (
@@ -1218,8 +1270,9 @@ function WorkspaceCalendarView({
         connections={connections}
         editingId={panel.editing?.eventId ?? null}
         initial={panel.initial}
+        quickAdd={!panel.forTask}
         input={{ today: todayKey, people, viewerId: currentUserId }}
-        key={`${panel.editing?.eventId ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
+        key={`${panel.editing?.eventId ?? panel.forTask ?? "new"}:${panel.initial.date}:${panel.initial.start}`}
         onClose={() => setPanel(null)}
         onDirtyChange={(dirty) => {
           formDirty.current = dirty;
@@ -1615,12 +1668,15 @@ function WorkspaceCalendarView({
               // Back to the block it described, not the top of the page.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              // A form opened from a link has no block to go back to.
+              (id
+                ? document.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : document.querySelector<HTMLElement>(
+                    '[data-testid="calendar-new-event"]',
+                  )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)

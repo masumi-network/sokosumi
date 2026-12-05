@@ -7,6 +7,7 @@ vi.mock("next-intl/server", () => ({
 
 const redirectMock = vi.fn();
 const loadWorkspaceCalendarPageMock = vi.fn();
+const getTaskMock = vi.fn();
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
@@ -17,6 +18,13 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_REDIRECT");
   },
   useRouter: () => ({ refresh: vi.fn() }),
+  unstable_rethrow: (error: unknown) => {
+    if (error instanceof Error && error.message === "NEXT_REDIRECT")
+      throw error;
+  },
+}));
+vi.mock("@/app/tasks/utils/private-task-detail-cache", () => ({
+  getPrivateCachedTask: (id: string) => getTaskMock(id),
 }));
 vi.mock("./load-calendar-page", () => ({
   loadWorkspaceCalendarPage: (query: unknown) =>
@@ -43,8 +51,10 @@ vi.mock("@/app/calendar/components/workspace-calendar", () => ({
     people: { id: string }[];
     connections: unknown[];
     canViewAs: boolean;
+    blockTask?: { id: string; name: string; href: string } | null;
   }) => (
     <div
+      data-block={props.blockTask ? JSON.stringify(props.blockTask) : ""}
       data-can-view-as={String(props.canViewAs)}
       data-connections={props.connections.length}
       data-items={props.items.map((item) => item.id).join(",")}
@@ -86,6 +96,42 @@ describe("CalendarPage", () => {
     redirectMock.mockClear();
     loadWorkspaceCalendarPageMock.mockReset();
     loadWorkspaceCalendarPageMock.mockResolvedValue(PAGE);
+    getTaskMock.mockReset();
+  });
+
+  it("reads a Block time Task through Core and hands the Calendar its id, plain name and link", async () => {
+    getTaskMock.mockResolvedValue({
+      id: "t-1",
+      identifier: null,
+      name: "Plan **Q1**",
+    });
+    render(
+      await CalendarPage({ searchParams: Promise.resolve({ block: "t-1" }) }),
+    );
+    expect(getTaskMock).toHaveBeenCalledWith("t-1");
+    expect(
+      JSON.parse(
+        screen.getByTestId("workspace-calendar").getAttribute("data-block")!,
+      ),
+    ).toEqual({ id: "t-1", name: "Plan Q1", href: "/tasks/t-1" });
+  });
+
+  it("keeps the sign-in redirect a Core 401 throws while reading the Task", async () => {
+    getTaskMock.mockRejectedValue(new Error("NEXT_REDIRECT"));
+    await expect(
+      CalendarPage({ searchParams: Promise.resolve({ block: "t-1" }) }),
+    ).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("opens the Calendar without a block when the Task cannot be read", async () => {
+    getTaskMock.mockRejectedValue(new Error("Core 503"));
+    render(
+      await CalendarPage({ searchParams: Promise.resolve({ block: "t-1" }) }),
+    );
+    expect(screen.getByTestId("workspace-calendar")).toHaveAttribute(
+      "data-block",
+      "",
+    );
   });
 
   it("renders the one calendar with its entries, the team and the viewer's connections", async () => {

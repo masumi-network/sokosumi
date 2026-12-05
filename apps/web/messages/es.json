@@ -2223,6 +2223,7 @@
             "retry": "Enviar de nuevo",
             "retryHint": "Puede que el último envío no haya llegado. Enviar de nuevo no la publicará dos veces; si cambias el chat o el mensaje, se envía uno nuevo."
           },
+          "blockTime": "Reservar tiempo",
           "subtasks": {
             "add": "Añadir subtarea…",
             "addExisting": "Añadir tarea existente como subtarea…",

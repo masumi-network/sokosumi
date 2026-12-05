@@ -4,7 +4,7 @@ import { findMarkdownLinks, unescapeMarkdownLinkUrl } from "@sokosumi/utils";
 const MAX_TASK_LINK_CARDS = 3;
 
 /** Uuid, `SOK-12` or `SOK-12-slug`: Core resolves all three. */
-function taskRef(href: string): string | null {
+export function taskRef(href: string): string | null {
   if (href.startsWith("//")) return null;
   let url: URL;
   try {

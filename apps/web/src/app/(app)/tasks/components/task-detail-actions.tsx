@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowLeftRight,
   Ban,
+  CalendarPlus,
   CheckCircle2,
   ChevronDown,
   CopyPlus,
@@ -21,6 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { taskBlockUrl } from "@/app/calendar/calendar-url";
 import { taskSchedulePath } from "@/app/tasks/utils/task-schedule-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +35,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { getDefaultTimezone } from "@/lib/schedules/timezones";
 import { cn } from "@/lib/utils";
 import { stripInlineMarkdown } from "@/lib/utils/strip-markdown";
 import { MoveTaskToWorkspaceDialog } from "./move-task-to-workspace-dialog";
@@ -141,6 +144,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
     canRepeat ||
     canDuplicate ||
     sendToChat !== undefined ||
+    props.blockTime ||
     statusActions.length > 0;
   const returnFocusToMenu = (event: Event) => {
     event.preventDefault();
@@ -245,6 +249,21 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
                   <MessageSquareShare className="size-4" aria-hidden />
                 )}
                 {tDetailActions("sendToChat.menuItem")}
+              </DropdownMenuItem>
+            ) : null}
+
+            {props.blockTime ? (
+              <DropdownMenuItem asChild disabled={actionsDisabled}>
+                {/* The menu renders only in the browser, so its zone is known. */}
+                <Link
+                  href={taskBlockUrl(taskId, {
+                    timezone: getDefaultTimezone(),
+                    view: isMobile ? "agenda" : undefined,
+                  })}
+                >
+                  <CalendarPlus className="size-4" aria-hidden />
+                  {tDetailActions("blockTime")}
+                </Link>
               </DropdownMenuItem>
             ) : null}
 
