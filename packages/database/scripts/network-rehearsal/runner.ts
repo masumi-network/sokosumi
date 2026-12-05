@@ -1183,7 +1183,7 @@ export async function rehearse(
       pass: false,
       detail: safeError(error),
     });
-    // A committed way back whose read died names every recorded table it did not read.
+    // A committed way back whose read died names every recorded table it did not compare.
     if (committed && !verdictRead) {
       const named = new Set([...comparisons, ...gates].map(({ name }) => name));
       for (const { schema, name } of recorded) {
@@ -1193,7 +1193,7 @@ export async function rehearse(
             wayBack: true,
             name: check,
             pass: false,
-            detail: "Not read after COMMIT.",
+            detail: "Not compared: the read after COMMIT did not complete.",
           });
       }
     }

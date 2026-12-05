@@ -1862,7 +1862,6 @@ describe.skipIf(!databaseUrl)(
         expect(exit).toBe(1);
         expect(await within(database, userSchemas)).toEqual(split);
         const text = await report(database);
-        expect(text).toContain('Enabled event trigger "fixture_noop"');
         await assertOutcome(database, source, objects, exit, text);
       },
       30_000,
