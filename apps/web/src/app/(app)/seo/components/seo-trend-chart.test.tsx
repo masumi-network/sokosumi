@@ -194,4 +194,102 @@ describe("SEO trend chart site events", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("renders count series as an area curve and collapses pending post-data audits into one legend chip", () => {
+    const { container } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-04", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(container.querySelector("polygon")).not.toBeNull();
+    expect(container.querySelector("polyline")).not.toBeNull();
+    expect(screen.queryByTestId("seo-trend-bar")).toBeNull();
+    expect(screen.getAllByTestId("seo-trend-dot")).toHaveLength(1);
+    expect(
+      screen.getByText(/Audit · Dec 3.*4 \(Google Search data pending\)/),
+    ).toBeVisible();
+    expect(screen.queryByText(/no search data yet/)).toBeNull();
+  });
+
+  it("lists non-consecutive pending post-data dates separately instead of as a continuous range", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-12-01", value: 0 },
+            { date: "2026-12-02", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          variant="area"
+          groupPendingMarkers
+          markers={[
+            { date: "2026-12-03", kind: "audit", label: "" },
+            { date: "2026-12-06", kind: "audit", label: "" },
+          ]}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(
+      screen.getByText("Audit · Dec 3 and Dec 6 (Google Search data pending)"),
+    ).toBeVisible();
+    expect(screen.queryByText(/Dec 3\s*[–-]\s*6/)).toBeNull();
+  });
+
+  it("omits both visible and screen-reader updates-as-of notes when hideUpdatesAsOf is set", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-11-08", value: 1 },
+            { date: "2026-11-12", value: 2 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          hideUpdatesAsOf
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.queryByText(/Google updates known until/)).toBeNull();
+    expect(
+      screen.getByText("November 2026 core update: since Nov 10"),
+    ).toBeVisible();
+  });
 });

@@ -14866,7 +14866,8 @@
         "markerEvent": "{kind}: {label}",
         "day": "Tag",
         "markerEvents": "Ereignisse",
-        "markerLater": "{day} (noch keine Suchdaten): {events}"
+        "markerLater": "{day} (noch keine Suchdaten): {events}",
+        "markerPending": "{events} · {days} (Google-Search-Daten stehen noch aus)"
       },
       "keywords": {
         "title": "Keywords",

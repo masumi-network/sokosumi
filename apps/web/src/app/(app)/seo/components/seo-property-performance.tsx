@@ -6,6 +6,8 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 
+import { cn } from "@/lib/utils";
+
 type Evidence = NonNullable<ProjectSeoWorkspace["auditSearchConsole"]>[number];
 export const auditMetrics = [
   ["clicks", "clicks"],
@@ -13,6 +15,8 @@ export const auditMetrics = [
   ["ctr", "ctr"],
   ["averagePosition", "average_position"],
 ] as const;
+
+export type AuditMetricKey = (typeof auditMetrics)[number][0];
 
 export function useAuditMetricFormat() {
   const report = useSeoResultTranslations("App.Seo");
@@ -38,17 +42,58 @@ export function SeoPropertyPerformance({
   evidence,
   compact = false,
   dense = false,
+  tray = false,
+  activeKey = null,
 }: {
   evidence: Evidence;
   /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
   compact?: boolean;
   /** Beside an inline chart: keeps the four figures in a tight 2×2 grid on wide screens. */
   dense?: boolean;
+  /** Recessed 4-up KPI tray used in the 1-column Search performance hero. */
+  tray?: boolean;
+  /** Metric currently plotted below the tray, highlighted with a subtle surface step. */
+  activeKey?: AuditMetricKey | null;
 }) {
   const report = useSeoResultTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
   const { propertyTotals } = evidence;
   if (!propertyTotals) return null;
+  if (tray) {
+    return (
+      <section lang="en" className="min-w-0 space-y-2">
+        <h4 className="text-muted-foreground text-xs font-medium">
+          {report("reportFiles.propertyPerformance")}
+        </h4>
+        <div className="bg-card-background border-border rounded-lg border p-2">
+          <dl className="grid min-w-0 grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-4">
+            {auditMetrics.map(([key, label]) => {
+              const active = activeKey === key;
+              return (
+                <div
+                  key={key}
+                  data-active={active ? "true" : undefined}
+                  className={cn(
+                    "min-w-0 rounded-md border px-3 py-2.5",
+                    active
+                      ? "bg-chart-5-quinary border-control-border"
+                      : "bg-background border-border",
+                  )}
+                >
+                  <dt className="text-muted-foreground text-xs leading-tight break-words">
+                    {report(`metrics.${label}`)}
+                  </dt>
+                  <dd className="text-foreground mt-1 text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
+                    {number(propertyTotals[key], key)}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      </section>
+    );
+  }
   return (
     <section lang="en" className={dense ? "space-y-1.5" : "space-y-2"}>
       <h4

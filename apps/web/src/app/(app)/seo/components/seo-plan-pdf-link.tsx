@@ -52,7 +52,7 @@ export function SeoPlanPdfLink({
     return (
       <Button
         size="sm"
-        variant="primary"
+        variant="outline"
         loading
         className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
       >
@@ -76,7 +76,7 @@ export function SeoPlanPdfLink({
       </span>
       <Button
         size="sm"
-        variant="primary"
+        variant="outline"
         asChild
         className="h-auto min-h-8 max-w-full py-1 whitespace-normal"
       >
