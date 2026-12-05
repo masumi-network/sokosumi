@@ -10,8 +10,8 @@ import { signUpWithOrganization } from "./sign-up.ts";
  * Follow up a meeting: a new owner puts a meeting from three days ago on
  * their own Sokosumi calendar (a guest address is stored, never invited),
  * opens it and picks Follow up. New task opens named after the meeting with
- * its time, guest and notes in the brief; it is saved as a Draft for no one,
- * so nothing runs and nothing is charged.
+ * its time, guest and notes in the brief. It opens as a Draft (Private in an
+ * Organization), so nothing runs and nothing is charged.
  */
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -85,9 +85,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       assert.match(brief, new RegExp(`Guests: ${GUEST}`));
       assert.match(brief, new RegExp(NOTES));
 
-      await newTask.getByRole("combobox", { name: /^Status/ }).click();
-      await page.keyboard.type("Draft");
-      await page.keyboard.press("Enter");
+      // The brief holds owner-only notes: it opens Private and a Draft.
       await newTask.getByRole("combobox", { name: "Status: Draft" }).waitFor();
       await newTask.getByRole("button", { name: "Create task" }).click();
       await newTask

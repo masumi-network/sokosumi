@@ -869,10 +869,16 @@ function WorkspaceCalendarView({
     onEditMeeting: (item) => openForm(null, item),
     onDuplicateMeeting: (item) => openForm(null, item, true),
     // A follow-up belongs to no Calendar slot: the Calendar's project, else the Workspace.
-    onFollowUpMeeting: (item, when) =>
+    onFollowUpMeeting: (item, when) => {
+      // The detail may close under the modal; then focus returns to the entry.
+      const opener =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
       handleOpenWithDefaults({
         projectId,
-        ...followUpTask(item, when, {
+        followUp: followUpTask(item, when, {
           untitled: t("followUp.untitled"),
           name: (title) => t("followUp.name", { title }),
           from: (title, at) => t("followUp.from", { title, when: at }),
@@ -880,7 +886,14 @@ function WorkspaceCalendarView({
           notes: t("detail.notes"),
           event: t("followUp.event"),
         }),
-      }),
+        returnFocus: () =>
+          opener?.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>(
+                `[data-entry-id="${CSS.escape(item.id)}"]`,
+              ),
+      });
+    },
     onDeleteMeeting: setDeleting,
   };
 

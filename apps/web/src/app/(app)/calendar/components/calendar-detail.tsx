@@ -8,8 +8,8 @@ import type {
 } from "@sokosumi/core-client";
 import { Ellipsis } from "lucide-react";
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { useFormatter, useNow, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import {
   entryDetail,
   entryEnd,
@@ -140,9 +140,9 @@ export function CalendarDetail({
         : "",
   }[entry.kind];
   const ownMeeting = entry.kind === "meeting" && entry.own ? entry : null;
-  // When the panel opened; a meeting that had started by then can be followed up.
-  const [openedAt] = useState(Date.now);
-  const started = entry.scheduledAt.getTime() <= openedAt;
+  // A started meeting can be followed up; the clock ticks while details stay open.
+  const now = useNow({ updateInterval: 30_000 });
+  const started = entry.scheduledAt.getTime() <= now.getTime();
   const link = joinLink(entry);
 
   return (
