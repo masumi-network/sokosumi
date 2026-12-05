@@ -11988,6 +11988,16 @@
         "lookupFailed": "No se pudo comprobar si hay una transcripción de esta grabación.",
         "retry": "Reintentar",
         "pendingHint": "Tarda hasta un minuto. Puedes seguir escuchando; el texto aparecerá aquí."
+      },
+      "ImageText": {
+        "make": "Crear texto a partir de esta imagen",
+        "pending": "Leyendo el texto…",
+        "saved": "{name} guardado junto a {image}.",
+        "exists": "{name} ya está en esta carpeta.",
+        "taken": "Ya hay un archivo o carpeta con ese nombre en esta carpeta. Cámbiale el nombre e inténtalo de nuevo.",
+        "tooLarge": "Esta imagen supera los {max} MB, el máximo que se puede leer.",
+        "noText": "No se encontró texto legible en esta imagen.",
+        "failed": "No se pudo leer el texto de esta imagen. Inténtalo de nuevo en un momento."
       }
     },
     "SokoBot": {

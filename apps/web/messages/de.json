@@ -11988,6 +11988,16 @@
         "lookupFailed": "Es konnte nicht geprüft werden, ob es ein Transkript dieser Aufnahme gibt.",
         "retry": "Erneut versuchen",
         "pendingHint": "Das dauert bis zu einer Minute. Du kannst weiter zuhören; der Text erscheint hier."
+      },
+      "ImageText": {
+        "make": "Text aus diesem Bild erstellen",
+        "pending": "Text wird gelesen…",
+        "saved": "{name} neben {image} gespeichert.",
+        "exists": "{name} liegt bereits in diesem Ordner.",
+        "taken": "In diesem Ordner gibt es bereits eine Datei oder einen Ordner mit diesem Namen. Benenne sie um und versuche es erneut.",
+        "tooLarge": "Dieses Bild ist größer als {max} MB, das Maximum, das gelesen werden kann.",
+        "noText": "In diesem Bild wurde kein lesbarer Text gefunden.",
+        "failed": "Der Text in diesem Bild konnte nicht gelesen werden. Versuche es gleich noch einmal."
       }
     },
     "SokoBot": {
