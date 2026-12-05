@@ -13048,6 +13048,7 @@ export type SocialPost = {
         videoOfTalking?: boolean;
         story?: string;
         claim?: string;
+        mediaRegenVersion?: number;
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
@@ -18212,6 +18213,47 @@ export type CmoTimeZone = {
 
 export type CmoUpgradeSeen = {
     versionId: string;
+};
+
+export type CmoResults = {
+    windowDays: number;
+    social: {
+        publishedPosts: number;
+        measuredPosts: number;
+        totalViews: number;
+        totalReactions: number;
+        totalClicks: number | null;
+        byNetwork: Array<CmoResultsNetwork>;
+        topPosts: Array<CmoResultsTopPost>;
+    };
+    search: {
+        from: string;
+        to: string;
+        clicks: number;
+        views: number;
+        previousClicks: number | null;
+        previousViews: number | null;
+        observedAt: Date;
+    } | null;
+};
+
+export type CmoResultsNetwork = {
+    provider: string;
+    publishedPosts: number;
+    measuredPosts: number;
+    views: number;
+    reactions: number;
+    clicks: number | null;
+};
+
+export type CmoResultsTopPost = {
+    id: string;
+    provider: string;
+    title: string;
+    publishedAt: Date;
+    views: number;
+    reactions: number;
+    clicks: number | null;
 };
 
 export type CmoSeo = {
@@ -104285,6 +104327,81 @@ export type MarkCmoUpgradeSeenForProjectResponses = {
 };
 
 export type MarkCmoUpgradeSeenForProjectResponse = MarkCmoUpgradeSeenForProjectResponses[keyof MarkCmoUpgradeSeenForProjectResponses];
+
+export type GetCmoResultsForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/results';
+};
+
+export type GetCmoResultsForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoResultsForProjectError = GetCmoResultsForProjectErrors[keyof GetCmoResultsForProjectErrors];
+
+export type GetCmoResultsForProjectResponses = {
+    /**
+     * CMO 28-day results summary
+     */
+    200: {
+        data: CmoResults;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoResultsForProjectResponse = GetCmoResultsForProjectResponses[keyof GetCmoResultsForProjectResponses];
 
 export type GetCmoSeoForProjectData = {
     body?: never;

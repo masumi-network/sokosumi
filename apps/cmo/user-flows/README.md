@@ -17,19 +17,19 @@ What an owner typically does with Cuso, from hiring on, and what they expect. Ro
 
 ## After setup
 
-| Flow                                                      | Channel                             | State (2026-12-01)                                                                |
-| --------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------- |
-| [LinkedIn posts](linkedin-founder-posts.md)               | LinkedIn                            | Works; posts as a company Page or the profile                                     |
-| [X every day](x-daily-posts.md)                           | X                                   | Works                                                                             |
-| [Instagram posts and Reels](instagram-posts-and-reels.md) | Instagram, Facebook, YouTube Shorts | Works; a login with several Facebook Pages picks                                  |
-| [TikTok videos](tiktok-videos.md)                         | TikTok                              | Works (`cmo-v30` `launchVideoStorytelling`); the owner confirms each video        |
-| [Comment replies](comment-replies.md)                     | Instagram, Facebook, YouTube        | Works; no LinkedIn or X                                                           |
-| [Reacting to news](news-reactions.md)                     | Any connected network               | Works                                                                             |
-| [What's working (Trends)](trends.md)                      | All social networks and Meta Ads    | Works end to end (`cmo-v30` live default enables Trend Radar + `/trends` actions) |
-| [Search ads](search-ads.md)                               | Google Ads                          | Works up to Launch; no Meta ads from CMO                                          |
-| [SEO pages](seo-pages.md)                                 | The owner's website                 | Weekly report, before and after, articles on ask                                  |
-| [Newsletter](newsletter.md)                               | Email                               | Not finished: no sending from CMO                                                 |
-| [Month review](month-review.md)                           | All                                 | Works; weekly metrics adaptation + optional 3-lens Marketing Council stress-test  |
-| [Asking Cuso in chat](chat-a-message.md)                  | Chat                                | Works; the message shows at once with "Sending…", then Cuso's working row         |
-| [Chat failures](chat-usage-limit.md)                      | Chat                                | Shows a usage-limit notice or a safe fallback                                     |
-| [Cuso got better](cuso-upgrade.md)                        | Any                                 | Works; one dialog per member per version move (`cmo-v30` adds 3 `whatsNew` lines) |
+| Flow                                                      | Channel                                           | State (2026-12-01)                                                                |
+| --------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [LinkedIn posts](linkedin-founder-posts.md)               | LinkedIn                                          | Works; posts as a company Page or the profile                                     |
+| [X every day](x-daily-posts.md)                           | X                                                 | Works                                                                             |
+| [Instagram posts and Reels](instagram-posts-and-reels.md) | Instagram, Facebook, YouTube Shorts               | Works; a login with several Facebook Pages picks                                  |
+| [TikTok videos](tiktok-videos.md)                         | TikTok                                            | Works (`cmo-v30` `launchVideoStorytelling`); the owner confirms each video        |
+| [Comment replies](comment-replies.md)                     | Instagram, Facebook, YouTube, X, LinkedIn, TikTok | Works (LinkedIn and TikTok via Zernio)                                            |
+| [Reacting to news](news-reactions.md)                     | Any connected network                             | Works                                                                             |
+| [What's working (Trends)](trends.md)                      | All social networks and Meta Ads                  | Works end to end (`cmo-v30` live default enables Trend Radar + `/trends` actions) |
+| [Search ads](search-ads.md)                               | Google Ads                                        | Works up to Launch; no Meta ads from CMO                                          |
+| [SEO pages](seo-pages.md)                                 | The owner's website                               | Weekly report, before and after, articles on ask                                  |
+| [Newsletter](newsletter.md)                               | Email                                             | Not finished: no sending from CMO                                                 |
+| [Month review](month-review.md)                           | All                                               | Works; weekly metrics adaptation + optional 3-lens Marketing Council stress-test  |
+| [Asking Cuso in chat](chat-a-message.md)                  | Chat                                              | Works; the message shows at once with "Sending…", then Cuso's working row         |
+| [Chat failures](chat-usage-limit.md)                      | Chat                                              | Shows a usage-limit notice or a safe fallback                                     |
+| [Cuso got better](cuso-upgrade.md)                        | Any                                               | Works; one dialog per member per version move (`cmo-v30` adds 3 `whatsNew` lines) |

@@ -1102,3 +1102,54 @@ export const cmoPicturesQuerySchema = z.object({
 export const cmoPictureParamsSchema = cmoProjectParamsSchema.extend({
   jobId: z.string().uuid(),
 });
+
+export const cmoResultsNetworkSchema = z
+  .object({
+    provider: z.string(),
+    publishedPosts: z.number().int().min(0),
+    measuredPosts: z.number().int().min(0),
+    views: z.number().int().min(0),
+    reactions: z.number().int().min(0),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .openapi("CmoResultsNetwork");
+
+export const cmoResultsTopPostSchema = z
+  .object({
+    id: z.string(),
+    provider: z.string(),
+    title: z.string(),
+    publishedAt: dateTimeSchema,
+    views: z.number().int().min(0),
+    reactions: z.number().int().min(0),
+    clicks: z.union([z.number().int().min(0), z.null()]),
+  })
+  .openapi("CmoResultsTopPost");
+
+export const cmoResultsSchema = z
+  .object({
+    windowDays: z.number().int().positive(),
+    social: z.object({
+      publishedPosts: z.number().int().min(0),
+      measuredPosts: z.number().int().min(0),
+      totalViews: z.number().int().min(0),
+      totalReactions: z.number().int().min(0),
+      totalClicks: z.union([z.number().int().min(0), z.null()]),
+      byNetwork: z.array(cmoResultsNetworkSchema),
+      topPosts: z.array(cmoResultsTopPostSchema),
+    }),
+    search: z.union([
+      z.object({
+        from: z.string(),
+        to: z.string(),
+        clicks: z.number().int().min(0),
+        views: z.number().int().min(0),
+        previousClicks: z.union([z.number().int().min(0), z.null()]),
+        previousViews: z.union([z.number().int().min(0), z.null()]),
+        observedAt: dateTimeSchema,
+      }),
+      z.null(),
+    ]),
+  })
+  .openapi("CmoResults");
+export type CmoResults = z.infer<typeof cmoResultsSchema>;
