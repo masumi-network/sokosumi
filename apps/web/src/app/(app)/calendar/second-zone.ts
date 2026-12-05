@@ -11,18 +11,59 @@ export function instantAt(day: string, hour: number, timeZone: string): Date {
   );
 }
 
-function offsetMinutes(day: string, timeZone: string): number {
+function offsetAt(at: Date, timeZone: string): number {
   return (
-    Temporal.PlainDate.from(day).toZonedDateTime({
-      plainTime: "12:00",
+    Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(
       timeZone,
-    }).offsetNanoseconds / 60_000_000_000
+    ).offsetNanoseconds / 60_000_000_000
   );
 }
 
-/** Minutes `other` is ahead of `home` at noon of a day; each zone keeps its own clock changes. */
-export function zoneShift(day: string, home: string, other: string): number {
-  return offsetMinutes(day, other) - offsetMinutes(day, home);
+/** Minutes `other` is ahead of `home` at one instant. */
+export function shiftAt(at: Date, home: string, other: string): number {
+  return offsetAt(at, other) - offsetAt(at, home);
+}
+
+/**
+ * The shift at each of the day's 24 grid hours in `home`. An hour the clock
+ * skips (spring forward) is `null`; a repeated hour (fall back) is its first
+ * occurrence, the one `instantAt` lands on.
+ */
+export function dayShifts(
+  day: string,
+  home: string,
+  other: string,
+): (number | null)[] {
+  return Array.from({ length: 24 }, (_, hour) => {
+    const at = instantAt(day, hour, home);
+    const wall = Temporal.Instant.fromEpochMilliseconds(
+      at.getTime(),
+    ).toZonedDateTimeISO(home);
+    return wall.hour === hour && wall.toPlainDate().toString() === day
+      ? shiftAt(at, home, other)
+      : null;
+  });
+}
+
+/**
+ * How a day's shifts differ from the gutter's (the reference day's): `null`
+ * when every hour matches; otherwise the day's last shift and the first hour
+ * it holds from (`null` when it holds all day).
+ */
+export function shiftNote(
+  shifts: readonly (number | null)[],
+  reference: readonly (number | null)[],
+): { from: number | null; shift: number } | null {
+  if (shifts.every((shift, hour) => shift === reference[hour])) return null;
+  const known = shifts.flatMap((shift, hour) =>
+    shift === null ? [] : [{ shift, hour }],
+  );
+  const last = known.at(-1);
+  if (!last) return null;
+  const before = known.findLast(({ shift }) => shift !== last.shift);
+  if (!before) return { from: null, shift: last.shift };
+  const from = known.find(({ hour }) => hour > before.hour);
+  return { from: from?.hour ?? null, shift: last.shift };
 }
 
 /** `+6h`, `−5h`, `+5:30h`; zero is `±0h`. */

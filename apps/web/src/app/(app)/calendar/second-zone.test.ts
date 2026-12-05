@@ -1,24 +1,72 @@
 import { describe, expect, it } from "vitest";
-import { instantAt, referenceDay, shiftLabel, zoneShift } from "./second-zone";
+import {
+  dayShifts,
+  instantAt,
+  referenceDay,
+  shiftAt,
+  shiftLabel,
+  shiftNote,
+} from "./second-zone";
 
 const ZURICH = "Europe/Zurich";
 const NEW_YORK = "America/New_York";
 
-describe("zoneShift", () => {
-  it("is six hours behind Zurich in winter", () => {
-    expect(zoneShift("2027-03-01", ZURICH, NEW_YORK)).toBe(-360);
-  });
-
-  it("follows each zone's own clock change, not one offset for the week", () => {
-    // The US moves on 14 March 2027, Europe on 28 March.
-    expect(zoneShift("2027-03-13", ZURICH, NEW_YORK)).toBe(-360);
-    expect(zoneShift("2027-03-14", ZURICH, NEW_YORK)).toBe(-300);
-    expect(zoneShift("2027-03-27", ZURICH, NEW_YORK)).toBe(-300);
-    expect(zoneShift("2027-03-28", ZURICH, NEW_YORK)).toBe(-360);
+describe("shiftAt", () => {
+  it("compares both zones at the same instant, across the date line", () => {
+    // Noon in Phoenix on 25 Sep 2027 is 08:00 on the 26th in Auckland,
+    // after Auckland's clocks went forward: +20h, not noon-vs-noon +19h.
+    expect(
+      shiftAt(
+        instantAt("2027-09-25", 12, "America/Phoenix"),
+        "America/Phoenix",
+        "Pacific/Auckland",
+      ),
+    ).toBe(20 * 60);
   });
 
   it("keeps half-hour zones", () => {
-    expect(zoneShift("2027-01-10", "UTC", "Asia/Kolkata")).toBe(330);
+    expect(
+      shiftAt(new Date("2027-01-10T12:00:00Z"), "UTC", "Asia/Kolkata"),
+    ).toBe(330);
+  });
+});
+
+describe("dayShifts", () => {
+  it("is one shift all day in a quiet week", () => {
+    expect(new Set(dayShifts("2027-03-01", ZURICH, NEW_YORK))).toEqual(
+      new Set([-360]),
+    );
+  });
+
+  it("follows the clock change inside the day and leaves the skipped hour empty", () => {
+    // Zurich jumps from 02:00 to 03:00 on 28 Mar 2027; New York moved on the 14th.
+    const shifts = dayShifts("2027-03-28", ZURICH, NEW_YORK);
+    expect(shifts.slice(0, 4)).toEqual([-300, -300, null, -360]);
+    expect(shifts[23]).toBe(-360);
+  });
+});
+
+describe("shiftNote", () => {
+  const week = dayShifts("2027-03-22", ZURICH, NEW_YORK);
+
+  it("says nothing when a day matches the reference hour by hour", () => {
+    expect(
+      shiftNote(dayShifts("2027-03-23", ZURICH, NEW_YORK), week),
+    ).toBeNull();
+  });
+
+  it("gives the hour the shift changes on a clock-change day", () => {
+    expect(shiftNote(dayShifts("2027-03-28", ZURICH, NEW_YORK), week)).toEqual({
+      from: 3,
+      shift: -360,
+    });
+  });
+
+  it("gives the whole day's shift when it differs all day", () => {
+    expect(shiftNote(dayShifts("2027-03-29", ZURICH, NEW_YORK), week)).toEqual({
+      from: null,
+      shift: -360,
+    });
   });
 });
 

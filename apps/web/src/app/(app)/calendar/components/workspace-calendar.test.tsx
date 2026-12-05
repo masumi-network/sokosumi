@@ -412,7 +412,28 @@ describe("WorkspaceCalendar", () => {
     );
     const shifts = screen.getAllByTestId("calendar-zone-shift");
     expect(shifts).toHaveLength(1);
-    expect(shifts[0]).toHaveTextContent("−6h");
+    // Sunday changes at 03:00 Zurich, not at midnight.
+    expect(shifts[0]).toHaveTextContent("3 AM −6h");
+    // The gutter is Monday's: 09:00 Zurich is 04:00 New York.
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    expect(hours.querySelector('[data-hour="9"]')).toHaveTextContent("4 AM");
+  });
+
+  it("converts each hour of a clock-change day on its own and skips the missing hour", () => {
+    renderCalendar("?view=day&timezone=Europe/Zurich&date=2027-03-28", {
+      initialDate: "2027-03-28",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    const at = (hour: number) =>
+      hours.querySelector(`[data-hour="${hour}"]`)?.textContent;
+    // 01:00 CET is 20:00 EDT the day before; 02:00 does not exist in Zurich
+    // that night; from 03:00 CEST New York is six hours behind.
+    expect(at(1)).toBe("8 PM");
+    expect(at(2)).toBe("");
+    expect(at(9)).toBe("3 AM");
+    expect(screen.queryByTestId("calendar-zone-shift")).toBeNull();
   });
 
   it("switches views from the toolbar and the keyboard, through the URL", async () => {

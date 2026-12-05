@@ -35,7 +35,14 @@ import {
   nudge,
   snapDelta,
 } from "../calendar-drag";
-import { instantAt, referenceDay, shiftLabel, zoneShift } from "../second-zone";
+import {
+  dayShifts,
+  instantAt,
+  referenceDay,
+  shiftAt,
+  shiftLabel,
+  shiftNote,
+} from "../second-zone";
 import { EntryBlock } from "./calendar-entry-block";
 
 const noop = () => () => {};
@@ -178,10 +185,13 @@ export function CalendarWeek({
   // Whether entries wait above or below the part of the day on screen.
   const [edge, setEdge] = useState({ above: false, below: false, head: 72 });
   const second = secondZone && secondZone !== timeZone ? secondZone : null;
-  // The second column's labels are true for one day; a day whose clocks
-  // differ from it (a daylight-saving week) says so in its own header.
+  // The second column's labels are the reference day's, hour by hour; a day
+  // whose shifts differ (a clock-change week) says so in its own header.
   const refDay = referenceDay(days, todayKey);
-  const refShift = second ? zoneShift(refDay, timeZone, second) : 0;
+  const refShifts = second ? dayShifts(refDay, timeZone, second) : [];
+  const refShift = second
+    ? shiftAt(instantAt(refDay, 12, timeZone), timeZone, second)
+    : 0;
   // Half-hour zones print minutes, which a 12-hour clock makes wider.
   const secondWidth = refShift % 60 ? "64px " : "48px ";
   const columns = `${second ? secondWidth : ""}48px repeat(${days.length}, minmax(0, 1fr))`;
@@ -192,7 +202,8 @@ export function CalendarWeek({
       ? formatTimezoneLabel(zone, locale, instantAt(day, 12, zone), "short")
       : "";
   const secondHour = (hour: number) => {
-    if (!hydrated) return "";
+    // A skipped hour (spring forward) has no time to show.
+    if (!hydrated || refShifts[hour] == null) return "";
     const at = instantAt(refDay, hour, timeZone);
     return format.dateTime(at, refShift % 60 ? "time" : "hour", {
       timeZone: second ?? "UTC",
@@ -461,7 +472,16 @@ export function CalendarWeek({
           {days.map((day) => {
             const today = day === todayKey;
             const location = workingLocationOn(entries, day, timeZone);
-            const shift = second ? zoneShift(day, timeZone, second) : refShift;
+            const note =
+              second && hydrated
+                ? shiftNote(dayShifts(day, timeZone, second), refShifts)
+                : null;
+            const noteFrom =
+              note?.from != null
+                ? format.dateTime(instantAt(day, note.from, timeZone), "hour", {
+                    timeZone,
+                  })
+                : null;
             return (
               <div
                 className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
@@ -475,20 +495,20 @@ export function CalendarWeek({
                   )}
                 >
                   <span className="min-w-0 truncate">{weekday(day)}</span>
-                  {hydrated && second && shift !== refShift ? (
+                  {second && note ? (
                     <span
-                      className="text-muted-foreground shrink-0 text-2xs font-normal tabular-nums"
+                      className="text-muted-foreground shrink-0 text-2xs font-normal whitespace-nowrap tabular-nums"
                       data-testid="calendar-zone-shift"
-                      title={t("week.zoneShift", {
-                        zone: zoneName(second, day),
-                        shift: shiftLabel(shift),
-                      })}
                     >
-                      <span aria-hidden>{shiftLabel(shift)}</span>
+                      <span aria-hidden>
+                        {noteFrom ? `${noteFrom} ` : ""}
+                        {shiftLabel(note.shift)}
+                      </span>
                       <span className="sr-only">
-                        {t("week.zoneShift", {
+                        {t(noteFrom ? "week.zoneShiftFrom" : "week.zoneShift", {
                           zone: zoneName(second, day),
-                          shift: shiftLabel(shift),
+                          shift: shiftLabel(note.shift),
+                          time: noteFrom ?? "",
                         })}
                       </span>
                     </span>
@@ -615,6 +635,7 @@ export function CalendarWeek({
               ).map((hour) => (
                 <div
                   className="absolute end-2 -translate-y-1/2 whitespace-nowrap"
+                  data-hour={hour}
                   key={hour}
                   style={{ top: (hour - from) * HOUR_PX }}
                 >

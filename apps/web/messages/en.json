@@ -12774,7 +12774,8 @@
       },
       "week": {
         "allDay": "all day",
-        "zoneShift": "From this day, {zone} is {shift} from your time"
+        "zoneShift": "From this day, {zone} is {shift} from your time",
+        "zoneShiftFrom": "From {time}, {zone} is {shift} from your time"
       },
       "month": {
         "moreAria": "{count, plural, one {# more entry} other {# more entries}}"
