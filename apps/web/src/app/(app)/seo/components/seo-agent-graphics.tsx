@@ -17,7 +17,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 /** How many keywords the demand picture names. */
 const DEMAND_ROWS = 5;
 
-type SeoAgentChart = "clicks" | "keywords";
+export type SeoAgentChart = "clicks" | "keywords";
 
 // Each choice starts as wide as its own name: equal shares squeezed the longer name to the edge of its pill. On
 // a narrow screen a long name wraps to a second line, so the switch and its words stay inside the card.
@@ -26,14 +26,8 @@ const CHART_SWITCH_ITEM_CLASS =
 const COMPACT_CHART_SWITCH_ITEM_CLASS =
   "h-auto min-h-7 flex-auto px-3 py-1 text-xs leading-tight whitespace-normal";
 
-/**
- * The Agent tab's pictures, each from saved data only: the daily search clicks
- * once statistics are synced, and the checked keywords with the most searches.
- * One card holds both, with a switch when both have data.
- */
-
 /** The clicks a picture can draw: more than one measured day, and not a sync that lost its data. */
-function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
+export function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
   return latestSeoMeasurements(model.data.metrics).find(
     (metric) =>
       metric.source === "search_console" &&
@@ -41,6 +35,64 @@ function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
       metric.coverage !== "unavailable" &&
       // One measured day is no trend.
       metric.points.filter((point) => point.value !== null).length > 1,
+  );
+}
+
+/** Shared chart selection state for Search performance and standalone Agent graphics. */
+export function useSeoAgentChartState(model: Pick<SeoWorkspaceModel, "data">) {
+  const clicks = seoAgentClicks(model);
+  const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
+  const hasClicks = Boolean(
+    clicks?.points.some((point) => (point.value ?? 0) > 0),
+  );
+  // Both pictures share one card. It opens on the one with something to show: the daily clicks once the
+  // site gets clicks, otherwise the searches for the checked keywords.
+  const [picked, setPicked] = useState<SeoAgentChart | null>(null);
+  const both = Boolean(clicks && demand.rows.length);
+  // With one picture left the choice ends, so the default applies when both come back.
+  if (!both && picked) setPicked(null);
+  // A choice holds only while the switch shows: with one picture left, that picture shows.
+  const shown: SeoAgentChart =
+    (both ? picked : null) ??
+    (clicks && (hasClicks || !demand.rows.length) ? "clicks" : "keywords");
+  return { clicks, demand, both, shown, setPicked };
+}
+
+/** Switch between Keyword searches and Search clicks; wraps cleanly on narrow viewports. */
+export function SeoAgentChartSwitch({
+  shown,
+  onChange,
+  compact = false,
+}: {
+  shown: SeoAgentChart;
+  onChange: (value: SeoAgentChart) => void;
+  compact?: boolean;
+}) {
+  const t = useTranslations("App.Seo");
+  const switchItemClass = compact
+    ? COMPACT_CHART_SWITCH_ITEM_CLASS
+    : CHART_SWITCH_ITEM_CLASS;
+  return (
+    <ToggleGroup
+      type="single"
+      aria-label={t("agent.chart")}
+      className="max-w-full flex-wrap"
+      value={shown}
+      onValueChange={(value) => {
+        // Pressing the chosen picture again would clear the choice; keep it.
+        if (value === "clicks" || value === "keywords") onChange(value);
+      }}
+    >
+      {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
+      <ToggleGroupItem value="keywords" className={switchItemClass}>
+        <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
+        {t("agent.chartKeywords")}
+      </ToggleGroupItem>
+      <ToggleGroupItem value="clicks" className={switchItemClass}>
+        <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
+        {t("metrics.clicks")}
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
@@ -70,26 +122,10 @@ export function SeoAgentGraphics({
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  const clicks = seoAgentClicks(model);
-  const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
+  const { clicks, demand, both, shown, setPicked } =
+    useSeoAgentChartState(model);
   const lastClickDay = plain && clicks ? seoReportedPeriod([clicks])?.to : null;
-  const hasClicks = Boolean(
-    clicks?.points.some((point) => (point.value ?? 0) > 0),
-  );
-  // Both pictures share one card. It opens on the one with something to show: the daily clicks once the
-  // site gets clicks, otherwise the searches for the checked keywords.
-  const [picked, setPicked] = useState<SeoAgentChart | null>(null);
-  const both = Boolean(clicks && demand.rows.length);
-  // With one picture left the choice ends, so the default applies when both come back.
-  if (!both && picked) setPicked(null);
-  // A choice holds only while the switch shows: with one picture left, that picture shows.
-  const shown: SeoAgentChart =
-    (both ? picked : null) ??
-    (clicks && (hasClicks || !demand.rows.length) ? "clicks" : "keywords");
   if (!clicks && !demand.rows.length) return null;
-  const switchItemClass = compact
-    ? COMPACT_CHART_SWITCH_ITEM_CLASS
-    : CHART_SWITCH_ITEM_CLASS;
   const clickDateNote =
     shown === "clicks" && lastClickDay && lastClickDay !== labelledThrough ? (
       <p className="text-muted-foreground text-xs">
@@ -102,25 +138,7 @@ export function SeoAgentGraphics({
       </p>
     ) : null;
   const chartHeader = both ? (
-    <ToggleGroup
-      type="single"
-      aria-label={t("agent.chart")}
-      value={shown}
-      onValueChange={(value) => {
-        // Pressing the chosen picture again would clear the choice; keep it.
-        if (value === "clicks" || value === "keywords") setPicked(value);
-      }}
-    >
-      {/* The keyword searches lead: they show what the site can win, also before it gets clicks. */}
-      <ToggleGroupItem value="keywords" className={switchItemClass}>
-        <SEO_FIGURE_ICON.searches aria-hidden className="text-chart-4" />
-        {t("agent.chartKeywords")}
-      </ToggleGroupItem>
-      <ToggleGroupItem value="clicks" className={switchItemClass}>
-        <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
-        {t("metrics.clicks")}
-      </ToggleGroupItem>
-    </ToggleGroup>
+    <SeoAgentChartSwitch shown={shown} onChange={setPicked} compact={compact} />
   ) : clicks ? (
     // Alone, the clicks picture needs a title; the switch names it otherwise. The chart group carries it too.
     <p
@@ -168,6 +186,8 @@ export function SeoAgentGraphics({
             markers={seoChartMarkers(model.data, clicks.timeZone)}
             compact
             dense={compact}
+            variant="area"
+            groupPendingMarkers
           />
         ) : (
           <SeoDemandChart

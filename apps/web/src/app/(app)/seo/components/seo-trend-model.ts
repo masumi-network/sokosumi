@@ -55,6 +55,33 @@ export function seoChartEvents(
   );
 }
 
+export interface SeoPendingMarkerGroup {
+  events: string;
+  kind: SeoMarkerKind;
+  dates: string[];
+}
+
+/**
+ * Groups unplotted post-data events (e.g. consecutive recent audits awaiting Google Search Console lag)
+ * by their formatted event label, preserving first-seen order and each group's dates.
+ */
+export function seoPendingMarkerGroups<
+  T extends { date: string; kind: SeoMarkerKind },
+>(
+  changes: readonly T[],
+  formatEvents: (date: string) => string,
+): SeoPendingMarkerGroup[] {
+  const groups = new Map<string, SeoPendingMarkerGroup>();
+  for (const change of changes) {
+    const events = formatEvents(change.date);
+    const existing = groups.get(events);
+    if (existing) existing.dates.push(change.date);
+    else
+      groups.set(events, { events, kind: change.kind, dates: [change.date] });
+  }
+  return [...groups.values()];
+}
+
 /** One marker in the row: an icon for one day (`from === to`), or a count of the days `from` to `to`. In px. */
 export interface SeoMarkerSlot {
   from: number;

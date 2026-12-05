@@ -23,6 +23,7 @@ import {
   type SeoTrendPoint,
   seoChartEvents,
   seoMarkerLayout,
+  seoPendingMarkerGroups,
   seoTrendModel,
 } from "./seo-trend-model";
 
@@ -51,6 +52,10 @@ interface SeoTrendChartProps {
   compact?: boolean;
   /** Shorter plot on every width when combined beside summary metrics. */
   dense?: boolean;
+  /** Draws count series as an area-and-line curve with non-zero day nodes and inline update labels. */
+  variant?: "default" | "area";
+  /** Collapses post-data events (such as recent audits awaiting Google Search Console lag) into grouped legend chips. */
+  groupPendingMarkers?: boolean;
 }
 
 /** Share of a day band a bar fills; the rest is the gap between bars. */
@@ -99,6 +104,8 @@ export function SeoTrendChart({
   compact = false,
   dense = false,
   report = false,
+  variant = "default",
+  groupPendingMarkers = false,
 }: SeoTrendChartProps) {
   const t = useSeoResultTranslations("App.Seo.overview", report);
   const local = useFormatter();
@@ -187,6 +194,12 @@ export function SeoTrendChart({
         return `${point.x.toFixed(2)},${(point.y ?? 0).toFixed(2)}`;
       })
       .join(" ");
+  const areaPolygon = (indices: number[]) => {
+    const start = model.points[indices[0]];
+    const end = model.points[indices[indices.length - 1]];
+    return `${start.x.toFixed(2)},100 ${path(indices)} ${end.x.toFixed(2)},100`;
+  };
+  const drawBars = model.bars && variant !== "area";
   function show(index: number | null) {
     setActive(index);
     setAnnounced(index);
@@ -238,6 +251,28 @@ export function SeoTrendChart({
       (slot) =>
         slot.to === slot.from && plottedChanges[slot.from].kind === kind,
     ),
+  );
+  const pendingChanges = model.changes.filter((change) => change.x === null);
+  const groupedPending = groupPendingMarkers
+    ? seoPendingMarkerGroups(pendingChanges, (date) =>
+        format.list(eventsOn(date)),
+      ).map((group) => ({
+        ...group,
+        days:
+          group.dates.length === 1
+            ? day(group.dates[0])
+            : format.dateTimeRange(
+                new Date(`${group.dates[0]}T12:00:00Z`),
+                new Date(`${group.dates[group.dates.length - 1]}T12:00:00Z`),
+                { month: "short", day: "numeric", timeZone: "UTC" },
+              ),
+      }))
+    : [];
+  const hasLegend = Boolean(
+    markedKinds.length ||
+      markerCount ||
+      model.updatesAsOf ||
+      groupedPending.length,
   );
   return (
     <figure
@@ -355,7 +390,7 @@ export function SeoTrendChart({
                     y2={tick.y}
                   />
                 ))}
-              {model.bars
+              {drawBars
                 ? model.points.map((point, index) =>
                     point.y === null ? null : point.value === 0 ? (
                       // A measured zero sits on the baseline; a missing day draws nothing.
@@ -386,10 +421,21 @@ export function SeoTrendChart({
                     ),
                   )
                 : null}
-              {(model.bars ? [] : model.lines).map((run) => (
+              {variant === "area"
+                ? model.lines.map((run) => (
+                    <polygon
+                      key={`area:${run[0]}`}
+                      className="fill-chart-5-quinary"
+                      points={areaPolygon(run)}
+                    />
+                  ))
+                : null}
+              {(drawBars ? [] : model.lines).map((run) => (
                 <polyline
                   key={`line:${run[0]}`}
-                  className="stroke-chart-5"
+                  className={
+                    variant === "area" ? "stroke-foreground" : "stroke-chart-5"
+                  }
                   fill="none"
                   points={path(run)}
                   strokeLinecap="round"
@@ -426,7 +472,7 @@ export function SeoTrendChart({
                   y2={model.outsideFrom}
                 />
               )}
-              {focus && !model.bars ? (
+              {focus && !drawBars ? (
                 <line
                   className="stroke-muted-foreground"
                   vectorEffect="non-scaling-stroke"
@@ -455,15 +501,22 @@ export function SeoTrendChart({
               ) : null,
             )}
             {model.points.map((point, index) =>
-              !model.bars &&
+              !drawBars &&
               point.y !== null &&
               !point.outside &&
-              (model.dots.includes(index) || index === active) ? (
+              (model.dots.includes(index) ||
+                index === active ||
+                (variant === "area" && (point.value ?? 0) > 0)) ? (
                 <span
                   key={point.date}
                   aria-hidden
                   data-testid="seo-trend-dot"
-                  className="bg-foreground ring-background pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2"
+                  className={cn(
+                    "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full",
+                    index === active || model.dots.includes(index)
+                      ? "bg-foreground ring-background size-2.5 ring-2"
+                      : "bg-background border-foreground size-2 border-2",
+                  )}
                   style={{ left: `${point.x}%`, top: `${point.y}%` }}
                 />
               ) : null,
@@ -513,11 +566,14 @@ export function SeoTrendChart({
             className="text-muted-foreground relative h-4 text-xs tabular-nums"
           >
             {(model.axis ?? labelled.map((index) => model.points[index])).map(
-              ({ x, date }) => {
+              ({ x, date }, index, labels) => {
                 return (
                   <span
                     key={date}
-                    className="absolute whitespace-nowrap"
+                    className={cn(
+                      "absolute whitespace-nowrap",
+                      index > 0 && index < labels.length - 1 && "max-sm:hidden",
+                    )}
                     style={
                       x > 50
                         ? { right: `${100 - x}%` }
@@ -535,14 +591,29 @@ export function SeoTrendChart({
         </div>
       </div>
       {/* One short key for the marks; the readout names each day's events. */}
-      {markedKinds.length || markerCount || model.updatesAsOf ? (
-        <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {hasLegend ? (
+        <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
           {markedKinds.map((kind) => {
             const Icon = MARKER_ICONS[kind];
             return (
               <li key={kind} className="flex items-center gap-1.5">
                 <Icon aria-hidden className="size-3.5 shrink-0" />
                 {kindName(kind)}
+              </li>
+            );
+          })}
+          {groupedPending.map((group) => {
+            const Icon = MARKER_ICONS[group.kind];
+            return (
+              <li
+                key={`pending:${group.events}`}
+                className="flex items-center gap-1.5"
+              >
+                <Icon aria-hidden className="size-3.5 shrink-0" />
+                {t("markerPending", {
+                  events: group.events,
+                  days: group.days,
+                })}
               </li>
             );
           })}
@@ -596,18 +667,16 @@ export function SeoTrendChart({
         </ul>
       ) : null}
       {/* Events after the newest reported day have no place on the plot yet, so they stay in words. */}
-      {model.changes.some((change) => change.x === null) ? (
+      {!groupPendingMarkers && pendingChanges.length ? (
         <ul className="text-muted-foreground space-y-0.5 text-xs">
-          {model.changes
-            .filter((change) => change.x === null)
-            .map((change) => (
-              <li key={change.date}>
-                {t("markerLater", {
-                  day: day(change.date),
-                  events: format.list(eventsOn(change.date)),
-                })}
-              </li>
-            ))}
+          {pendingChanges.map((change) => (
+            <li key={change.date}>
+              {t("markerLater", {
+                day: day(change.date),
+                events: format.list(eventsOn(change.date)),
+              })}
+            </li>
+          ))}
         </ul>
       ) : null}
       {/* Every day in words for a screen reader, which cannot steer the readout in browse mode. */}
