@@ -6945,3 +6945,10 @@ button.trend-rising-item[aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.nl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

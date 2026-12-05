@@ -4,6 +4,7 @@ import {
   type AvailableAdAccount,
   addCmoCompetitorForProject,
   addCmoCompetitorMoveToStrategyForProject,
+  addCmoNewsletterSubscriberForProject,
   addCmoTrendSourceForProject,
   answerCmoBrandBrainQuestionForProject,
   answerCmoMarketingStrategyQuestionForProject,
@@ -16,6 +17,7 @@ import {
   type CmoCusoList,
   type CmoKeywordSearch,
   type CmoMeasurement,
+  type CmoNewsletterState,
   type CmoOverview,
   type CmoPictures,
   type CmoResults,
@@ -23,6 +25,8 @@ import {
   type CmoSubscriptionPlan,
   type CmoTikTokCreator,
   type CreateCmoMetaCampaignForProjectData,
+  type CreateCmoNewsletterIssueRequest,
+  cancelCmoNewsletterIssueForProject,
   changeCmoPlanForProject,
   chooseCmoAdAccountForProject,
   clearCmoPresenterForProject,
@@ -31,6 +35,7 @@ import {
   connectCmoAdsForProject,
   connectCmoMeasurementForProject,
   createCmoMetaCampaignForProject,
+  createCmoNewsletterIssueForProject,
   declineCmoDraftForProject,
   disconnectCmoSocialConnectionForProject,
   editCmoDraftForProject,
@@ -44,6 +49,7 @@ import {
   getCmoChatWorkTableForProject,
   getCmoChatWorkTextForProject,
   getCmoCompetitorsForProject,
+  getCmoNewsletterForProject,
   getCmoOverviewForProject,
   getCmoPicturesForProject,
   getCmoReferral,
@@ -52,6 +58,7 @@ import {
   getCmoTrendPostForProject,
   getCmoTrendWatchlistForProject,
   getContactLists,
+  importCmoNewsletterSubscribersForProject,
   initiateCmoSocialConnectionForProject,
   launchCmoSearchAdForProject,
   listCmoAdCampaignsForProject,
@@ -64,11 +71,14 @@ import {
   openCmoCustomerPortalForProject,
   type ProjectCompetitorCreate,
   type ProjectTrendSourceCreate,
+  type PutCmoNewsletterRequest,
   pauseCmoCalendarEntryForProject,
   postChatsRoomsByIdMessages,
   postComposioCallbackComplete,
   postContactLists,
   postContactListsByIdImport,
+  putCmoNewsletterForProject,
+  putCmoNewsletterSendingDomainForProject,
   readCmoTikTokCreatorForDraft,
   refreshCmoTrendsForProject,
   removeCmoCompetitorForProject,
@@ -78,8 +88,10 @@ import {
   requestCmoStrategyForProject,
   retryCmoOnboardingForProject,
   revertCmoUpdateForProject,
+  type SendCmoNewsletterIssueRequest,
   type SocialAccountChoice,
   searchCmoKeywordsForProject,
+  sendCmoNewsletterIssueForProject,
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
@@ -92,8 +104,11 @@ import {
   startCmoPlanCheckoutForProject,
   startCmoTopUpForProject,
   type TikTokPostSettings,
+  type UpdateCmoNewsletterIssueRequest,
   updateCmoBrandBrainForProject,
   updateCmoCompetitorForProject,
+  updateCmoNewsletterIssueForProject,
+  verifyCmoNewsletterSendingDomainForProject,
 } from "@sokosumi/core-client";
 import {
   CORE_API_ERROR_KINDS,
@@ -1942,4 +1957,204 @@ export async function loadReferral() {
       error: "Could not load your share link right now. Try again.",
     };
   }
+}
+
+/** Loads this CMO Project's newsletter settings, list, sending domain, issues, and analytics. */
+export async function loadNewsletter(
+  projectId: string,
+): Promise<CmoNewsletterState | null> {
+  try {
+    const core = await requireCore();
+    const { data } = await getCmoNewsletterForProject({
+      ...core,
+      path: { projectId },
+    });
+    return data?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves newsletter name, sender name, and reply-to settings. */
+export async function saveNewsletterSettings(
+  projectId: string,
+  input: PutCmoNewsletterRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await putCmoNewsletterForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save newsletter settings."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Adds one subscriber with an explicit consent choice. */
+export async function addNewsletterSubscriber(
+  projectId: string,
+  input: {
+    email: string;
+    name?: string | null;
+    consent: "ASK" | "CONFIRMED";
+  },
+) {
+  const core = await requireCore();
+  const { data, error } = await addCmoNewsletterSubscriberForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not add that subscriber."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Imports subscribers from CSV with an explicit consent choice. */
+export async function importNewsletterSubscribers(
+  projectId: string,
+  input: { csv: string; consent: "ASK" | "CONFIRMED" },
+) {
+  const core = await requireCore();
+  const { data, error } = await importCmoNewsletterSubscribersForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      result: null,
+      state: null,
+      error: errorText(error, "Could not import subscribers."),
+    };
+  }
+  return { result: data.data.result, state: data.data.state, error: null };
+}
+
+/** Creates a draft newsletter issue from text or a drafted calendar piece. */
+export async function createNewsletterIssue(
+  projectId: string,
+  input: CreateCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await createCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not create that newsletter issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Updates a draft or needs-approval newsletter issue. */
+export async function updateNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  input: UpdateCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await updateCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save edits to that issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Approves and sends (or schedules) a newsletter issue directly from CMO. */
+export async function sendNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  input: SendCmoNewsletterIssueRequest,
+) {
+  const core = await requireCore();
+  const { data, error } = await sendCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: input,
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not send that newsletter issue."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Cancels a scheduled newsletter issue back to draft. */
+export async function cancelNewsletterIssue(
+  projectId: string,
+  issueId: string,
+  revision: number,
+) {
+  const core = await requireCore();
+  const { data, error } = await cancelCmoNewsletterIssueForProject({
+    ...core,
+    path: { projectId, issueId },
+    body: { revision },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not cancel that scheduled send."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Sets a custom newsletter sending address on the project's domain. */
+export async function setNewsletterSendingDomain(
+  projectId: string,
+  fromAddress: string,
+) {
+  const core = await requireCore();
+  const { data, error } = await putCmoNewsletterSendingDomainForProject({
+    ...core,
+    path: { projectId },
+    body: { fromAddress },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not save that sending address."),
+    };
+  }
+  return { state: data.data, error: null };
+}
+
+/** Verifies DNS records for the project's custom newsletter sending domain. */
+export async function verifyNewsletterDomain(projectId: string) {
+  const core = await requireCore();
+  const { data, error } = await verifyCmoNewsletterSendingDomainForProject({
+    ...core,
+    path: { projectId },
+  });
+  if (error || !data) {
+    return {
+      state: null,
+      error: errorText(error, "Could not check DNS records right now."),
+    };
+  }
+  return { state: data.data, error: null };
 }
