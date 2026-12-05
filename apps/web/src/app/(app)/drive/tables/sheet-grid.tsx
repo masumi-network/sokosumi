@@ -642,7 +642,7 @@ export function SheetGrid({
           <button
             type="button"
             onClick={onAddRow}
-            className="text-tertiary hover:bg-accent hover:text-foreground border-border absolute start-0 flex items-center border-b text-sm"
+            className="text-muted-foreground hover:bg-accent hover:text-foreground border-border absolute start-0 flex items-center border-b text-sm"
             style={{
               top: HEAD + virtual.getTotalSize(),
               height: rowHeight,

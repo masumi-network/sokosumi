@@ -587,18 +587,26 @@ function TableWorkspace({
   const filterColumn = table.columns.find(
     (column) => column.id === definition.filters?.[0]?.columnId,
   );
+  /** The View settings value field edits the first filter only. */
+  function filterDirty(text: string) {
+    return text !== tableValueText(definition.filters?.[0]?.value ?? null);
+  }
   function filterDefinition(text: string): TableView["definition"] {
-    const filter = definition.filters?.[0];
+    const [filter, ...rest] = definition.filters ?? [];
     if (!filter) return definition;
     const column = table.columns.find(
       (column) => column.id === filter.columnId,
     );
     if (!column) return definition;
-    const value =
-      filter.operator === "equals" ? parseTableInput(column, text) : text;
-    return { ...definition, filters: [{ ...filter, value }] };
+    // Typed the way the column's own Filter… types them, so a number stays
+    // a number; a range's other half is kept.
+    const value = ["equals", "not_equals", "gt", "lt"].includes(filter.operator)
+      ? parseTableInput(column, text)
+      : text;
+    return { ...definition, filters: [{ ...filter, value }, ...rest] };
   }
   function handleFilterValue(text: string) {
+    if (!filterDirty(text)) return;
     try {
       handleDefinition(filterDefinition(text));
       setError("");
@@ -770,7 +778,10 @@ function TableWorkspace({
               table.columns.find((c) => c.id === filter.columnId)?.name ??
               t("unknown");
             return (
-              <span key={filter.columnId} className={cn(chip, "max-w-56")}>
+              <span
+                key={`${filter.columnId}:${filter.operator}`}
+                className={cn(chip, "max-w-56")}
+              >
                 <span className="truncate">
                   {name}: {filterText(filter)}
                 </span>
@@ -950,7 +961,15 @@ function TableWorkspace({
                 </DropdownMenuRadioGroup>
               </>
             )}
-            <DropdownMenuItem onClick={() => setDialog("views")}>
+            <DropdownMenuItem
+              onClick={() => {
+                // A column's Filter… sets the filter without this draft.
+                setFilterDraft(
+                  tableValueText(definition.filters?.[0]?.value ?? null),
+                );
+                setDialog("views");
+              }}
+            >
               {t("configureView")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -1186,7 +1205,9 @@ function TableWorkspace({
               )}
             />
             {!rows.isPending && displayedRows.length === 0 && (
-              <div className="absolute inset-x-0 top-8 z-30 flex flex-col items-center gap-4 px-6 pt-16 text-center">
+              // Clicks pass through to the New row button beneath; only the
+              // buttons here take them.
+              <div className="pointer-events-none absolute inset-x-0 top-8 z-30 flex flex-col items-center gap-4 px-6 pt-16 text-center">
                 <p className="text-muted-foreground max-w-sm text-sm">
                   {filters.length > 0
                     ? t("sheet.noMatch")
@@ -1195,7 +1216,7 @@ function TableWorkspace({
                       : t("sheet.emptyTitle")}
                 </p>
                 {!table.archivedAt && !archivedRows && (
-                  <div className="flex flex-wrap justify-center gap-2">
+                  <div className="pointer-events-auto flex flex-wrap justify-center gap-2">
                     {filters.length > 0 ? (
                       <Button
                         size="sm"
@@ -1835,7 +1856,11 @@ function TableWorkspace({
                             id: view?.id,
                             version: viewVersion,
                             name: viewName,
-                            definition: filterDefinition(filterDraft),
+                            // An edited value that did not commit on blur
+                            // (it does not parse) throws here and saves nothing.
+                            definition: filterDirty(filterDraft)
+                              ? filterDefinition(filterDraft)
+                              : definition,
                           },
                           (body) => dataTableService.view(table.id, body),
                         );
