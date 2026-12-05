@@ -204,6 +204,7 @@ export const fixtureActions: CmoAppActions = {
   connectMeasurement: async () => ({ url: null, error: null }),
   connectAds: async () => ({ url: null, error: null }),
   launchAd: async () => ({ overview, error: null }),
+  createMetaCampaign: async () => ({ overview, error: null }),
   setAdCampaignStatus: async () => ({ overview, error: null }),
   loadAdCampaigns: async () => [
     {

@@ -1,7 +1,12 @@
 import { z } from "@hono/zod-openapi";
 
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { AD_RANGES, type AdRange } from "@/lib/ads/campaigns";
+import {
+  AD_RANGES,
+  type AdRange,
+  META_CAMPAIGN_OBJECTIVES,
+  type MetaCampaignObjective,
+} from "@/lib/ads/campaigns";
 import { requireOverview, rethrow } from "@/routes/v1/cmo/helpers";
 import { mapAdsServiceError } from "@/routes/v1/projects/[id]/ads/route-helpers";
 import { cmoOverviewSchema } from "@/schemas/cmo.schema";
@@ -12,6 +17,7 @@ import {
 import {
   chooseCmoAdAccount,
   connectCmoAds,
+  createCmoMetaCampaign,
   finalizeCmoAds,
   launchCmoSearchAd,
   listCmoAdCampaigns,
@@ -190,6 +196,37 @@ export const launchConfig = {
   },
 };
 
+export const createMetaConfig = {
+  method: "post" as const,
+  tags: ["CMO"],
+  description:
+    "Creates a paused Meta Ads campaign shell in Cuso's Project's connected Meta Ads account within the approved plan's daily ad budget. Never auto-activates the campaign so targeting and creative can be finished in Meta Ads Manager first.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z
+            .object({
+              name: z.string().trim().min(1).max(200).optional(),
+              objective: z.enum(META_CAMPAIGN_OBJECTIVES),
+              dailyBudget: z.number().positive(),
+              entryId: z.string().trim().min(1).optional(),
+            })
+            .refine((input) => Boolean(input.name || input.entryId), {
+              message: "Provide a campaign name or a Meta ad calendar entryId",
+            }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: jsonSuccessResponse(cmoOverviewSchema, "Paused Meta campaign created"),
+    422: jsonErrorResponse("Unprocessable Entity"),
+    ...errors,
+  },
+};
+
 export const statusConfig = {
   method: "post" as const,
   tags: ["CMO"],
@@ -242,6 +279,18 @@ export const adsActions = {
   }),
   launch: async (target: CusoTarget, entryId: string) => {
     await launchCmoSearchAd({ ...target, entryId }).catch(rethrowAds);
+    return requireOverview(target);
+  },
+  createMeta: async (
+    target: CusoTarget,
+    body: {
+      name?: string;
+      objective: MetaCampaignObjective;
+      dailyBudget: number;
+      entryId?: string;
+    },
+  ) => {
+    await createCmoMetaCampaign({ ...target, ...body }).catch(rethrowAds);
     return requireOverview(target);
   },
   status: async (
