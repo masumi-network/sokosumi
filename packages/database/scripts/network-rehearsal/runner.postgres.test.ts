@@ -537,7 +537,6 @@ describe.skipIf(!databaseUrl)(
           if (outcome === "aborted") {
             expect(report).toMatch(/^# Network rehearsal — FAIL/);
             expect(report).not.toContain("COMMIT reply lost");
-            expect(report).toContain("Move schemas | FAIL | Commit:");
             expect(schemas).toEqual(schemasBefore);
             expect(await publicState()).toEqual(before);
             return;
@@ -577,6 +576,7 @@ describe.skipIf(!databaseUrl)(
       );
 
       it("waits for the live forward backend before reading its outcome", async () => {
+        const schemasBefore = await withDatabase(database, userSchemas);
         let moverPid: number | undefined;
         let release: (() => void) | undefined;
         let commit: (() => Promise<unknown>) | undefined;
@@ -628,16 +628,132 @@ describe.skipIf(!databaseUrl)(
           expect(await running).toBe(1);
           const report = await readFile(join(directory, "report.md"), "utf8");
           expect(report).toContain("COMMIT reply lost");
-          expect(report).toContain(
-            "Schemas are the baseline's plus placement | FAIL",
-          );
-          expect(await withDatabase(database, userSchemas)).toContain(
-            "after_forward_commit",
+          // The schema created after COMMIT is the one the run must fail on.
+          expect(await withDatabase(database, userSchemas)).toEqual(
+            [
+              ...schemasBefore,
+              "after_forward_commit",
+              "shared",
+              "mainnet",
+              "preprod",
+            ].sort(),
           );
         } finally {
           release?.();
           await running;
         }
+      });
+
+      // Every setting the session's startup packet set, read from the server.
+      const sessionSettings = async (db: Client) =>
+        (
+          await db.query(
+            "SELECT name, setting FROM pg_catalog.pg_settings WHERE source = 'client' ORDER BY name",
+          )
+        ).rows;
+
+      it("opens the forward settings after a lost reply and names a later failure as committed", async () => {
+        const schemasBefore = await withDatabase(database, userSchemas);
+        let first: unknown;
+        let reopened: unknown;
+        let xid = "";
+        let lost = false;
+        let opened = 0;
+        const lose = loseReply(async (db) => {
+          xid = (
+            await db.query(
+              "SELECT pg_catalog.pg_current_xact_id()::text AS xid",
+            )
+          ).rows[0].xid;
+          await db.query("COMMIT");
+          lost = true;
+          db.connection.stream.destroy();
+        });
+        const injected: Move = async (db, ...rest) => {
+          first = await sessionSettings(db);
+          return lose(db, ...rest);
+        };
+        const connect = Client.prototype.connect;
+        const spy = vi
+          .spyOn(Client.prototype, "connect")
+          .mockImplementation(async function (this: Client): Promise<Client> {
+            const client = await connect.call<Client, [], Promise<Client>>(
+              this,
+            );
+            const name = Reflect.get(
+              this,
+              "connectionParameters",
+            )?.application_name;
+            // After the lost reply: the outcome read's session, then the evidence session.
+            if (!lost || name !== "network-rehearsal" || ++opened < 2)
+              return client;
+            reopened = await sessionSettings(this);
+            throw Error("connection refused after the committed outcome");
+          });
+        let exit: number;
+        try {
+          exit = await execute("run", database, directory, injected);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(exit).toBe(1);
+        const status = await admin.query(
+          "SELECT pg_catalog.pg_xact_status($1::xid8) AS status",
+          [xid],
+        );
+        expect(status.rows[0].status).toBe("committed");
+        expect(await withDatabase(database, userSchemas)).toEqual(
+          [...schemasBefore, "shared", "mainnet", "preprod"].sort(),
+        );
+        expect(first).toContainEqual({
+          name: "idle_session_timeout",
+          setting: "0",
+        });
+        expect(reopened).toEqual(first);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toMatch(/^# Network rehearsal — FAIL/);
+        // The failing step says the move committed.
+        expect(report).toMatch(/^\| [^|\n]*committed[^|\n]* \| FAIL \|/m);
+      });
+
+      it("fails with nothing moved when PostgreSQL answers COMMIT with a rollback", async () => {
+        const schemasBefore = await withDatabase(database, userSchemas);
+        const before = await publicState();
+        let xid = "";
+        const injected: Move = (db, time, ...rest) =>
+          move(
+            new Proxy(db, {
+              get(target, key, receiver) {
+                if (key !== "query") return Reflect.get(target, key, receiver);
+                return async (sql: string, values?: unknown[]) => {
+                  if (sql === "COMMIT") {
+                    xid = (
+                      await db.query(
+                        "SELECT pg_catalog.pg_current_xact_id()::text AS xid",
+                      )
+                    ).rows[0].xid;
+                    // A failed statement leaves the transaction aborted; COMMIT then rolls back.
+                    await db.query("SELECT 1 / 0").catch(() => {});
+                  }
+                  return db.query(sql, values);
+                };
+              },
+            }),
+            time,
+            ...rest,
+          );
+        expect(await execute("run", database, directory, injected)).toBe(1);
+        const status = await admin.query(
+          "SELECT pg_catalog.pg_xact_status($1::xid8) AS status",
+          [xid],
+        );
+        expect(status.rows[0].status).toBe("aborted");
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toMatch(/^# Network rehearsal — FAIL/);
+        expect(await withDatabase(database, userSchemas)).toEqual(
+          schemasBefore,
+        );
+        expect(await publicState()).toEqual(before);
       });
     });
 

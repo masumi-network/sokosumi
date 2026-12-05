@@ -646,7 +646,7 @@ function renderReport(
           // Only a read after COMMIT made this comparison; a way back that did not commit has none.
           ...(verdictRead
             ? [
-                `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table in \`public\`, sequence states, balances and states. NOT COMPARED: tables in other schemas, a property those rows do not hold (replica identity, column storage) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
+                `Compared with the baseline, after COMMIT: the catalog rows of \`public\` of the kinds the baseline holds (${compared.join(", ")}), the schema set, the rows of every table in \`public\`, sequence states, balances and states. NOT COMPARED: tables in other schemas, a property those rows do not hold (replica identity, column storage, statistics targets) and every other object class (publications, operators). Zero differences says nothing about them.\n`,
               ]
             : []),
           checkTable(drift),
@@ -1080,6 +1080,7 @@ export async function rehearse(
           });
           stage = "After COMMIT: capture restored catalog";
         } else if (receipt) {
+          stage = "After COMMIT: move committed, capture catalog after";
           catalogChecks.push({
             name: "Forward move committed",
             pass: true,
