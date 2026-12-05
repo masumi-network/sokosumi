@@ -1943,6 +1943,7 @@ export function socialPostNotSent(post: {
 export async function listMarketingStrategyPosts(
   version: Pick<MarketingStrategy, "id" | "projectId">,
   db: Prisma.TransactionClient = prisma,
+  calendarTimeZone?: Promise<string>,
 ): Promise<MarketingStrategyPost[]> {
   const posts = await db.socialPost.findMany({
     where: { marketingStrategyId: version.id },
@@ -1962,7 +1963,8 @@ export async function listMarketingStrategyPosts(
     },
   });
   if (posts.length === 0) return [];
-  const timeZone = await planTimeZone(version.projectId, db);
+  const timeZone = await (calendarTimeZone ??
+    planTimeZone(version.projectId, db));
   // Entries read under their post's id, so a talking video's copies name
   // its post too: by its plan id they never found it and were never made.
   // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
