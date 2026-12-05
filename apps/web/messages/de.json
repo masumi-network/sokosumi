@@ -12773,7 +12773,9 @@
         "viewingAs": "Viewing as {name}"
       },
       "week": {
-        "allDay": "all day"
+        "allDay": "all day",
+        "zoneShift": "Ab diesem Tag: {zone} {shift} gegenüber deiner Zeit",
+        "zoneShiftFrom": "Ab {time}: {zone} {shift} gegenüber deiner Zeit"
       },
       "month": {
         "moreAria": "{count, plural, one {# weiterer Eintrag} other {# weitere Einträge}}"
@@ -12959,7 +12961,11 @@
       },
       "show": {
         "title": "Anzeigen",
-        "sokosumi": "Sokosumi"
+        "sokosumi": "Sokosumi",
+        "secondZone": "Zweite Zeitzone",
+        "secondZoneOff": "Keine",
+        "secondZoneSearch": "Zeitzonen suchen",
+        "secondZoneEmpty": "Keine Zeitzone gefunden"
       },
       "layerHint": {
         "contacts": "Nächste Schritte und Wiedervorlagen aus Kontakten",

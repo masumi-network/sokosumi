@@ -374,6 +374,116 @@ describe("WorkspaceCalendar", () => {
     expect(decodeURIComponent(document.cookie)).toContain('"layers":["tasks"]');
   });
 
+  it("adds a second time zone from Show, draws its hours beside the grid's, and remembers it", async () => {
+    renderCalendar("?view=week&timezone=UTC");
+    expect(screen.queryByTestId("calendar-second-zone-hours")).toBeNull();
+    fireEvent.click(screen.getByTestId("calendar-show"));
+    fireEvent.click(await screen.findByTestId("calendar-second-zone"));
+    // People type the city as they say it, with a space, not the zone id.
+    fireEvent.change(
+      await screen.findByPlaceholderText("show.secondZoneSearch"),
+      {
+        target: { value: "new york" },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "America/New York" }),
+    );
+    const hours = await screen.findByTestId("calendar-second-zone-hours");
+    // 09:00 UTC on 30 November is 04:00 in New York.
+    expect(hours).toHaveTextContent("4 AM");
+    expect(screen.getByTestId("calendar-second-zone-head")).toHaveTextContent(
+      "−5h",
+    );
+    expect(decodeURIComponent(document.cookie)).toContain(
+      '"secondZone":"America/New_York"',
+    );
+  });
+
+  it("marks the day a second zone's clocks change apart from the grid's", () => {
+    renderCalendar("?view=week&timezone=Europe/Zurich&date=2027-03-24", {
+      initialDate: "2027-03-24",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    // The US is on summer time from 14 March, Zurich only from 28 March.
+    expect(screen.getByTestId("calendar-second-zone-head")).toHaveTextContent(
+      "−5h",
+    );
+    const shifts = screen.getAllByTestId("calendar-zone-shift");
+    expect(shifts).toHaveLength(1);
+    // Sunday changes at 03:00 Zurich, not at midnight.
+    expect(shifts[0]).toHaveTextContent("3 AM −6h");
+    // The gutter is Monday's: 09:00 Zurich is 04:00 New York.
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    expect(hours.querySelector('[data-hour="9"]')).toHaveTextContent("4 AM");
+  });
+
+  it("converts each hour of a clock-change day on its own and skips the missing hour", () => {
+    renderCalendar("?view=day&timezone=Europe/Zurich&date=2027-03-28", {
+      initialDate: "2027-03-28",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    const at = (hour: number) =>
+      hours.querySelector(`[data-hour="${hour}"]`)?.textContent;
+    // 01:00 CET is 20:00 EDT the day before; 02:00 does not exist in Zurich
+    // that night; from 03:00 CEST New York is six hours behind.
+    expect(at(1)).toBe("8 PM");
+    expect(at(2)).toBe("");
+    expect(at(9)).toBe("3 AM");
+    expect(screen.queryByTestId("calendar-zone-shift")).toBeNull();
+  });
+
+  it("keeps every gutter row on the other days when today skips an hour", () => {
+    renderCalendar("?view=week&timezone=Europe/Zurich&date=2027-03-24", {
+      initialDate: "2027-03-24",
+      todayKey: "2027-03-28",
+      items: [],
+      prefs: { ...prefs(), secondZone: "America/New_York" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    // 02:00 Zurich on Monday is 21:00 New York the evening before.
+    expect(hours.querySelector('[data-hour="2"]')).toHaveTextContent("9 PM");
+    expect(screen.getByTestId("calendar-zone-shift")).toHaveTextContent(
+      "3 AM −6h",
+    );
+  });
+
+  it("prints minutes when a half-hour clock change lands inside the day", () => {
+    renderCalendar("?view=day&timezone=UTC&date=2027-04-03", {
+      initialDate: "2027-04-03",
+      items: [],
+      prefs: { ...prefs(), secondZone: "Australia/Lord_Howe" },
+    });
+    const hours = screen.getByTestId("calendar-second-zone-hours");
+    // Lord Howe goes from +11 to +10:30 at 15:00 UTC.
+    expect(hours.querySelector('[data-hour="16"]')).toHaveTextContent(
+      "2:30 AM",
+    );
+  });
+
+  it("names the second zone at the same instant as its offset", () => {
+    renderCalendar("?view=day&timezone=America/Phoenix&date=2027-09-25", {
+      initialDate: "2027-09-25",
+      items: [],
+      prefs: { ...prefs(), secondZone: "Pacific/Auckland" },
+    });
+    // Noon in Phoenix is the next morning in Auckland, already on summer time.
+    const name = (at: string) =>
+      new Intl.DateTimeFormat("en", {
+        timeZone: "Pacific/Auckland",
+        timeZoneName: "short",
+      })
+        .formatToParts(new Date(at))
+        .find((part) => part.type === "timeZoneName")?.value ?? "";
+    const head = screen.getByTestId("calendar-second-zone-head");
+    expect(head).toHaveTextContent("+20h");
+    expect(head).toHaveTextContent(name("2027-09-25T19:00:00Z"));
+    expect(head).not.toHaveTextContent(name("2027-09-25T00:00:00Z"));
+  });
+
   it("switches views from the toolbar and the keyboard, through the URL", async () => {
     renderCalendar("?view=week&timezone=UTC");
     fireEvent.keyDown(document, { key: "k" });

@@ -5,7 +5,7 @@ import type {
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import { Building2, House } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   awayOn,
@@ -25,6 +25,7 @@ import {
 } from "@/app/calendar/calendar-model";
 import type { FoldableType } from "@/app/calendar/calendar-types";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { formatTimezoneLabel } from "@/lib/schedules/timezones";
 import { cn } from "@/lib/utils";
 import {
   boxAfterDrag,
@@ -34,6 +35,14 @@ import {
   nudge,
   snapDelta,
 } from "../calendar-drag";
+import {
+  dayShifts,
+  instantAt,
+  referenceDay,
+  shiftAt,
+  shiftLabel,
+  shiftNote,
+} from "../second-zone";
 import { EntryBlock } from "./calendar-entry-block";
 
 const noop = () => () => {};
@@ -93,6 +102,8 @@ export interface WeekProps extends GridViewProps {
   onOpenDay?: (day: string) => void;
   /** Where the open new-event form sits, drawn as a provisional block. */
   draft?: { day: string; start: number; end: number } | null;
+  /** A zone drawn as a second hour column beside the grid's own. */
+  secondZone?: string | null;
 }
 
 /** A meeting being moved or resized: `top` and `height` are in grid pixels. */
@@ -141,10 +152,12 @@ export function CalendarWeek({
   onMoveMeeting,
   onOpenDay,
   draft,
+  secondZone,
 }: WeekProps) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
+  const locale = useLocale();
   const hydrated = useHydrated();
   const now = hydrated ? new Date() : null;
   const nowDay = now ? dayKeyOf(now, timeZone) : null;
@@ -171,7 +184,43 @@ export function CalendarWeek({
   const dragged = useRef(false);
   // Whether entries wait above or below the part of the day on screen.
   const [edge, setEdge] = useState({ above: false, below: false, head: 72 });
-  const columns = `48px repeat(${days.length}, minmax(0, 1fr))`;
+  const second = secondZone && secondZone !== timeZone ? secondZone : null;
+  // The second column's labels are the reference day's, hour by hour; a day
+  // whose shifts differ (a clock-change week) says so in its own header.
+  const shiftsByDay = new Map(
+    days.map((day) => [day, second ? dayShifts(day, timeZone, second) : []]),
+  );
+  const shiftsOf = (day: string) =>
+    shiftsByDay.get(day) ?? (second ? dayShifts(day, timeZone, second) : []);
+  const refDay = referenceDay(days, todayKey, shiftsOf);
+  const refShifts = shiftsOf(refDay);
+  // Any half-hour shift in the day, not only at noon, needs minutes.
+  const minutes = refShifts.some((shift) => shift != null && shift % 60 !== 0);
+  const refShift = second
+    ? shiftAt(instantAt(refDay, 12, timeZone), timeZone, second)
+    : 0;
+  // Half-hour zones print minutes, which a 12-hour clock makes wider.
+  const secondWidth = minutes ? "64px " : "48px ";
+  const columns = `${second ? secondWidth : ""}48px repeat(${days.length}, minmax(0, 1fr))`;
+  // The viewer's zone can differ on the server, so zone text waits for the
+  // browser like the now-line; the columns render on both, so nothing shifts.
+  // Names are read at the grid's noon, the instant the offsets are read at.
+  const zoneName = (
+    zone: string,
+    day: string,
+    style: "long" | "short" = "short",
+  ) =>
+    hydrated
+      ? formatTimezoneLabel(zone, locale, instantAt(day, 12, timeZone), style)
+      : "";
+  const secondHour = (hour: number) => {
+    // A skipped hour (spring forward) has no time to show.
+    if (!hydrated || refShifts[hour] == null) return "";
+    const at = instantAt(refDay, hour, timeZone);
+    return format.dateTime(at, minutes ? "time" : "hour", {
+      timeZone: second ?? "UTC",
+    });
+  };
   const byDay = new Map<string, WorkspaceCalendarEntry[]>();
   for (const entry of entries) {
     // Days away and out of office are the lane's away strips, not entries.
@@ -399,23 +448,81 @@ export function CalendarWeek({
           className="grid min-w-0 pb-2"
           style={{ gridTemplateColumns: columns }}
         >
-          <div className="bg-background sticky top-0 z-10" />
+          {second ? (
+            <div
+              className="bg-background text-muted-foreground sticky top-0 z-10 flex flex-col items-end justify-end pe-2 pb-1 text-2xs leading-tight tabular-nums"
+              data-testid="calendar-second-zone-head"
+              title={zoneName(second, refDay, "long") || undefined}
+            >
+              <span>{hydrated ? shiftLabel(refShift) : null}</span>
+              <span className="max-w-full truncate">
+                {zoneName(second, refDay)}
+              </span>
+            </div>
+          ) : null}
+          <div
+            className={cn(
+              "bg-background sticky top-0 z-10",
+              second &&
+                "text-foreground flex items-end justify-end pe-2 pb-1 text-2xs leading-tight",
+            )}
+          >
+            {second ? (
+              <span className="max-w-full truncate">
+                {zoneName(timeZone, refDay)}
+              </span>
+            ) : null}
+          </div>
           {days.map((day) => {
             const today = day === todayKey;
             const location = workingLocationOn(entries, day, timeZone);
+            const note =
+              second && hydrated ? shiftNote(shiftsOf(day), refShifts) : null;
+            const noteFrom =
+              note?.from != null
+                ? format.dateTime(instantAt(day, note.from, timeZone), "hour", {
+                    timeZone,
+                  })
+                : null;
             return (
               <div
-                className="bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
+                className="@container bg-background border-border sticky top-0 z-10 h-16 border-s px-2 pt-2"
                 data-head=""
                 key={day}
               >
                 <div
                   className={cn(
-                    "text-xs font-medium",
+                    "flex items-baseline justify-between gap-1 text-xs font-medium",
                     today ? "text-foreground" : "text-muted-foreground",
                   )}
                 >
-                  {weekday(day)}
+                  {/* A narrow column with a note keeps the note and the date number. */}
+                  <span
+                    className={cn(
+                      "min-w-0 truncate",
+                      note && "@max-[8rem]:sr-only",
+                    )}
+                  >
+                    {weekday(day)}
+                  </span>
+                  {second && note ? (
+                    <span
+                      className="text-muted-foreground shrink-0 text-2xs font-normal whitespace-nowrap tabular-nums"
+                      data-testid="calendar-zone-shift"
+                    >
+                      <span aria-hidden>
+                        {noteFrom ? `${noteFrom} ` : ""}
+                        {shiftLabel(note.shift)}
+                      </span>
+                      <span className="sr-only">
+                        {t(noteFrom ? "week.zoneShiftFrom" : "week.zoneShift", {
+                          zone: zoneName(second, day),
+                          shift: shiftLabel(note.shift),
+                          time: noteFrom ?? "",
+                        })}
+                      </span>
+                    </span>
+                  ) : null}
                 </div>
                 <div className="mt-0.5 flex items-center gap-2">
                   <button
@@ -453,6 +560,9 @@ export function CalendarWeek({
               </div>
             );
           })}
+          {hasLane && second ? (
+            <div className="bg-background border-border sticky top-16 z-10 border-b" />
+          ) : null}
           {hasLane ? (
             <div className="bg-background border-border text-muted-foreground sticky top-16 z-10 border-b pe-2 pt-1 text-end text-xs">
               {t("week.allDay")}
@@ -523,6 +633,27 @@ export function CalendarWeek({
               </div>
             );
           })}
+          {second ? (
+            <div
+              className="text-muted-foreground relative text-2xs tabular-nums"
+              data-testid="calendar-second-zone-hours"
+              style={{ height: gridHeight }}
+            >
+              {Array.from(
+                { length: to - from - 1 },
+                (_, index) => from + index + 1,
+              ).map((hour) => (
+                <div
+                  className="absolute end-2 -translate-y-1/2 whitespace-nowrap"
+                  data-hour={hour}
+                  key={hour}
+                  style={{ top: (hour - from) * HOUR_PX }}
+                >
+                  {secondHour(hour)}
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div
             className="text-muted-foreground relative text-xs tabular-nums"
             style={{ height: gridHeight }}
