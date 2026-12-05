@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   rows,
+  rowsError,
   setStage,
   undoStage,
   unarchive,
@@ -24,6 +25,8 @@ const {
   savedWrite,
 } = vi.hoisted(() => ({
   rows: { current: [] as Array<Pick<Contact, "id" | "name" | "channels">> },
+  /** Set to make the contacts read fail, as Core's error body. */
+  rowsError: { current: null as unknown },
   // Like the real hook: saves, then hands the saved contact to `onSaved`.
   update: vi.fn(
     async (
@@ -169,17 +172,19 @@ vi.mock("./use-contacts-data", () => ({
   useContactOrganizations: () => ({ data: [] }),
   useTeammates: () => ({ teammates: [] }),
   useContactRows: ({ search = "" }: { search?: string }) => ({
-    data: {
-      pages: [
-        {
-          contacts: rows.current.filter((row) => row.name.includes(search)),
-          total: rows.current.length,
+    data: rowsError.current
+      ? undefined
+      : {
+          pages: [
+            {
+              contacts: rows.current.filter((row) => row.name.includes(search)),
+              total: rows.current.length,
+            },
+          ],
         },
-      ],
-    },
     isPending: false,
     isPlaceholderData: false,
-    error: null,
+    error: rowsError.current,
     hasNextPage: false,
     isFetchingNextPage: false,
     fetchNextPage: vi.fn(),
@@ -204,6 +209,7 @@ beforeEach(() => {
   getContact.mockReset();
   saveContact.mockReset();
   quietCount.current = 0;
+  rowsError.current = null;
 });
 
 function renderSmartList(searchParams = "?list=list-leads") {
@@ -579,5 +585,15 @@ describe("Gone quiet", () => {
   it("shows no count when nobody went quiet", () => {
     renderSmartList("");
     expect(screen.queryByRole("button", { name: "quiet.open" })).toBeNull();
+  });
+});
+
+describe("when contacts fail to load", () => {
+  it("announces the failure and claims no count", () => {
+    rowsError.current = { error: "InternalServerError", message: "boom" };
+    renderSmartList("");
+    expect(screen.getByRole("alert")).toHaveTextContent("errors.loadTitle");
+    expect(screen.getByRole("button", { name: "retry" })).toBeVisible();
+    expect(screen.queryByText("count")).toBeNull();
   });
 });
