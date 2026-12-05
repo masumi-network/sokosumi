@@ -929,6 +929,23 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     return result;
   }
 
+  function afterRecordRead(db: Client, change: () => Promise<unknown>) {
+    let switched = false;
+    return new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "query") return Reflect.get(target, key, receiver);
+        return async (query: string, values?: unknown[]) => {
+          const result = await target.query(query, values);
+          if (!switched && result.rows[0]?.entries) {
+            switched = true;
+            await change();
+          }
+          return result;
+        };
+      },
+    });
+  }
+
   async function recorded() {
     const database = migrated;
     const db = await connect(database);
@@ -1034,6 +1051,16 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     }
   });
 
+  it("refuses an autocommit read with row security off", async () => {
+    const db = await connect(migrated);
+    await db.query("SET row_security=off");
+    const before = await evidence(db);
+    await expect(readPlacement(db, destination)).rejects.toThrow(
+      RehearsalError,
+    );
+    expect(await evidence(db)).toEqual(before);
+  });
+
   it("requires an old-public proof from the creating transaction and an available name", async () => {
     const db = await connect(migrated);
     await begin(db);
@@ -1059,7 +1086,10 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     const withGrant = await evidence(db);
     await expect(
       createRecord(db, destination, current, randomUUID()),
-    ).rejects.toThrow(RehearsalError);
+    ).rejects.toMatchObject({
+      constructor: RehearsalError,
+      message: expect.stringMatching(/shape/i),
+    });
     expect(await evidence(db)).toEqual(withGrant);
     await db.query("ROLLBACK TO grants");
     await db.query(`CREATE TABLE ${table} (occupied boolean)`);
@@ -1207,6 +1237,8 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         `DROP TABLE ${table}; CREATE TABLE ${table} (revision bigint NOT NULL, payload jsonb NOT NULL,
           singleton boolean GENERATED ALWAYS AS (revision > 0) STORED PRIMARY KEY)`,
         `${removeKey}; ALTER TABLE ${table} ADD CHECK (singleton) NOT VALID`,
+        `ALTER TABLE ${table} ADD CHECK (revision >= 0)`,
+        `${removeKey}; ALTER TABLE ${table} ADD PRIMARY KEY (singleton) DEFERRABLE`,
         removeKey,
         `${removeKey}; INSERT INTO ${table} (revision,payload) SELECT revision,payload FROM ${table}`,
         `CREATE TABLE public.record_child () INHERITS (${table})`,
@@ -1267,6 +1299,8 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         `payload || '{"revision":"8"}'`,
         `payload #- '{bindings,namespaces,public}'`,
         `payload || '{"receipts":{}}'`,
+        `payload || '{"origin":"copy"}'`,
+        `jsonb_set(payload, '{receipts,mainnet}', '"unknown"')`,
       ]) {
         await db.query("SAVEPOINT format");
         await db.query(`UPDATE ${table} SET payload=${expr}`);
@@ -1346,26 +1380,14 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       const { db, database } = fixture;
       const peer = await connect(database);
       await peer.query('ALTER TABLE mainnet."Agent" RENAME TO old_agent');
-      let switched = false;
-      const barrier = new Proxy(db, {
-        get(target, key, receiver) {
-          if (key !== "query") return Reflect.get(target, key, receiver);
-          return async (query: string, values?: unknown[]) => {
-            const result = await target.query(query, values);
-            if (!switched && result.rows[0]?.entries) {
-              switched = true;
-              await peer.query(`BEGIN; ALTER TABLE mainnet.old_agent RENAME TO "Agent";
-            GRANT SELECT ON ${table} TO ${quote(reader)}; COMMIT`);
-            }
-            return result;
-          };
-        },
-      });
+      const barrier = afterRecordRead(db, () =>
+        peer.query(`BEGIN; ALTER TABLE mainnet.old_agent RENAME TO "Agent";
+            GRANT SELECT ON ${table} TO ${quote(reader)}; COMMIT`),
+      );
       expect(await readPlacement(barrier, destination)).toEqual({
         state: "invalid",
         check: "binding membership.mainnet",
       });
-      expect(switched).toBe(true);
       expect(await readPlacement(db, destination)).toEqual({
         state: "invalid",
         check: "record table shape",
@@ -1397,6 +1419,61 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         check: "binding databaseOid",
       });
     });
+
+    it.each([
+      ["membership", "CREATE TABLE mainnet.late (id int)"],
+      ["row", `UPDATE ${table} SET payload=payload || '{"runId":"peer"}'`],
+      ["shape", `GRANT SELECT ON ${table} TO PUBLIC`],
+    ])(
+      "rechecks the %s changed after the record read",
+      async (fact, change) => {
+        const { db, database } = fixture;
+        const peer = await connect(database);
+        const readRow = `SELECT * FROM ${table}`;
+        let committed: unknown;
+        const barrier = afterRecordRead(db, async () => {
+          await peer.query(change);
+          committed = (await peer.query(readRow)).rows;
+        });
+        await db.query("SAVEPOINT before_advance");
+        const result = advance(barrier, "0", { destination, receipts });
+        if (fact === "row") await expect(result).resolves.toBe("conflict");
+        else await expect(result).rejects.toThrow(RehearsalError);
+        expect(committed).toMatchObject([{ revision: "0" }]);
+        expect((await db.query(readRow)).rows).toEqual(committed);
+        await db.query("RELEASE SAVEPOINT before_advance");
+      },
+    );
+
+    it.each(["maximum revision", "read-only transaction"])(
+      "refuses an advance with a %s and keeps the transaction usable",
+      async (condition) => {
+        const { db } = fixture;
+        let revision = "0";
+        if (condition === "maximum revision") {
+          revision = "9223372036854775807";
+          await db.query(
+            `UPDATE ${table} SET revision=$1::bigint,
+              payload=jsonb_set(payload, '{revision}', to_jsonb($1::bigint::text))`,
+            [revision],
+          );
+        } else {
+          await db.query("COMMIT; BEGIN READ ONLY; SET LOCAL row_security=off");
+          await lockSchemas(db);
+        }
+        expect(await readPlacement(db, destination)).toMatchObject({
+          state: "pending",
+          record: { revision },
+        });
+        const before = await evidence(db);
+        await db.query("SAVEPOINT before_advance");
+        await expect(
+          advance(db, revision, { destination, receipts }),
+        ).rejects.toThrow(RehearsalError);
+        expect(await evidence(db)).toEqual(before);
+        await db.query("RELEASE SAVEPOINT before_advance");
+      },
+    );
 
     it("commits one writer at a revision and keeps the conflicting transaction usable", async () => {
       const { db: a, database } = fixture;

@@ -211,6 +211,8 @@ export async function readPlacement(
   db: Client,
   target: Target,
 ): Promise<RecordState> {
+  if (db.getTransactionStatus() !== "T")
+    throw new RehearsalError("Placement reads require a transaction.");
   await settled(db);
   let access = "record catalog unreadable";
   await db.query("SAVEPOINT placement_read");
@@ -298,7 +300,9 @@ export async function createRecord(
       FROM proof WHERE named = 1 AND shape RETURNING payload`,
       [...args(target), row],
     );
-    if (!matches(rows[0]?.payload, fields))
+    if (!rows.length)
+      throw new RehearsalError("Created placement table has an invalid shape.");
+    if (!matches(rows[0].payload, fields))
       throw new RehearsalError(
         "Placement creation requires complete bindings.",
       );
@@ -310,6 +314,7 @@ export async function createRecord(
   }
 }
 
+/** After a conflict, end the caller's transaction promptly to release its locks. */
 export async function advance(
   db: Client,
   revision: string,
@@ -321,6 +326,17 @@ export async function advance(
   if (state.record.revision !== revision) return "conflict";
   if (!fields.receipts(next.receipts))
     throw new RehearsalError("Three placement receipts are required.");
+  if (revision === "9223372036854775807")
+    throw new RehearsalError(
+      "Placement revision has reached the bigint maximum.",
+    );
+  const { rows } = await db.query<{ transaction_read_only: string }>(
+    "SHOW transaction_read_only",
+  );
+  if (rows[0].transaction_read_only !== "off")
+    throw new RehearsalError(
+      "Placement advances require a writable transaction.",
+    );
   // The writer rechecks the shape, all live bindings and the row it validated
   // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
   const current = state.record;
