@@ -130,7 +130,9 @@ class TableWidget extends WidgetType {
       });
       return tr;
     };
-    table.appendChild(row(cellsOf(head ?? ""), "th"));
+    const headCells = cellsOf(head ?? "");
+    // An all-empty header (a pasted range without one) would only draw a blank row.
+    if (headCells.some(Boolean)) table.appendChild(row(headCells, "th"));
     for (const r of body)
       if (r.trim()) table.appendChild(row(cellsOf(r), "td"));
     // Clicking puts the caret in the table, which swaps this back for its source.
