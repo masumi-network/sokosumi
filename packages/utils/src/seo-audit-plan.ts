@@ -31,7 +31,7 @@ const hostOf = seoAuditSiteHost;
 
 /**
  * Splits selected pages into one full audit per focus page and one page check for the rest. A full audit reads pages
- * of one host only, so each secondary page joins exactly one focus page on its exact host: the one it names as related,
+ * of one site host only, so each secondary page joins exactly one focus page on its same site host (combining apex and www.): the one it names as related,
  * else the first of them in focus order. A page with no focus page on its host goes to the page check. With no focus
  * page there is no full audit: a request without focus pages is a single audit that does not use this plan.
  */
