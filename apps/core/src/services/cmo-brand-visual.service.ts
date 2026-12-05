@@ -85,17 +85,20 @@ export function brandLookFromDesignMd(
  */
 export async function cmoBrandVisual(
   project: { logo: string | null; designMdUrl: string | null },
-  images: string[],
+  images: string[] | Promise<string[]>,
 ): Promise<CmoBrandVisual | null> {
   if (!project.logo && !project.designMdUrl) return null;
-  const designMd = await readDesignMdContent(project.designMdUrl);
+  const [designMd, pictureUrls] = await Promise.all([
+    readDesignMdContent(project.designMdUrl),
+    images,
+  ]);
   return {
     logoUrl: project.logo,
     ...(designMd
       ? brandLookFromDesignMd(designMd)
       : { colors: [], fonts: [], siteName: null }),
     designMdUrl: project.designMdUrl,
-    images: images.slice(0, 8),
+    images: pictureUrls.slice(0, 8),
   };
 }
 

@@ -96,6 +96,7 @@ type BrandIndex = z.infer<typeof brandIndexSchema>;
 interface ResearchFile {
   fileId: string;
   pathname: string;
+  contentRevision: number;
   /** "", "Competitors", "Pictures", "Sections", "Full pages" or "Logo". */
   folder: string;
   /** The file name without ".jpg" or ".png". */
@@ -137,7 +138,9 @@ async function listResearchFiles(
         sourceId: { contains: `${marker}${within}` },
       },
     },
-    select: { resource: { select: { id: true, sourceId: true } } },
+    select: {
+      resource: { select: { id: true, sourceId: true, contentRevision: true } },
+    },
     orderBy: { resource: { updatedAt: "desc" } },
   });
   const seen = new Set<string>();
@@ -160,6 +163,7 @@ async function listResearchFiles(
       {
         fileId: resource.id,
         pathname: resource.sourceId,
+        contentRevision: resource.contentRevision,
         folder: slash === -1 ? "" : path.slice(0, slash),
         name: path.slice(slash + 1).replace(/\.(jpg|png)$/, ""),
       },
@@ -485,6 +489,62 @@ async function readBrandIndex(blob: {
   return index;
 }
 
+type ResearchBlobs = Map<string, { url: string; uploadedAt: Date }>;
+const RESEARCH_BLOB_CACHE_MS = 30_000;
+const RESEARCH_BLOB_CACHE_SIZE = 200;
+const researchBlobCache = new Map<
+  string,
+  { revision: string; expiresAt: number; blobs: Promise<ResearchBlobs> }
+>();
+
+async function listResearchBlobs(prefix: string): Promise<ResearchBlobs> {
+  const blobs: ResearchBlobs = new Map();
+  let cursor: string | undefined;
+  do {
+    const page = await list({ prefix, cursor });
+    for (const blob of page.blobs) blobs.set(blob.pathname, blob);
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+  return blobs;
+}
+
+function readResearchBlobs(
+  projectId: string,
+  prefix: string,
+  files: ResearchFile[],
+) {
+  // Links are read on every request. Rewrites change the revision, and the
+  // TTL also picks up changes to blobs that have no confirmed link yet.
+  const revision = JSON.stringify(
+    files.map(({ fileId, pathname, contentRevision }) => [
+      fileId,
+      pathname,
+      contentRevision,
+    ]),
+  );
+  const now = Date.now();
+  const cached = researchBlobCache.get(projectId);
+  if (cached?.revision === revision && cached.expiresAt > now) {
+    return cached.blobs;
+  }
+  const blobs = listResearchBlobs(prefix).catch((error) => {
+    if (researchBlobCache.get(projectId)?.blobs === blobs) {
+      researchBlobCache.delete(projectId);
+    }
+    throw error;
+  });
+  if (researchBlobCache.size >= RESEARCH_BLOB_CACHE_SIZE) {
+    const oldest = researchBlobCache.keys().next().value;
+    if (oldest !== undefined) researchBlobCache.delete(oldest);
+  }
+  researchBlobCache.set(projectId, {
+    revision,
+    expiresAt: now + RESEARCH_BLOB_CACHE_MS,
+    blobs,
+  });
+  return blobs;
+}
+
 /**
  * What CMO shows of the research, read from the Project's files: the pages
  * (home first, then home on a phone), each competitor the Brand Brain names
@@ -503,13 +563,7 @@ export async function cmoBrandMedia(input: {
     0,
     first.pathname.indexOf(marker) + marker.length,
   );
-  const blobs = new Map<string, { url: string; uploadedAt: Date }>();
-  let cursor: string | undefined;
-  do {
-    const page = await list({ prefix, cursor });
-    for (const blob of page.blobs) blobs.set(blob.pathname, blob);
-    cursor = page.hasMore ? page.cursor : undefined;
-  } while (cursor);
+  const blobs = await readResearchBlobs(input.projectId, prefix, files);
   // A new capture keeps the file name, so the stamp stops browsers and the
   // CDN from showing the one before.
   const shown = (file: ResearchFile) => {
@@ -522,7 +576,11 @@ export async function cmoBrandMedia(input: {
       : null;
   };
   const indexBlob = blobs.get(`${prefix}${INDEX_FILE}`);
-  const index = indexBlob ? await readBrandIndex(indexBlob) : null;
+  const siteBlob = blobs.get(`${prefix}${CMO_SITE_INDEX}`);
+  const [index, siteIndex] = await Promise.all([
+    indexBlob ? readBrandIndex(indexBlob) : null,
+    siteBlob ? readJsonBlob(siteBlob, cmoSiteIndexSchema) : null,
+  ]);
   // A capture from before the index names its pages by what research cited.
   const ownPages = input.brain
     ? cmoOwnPages(input.websiteUrl, input.brain)
@@ -610,10 +668,6 @@ export async function cmoBrandMedia(input: {
     );
     return (file && shown(file)) ?? null;
   };
-  const siteBlob = blobs.get(`${prefix}${CMO_SITE_INDEX}`);
-  const siteIndex = siteBlob
-    ? await readJsonBlob(siteBlob, cmoSiteIndexSchema)
-    : null;
   const siteShot = (name: string) => {
     const file = files.find(
       (candidate) => candidate.folder === "Site" && candidate.name === name,

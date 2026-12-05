@@ -67,8 +67,21 @@ vi.mock("@/lib/db/prisma", () => {
     },
     sokoBot: {
       findUnique: async () => ({ versionId: "cmo-v5" }),
-      findFirst: async () =>
-        m.hasCuso
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          project: {
+            workspace: {
+              organization: { members: { some: { userId: string } } };
+            };
+          };
+        };
+      }) =>
+        m.hasCuso &&
+        m.members.has(
+          `${where.project.workspace.organization.members.some.userId}:org-1`,
+        )
           ? {
               id: "bot-1",
               createdAt: AT,

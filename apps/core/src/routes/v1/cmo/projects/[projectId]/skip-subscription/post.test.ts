@@ -204,6 +204,7 @@ describe("POST /v1/cmo/projects/{projectId}/skip-subscription", () => {
   });
 
   it("answers 404 to a person who is not a member", async () => {
+    m.prisma.sokoBot.findFirst.mockResolvedValue(null);
     m.member = false;
 
     expect((await skip()).status).toBe(404);

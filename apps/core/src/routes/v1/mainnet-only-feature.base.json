@@ -107,7 +107,7 @@
     },
     "cmo_write": {
       "status": 200,
-      "statementCount": 13,
+      "statementCount": 10,
       "providers": []
     },
     "admin_cmo_spend_read": {

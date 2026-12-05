@@ -193,6 +193,11 @@ export async function requireNotCuso(
 const CUSO_SELECT = {
   id: true,
   createdAt: true,
+  status: true,
+  sharedRoomId: true,
+  ingestTimezone: true,
+  versionId: true,
+  workspaceId: true,
   project: {
     select: {
       id: true,
@@ -200,6 +205,12 @@ const CUSO_SELECT = {
       websiteUrl: true,
       cmoPendingAdBudget: true,
       workspace: { select: { organizationId: true } },
+      name: true,
+      logo: true,
+      designMdUrl: true,
+      sitePlatform: true,
+      presenterFileId: true,
+      presenterConsentAt: true,
       brandBrain: {
         select: { body: true, updatedAt: true, confirmedAt: true },
       },
@@ -343,13 +354,35 @@ export async function findCusoForProject(
   where: { userId: string; projectId: string },
   db: Prisma.TransactionClient = prisma,
 ): Promise<Cuso | null> {
-  const { organizationId } = await requireProjectAccessForUser(where, db);
-  if (!organizationId) return null;
+  const found = await findCusoProjectForMember(where, db);
+  return found?.cuso ?? null;
+}
+
+export async function findCusoProjectForMember(
+  where: { userId: string; projectId: string },
+  db: Prisma.TransactionClient = prisma,
+) {
   const bot = await db.sokoBot.findFirst({
-    where: { ...LIVE_CUSO_WHERE, projectId: where.projectId },
+    where: {
+      ...LIVE_CUSO_WHERE,
+      projectId: where.projectId,
+      project: {
+        workspace: {
+          userId: null,
+          organization: { members: { some: { userId: where.userId } } },
+        },
+      },
+    },
     select: CUSO_SELECT,
   });
-  return bot ? cusoView(bot) : null;
+  if (bot?.project) {
+    const cuso = cusoView(bot);
+    if (cuso) return { cuso, bot, project: bot.project };
+  }
+  // An accessible Project without a Cuso still gets the caller's no-Cuso
+  // response. A missing Project or a non-member gets Project not found.
+  await requireProjectAccessForUser(where, db);
+  return null;
 }
 
 /** This bot as Cuso, or null for any bot that is not one. */
