@@ -1,9 +1,11 @@
 "use client";
 
-import { File, FileText, Table2 } from "lucide-react";
+import { getExtensionFromUrl } from "@sokosumi/utils";
+import { FileText, Table2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { ShortTimeAgo } from "@/components/short-time-ago";
+import { FileTypeIcon } from "@/components/ui/file-icon";
 import {
   type RecentOpenKind,
   recentOpenHref,
@@ -12,7 +14,7 @@ import {
 
 import { HomeRow } from "./home-row";
 
-const KIND_ICON = { document: FileText, table: Table2, file: File } as const;
+const KIND_ICON = { document: FileText, table: Table2 } as const;
 
 /**
  * The Documents, Tables and files the reader opened last on this device, so
@@ -43,17 +45,22 @@ export function HomeContinue({
       </h2>
       <ul className="flex flex-col">
         {opens.map((open) => {
-          const Icon = KIND_ICON[open.kind];
           const at = new Date(open.openedAt);
           return (
             <HomeRow
               key={`${open.kind}:${open.id}`}
               href={recentOpenHref(open)}
               icon={
-                <Icon
-                  aria-hidden
-                  className="text-muted-foreground size-4 shrink-0"
-                />
+                open.kind === "file" ? (
+                  // The same file-type icon as Files Recents.
+                  <span aria-hidden className="size-4 shrink-0">
+                    <FileTypeIcon
+                      extension={getExtensionFromUrl(open.name) || "file"}
+                    />
+                  </span>
+                ) : (
+                  <KindIcon kind={open.kind} />
+                )
               }
               title={open.name}
               meta={kindLabel(open.kind)}
@@ -73,4 +80,9 @@ export function HomeContinue({
       </ul>
     </section>
   );
+}
+
+function KindIcon({ kind }: { kind: keyof typeof KIND_ICON }) {
+  const Icon = KIND_ICON[kind];
+  return <Icon aria-hidden className="text-muted-foreground size-4 shrink-0" />;
 }

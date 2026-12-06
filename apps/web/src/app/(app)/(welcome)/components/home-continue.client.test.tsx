@@ -52,6 +52,17 @@ describe("HomeContinue", () => {
     expect(links[1]).toHaveTextContent("continueKind.table");
   });
 
+  it("marks a file with its file-type icon, as Files Recents does", () => {
+    recordOpen({ kind: "file", id: "f1", name: "deck.pdf" }, scope);
+
+    render(<HomeContinue {...scope} now={now} />);
+
+    // The file-type icon prints the extension on the page glyph.
+    expect(
+      screen.getByRole("link").querySelector("svg text")?.textContent,
+    ).toBe("pdf");
+  });
+
   it("leaves out another workspace's opens", () => {
     recordOpen(
       { kind: "document", id: "d2", name: "Other" },
