@@ -8,7 +8,7 @@ import {
   MAX_STUDIO_BATCH_IMAGES as MAX_BATCH,
   normalizeWebsiteUrl,
 } from "@sokosumi/utils";
-import { Package, Plus } from "lucide-react";
+import { Package, Plus, Table2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState, useTransition } from "react";
 
@@ -35,6 +35,11 @@ import {
 
 import type { StudioBatchProduct } from "./studio-batch";
 import { StudioProductPhotoControl } from "./studio-product-photo";
+import { newCatalogProducts } from "./studio-product-table";
+import {
+  StudioProductTableImport,
+  type StudioTableImport,
+} from "./studio-product-table-import";
 import {
   STUDIO_TOOLBAR_LABEL_CLASS,
   StudioToolbarTip,
@@ -83,6 +88,7 @@ export function StudioProductCatalogDialog({
     () => new Set(),
   );
   const [includePhotos, setIncludePhotos] = useState(true);
+  const [fromTable, setFromTable] = useState(false);
   const products = catalog?.products ?? [];
   const selected = products.find(({ id }) => id === selectedId) ?? products[0];
   const full = products.length >= MAX_PRODUCTS;
@@ -174,22 +180,12 @@ export function StudioProductCatalogDialog({
   function applyImportedProducts(
     incoming: StudioProduct[],
     base: StudioProductCatalog,
-  ) {
+  ): number {
     if (!incoming.length) {
       setMessage(t("noImportResults"));
-      return;
+      return 0;
     }
-    const keys = new Set(
-      base.products.map(({ url, name }) => JSON.stringify([url, name])),
-    );
-    const additions = incoming
-      .filter((product) => {
-        const key = JSON.stringify([product.url, product.name]);
-        if (keys.has(key)) return false;
-        keys.add(key);
-        return true;
-      })
-      .slice(0, MAX_PRODUCTS - base.products.length);
+    const additions = newCatalogProducts(incoming, base.products, MAX_PRODUCTS);
     const first = additions[0];
     if (!first) {
       setMessage(
@@ -199,13 +195,42 @@ export function StudioProductCatalogDialog({
             : "alreadyImported",
         ),
       );
-      return;
+      return 0;
     }
     setCatalog({ ...base, products: [...base.products, ...additions] });
     setRecentImportIds(new Set(additions.map(({ id }) => id)));
     setDirty(true);
     setSelectedId(first.id);
     setMessage(t("imported", { count: additions.length }));
+    return additions.length;
+  }
+
+  function handleTableImport(result: StudioTableImport) {
+    if (!catalog || pending) return;
+    const added = applyImportedProducts(result.products, catalog);
+    const notAdded = result.products.length - added;
+    setMessage(
+      [
+        t("tableAdded", { count: added, table: result.table }),
+        result.withoutName
+          ? t("tableWithoutName", { count: result.withoutName })
+          : "",
+        notAdded
+          ? t("tableNotAdded", { count: notAdded, limit: MAX_PRODUCTS })
+          : "",
+        result.droppedLinks
+          ? t("tableLinksDropped", { count: result.droppedLinks })
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+    if (!added) return;
+    setFromTable(false);
+    // The focused Add button unmounts; land on the first added product.
+    requestAnimationFrame(() =>
+      document.getElementById("studio-product-name")?.focus(),
+    );
   }
 
   function handleImport() {
@@ -344,16 +369,37 @@ export function StudioProductCatalogDialog({
                   placeholder={t("websitePlaceholder")}
                   value={website}
                 />
-                <Button
-                  disabled={full || !normalizeWebsiteUrl(website)}
-                  onClick={handleImport}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  {t("import")}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={full || !normalizeWebsiteUrl(website)}
+                    onClick={handleImport}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {t("import")}
+                  </Button>
+                  <Button
+                    aria-expanded={fromTable}
+                    disabled={full}
+                    onClick={() => setFromTable((open) => !open)}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    <Table2 aria-hidden />
+                    {t("fromTable")}
+                  </Button>
+                </div>
               </div>
+              {fromTable && !full ? (
+                <StudioProductTableImport
+                  disabled={pending}
+                  onImport={handleTableImport}
+                  catalog={products}
+                  limit={MAX_PRODUCTS}
+                />
+              ) : null}
               {onUseBatch && importedBatchCandidates.length ? (
                 <Button
                   onClick={() =>

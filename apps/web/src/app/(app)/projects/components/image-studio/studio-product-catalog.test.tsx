@@ -1,4 +1,5 @@
 import { MAX_STUDIO_BATCH_IMAGES } from "@sokosumi/utils";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -18,8 +19,18 @@ const { loadCatalog, importProducts, saveCatalog, attachPhoto } = vi.hoisted(
   }),
 );
 const { uploadPhoto } = vi.hoisted(() => ({ uploadPhoto: vi.fn() }));
+const { dataTables } = vi.hoisted(() => ({
+  dataTables: { list: vi.fn(), get: vi.fn(), query: vi.fn() },
+}));
+
+vi.mock("@/lib/services/data-table.client", () => ({
+  dataTableService: dataTables,
+}));
 
 vi.mock("@/lib/auth/auth.client", () => ({
+  useSession: () => ({
+    data: { session: { activeOrganizationId: "workspace-org" } },
+  }),
   authClient: {
     getSession: async () => ({
       data: { session: { activeOrganizationId: "workspace-org" } },
@@ -44,6 +55,10 @@ vi.mock("@/lib/actions/image-studio/product-catalog", () => ({
 }));
 
 import { StudioProductCatalogDialog } from "./studio-product-catalog";
+
+function testQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
 
 describe("Studio product catalog", () => {
   beforeEach(() => vi.resetAllMocks());
@@ -350,5 +365,164 @@ describe("Studio product catalog", () => {
     await act(async () => photo.resolve({ id: "vase-file", name: "Vase" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onUseBatch).not.toHaveBeenCalled();
+  });
+
+  it("adds named rows from a Table with guessed columns, then saves after review", async () => {
+    loadCatalog.mockResolvedValueOnce({ revision: 2, products: [] });
+    dataTables.list.mockResolvedValueOnce({
+      items: [{ id: "table-1", title: "Shop items" }],
+      nextCursor: null,
+    });
+    dataTables.get.mockResolvedValueOnce({
+      id: "table-1",
+      title: "Shop items",
+      columns: [
+        { id: "c1", name: "Name", type: "text" },
+        { id: "c2", name: "Price", type: "number" },
+        { id: "c3", name: "Link", type: "url" },
+      ],
+    });
+    dataTables.query.mockResolvedValueOnce({
+      rows: [
+        {
+          values: {
+            c1: "Clay mug",
+            c2: 19,
+            c3: "https://shop.example.com/mug",
+          },
+        },
+        { values: { c1: "", c2: 4, c3: null } },
+        { values: { c1: "Vase", c2: 40, c3: "nope" } },
+      ],
+      nextCursor: null,
+    });
+    saveCatalog.mockImplementationOnce(async ({ catalog }) => ({
+      ...catalog,
+      revision: 3,
+    }));
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const fromTable = await screen.findByRole("button", { name: "fromTable" });
+    await waitFor(() => expect(fromTable).toBeEnabled());
+    fireEvent.click(fromTable);
+    const picker = await screen.findByLabelText("table");
+    await screen.findByRole("option", { name: "Shop items" });
+    fireEvent.change(picker, { target: { value: "table-1" } });
+    expect(await screen.findByLabelText("name")).toHaveValue("0");
+    expect(screen.getByLabelText("productUrl")).toHaveValue("2");
+    expect(screen.getByLabelText("productDescription")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "addFromTable" }));
+
+    expect(
+      await screen.findByText("tableAdded tableWithoutName tableLinksDropped"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("name")).toHaveValue("Clay mug");
+    await waitFor(() => expect(screen.getByLabelText("name")).toHaveFocus());
+    expect(saveCatalog).not.toHaveBeenCalled();
+    const save = screen.getByRole("button", { name: "save" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(saveCatalog).toHaveBeenCalledTimes(1));
+    const saved = saveCatalog.mock.calls[0][0].catalog;
+    expect(saved.revision).toBe(2);
+    expect(
+      saved.products.map(({ id: _id, ...product }: { id: string }) => product),
+    ).toEqual([
+      {
+        name: "Clay mug",
+        description: "",
+        price: "19",
+        url: "https://shop.example.com/mug",
+        imageUrl: null,
+      },
+      { name: "Vase", description: "", price: "40", url: null, imageUrl: null },
+    ]);
+  });
+
+  it("counts duplicates before the free slots, so Add promises only what it adds", async () => {
+    const existing = Array.from({ length: 18 }, (_, index) => ({
+      id: `p-${index}`,
+      name: `Product ${index}`,
+      description: "",
+      price: "",
+      url: null,
+      imageUrl: null,
+    }));
+    loadCatalog.mockResolvedValueOnce({ revision: 1, products: existing });
+    dataTables.list.mockResolvedValueOnce({
+      items: [{ id: "table-1", title: "Shop items" }],
+      nextCursor: null,
+    });
+    dataTables.get.mockResolvedValueOnce({
+      id: "table-1",
+      title: "Shop items",
+      columns: [{ id: "c1", name: "Name", type: "text" }],
+    });
+    // Two free slots: "Product 0" is already in the catalog, so Mug and
+    // Vase fit and Bowl is over the limit.
+    dataTables.query.mockResolvedValueOnce({
+      rows: [
+        { values: { c1: "Product 0" } },
+        { values: { c1: "Mug" } },
+        { values: { c1: "Vase" } },
+        { values: { c1: "Bowl" } },
+      ],
+      nextCursor: null,
+    });
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const fromTable = await screen.findByRole("button", { name: "fromTable" });
+    await waitFor(() => expect(fromTable).toBeEnabled());
+    fireEvent.click(fromTable);
+    await screen.findByRole("option", { name: "Shop items" });
+    fireEvent.change(screen.getByLabelText("table"), {
+      target: { value: "table-1" },
+    });
+    expect(await screen.findByText(/tableOverLimit/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "addSomeFromTable" }));
+    expect(
+      await screen.findByText("tableAdded tableNotAdded"),
+    ).toBeInTheDocument();
+    const names = within(screen.getByLabelText("product")).getAllByRole(
+      "option",
+    );
+    expect(names.slice(-2).map((option) => option.textContent)).toEqual([
+      "Mug",
+      "Vase",
+    ]);
+  });
+
+  it("keeps the loaded tables and says so when more tables fail to load", async () => {
+    loadCatalog.mockResolvedValueOnce({ revision: 1, products: [] });
+    dataTables.list
+      .mockResolvedValueOnce({
+        items: [{ id: "table-1", title: "Shop items" }],
+        nextCursor: "next",
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const fromTable = await screen.findByRole("button", { name: "fromTable" });
+    await waitFor(() => expect(fromTable).toBeEnabled());
+    fireEvent.click(fromTable);
+    fireEvent.click(await screen.findByRole("button", { name: "moreTables" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "moreTablesError",
+    );
+    expect(
+      screen.getByRole("option", { name: "Shop items" }),
+    ).toBeInTheDocument();
   });
 });
