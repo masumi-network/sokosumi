@@ -191,7 +191,16 @@ export async function sokoBotAutomationChecks(
     late: schedule.nextRunAt.getTime() < now - CHECK_GRACE_MS,
   }));
 
-  for (const integration of integrations) {
+  // The owner knows "Google Calendar", not the toolkit id.
+  const appName = (integration: (typeof integrations)[number]) =>
+    integration.name ??
+    getSokoBotIntegrationProvider(integration.provider)?.name ??
+    integration.provider;
+  // Apps read A to Z, like the owner scans for one.
+  const apps = [...integrations].sort((a, b) =>
+    appName(a).localeCompare(appName(b)),
+  );
+  for (const integration of apps) {
     const cursor =
       integration.cursor && typeof integration.cursor === "object"
         ? (integration.cursor as Record<string, unknown>)
@@ -204,11 +213,7 @@ export async function sokoBotAutomationChecks(
       // A bot connects each provider once.
       id: `integration:${integration.provider}`,
       key: isMail ? "mail" : "calendar",
-      // The owner knows "Google Calendar", not the toolkit id.
-      name:
-        integration.name ??
-        getSokoBotIntegrationProvider(integration.provider)?.name ??
-        integration.provider,
+      name: appName(integration),
       lastRunAt,
       nextRunAt: null,
       // Mail is pulled hourly by the ingest cron. A calendar is read by the

@@ -89,6 +89,49 @@ describe("sokoBotAutomationChecks", () => {
     ]);
   });
 
+  it("lists connected apps by name, A to Z, after the schedules", async () => {
+    scheduleFindManyMock.mockResolvedValue([
+      {
+        id: "sched-1",
+        name: "Zebra report",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    integrationFindManyMock.mockResolvedValue([
+      {
+        provider: "twitter",
+        name: "Twitter",
+        cursor: null,
+        lastIngestAt: null,
+      },
+      {
+        provider: "linkedin",
+        name: "LinkedIn",
+        cursor: null,
+        lastIngestAt: null,
+      },
+      {
+        provider: "googlecalendar",
+        name: null,
+        cursor: null,
+        lastIngestAt: null,
+      },
+      { provider: "github", name: "GitHub", cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.name)).toEqual([
+      "Zebra report",
+      "GitHub",
+      "Google Calendar",
+      "LinkedIn",
+      "Twitter",
+    ]);
+  });
+
   it("gives each check an id that does not depend on its name", async () => {
     scheduleFindManyMock.mockResolvedValue([
       {
