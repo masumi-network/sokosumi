@@ -13,6 +13,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { creditsForVideo } from "./catalog";
@@ -71,7 +75,7 @@ function chipClass(active: boolean): string {
     STUDIO_PILL_CLASS,
     "border",
     active
-      ? "border-foreground bg-primary text-primary-foreground"
+      ? "border-foreground text-foreground"
       : "border-border text-muted-foreground hover:text-foreground",
   );
 }
@@ -353,7 +357,7 @@ export function StudioModeSwitch({
   return (
     <div
       aria-label={labels.studioMode}
-      className="flex shrink-0 items-center gap-1 max-md:py-2"
+      className={cn(SEGMENTED_CONTROL_CLASS_NAME, "shrink-0 max-md:my-2")}
       role="radiogroup"
     >
       {(
@@ -364,7 +368,12 @@ export function StudioModeSwitch({
       ).map(([value, label]) => (
         <button
           aria-checked={mode === value}
-          className={cn(chipClass(mode === value), MODE_TAP_TARGET_CLASS)}
+          className={cn(
+            SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+            "h-7 px-2.5 text-xs",
+            MODE_TAP_TARGET_CLASS,
+          )}
+          data-state={mode === value ? "on" : "off"}
           key={value}
           onClick={() => onModeChange(value)}
           role="radio"
