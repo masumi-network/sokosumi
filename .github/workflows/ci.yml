@@ -136,7 +136,7 @@ jobs:
         run: >-
           nohup docker run --name postgres --publish 5432:5432
           --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password
-          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg17 -c jit=off > /tmp/postgres.log 2>&1 &
+          --env POSTGRES_DB=sokosumi pgvector/pgvector:pg${POSTGRES_MAJOR:-17} -c jit=off > /tmp/postgres.log 2>&1 &
 
       - *checkout
       - *setup
@@ -259,6 +259,29 @@ jobs:
             docker exec postgres psql -X --username user --dbname postgres \
               -c 'SHOW max_locks_per_transaction' -c 'SHOW max_pred_locks_per_transaction' || true
           fi
+
+  network-split-outcome-pg18:
+    name: Test Network split outcome on PostgreSQL 18
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.core != 'false' }}
+    runs-on: ubuntu-latest
+    permissions: *turbo-permissions
+    env:
+      DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+      DATABASE_URL_UNPOOLED: "postgresql://user:password@localhost:5432/sokosumi"
+      NODE_OPTIONS: --throw-deprecation
+      POSTGRES_MAJOR: "18"
+    steps:
+      - *start-postgres
+      - *checkout
+      - *setup
+      - *build-core-dependencies
+      - *wait-postgres
+      - *apply-migrations
+      - name: Compare the fresh split with the committed outcome
+        env:
+          NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts -t 'matches the split outcome reference' --maxWorkers=2 --passWithNoTests=false
 
   # The same PostgreSQL suites on the new layout: one database, its tables in
   # `shared`, `mainnet` and `preprod`, and Core given those three names. Beside
