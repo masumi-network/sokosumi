@@ -1224,6 +1224,25 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).toEqual([]);
     });
 
+    it.each([false, true])(
+      "rejects a queued BEGIN at callback return (queued write: %s)",
+      async (write) => {
+        const observer = await connect(migrated);
+        await observer.query("CREATE TABLE public.callback_work (id int)");
+        await expect(
+          withPlacement(target(), async ({ db }) => {
+            void db.query("BEGIN");
+            if (write)
+              void db.query("INSERT INTO public.callback_work VALUES (1)");
+          }),
+        ).rejects.toThrow("Placement callback left a transaction open.");
+        await released(observer);
+        expect(
+          (await observer.query("SELECT id FROM public.callback_work")).rows,
+        ).toEqual([]);
+      },
+    );
+
     it("refuses a live aborted transaction at callback return", async () => {
       const observer = await connect(migrated);
       await expect(
@@ -1343,17 +1362,32 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     it("counts idle tagged backends belonging to another role on this database", async () => {
       const peer = `peer_${randomBytes(6).toString("hex")}`;
       const password = randomBytes(18).toString("hex");
+      const tagged: Client[] = [];
       await admin.query(
         `ALTER ROLE ${quote(reader)} LOGIN PASSWORD '${password}'`,
       );
-      await admin.query(
-        `CREATE ROLE ${quote(peer)} LOGIN PASSWORD '${password}'`,
-      );
-      const tagged: Client[] = [];
       try {
+        await admin.query(
+          `CREATE ROLE ${quote(peer)} LOGIN PASSWORD '${password}'`,
+        );
         await admin.query(
           `ALTER DATABASE ${quote(migrated)} OWNER TO ${quote(reader)}`,
         );
+        const owner = target();
+        owner.pgConfig.user = reader;
+        owner.pgConfig.password = password;
+        const count = () =>
+          withPlacement(
+            owner,
+            async ({ quiescence }) => quiescence.sokosumiBackends,
+          );
+        const ownIdle = new Client({
+          ...owner.pgConfig,
+          application_name: "sokosumi-reader:test",
+        });
+        await ownIdle.connect();
+        tagged.push(ownIdle);
+        expect(await count()).toEqual({ outcome: "done", value: 1 });
         for (const [database, application_name] of [
           [migrated, "sokosumi-deploy:test"],
           ["postgres", "sokosumi-deploy:test"],
@@ -1369,19 +1403,11 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           await db.connect();
           tagged.push(db);
         }
-        const owner = target();
-        owner.pgConfig.user = reader;
-        owner.pgConfig.password = password;
-        expect(
-          await withPlacement(
-            owner,
-            async ({ quiescence }) => quiescence.sokosumiBackends,
-          ),
-        ).toEqual({ outcome: "done", value: 1 });
+        expect(await count()).toEqual({ outcome: "done", value: 2 });
       } finally {
         await admin.query(`ALTER ROLE ${quote(reader)} NOLOGIN PASSWORD NULL`);
         for (const db of tagged) await db.end();
-        await admin.query(`DROP ROLE ${quote(peer)}`);
+        await admin.query(`DROP ROLE IF EXISTS ${quote(peer)}`);
       }
     });
 

@@ -24,12 +24,12 @@ const placementKey =
 async function quiescence(db: Client) {
   const { rows } = await db.query<Quiescence>(`
     SELECT (pg_catalog.count(*) FILTER (WHERE ${placementKey}
-              AND pid IS DISTINCT FROM pg_catalog.pg_backend_pid()))::pg_catalog.int4 AS "placementLocks",
-           (pg_catalog.count(*) FILTER (WHERE (classid, objid, objsubid) = (0, 72707369, 1)))::pg_catalog.int4 AS "prismaLocks",
+              AND (pid IS NULL OR pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid())))::pg_catalog.int4 AS "placementLocks",
+           (pg_catalog.count(*) FILTER (WHERE (classid, objid, objsubid) OPERATOR(pg_catalog.=) (0, 72707369, 1)))::pg_catalog.int4 AS "prismaLocks",
            (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_stat_activity
-            WHERE datid = ${databaseOid} AND pid <> pg_catalog.pg_backend_pid()
+            WHERE datid OPERATOR(pg_catalog.=) ${databaseOid} AND pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid()
               AND pg_catalog.starts_with(application_name, 'sokosumi-')) AS "sokosumiBackends"
-    FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND database = ${databaseOid}`);
+    FROM pg_catalog.pg_locks WHERE locktype OPERATOR(pg_catalog.=) 'advisory' AND database OPERATOR(pg_catalog.=) ${databaseOid}`);
   return rows[0];
 }
 
@@ -73,7 +73,6 @@ export async function withPlacement<T>(
     }
 
     const value = await use({ db, state, quiescence: counts });
-    const status = db.getTransactionStatus();
     const missingLock = "Placement lock was not held through the callback.";
     const openTransaction = "Placement callback left a transaction open.";
     const witness = await db
@@ -93,7 +92,8 @@ export async function withPlacement<T>(
           throw new RehearsalError(openTransaction);
         throw new RehearsalError(missingLock);
       });
-    if (status !== "I") throw new RehearsalError(openTransaction);
+    if (db.getTransactionStatus() !== "I")
+      throw new RehearsalError(openTransaction);
     if (!witness.rowCount) throw new RehearsalError(missingLock);
     return { outcome: "done", value };
   } finally {
