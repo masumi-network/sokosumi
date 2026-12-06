@@ -719,7 +719,7 @@ export function SokoBotConsole({
                   title={t("Console.Connectors.title")}
                   description={t("Console.Connectors.description")}
                   aside={
-                    isCuso ? null : (
+                    isCuso || !integrations?.configured ? null : (
                       <Link
                         href="/connections"
                         className="text-muted-foreground text-sm whitespace-nowrap underline"
