@@ -191,7 +191,7 @@ describe("HistorySearchDialog Events group", () => {
 
     await user.click(screen.getByText("Board review"));
     expect(pushMock).toHaveBeenCalledWith(
-      "/calendar?date=2026-12-10&view=day&entry=meeting%3A00000000-0000-4000-8000-000000000000%3Aevt-1",
+      "/calendar?date=2026-12-10&view=week&entry=meeting%3A00000000-0000-4000-8000-000000000000%3Aevt-1",
     );
   });
 
