@@ -225,6 +225,13 @@ export function useLiveChatRoomsOwner(): LiveChatRoomsRead {
     },
     [scopeRef],
   );
+  // SOKD-543 DEBUG (remove before fix)
+  console.info("[sokd543] owner", {
+    sidebarOwnsReads,
+    ownershipSettled,
+    scope,
+    w: typeof window === "undefined" ? 0 : window.innerWidth,
+  });
   const requestRefresh = useChatRefreshScheduler({
     key:
       scope && ownershipSettled && !sidebarOwnsReads ? `${scope}:unread` : null,
