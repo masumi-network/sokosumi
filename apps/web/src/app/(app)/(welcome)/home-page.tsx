@@ -15,6 +15,7 @@ import { RefreshPrefetchedPage } from "@/components/refresh-prefetched-page.clie
 import { projectService } from "@/lib/services/project.service";
 import { isWorkspaceReady, WORKSPACE_GATE_PATH } from "@/lib/workspace-gate";
 
+import { HomeContinue } from "./components/home-continue.client";
 import { countOverdue, loadMyDay, MyDay } from "./components/my-day";
 import { SokoBotHome, SokoBotHomeFeed } from "./components/soko-bot-home";
 import {
@@ -207,6 +208,13 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           // holds Job, grant and access asks, and asks from other workspaces.
           needsYouCount={needsYou?.total ?? null}
           myDay={myDay}
+          continueList={
+            <HomeContinue
+              userId={userId}
+              organizationId={activeOrganizationId}
+              now={now}
+            />
+          }
           // Below the fold: it streams in after the greeting and composer.
           // Its own boundary: a failed day leaves the greeting and composer.
           feed={

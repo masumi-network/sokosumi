@@ -1131,8 +1131,8 @@ src/hooks/effects/use-unread-thread-reply-counts.ts#useUnreadThreadReplyCounts/<
 src/hooks/use-frequently-used-emojis.ts#readRaw|storage|getItem|1
 src/hooks/use-frequently-used-emojis.ts#recordEmojiUse|storage|setItem|1
 src/hooks/use-pinned-projects.ts#usePinnedProjects|query|useQuery|1
-src/hooks/use-recent-projects.ts#readRaw|storage|getItem|1
-src/hooks/use-recent-projects.ts#recordProjectVisit|storage|setItem|1
+src/hooks/visit-log.ts#createVisitLog/readRaw|storage|getItem|1
+src/hooks/visit-log.ts#createVisitLog/record|storage|setItem|1
 src/hooks/use-remembered-image-size.ts#<module>|map|Map|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|getItem|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|setItem|1

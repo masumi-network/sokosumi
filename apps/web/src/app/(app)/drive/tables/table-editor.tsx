@@ -30,6 +30,7 @@ import { useQueryState } from "nuqs";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
+import { RecordOpen } from "@/components/record-open";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -158,12 +159,21 @@ export function TableEditor({ id }: { id: string }) {
     );
   const view = table.data.views.find((view) => view.id === viewId);
   return (
-    <TableWorkspace
-      key={`${workspaceId}:${id}:${viewId ?? "default"}`}
-      table={table.data}
-      view={view}
-      onViewChange={(id) => void setViewId(id)}
-    />
+    <>
+      <RecordOpen
+        kind="table"
+        id={id}
+        name={table.data.title}
+        userId={session.user.id}
+        organizationId={workspaceId}
+      />
+      <TableWorkspace
+        key={`${workspaceId}:${id}:${viewId ?? "default"}`}
+        table={table.data}
+        view={view}
+        onViewChange={(id) => void setViewId(id)}
+      />
+    </>
   );
 }
 function TableWorkspace({

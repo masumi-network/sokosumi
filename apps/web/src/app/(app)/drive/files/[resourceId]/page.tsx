@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { DriveListSkeleton } from "@/app/drive/components/drive-list-skeleton";
 import { FileDetailClient } from "@/app/drive/files/[resourceId]/file-detail-client";
+import { RecordOpen } from "@/components/record-open";
 import { getPrivateCachedSession } from "@/lib/auth/auth.server";
 import { createCoreGeneratedClient } from "@/lib/clients/core.client";
 import { isDocumentFile } from "@/lib/documents/is-document";
@@ -32,7 +33,20 @@ async function FileDetailContent({ params }: FileDetailPageProps) {
   ) {
     redirect(`/documents/${resourceId}`);
   }
-  return <FileDetailClient resourceId={resourceId} />;
+  return (
+    <>
+      {meta?.data ? (
+        <RecordOpen
+          kind="file"
+          id={resourceId}
+          name={meta.data.data.displayName}
+          userId={session?.user.id}
+          organizationId={organizationId}
+        />
+      ) : null}
+      <FileDetailClient resourceId={resourceId} />
+    </>
+  );
 }
 
 /**
