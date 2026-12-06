@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { DocumentPage } from "@/components/documents/document-page";
-import { RecordOpen } from "@/components/record-open";
 import { getPrivateCachedSession } from "@/lib/auth/auth.server";
 import { getPrivateCachedDocument } from "./_lib/private-cached-document";
 
@@ -29,24 +28,16 @@ async function DocumentContent({ params }: Props) {
   );
   if (!doc) notFound();
   return (
-    <>
-      <RecordOpen
-        kind="document"
-        id={id}
-        name={doc.resource.displayName}
-        userId={session?.user.id}
-        organizationId={organizationId}
-      />
-      <DocumentPage
-        id={id}
-        organizationId={organizationId}
-        name={doc.resource.displayName}
-        pathname={doc.resource.pathname}
-        initialText={doc.text}
-        initialEtag={doc.etag}
-        readOnly={doc.resource.sourceKind !== "DRIVE_UPLOAD"}
-      />
-    </>
+    <DocumentPage
+      id={id}
+      userId={session?.user.id}
+      organizationId={organizationId}
+      name={doc.resource.displayName}
+      pathname={doc.resource.pathname}
+      initialText={doc.text}
+      initialEtag={doc.etag}
+      readOnly={doc.resource.sourceKind !== "DRIVE_UPLOAD"}
+    />
   );
 }
 

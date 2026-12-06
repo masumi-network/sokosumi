@@ -27,6 +27,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DriveShareDialog } from "@/app/drive/components/drive-share-dialog";
 import Markdown from "@/components/markdown";
+import { RecordOpen } from "@/components/record-open";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -63,6 +64,8 @@ type Save = "saved" | "saving" | "offline" | "readonly" | "error";
 
 interface Props {
   id: string;
+  /** The reader, for Home's list of what they opened last. */
+  userId: string | undefined;
   organizationId: string | null;
   name: string;
   pathname: string | null;
@@ -329,6 +332,14 @@ export function DocumentPage(props: Props) {
 
   return (
     <div className="documents-page mx-auto flex min-h-[calc(100dvh-4rem)] w-full flex-col">
+      <RecordOpen
+        kind="document"
+        id={props.id}
+        // The saved path follows a rename here, so Home shows the new name.
+        name={pathname?.split("/").pop() ?? props.name}
+        userId={props.userId}
+        organizationId={props.organizationId}
+      />
       <header className="sticky top-0 z-10 bg-background print:hidden">
         <div
           className="flex h-12 items-center gap-2 px-0 transition-opacity duration-150 data-[quiet=true]:opacity-40"
