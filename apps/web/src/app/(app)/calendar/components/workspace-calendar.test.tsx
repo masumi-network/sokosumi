@@ -540,6 +540,41 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("returns focus to the linked block when its details close", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-entry-id="meeting:c0:e2"]'),
+      ),
+    );
+  });
+
+  it("returns focus to the heading when the linked block is not shown", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    fireEvent.keyDown(screen.getByTestId("calendar-detail"), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("[data-calendar-heading]"),
+      ),
+    );
+  });
+
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
     deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");

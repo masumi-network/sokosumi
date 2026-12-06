@@ -14,7 +14,6 @@ import {
 import {
   type ActiveIntegration,
   fetchCalendarEvents,
-  fetchCalendarPage,
   resolveProvider,
 } from "@/services/soko-bot-integrations.service";
 
@@ -69,48 +68,21 @@ interface CalendarConnectionRow {
   hiddenCalendarEventIds: string[];
 }
 
-/** Search reads up to this many provider pages per calendar: 1,000 events. */
-const SEARCH_PAGES = 4;
-
-/** Up to `pages` provider pages of the range, following the provider's continuation. */
-async function readEventPages(
-  integration: ActiveIntegration,
-  from: Date,
-  to: Date,
-  pages: number,
-): Promise<SokoBotCalendarEvent[]> {
-  if (pages === 1)
-    return fetchCalendarEvents(integration, {
-      from,
-      to,
-      limit: EVENTS_PER_READ,
-    });
-  const events: SokoBotCalendarEvent[] = [];
-  let pageToken: string | undefined;
-  for (let page = 0; page < pages; page++) {
-    const result = await fetchCalendarPage(integration, {
-      from,
-      to,
-      limit: EVENTS_PER_READ,
-      pageToken,
-    });
-    events.push(...result.events);
-    if (!result.nextPageToken) break;
-    pageToken = result.nextPageToken;
-  }
-  return events;
-}
+/**
+ * Provider pages read per calendar and range: 1,000 events. The Calendar and
+ * Search read the same pages, so an event Search finds is on the Calendar.
+ */
+const PROVIDER_PAGES = 4;
 
 /** One connection's events in the range, read at most once per five minutes. */
 function cachedEvents(
   row: CalendarConnectionRow,
   from: Date,
   to: Date,
-  pages = 1,
 ): Promise<SokoBotCalendarEvent[]> {
   // The row's updatedAt is in the key: a write touches the row, so every
   // Core instance reads fresh, not only the one whose cache was cleared.
-  const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}:${pages}`;
+  const key = `${row.id}:${row.updatedAt.getTime()}:${from.toISOString()}:${to.toISOString()}`;
   const hit = eventCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.events;
   const integration: ActiveIntegration = {
@@ -121,21 +93,24 @@ function cachedEvents(
     connectorUserId: row.connectorUserId,
     cursor: row.cursor,
   };
-  const events = readEventPages(integration, from, to, pages).catch(
-    (error: unknown) => {
-      eventCache.delete(key);
-      recordCoreWarning(
-        { operation: "calendar_meetings_read", connectionId: row.id },
-        {
-          message: "A connected calendar could not be read for the Calendar",
-          why: "The provider refused or did not answer the events request",
-          fix: "Reconnect the calendar in Settings if it keeps failing",
-          cause: error,
-        },
-      );
-      return [] as SokoBotCalendarEvent[];
-    },
-  );
+  const events = fetchCalendarEvents(integration, {
+    from,
+    to,
+    limit: EVENTS_PER_READ,
+    pages: PROVIDER_PAGES,
+  }).catch((error: unknown) => {
+    eventCache.delete(key);
+    recordCoreWarning(
+      { operation: "calendar_meetings_read", connectionId: row.id },
+      {
+        message: "A connected calendar could not be read for the Calendar",
+        why: "The provider refused or did not answer the events request",
+        fix: "Reconnect the calendar in Settings if it keeps failing",
+        cause: error,
+      },
+    );
+    return [] as SokoBotCalendarEvent[];
+  });
   eventCache.set(key, { at: Date.now(), events });
   return events;
 }
@@ -386,7 +361,7 @@ export async function searchOwnMeetings(
     connections.map(async (row) => {
       const owner = row.sokoBot.user;
       if (!owner) return [];
-      const events = await cachedEvents(row, from, to, SEARCH_PAGES);
+      const events = await cachedEvents(row, from, to);
       return events.flatMap((event) => {
         if (!event.title?.toLowerCase().includes(lowered)) return [];
         const seen = meetingAsSeen(row, owner, event, userId, workspaceId);

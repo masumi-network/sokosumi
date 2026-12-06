@@ -316,7 +316,10 @@ function WorkspaceCalendarView({
   /** Any panel the person picks or closes ends the link's entry. */
   function setPanel(next: Panel | null) {
     setChosenPanel(next);
-    if (state.entry) void setState({ entry: null });
+    if (!state.entry) return;
+    // Closing a link's details sends focus back to its block, as a pick does.
+    if (next === null) lastEntryId.current = state.entry;
+    void setState({ entry: null });
   }
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
@@ -341,6 +344,8 @@ function WorkspaceCalendarView({
     start: number;
     end: number;
   } | null>(null);
+  /** This Calendar's root: focus never goes back to another one's block. */
+  const root = useRef<HTMLDivElement>(null);
   /** The entry the popover last described: where focus goes when it closes. */
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
@@ -1281,6 +1286,7 @@ function WorkspaceCalendarView({
 
   return (
     <div
+      ref={root}
       className={cn(
         "bg-background relative flex min-h-[560px] overflow-hidden",
         // An embed is a card on its page; the tab fills the content area edge
@@ -1339,7 +1345,11 @@ function WorkspaceCalendarView({
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
+          <h1
+            className="min-w-0 text-lg font-semibold whitespace-nowrap outline-none max-md:truncate"
+            data-calendar-heading
+            tabIndex={-1}
+          >
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
@@ -1632,15 +1642,21 @@ function WorkspaceCalendarView({
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
             onCloseAutoFocus={(event) => {
-              // Back to the block it described, not the top of the page.
+              // Back to the block it described, not the top of the page; to
+              // the Calendar's heading when that block is not shown.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              const block = id
+                ? root.current?.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : null;
+              (
+                block ??
+                root.current?.querySelector<HTMLElement>(
+                  "[data-calendar-heading]",
+                )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
