@@ -56,7 +56,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      await page.waitForURL(/\/chat/);
 
       if (size === "phone") {
         await page
