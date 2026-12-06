@@ -22,6 +22,11 @@ export async function DeveloperCoworkersList({
   return (
     <ul className="bg-background divide-border divide-y rounded-lg border">
       <PageSearchRows
+        empty={
+          <li className="text-muted-foreground py-8 text-center text-sm">
+            {t("List.noMatches")}
+          </li>
+        }
         rows={coworkers.map((coworker) => {
           const imageUrl = coworker.image
             ? resolveIpfsOrHttpUrl(coworker.image)
