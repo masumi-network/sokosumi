@@ -92,6 +92,7 @@ export async function withPlacement<T>(
           throw new RehearsalError(openTransaction);
         throw new RehearsalError(missingLock);
       });
+    // A throw leaves the outcome of the callback's statements unknown. The caller reads placement state again.
     if (db.getTransactionStatus() !== "I")
       throw new RehearsalError(openTransaction);
     if (!witness.rowCount) throw new RehearsalError(missingLock);

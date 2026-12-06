@@ -1209,7 +1209,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).toEqual({ outcome: "done", value: { state: "old-public" } });
     });
 
-    it("rolls back a transaction left open by the callback", async () => {
+    it("rolls back an open transaction when the callback awaited every statement", async () => {
       const observer = await connect(migrated);
       await observer.query("CREATE TABLE public.callback_work (id int)");
       await expect(
@@ -1242,6 +1242,24 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         ).toEqual([]);
       },
     );
+
+    it("rejects when an in-flight query sends COMMIT after the callback returns", async () => {
+      const observer = await connect(migrated);
+      await observer.query("CREATE TABLE public.callback_work (id int)");
+      let commitSent = false;
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await db.query("BEGIN");
+          db.query("INSERT INTO public.callback_work VALUES (1)", (error) => {
+            if (error) return;
+            db.query("COMMIT", () => {});
+            commitSent = true;
+          });
+        }),
+      ).rejects.toThrow("Placement callback left a transaction open.");
+      expect(commitSent).toBe(true);
+      await released(observer);
+    });
 
     it("refuses a live aborted transaction at callback return", async () => {
       const observer = await connect(migrated);
