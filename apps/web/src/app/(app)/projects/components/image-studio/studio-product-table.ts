@@ -15,7 +15,14 @@ export type StudioProductField = (typeof STUDIO_PRODUCT_FIELDS)[number];
 export type StudioProductColumns = Record<StudioProductField, number | null>;
 
 /** Core's product field limits. */
-const LIMITS = { name: 160, description: 800, price: 80 };
+const LIMITS = { name: 160, description: 800, price: 80, url: 2_048 };
+
+/** Core's `publicWebsite` rule: http(s), no credentials, at most 2,048 characters. */
+function isPublicWebsite(value: string) {
+  if (value.length > LIMITS.url || !isValidHttpUrl(value)) return false;
+  const url = URL.parse(value);
+  return Boolean(url && !url.username && !url.password);
+}
 
 /** Image first, so "Image URL" is never taken as the product page. */
 const GUESSES: [StudioProductField, string[], RegExp][] = [
@@ -85,7 +92,7 @@ export function productsFromTableRows(
     const link = (field: "url" | "imageUrl") => {
       const value = text(field);
       if (!value) return null;
-      if (isValidHttpUrl(value)) return value;
+      if (isPublicWebsite(value)) return value;
       droppedLinks += 1;
       return null;
     };

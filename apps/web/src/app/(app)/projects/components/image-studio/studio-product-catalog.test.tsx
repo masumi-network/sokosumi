@@ -56,6 +56,10 @@ vi.mock("@/lib/actions/image-studio/product-catalog", () => ({
 
 import { StudioProductCatalogDialog } from "./studio-product-catalog";
 
+function testQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
 describe("Studio product catalog", () => {
   beforeEach(() => vi.resetAllMocks());
 
@@ -397,7 +401,7 @@ describe("Studio product catalog", () => {
       revision: 3,
     }));
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={testQueryClient()}>
         <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
       </QueryClientProvider>,
     );
@@ -417,6 +421,7 @@ describe("Studio product catalog", () => {
       await screen.findByText("tableAdded tableWithoutName tableLinksDropped"),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("name")).toHaveValue("Clay mug");
+    await waitFor(() => expect(screen.getByLabelText("name")).toHaveFocus());
     expect(saveCatalog).not.toHaveBeenCalled();
     const save = screen.getByRole("button", { name: "save" });
     await waitFor(() => expect(save).toBeEnabled());
@@ -436,5 +441,75 @@ describe("Studio product catalog", () => {
       },
       { name: "Vase", description: "", price: "40", url: null, imageUrl: null },
     ]);
+  });
+
+  it("says before Add how many Table rows will not fit, and adds only those that do", async () => {
+    const existing = Array.from({ length: 19 }, (_, index) => ({
+      id: `p-${index}`,
+      name: `Product ${index}`,
+      description: "",
+      price: "",
+      url: null,
+      imageUrl: null,
+    }));
+    loadCatalog.mockResolvedValueOnce({ revision: 1, products: existing });
+    dataTables.list.mockResolvedValueOnce({
+      items: [{ id: "table-1", title: "Shop items" }],
+      nextCursor: null,
+    });
+    dataTables.get.mockResolvedValueOnce({
+      id: "table-1",
+      title: "Shop items",
+      columns: [{ id: "c1", name: "Name", type: "text" }],
+    });
+    dataTables.query.mockResolvedValueOnce({
+      rows: [{ values: { c1: "Mug" } }, { values: { c1: "Vase" } }],
+      nextCursor: null,
+    });
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const fromTable = await screen.findByRole("button", { name: "fromTable" });
+    await waitFor(() => expect(fromTable).toBeEnabled());
+    fireEvent.click(fromTable);
+    await screen.findByRole("option", { name: "Shop items" });
+    fireEvent.change(screen.getByLabelText("table"), {
+      target: { value: "table-1" },
+    });
+    expect(await screen.findByText(/tableOverLimit/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "addSomeFromTable" }));
+    expect(
+      await screen.findByText("tableAdded tableNotAdded"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "add" })).toBeDisabled();
+  });
+
+  it("keeps the loaded tables and says so when more tables fail to load", async () => {
+    loadCatalog.mockResolvedValueOnce({ revision: 1, products: [] });
+    dataTables.list
+      .mockResolvedValueOnce({
+        items: [{ id: "table-1", title: "Shop items" }],
+        nextCursor: "next",
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <StudioProductCatalogDialog onUseProduct={vi.fn()} projectId="p" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "title" }));
+    const fromTable = await screen.findByRole("button", { name: "fromTable" });
+    await waitFor(() => expect(fromTable).toBeEnabled());
+    fireEvent.click(fromTable);
+    fireEvent.click(await screen.findByRole("button", { name: "moreTables" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "moreTablesError",
+    );
+    expect(
+      screen.getByRole("option", { name: "Shop items" }),
+    ).toBeInTheDocument();
   });
 });

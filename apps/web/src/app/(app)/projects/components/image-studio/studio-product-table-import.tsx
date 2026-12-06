@@ -39,11 +39,12 @@ export interface StudioTableImport {
 /** Picks a Files Table and maps its columns onto catalog products. */
 export function StudioProductTableImport({
   disabled,
-  limit,
+  room,
   onImport,
 }: {
   disabled: boolean;
-  limit: number;
+  /** How many more products fit in the catalog. */
+  room: number;
   onImport: (result: StudioTableImport) => void;
 }) {
   const t = useTranslations("App.Studio.ProductCatalog");
@@ -52,7 +53,6 @@ export function StudioProductTableImport({
     ? (session.session.activeOrganizationId ?? "personal")
     : null;
   const [tableId, setTableId] = useState("");
-  const [overrides, setOverrides] = useState<Partial<StudioProductColumns>>({});
   const tables = useInfiniteQuery({
     queryKey: ["data-tables", workspaceId, "studio-products"],
     queryFn: ({ pageParam }) =>
@@ -61,24 +61,7 @@ export function StudioProductTableImport({
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: workspaceId !== null,
   });
-  const rows = useQuery({
-    queryKey: ["data-tables", workspaceId, "studio-product-rows", tableId],
-    queryFn: async () => {
-      const table = await dataTableService.get(tableId);
-      return {
-        title: table.title,
-        rows: await tableRows(table.id, table.columns, { archived: false }),
-      };
-    },
-    enabled: workspaceId !== null && tableId !== "",
-    retry: false,
-    gcTime: 0,
-  });
   const items = tables.data?.pages.flatMap((page) => page.items) ?? [];
-  const tableRowsRead = rows.data?.rows ?? null;
-  const header = tableRowsRead?.[0]?.map(String) ?? [];
-  const columns = { ...guessProductColumns(header), ...overrides };
-  const result = tableRowsRead && productsFromTableRows(tableRowsRead, columns);
 
   if (tables.isError && !tables.data) {
     return (
@@ -109,10 +92,7 @@ export function StudioProductTableImport({
           className={SELECT_CLASS}
           disabled={disabled || tables.isPending}
           id="studio-product-table"
-          onChange={(event) => {
-            setTableId(event.currentTarget.value);
-            setOverrides({});
-          }}
+          onChange={(event) => setTableId(event.currentTarget.value)}
           value={tableId}
         >
           <option value="">
@@ -124,6 +104,11 @@ export function StudioProductTableImport({
             </option>
           ))}
         </select>
+        {tables.isFetchNextPageError ? (
+          <p role="alert" className="text-destructive text-sm">
+            {t("moreTablesError")}
+          </p>
+        ) : null}
         {tables.hasNextPage ? (
           <Button
             loading={tables.isFetchingNextPage}
@@ -136,69 +121,128 @@ export function StudioProductTableImport({
           </Button>
         ) : null}
       </div>
-      {rows.isFetching ? (
-        <p className="text-muted-foreground text-sm" role="status">
-          {t("readingTable")}
-        </p>
-      ) : rows.isError ? (
-        <p role="alert" className="text-destructive text-sm">
-          {t("tableError")}
-        </p>
-      ) : rows.data && !tableRowsRead ? (
-        <p role="alert" className="text-destructive text-sm">
-          {t("tableTooLarge")}
-        </p>
-      ) : tableRowsRead && result ? (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {STUDIO_PRODUCT_FIELDS.map((field) => (
-              <div className="min-w-0 space-y-1.5" key={field}>
-                <Label htmlFor={`studio-table-${field}`}>
-                  {t(FIELD_LABEL[field])}
-                </Label>
-                <select
-                  className={SELECT_CLASS}
-                  disabled={disabled}
-                  id={`studio-table-${field}`}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setOverrides((current) => ({
-                      ...current,
-                      [field]: value === "" ? null : Number(value),
-                    }));
-                  }}
-                  value={columns[field] ?? ""}
-                >
-                  <option value="">{t("notUsed")}</option>
-                  {header.map((name, index) => (
-                    <option key={`${index}-${name}`} value={index}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {t("tableRows", {
-              rows: tableRowsRead.length - 1,
-              named: result.products.length,
-            })}{" "}
-            {t("tableNote", { limit })}
-          </p>
-          <Button
-            disabled={disabled || result.products.length === 0}
-            onClick={() =>
-              onImport({ ...result, table: rows.data?.title ?? "" })
-            }
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {t("addFromTable", { count: result.products.length })}
-          </Button>
-        </>
+      {tableId ? (
+        <TableColumnsSection
+          disabled={disabled}
+          key={tableId}
+          onImport={onImport}
+          room={room}
+          tableId={tableId}
+          workspaceId={workspaceId}
+        />
       ) : null}
     </div>
+  );
+}
+
+/** Reads one Table's rows and maps its columns; remounted per Table. */
+function TableColumnsSection({
+  disabled,
+  onImport,
+  room,
+  tableId,
+  workspaceId,
+}: {
+  disabled: boolean;
+  onImport: (result: StudioTableImport) => void;
+  room: number;
+  tableId: string;
+  workspaceId: string | null;
+}) {
+  const t = useTranslations("App.Studio.ProductCatalog");
+  const [overrides, setOverrides] = useState<Partial<StudioProductColumns>>({});
+  const rows = useQuery({
+    queryKey: ["data-tables", workspaceId, "studio-product-rows", tableId],
+    queryFn: async () => {
+      const table = await dataTableService.get(tableId);
+      return {
+        title: table.title,
+        rows: await tableRows(table.id, table.columns, { archived: false }),
+      };
+    },
+    enabled: workspaceId !== null,
+    retry: false,
+    gcTime: 0,
+  });
+
+  if (rows.isError) {
+    return (
+      <p role="alert" className="text-destructive text-sm">
+        {t("tableError")}
+      </p>
+    );
+  }
+  if (!rows.data) {
+    return (
+      <p className="text-muted-foreground text-sm" role="status">
+        {t("readingTable")}
+      </p>
+    );
+  }
+  const { title, rows: read } = rows.data;
+  if (!read) {
+    return (
+      <p role="alert" className="text-destructive text-sm">
+        {t("tableTooLarge")}
+      </p>
+    );
+  }
+
+  const header = read[0]?.map(String) ?? [];
+  const columns = { ...guessProductColumns(header), ...overrides };
+  const result = productsFromTableRows(read, columns);
+  const named = result.products.length;
+  const fits = Math.min(named, room);
+
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {STUDIO_PRODUCT_FIELDS.map((field) => (
+          <div className="min-w-0 space-y-1.5" key={field}>
+            <Label htmlFor={`studio-table-${field}`}>
+              {t(FIELD_LABEL[field])}
+            </Label>
+            <select
+              className={SELECT_CLASS}
+              disabled={disabled}
+              id={`studio-table-${field}`}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setOverrides((current) => ({
+                  ...current,
+                  [field]: value === "" ? null : Number(value),
+                }));
+              }}
+              value={columns[field] ?? ""}
+            >
+              <option value="">{t("notUsed")}</option>
+              {header.map((name, index) => (
+                // Columns are picked by position; names can repeat.
+                <option key={`${index}-${name}`} value={index}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs">
+        {t("tableRows", { rows: read.length - 1, named })}{" "}
+        {named > room
+          ? t("tableOverLimit", { count: named - room, room })
+          : t("tableNote")}
+      </p>
+      <Button
+        disabled={disabled || fits === 0}
+        onClick={() => onImport({ ...result, table: title })}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        {fits < named
+          ? t("addSomeFromTable", { count: fits, total: named })
+          : t("addFromTable", { count: fits })}
+      </Button>
+    </>
   );
 }

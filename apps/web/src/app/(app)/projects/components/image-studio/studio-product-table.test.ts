@@ -90,6 +90,21 @@ describe("productsFromTableRows", () => {
     });
   });
 
+  it("drops links Core would refuse: credentials or longer than 2,048 characters", () => {
+    next = 0;
+    const long = `https://shop.example.com/${"a".repeat(2_048)}`;
+    const { products, droppedLinks } = productsFromTableRows(
+      [
+        ["Name", "Description", "Price", "Link", "Image"],
+        ["Mug", "", "", "https://user:secret@shop.example.com/mug", long],
+      ],
+      columns,
+      id,
+    );
+    expect(products[0]).toMatchObject({ url: null, imageUrl: null });
+    expect(droppedLinks).toBe(2);
+  });
+
   it("cuts text to the catalog limits and leaves unmapped fields empty", () => {
     next = 0;
     const { products } = productsFromTableRows(

@@ -234,7 +234,12 @@ export function StudioProductCatalogDialog({
         .filter(Boolean)
         .join(" "),
     );
-    if (added) setFromTable(false);
+    if (!added) return;
+    setFromTable(false);
+    // The focused Add button unmounts; land on the first added product.
+    requestAnimationFrame(() =>
+      document.getElementById("studio-product-name")?.focus(),
+    );
   }
 
   function handleImport() {
@@ -399,8 +404,8 @@ export function StudioProductCatalogDialog({
               {fromTable && !full ? (
                 <StudioProductTableImport
                   disabled={pending}
-                  limit={MAX_PRODUCTS}
                   onImport={handleTableImport}
+                  room={MAX_PRODUCTS - products.length}
                 />
               ) : null}
               {onUseBatch && importedBatchCandidates.length ? (
