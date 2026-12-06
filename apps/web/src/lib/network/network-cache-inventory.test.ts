@@ -354,6 +354,7 @@ src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|quer
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|dehydrate|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/<callback>|map|Map|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/handleStatusUpdate/<callback>|map|Map|1
+src/app/(app)/calendar/components/hand-out-note.tsx#HandOutNote|query-wrapper|useScopedQuery|1
 src/app/(app)/components/project-scope/project-scope-activity.tsx#ProjectScopeActivity|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useHasAnyScopeProject|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#usePrefetchScopeProjects/<callback>|query-client|prefetchQuery|1

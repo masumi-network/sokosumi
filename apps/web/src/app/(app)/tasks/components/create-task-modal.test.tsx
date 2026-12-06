@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  type CreateTaskDefaults,
   CreateTaskModal,
   CreateTaskModalProvider,
   useCreateTaskModal,
@@ -65,11 +66,7 @@ const RUN_AT = {
   timezone: "UTC",
 };
 
-function CalendarSlotButton({
-  defaults,
-}: {
-  defaults: { projectId?: string | null };
-}) {
+function CalendarSlotButton({ defaults }: { defaults: CreateTaskDefaults }) {
   const { handleOpenWithDefaults } = useCreateTaskModal();
 
   return (
@@ -97,7 +94,7 @@ function getLatestProjectId() {
 }
 
 async function openFromCalendar(
-  defaults: { projectId?: string | null },
+  defaults: CreateTaskDefaults,
   { initialProjectId }: { initialProjectId?: string | null } = {},
 ) {
   const user = userEvent.setup();
@@ -195,6 +192,31 @@ describe("CreateTaskModal", () => {
       initialValues: { runAt?: string | null };
     };
     expect(props.initialValues.runAt).toBe("2030-01-02T09:00:00.000Z");
+  });
+
+  it("hands a Team cell's member the Task, due that day", async () => {
+    await openFromCalendar({ assigneeUserId: "user-2", dueOn: "2030-01-03" });
+
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: { assigneeUserId?: string; dueOn?: string };
+    };
+    expect(props.initialValues).toMatchObject({
+      assigneeUserId: "user-2",
+      dueOn: "2030-01-03",
+    });
+  });
+
+  it("shows a caller's note above the form and keeps it out of the form's values", async () => {
+    await openFromCalendar({
+      assigneeUserId: "user-2",
+      notice: <p>Away Dec 8 – Dec 12</p>,
+    });
+
+    expect(screen.getByText("Away Dec 8 – Dec 12")).toBeInTheDocument();
+    const props = taskFormPropsSpy.mock.calls.at(-1)?.[0] as {
+      initialValues: Record<string, unknown>;
+    };
+    expect(props.initialValues).not.toHaveProperty("notice");
   });
 
   it("keeps the Workspace default when a caller omits the project", async () => {
