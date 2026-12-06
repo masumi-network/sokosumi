@@ -1638,10 +1638,6 @@ function WorkspaceCalendarView({
                   )
                   ?.focus();
             }}
-            onFocusOutside={(event) => {
-              // A link opens it as Search closes and hands focus back to the page.
-              if (linked) event.preventDefault();
-            }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
                 event.preventDefault();

@@ -124,7 +124,13 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       // Closing drops the link, then the same pick from the open Calendar.
       await page.keyboard.press("Escape");
       await detail.waitFor({ state: "hidden" });
-      await page.waitForURL((url) => !url.searchParams.has("entry"));
+      // The Calendar writes the browser's time zone into its URL once; a
+      // navigation while Search is open closes Search, so let it settle.
+      await page.waitForURL(
+        (url) =>
+          !url.searchParams.has("entry") && url.searchParams.has("timezone"),
+      );
+      await page.waitForLoadState("networkidle");
       const again = await openSearch(page, size, "quokka");
       await press(
         again
