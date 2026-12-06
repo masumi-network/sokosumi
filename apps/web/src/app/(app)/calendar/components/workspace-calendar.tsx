@@ -278,6 +278,7 @@ function WorkspaceCalendarView({
   const folded: readonly FoldableType[] =
     state.fold ?? (embed ? [] : DEFAULT_FOLD);
   const [hiddenLocal, setHiddenLocal] = useState<string[]>(prefs.hidden);
+  const [secondZone, setSecondZone] = useState(prefs.secondZone ?? null);
   const hiddenCalendars = state.hideCal ?? hiddenLocal;
   // What the person picked lasts: a cookie the server reads on the next visit.
   const persist = (next: Partial<CalendarPrefs>) =>
@@ -286,11 +287,16 @@ function WorkspaceCalendarView({
       people: added,
       hidden: hiddenLocal,
       hideMe,
+      secondZone,
       ...next,
     });
   function chooseLayers(next: CalendarType[]) {
     setLayers(next);
     persist({ layers: next });
+  }
+  function chooseSecondZone(next: string | null) {
+    setSecondZone(next);
+    persist({ secondZone: next });
   }
   /** `next` is everyone ticked in the sidebar, the viewer included. */
   function choosePeople(next: string[]) {
@@ -1163,6 +1169,7 @@ function WorkspaceCalendarView({
       <CalendarWeek
         {...gridProps}
         draft={draftRange}
+        secondZone={secondZone}
         onCreateRange={(createDay, start, end, rect) =>
           openForm({ day: createDay, start, end, rect })
         }
@@ -1462,6 +1469,9 @@ function WorkspaceCalendarView({
               layers={layers}
               onAgenda={(on) => setView(on ? "agenda" : "week")}
               onLayersChange={chooseLayers}
+              onSecondZoneChange={chooseSecondZone}
+              secondZone={secondZone}
+              timeZone={timeZone}
               viewAs={
                 canViewAs && people.length > 1
                   ? {
@@ -1549,7 +1559,12 @@ function WorkspaceCalendarView({
           ) : null}
           {gridEmpty ? (
             <div
-              className="text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 text-center text-sm"
+              className={cn(
+                "text-muted-foreground pointer-events-none absolute inset-x-0 top-24 z-[5] flex flex-col items-center gap-3 px-4 text-center text-sm",
+                // Centred over the day columns, clear of the hour columns.
+                (view === "week" || view === "day") &&
+                  (secondZone ? "ps-28" : "ps-16"),
+              )}
               role="status"
             >
               {emptyState}

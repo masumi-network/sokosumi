@@ -1,3 +1,4 @@
+import { isValidTimezone } from "@sokosumi/utils";
 import {
   BASE_TYPES,
   CALENDAR_TYPES,
@@ -15,6 +16,8 @@ export interface CalendarPrefs {
   hidden: string[];
   /** The viewer unticked their own row. */
   hideMe: boolean;
+  /** An IANA zone shown as a second hour column in Week and Day. */
+  secondZone?: string | null;
 }
 
 export const CALENDAR_PREFS_COOKIE = "sokosumi.calendar";
@@ -42,6 +45,11 @@ export function parseCalendarPrefs(raw: string | undefined): CalendarPrefs {
         (id): id is string => typeof id === "string",
       ),
       hideMe: value.hideMe === true,
+      secondZone:
+        typeof value.secondZone === "string" &&
+        isValidTimezone(value.secondZone)
+          ? value.secondZone
+          : null,
     };
   } catch {
     return NO_PREFS;
