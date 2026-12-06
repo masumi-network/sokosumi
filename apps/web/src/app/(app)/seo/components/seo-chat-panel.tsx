@@ -135,7 +135,7 @@ function SeoChatThread({
           className={cn(
             "relative min-h-0 space-y-6",
             inline
-              ? "px-5 pt-4 pb-5 sm:px-6"
+              ? "pt-2 pb-3"
               : "app-scrollbar focus-visible:ring-ring flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset",
           )}
         >
@@ -175,8 +175,8 @@ function SeoChatThread({
           ))}
           {chat.pending ? (
             // The question shows at once, before Core has answered.
-            <div className="content-rise space-y-3">
-              <div className="flex flex-col items-end">
+            <div className="content-rise space-y-4">
+              <div className="flex flex-col items-end ps-10 sm:ps-24">
                 <SeoChatQuestion text={chat.pending} />
               </div>
               <SeoChatWorking />
@@ -184,12 +184,7 @@ function SeoChatThread({
           ) : null}
         </div>
       )}
-      <div
-        className={cn(
-          "shrink-0 space-y-2",
-          inline ? "px-5 pt-3 pb-4 sm:px-6" : "px-4 pb-4",
-        )}
-      >
+      <div className={cn("shrink-0 space-y-2", inline ? "pt-1" : "px-4 pb-4")}>
         {chat.error ? (
           <p role="alert" className="text-destructive text-sm">
             {chat.error}
@@ -205,6 +200,7 @@ function SeoChatThread({
           busy={chat.busy}
           sharing={chat.sharing}
           prompts={prompts}
+          compact={inline}
         />
       </div>
     </div>
@@ -288,8 +284,10 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
             ?.focus();
         }}
         // The sheet has no trigger of its own: without this the focus falls to the page start.
+        // Skip refocusing the Ask button when closing to jump to a highlighted action on the Actions tab.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          if (model.highlightedAction) return;
           document.getElementById(SEO_ASK_BUTTON_ID)?.focus();
         }}
       >

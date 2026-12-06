@@ -10255,11 +10255,13 @@ it.each([true, false])(
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
     if (!chatAvailable) {
+      expect(block.queryByRole("button", { name: /Authority/ })).toBeNull();
       expect(
         block.queryByRole("button", { name: "Ask why Authority is on hold" }),
       ).toBeNull();
       return;
     }
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10356,6 +10358,7 @@ describe("an earlier report whose written plan has no supported action left", ()
     expect(block.getByText("A private summary.")).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10378,6 +10381,7 @@ describe("an earlier report whose written plan has no supported action left", ()
       block.getByText("Fix the price first, then widen the content."),
     ).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10473,18 +10477,19 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   // The thesis leads; the facts it stands on sit under it; the posture list shows both active and held levers.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
-    within(
-      card.getByRole("list", { name: "What the plan stands on" }),
-    ).getByText("2 prices on the home page"),
+    within(card.getByRole("list", { name: "Key signals" })).getByText(
+      "2 prices on the home page",
+    ),
   ).toBeVisible();
   const posture = within(card.getByTestId("seo-plan-posture"));
   expect(posture.getByText("Content")).toBeVisible();
-  expect(posture.getByText("Push now")).toBeVisible();
+  expect(posture.getByText("Focus now")).toBeVisible();
   expect(posture.getByText("The guide.")).toBeVisible();
   expect(posture.getByText("Authority")).toBeVisible();
-  expect(posture.getByText("Hold")).toBeVisible();
+  expect(posture.getByText("On hold")).toBeVisible();
   expect(posture.getByText("Fix the page first.")).toBeVisible();
-  // Clicking Ask on a held lever prefills the inline composer without opening a modal sheet.
+  // Expanding a held lever reveals Ask, which prefills the inline composer without opening a modal sheet.
+  await user.click(posture.getByRole("button", { name: /Authority/ }));
   await user.click(
     posture.getByRole("button", { name: "Ask why Authority is on hold" }),
   );
@@ -10560,6 +10565,141 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
       firstWave.getByRole("list", { name: "Steps of the plan" }),
     ).getByText("Read the next audit"),
   ).toBeVisible();
+});
+
+it("previews action details in a popup from both focus pillars and chat replies, then highlights that action on the Actions tab", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  const pageUrl = workspace.pages[0]!.url;
+  const planAction = {
+    id: "act-plan-content",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Add FAQ answers to the guide",
+    why: "Adds direct answers for rising searches.",
+    effort: "low" as const,
+    expectedEffect: "Higher relevance for rising queries.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "opportunity" as const,
+    evidence: [],
+  };
+  const chatAction = {
+    id: "act-chat-worklist",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Fix structured price mismatch",
+    why: "Server HTML and loaded page disagree on price.",
+    effort: "low" as const,
+    expectedEffect: "Consistent structured pricing for crawlers.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "fix" as const,
+    evidence: [],
+  };
+  workspace.actions = [planAction, chatAction];
+  audit.auditPlan = {
+    summary: "Focus on content and pricing clarity.",
+    strategy: "Update the guide first, then fix the pricing markup.",
+    thesis: "Align the guide and pricing first.",
+    levers: [
+      {
+        lever: "content",
+        status: "in_plan",
+        why: "Guide already earns impressions.",
+      },
+    ],
+    steps: [
+      {
+        action: "Add FAQ answers to the guide",
+        pageUrl,
+        kind: "content",
+        priority: "high",
+        why: "Adds direct answers for rising searches.",
+        nextCheck: "Recheck the guide after editing.",
+        actionIds: [planAction.id],
+      },
+    ],
+  };
+  const history = {
+    sharing: "organization",
+    turns: [
+      {
+        id: "turn-action-preview",
+        author: { id: "owner", name: "Sandro" },
+        question: "What else needs fixing?",
+        response: "Fix the structured price mismatch next.",
+        status: "completed",
+        creditsCharged: 1,
+        actions: [
+          {
+            kind: "task",
+            actionId: chatAction.id,
+            observationId: audit.id,
+          },
+        ],
+        scope: { pageIds: workspace.scope.pageIds },
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json(history)
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
+
+  // 1) Focus pillar -> View details opens the action popup right inside the Agent tab.
+  const posture = within(card.getByTestId("seo-plan-posture"));
+  await user.click(posture.getByRole("button", { name: /Content/ }));
+  await user.click(posture.getByRole("button", { name: "View details" }));
+  const planDialog = await screen.findByRole("dialog", {
+    name: "Add FAQ answers to the guide",
+  });
+  await user.click(
+    within(planDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const firstWave = await screen.findByTestId("seo-first-wave");
+  const highlightedStep = firstWave.querySelector('[data-highlighted="true"]');
+  expect(highlightedStep).not.toBeNull();
+  expect(highlightedStep?.textContent).toContain(
+    "Add FAQ answers to the guide",
+  );
+
+  // 2) Chat reply action row -> clicking its title opens the popup and Show in actions highlights its worklist row.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  const chatRegion = within(await screen.findByTestId("seo-plan-inline-chat"));
+  await user.click(
+    await chatRegion.findByRole("button", {
+      name: "Fix structured price mismatch",
+    }),
+  );
+  const chatDialog = await screen.findByRole("dialog", {
+    name: "Fix structured price mismatch",
+  });
+  await user.click(
+    within(chatDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const highlightedRow = await waitFor(() => {
+    const el = document.querySelector(
+      'button[data-highlighted="true"]',
+    ) as HTMLElement | null;
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(highlightedRow.textContent).toContain("Fix structured price mismatch");
 });
 
 it("dismisses a finding from its row, names each of its devices to Core, and keeps it once in a fold for its Restore", async () => {
@@ -10756,7 +10896,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const handoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(handoff).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
   const row = within(handoff).getByRole("button", {
@@ -10795,7 +10935,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const earlierHandoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(earlierHandoff).getByText(
-      "Ready to act? 1 first-wave move + 2 other recommendations",
+      "1 priority step ready · 2 more recommendations",
     ),
   ).toBeVisible();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
@@ -10805,7 +10945,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
 });

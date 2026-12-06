@@ -35,6 +35,7 @@ import {
 } from "./seo-agent-steps";
 import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { useSeoChatIdentity } from "./seo-chat-panel";
+import { SeoAgentOrb } from "./seo-chat-turn";
 import { SeoGettingStarted } from "./seo-getting-started";
 import { SeoAutomation } from "./seo-monitors";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -186,6 +187,8 @@ function SeoAgentPanel({
             // The written plan names its actions and counts the rest.
             (message || selectedPlan.actionKeys.has(seoActionKey(step.action)))
           ) &&
+          // The unified Strategy brief already summarizes and links all strategy recommendations.
+          !(message && step.kind === "strategy") &&
           step !== statisticsStep &&
           step !== analyticsStep &&
           !(step.kind === "refresh" && statisticsSync.state === "failed"),
@@ -546,21 +549,49 @@ function SeoAgentPanel({
           verdict card. A viewer who cannot edit keeps the steps in the card (stepsInCard). */}
         {stepsInCard ||
         ((setup || banner) && !steps.length) ? null : steps.length ? (
-          <div className="space-y-2">
-            {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
-            {headlineText && !message ? null : (
-              <h3 lang="en" className="px-2 text-sm font-semibold">
-                {report("agent.nextTitle")}
+          message ? (
+            <div className="space-y-2 pt-2 sm:pe-12 lg:pe-20">
+              <h3
+                lang="en"
+                className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12"
+              >
+                <SeoAgentOrb className="size-5 sm:hidden" />
+                <span>{report("agent.nextTitle")}</span>
               </h3>
-            )}
-            <ul
-              role="list"
-              aria-label={report("agent.nextTitle")}
-              className={SEO_ROW_LIST_CLASS}
-            >
-              {steps.map((step, index) => stepItem(step, index))}
-            </ul>
-          </div>
+              <div className="flex items-start gap-3.5">
+                <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
+                <div className="bg-background border-border relative min-w-0 flex-1 rounded-3xl rounded-tl-xs border shadow-xs">
+                  <span
+                    aria-hidden
+                    className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
+                  />
+                  <ul
+                    role="list"
+                    aria-label={report("agent.nextTitle")}
+                    className="divide-border overflow-hidden rounded-3xl rounded-tl-xs divide-y [&>li]:border-0 [&>li]:rounded-none [&>li]:bg-transparent [&>li]:shadow-none"
+                  >
+                    {steps.map((step, index) => stepItem(step, index))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {/* The verdict names the issues its steps fix. A written plan has no verdict, so the list has its title. */}
+              {headlineText ? null : (
+                <h3 lang="en" className="px-2 text-sm font-semibold">
+                  {report("agent.nextTitle")}
+                </h3>
+              )}
+              <ul
+                role="list"
+                aria-label={report("agent.nextTitle")}
+                className={SEO_ROW_LIST_CLASS}
+              >
+                {steps.map((step, index) => stepItem(step, index))}
+              </ul>
+            </div>
+          )
         ) : message ||
           selectedPlan.plan ||
           (analyticsStep &&
@@ -576,7 +607,7 @@ function SeoAgentPanel({
             {report("agent.nothingNext")}
           </p>
         )}
-        {!setup && evidence.length > 0 && (
+        {!setup && !message && evidence.length > 0 && (
           <Button
             size="sm"
             variant="outline"

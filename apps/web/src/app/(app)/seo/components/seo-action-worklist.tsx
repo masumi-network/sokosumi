@@ -99,6 +99,9 @@ export function SeoActionWorklist({
   const [consumedShownAction, setConsumedShownAction] = useState<string | null>(
     null,
   );
+  const [consumedHighlightedAction, setConsumedHighlightedAction] = useState<
+    string | null
+  >(null);
   const list = useRef<HTMLUListElement>(null);
   const bucket = (action: WorklistItem) =>
     action.kind === "evidence"
@@ -128,6 +131,9 @@ export function SeoActionWorklist({
   const [dismissedOpen, setDismissedOpen] = useState(false);
   // A restored row comes back to the list: the focus follows it there, once the read shows it.
   const [restoreFocusKey, setRestoreFocusKey] = useState<string | null>(null);
+  const [highlightFocusKey, setHighlightFocusKey] = useState<string | null>(
+    null,
+  );
   async function restore(action: ProjectSeoAction) {
     setFocusKey(seoActionKey(action));
     setRestoreFocusKey(seoActionKey(action));
@@ -148,13 +154,22 @@ export function SeoActionWorklist({
       key: restoreFocusKey,
       handled: () => setRestoreFocusKey(null),
     },
+    {
+      key: highlightFocusKey,
+      handled: () => setHighlightFocusKey(null),
+    },
   );
   const rows = rowsFor(shown);
   const firstStrategy = evidence.find((action) => action.strategy);
   const dismissedCount = dismissed.length + dismissedEvidence.length;
   // The lead of the Agent tab sent the reader here for one action: the tab mounts the list with all rows, and
   // the action opens in its dialog. One that left the list in the meantime closes at once, below.
-  const { shownAction, setShownAction } = model;
+  const {
+    shownAction,
+    setShownAction,
+    highlightedAction,
+    setHighlightedAction,
+  } = model;
   let effectiveOpenKey = openKey;
   if (shownAction && shownAction !== consumedShownAction) {
     setFilter("all");
@@ -165,6 +180,27 @@ export function SeoActionWorklist({
     effectiveOpenKey = shownAction;
   } else if (!shownAction && consumedShownAction !== null) {
     setConsumedShownAction(null);
+  }
+  if (highlightedAction && highlightedAction !== consumedHighlightedAction) {
+    const inActive = actions.some(
+      (action) => seoActionKey(action) === highlightedAction,
+    );
+    const inDismissed = dismissed.some(
+      (action) => seoActionKey(action) === highlightedAction,
+    );
+    setConsumedHighlightedAction(highlightedAction);
+    if (inActive) {
+      setFilter("all");
+      setExpanded(true);
+      setFocusKey(highlightedAction);
+      setHighlightFocusKey(highlightedAction);
+    } else if (inDismissed) {
+      setDismissedOpen(true);
+      setFocusKey(highlightedAction);
+      setHighlightFocusKey(highlightedAction);
+    }
+  } else if (!highlightedAction && consumedHighlightedAction !== null) {
+    setConsumedHighlightedAction(null);
   }
   // The dialog holds its action by key: a Task for it changes the action, and the dialog shows the new state.
   // An action that left the list closes its dialog, and the dialog does not open again when it comes back.
@@ -205,6 +241,7 @@ export function SeoActionWorklist({
                   setFilter(key);
                   setExpanded(false);
                   setPresses((count) => count + 1);
+                  if (highlightedAction) setHighlightedAction?.(null);
                 }}
               >
                 {key === "all" || key === "reviews" ? null : (
@@ -251,6 +288,7 @@ export function SeoActionWorklist({
               <SeoWorklistRow
                 key={seoActionKey(action)}
                 action={action}
+                highlighted={seoActionKey(action) === highlightedAction}
                 recommendedTest={isExperiment(action)}
                 priority={seoActionPlanPriority(model.data, action)}
                 severity={severity(action)}
@@ -261,6 +299,7 @@ export function SeoActionWorklist({
                   setFocusKey(key);
                   setOpenKey(key);
                   if (shownAction) setShownAction?.(null);
+                  if (highlightedAction) setHighlightedAction?.(null);
                 }}
               />
             ),
@@ -300,6 +339,7 @@ export function SeoActionWorklist({
                   key={seoActionKey(action)}
                   action={action}
                   dismissed
+                  highlighted={seoActionKey(action) === highlightedAction}
                   aside={
                     model.data.availableActions.canEdit && (
                       <Button
@@ -322,6 +362,7 @@ export function SeoActionWorklist({
                     setFocusKey(key);
                     setOpenKey(key);
                     if (shownAction) setShownAction?.(null);
+                    if (highlightedAction) setHighlightedAction?.(null);
                   }}
                 />
               ))}
@@ -370,6 +411,7 @@ export function SeoActionWorklist({
 function SeoWorklistRow({
   action,
   dismissed = false,
+  highlighted = false,
   aside,
   severity,
   priority = null,
@@ -381,6 +423,8 @@ function SeoWorklistRow({
   action: ProjectSeoAction;
   /** A dismissed row says so first; its state and effort no longer lead. */
   dismissed?: boolean;
+  /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
+  highlighted?: boolean;
   /** A control beside the row, outside its button: the row itself still opens the action. */
   aside?: ReactNode;
   severity: SeoIssueSeverity | null;
@@ -404,10 +448,15 @@ function SeoWorklistRow({
       <button
         type="button"
         data-action-key={seoActionKey(action)}
+        data-highlighted={highlighted ? "true" : undefined}
         // The title names the row; the page and the finding, then the labels, describe it in the order on screen.
         aria-labelledby={titleId}
         aria-describedby={`${factsId} ${labelsId}${dismissed && action.dismissedReason ? ` ${reasonId}` : ""}`}
-        className={cn(SEO_ROW_BUTTON_CLASS, "items-stretch px-3 py-2.5")}
+        className={cn(
+          SEO_ROW_BUTTON_CLASS,
+          "items-stretch px-3 py-2.5",
+          highlighted && "bg-senary ring-ring ring-2 ring-inset",
+        )}
         onClick={onOpen}
       >
         <span

@@ -5,7 +5,9 @@ import {
   seoHistoryGap,
   seoPageTrend,
   seoPageVerdict,
+  seoSiteSpeedRows,
   seoSpeedOutsideTable,
+  seoSpeedUnmeasuredReason,
   seoVitalStatus,
   seoVitalTrend,
 } from "./seo-speed-model";
@@ -349,4 +351,149 @@ it("names no share of page loads when Google gave no device mix", () => {
       mix: null,
     })?.basis,
   ).toBe("unknown");
+});
+
+it("sorts measured pages before unmeasured pages, classifies speed pace tiers, and detects template-covered rows", () => {
+  expect(
+    seoPageVerdict([seoTestSpeedDevice({ lab: lab({ lcp: 950, cls: 0.01 }) })]),
+  ).toMatchObject({ verdict: "pass", pace: "very_fast", worstLcp: 950 });
+  expect(
+    seoPageVerdict([seoTestSpeedDevice({ lab: lab({ lcp: 1700, cls: 0 }) })]),
+  ).toMatchObject({ verdict: "pass", pace: "fast", worstLcp: 1700 });
+  expect(
+    seoPageVerdict([
+      seoTestSpeedDevice({ lab: lab({ lcp: 2100, cls: 0.02 }) }),
+    ]),
+  ).toMatchObject({ verdict: "pass", pace: "good", worstLcp: 2100 });
+
+  const rows = seoSiteSpeedRows({
+    dropped: 0,
+    observationId: "obs_1",
+    observedAt: new Date("2026-12-06T00:00:00Z"),
+    rows: [
+      {
+        url: "https://example.com/features/b",
+        audited: false,
+        group: "/features/*",
+        devices: [
+          seoTestSpeedDevice({
+            field: { status: "no_data" },
+            lab: { status: "not_checked" },
+          }),
+        ],
+      },
+      {
+        url: "https://example.com/glossary",
+        audited: false,
+        group: "/glossary",
+        devices: [
+          seoTestSpeedDevice({
+            field: { status: "no_data" },
+            lab: { status: "not_checked" },
+          }),
+        ],
+      },
+      {
+        url: "https://example.com/features/a",
+        audited: true,
+        group: "/features/*",
+        devices: [seoTestSpeedDevice({ lab: lab({ lcp: 1700, cls: 0 }) })],
+      },
+      {
+        url: "https://example.com/slow",
+        audited: false,
+        devices: [seoTestSpeedDevice({ lab: lab({ lcp: 4500, cls: 0 }) })],
+      },
+    ],
+  });
+  expect(rows.map((entry) => entry.row.url)).toEqual([
+    "https://example.com/slow",
+    "https://example.com/features/a",
+    "https://example.com/features/b",
+    "https://example.com/glossary",
+  ]);
+  expect(rows[2].unmeasured).toEqual({
+    kind: "template_covered",
+    template: "/features/*",
+  });
+  expect(rows[3].unmeasured).toEqual({ kind: "no_visitor_data" });
+  expect(
+    seoSpeedUnmeasuredReason(rows[2].row, new Set(["/features/*"])),
+  ).toEqual({
+    kind: "template_covered",
+    template: "/features/*",
+  });
+  expect(
+    seoSpeedUnmeasuredReason(
+      {
+        url: "https://example.com/timeout",
+        audited: false,
+        devices: [
+          seoTestSpeedDevice({
+            field: { status: "no_data" },
+            lab: { status: "deadline" },
+          }),
+        ],
+      },
+      new Set(["/features/*"]),
+    ),
+  ).toEqual({ kind: "unknown" });
+  expect(
+    seoSpeedUnmeasuredReason(
+      {
+        url: "https://example.com/quota",
+        audited: false,
+        devices: [
+          seoTestSpeedDevice({
+            field: { status: "no_data" },
+            lab: { status: "quota" },
+          }),
+        ],
+      },
+      new Set(),
+    ),
+  ).toEqual({ kind: "unknown" });
+  expect(
+    seoSpeedUnmeasuredReason(
+      {
+        url: "https://example.com/partial",
+        audited: false,
+        devices: [
+          seoTestSpeedDevice({
+            field: { status: "no_data" },
+            lab: {
+              status: "measured",
+              median: { lcp: 1200, cls: null, fcp: null, tbt: null, si: null },
+              runs: 1,
+              ok: 1,
+              lighthouse: null,
+            },
+          }),
+        ],
+      },
+      new Set(),
+    ),
+  ).toEqual({ kind: "unknown" });
+  expect(
+    seoSpeedUnmeasuredReason(
+      {
+        url: "https://example.com/blog/post",
+        audited: false,
+        group: "/blog/*",
+        devices: [
+          seoTestSpeedDevice({
+            device: "mobile",
+            field: { status: "no_data" },
+            lab: { status: "deadline" },
+          }),
+          seoTestSpeedDevice({
+            device: "desktop",
+            field: { status: "quota" },
+            lab: { status: "not_checked" },
+          }),
+        ],
+      },
+      new Set(["/blog/*"]),
+    ),
+  ).toEqual({ kind: "unknown" });
 });

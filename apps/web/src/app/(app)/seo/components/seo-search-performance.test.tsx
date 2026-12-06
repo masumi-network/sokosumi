@@ -203,8 +203,8 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides the metric-switch hint and keeps the lone active KPI tile static when only one series is synced", () => {
-    renderSearchPerformance([
+  it("hides the metric-switch hint and keeps the lone active KPI tile static yet highlighted when only one series is synced", () => {
+    const first = renderSearchPerformance([
       metricSeries("clicks", "count", [
         ["2026-11-30", 1],
         ["2026-12-01", 2],
@@ -213,7 +213,21 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     expect(
       screen.queryByText(messages.App.Seo.agent.selectMetricHint),
     ).toBeNull();
-    expect(screen.getByTestId("seo-kpi-tile-clicks").tagName).toBe("DIV");
+    const clicksTile = screen.getByTestId("seo-kpi-tile-clicks");
+    expect(clicksTile.tagName).toBe("DIV");
+    expect(clicksTile).toHaveAttribute("data-active", "true");
+    expect(clicksTile).toHaveClass("bg-background");
+    expect(clicksTile.querySelector(".text-foreground")).not.toBeNull();
+    first.unmount();
+
+    // When zero daily series are synced, all 4 KPI totals remain readable instead of dimmed.
+    renderSearchPerformance([], true);
+    for (const key of ["clicks", "impressions", "ctr", "averagePosition"]) {
+      const tile = screen.getByTestId(`seo-kpi-tile-${key}`);
+      expect(tile.tagName).toBe("DIV");
+      expect(tile).toHaveClass("bg-background");
+      expect(tile.querySelector(".text-foreground")).not.toBeNull();
+    }
   });
 
   it("plots and switches non-clicks Search Console series even when clicks is unsynced (with or without keywords)", () => {

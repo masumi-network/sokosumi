@@ -2340,7 +2340,8 @@
           "partial": "Saved {saved} of {total} rows. Press Save as table again to finish.",
           "failed": "Failed to save table. Try again.",
           "tooLarge": "This table is too big to save. A table holds up to 100 columns, column names up to 100 characters, cells up to 20,000 characters and rows up to 1 MB of text. Shorten the longest cells or rows and try again."
-        }
+        },
+        "attachingSeoReport": "Finalizing your SEO report and attaching files…"
       },
       "NewTask": {
         "ContextAttachments": {
@@ -16093,7 +16094,7 @@
           "offsite": "Off-site",
           "measure": "Measurement"
         },
-        "insights": "What the plan stands on",
+        "insights": "Key signals",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analytics",
@@ -16134,34 +16135,46 @@
         "briefLabel": "Strategy brief",
         "skippedForNow": "Skipped for now:",
         "revisitWhen": "Revisit when:",
-        "followUpDiscussion": "Follow-up discussion",
         "evidence": {
           "basedOn": "Based on the {day} full audit",
           "pages": "{count, plural, one {# page} other {# pages}}",
           "tests": "{count, plural, one {# test} other {# tests}}",
           "competitors": "{count, plural, one {# competitor} other {# competitors}}"
         },
-        "demand": {
-          "title": "Where the demand sits",
-          "sample": "Top searches",
-          "volumePerMonth": "{volume}/mo"
-        },
         "posture": {
-          "label": "Strategic posture by lever",
-          "pushNow": "Push now",
-          "hold": "Hold",
-          "firstWaveCount": "{count, plural, one {# first-wave} other {# first-wave}}",
+          "label": "Strategic focus",
+          "introActive": "{active, plural, one {# active focus area} other {# active focus areas}} covering {steps, plural, one {# priority step} other {# priority steps}} · Click any row to inspect the plan",
+          "introMixed": "{active, plural, one {# active focus area} other {# active focus areas}} · {held, plural, one {# on hold} other {# on hold}} · Click any row to inspect details",
+          "pushNow": "Focus now",
+          "hold": "On hold",
+          "holdShort": "Held for later",
+          "stepCount": "{count, plural, one {# step} other {# steps}}",
+          "openInActions": "Open in actions",
+          "viewDetails": "View details",
+          "showInActions": "Show in actions",
+          "askAbout": "Ask about {lever}",
+          "askHold": "Ask why we are holding {lever}",
           "ask": "Ask",
+          "askActiveLeverAria": "Ask about {lever}",
+          "askActiveLeverDraft": "Walk me through the {lever} priorities and what to do first.",
           "askLeverAria": "Ask why {lever} is on hold",
           "askLeverDraft": "Why are we holding {lever} for now?"
         },
         "handoff": {
-          "title": "{firstWave, plural, one {Ready to act? # first-wave move} other {Ready to act? # first-wave moves}}",
-          "titleWithMore": "{firstWave, plural, one {Ready to act? # first-wave move + {more, plural, one {# other recommendation} other {# other recommendations}}} other {Ready to act? # first-wave moves + {more, plural, one {# other recommendation} other {# other recommendations}}}}",
-          "progress": "{done} of {total} first-wave moves done",
-          "waitingOutside": "{breakdown} waiting outside the first wave",
+          "title": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}}",
+          "titleWithMore": "{firstWave, plural, one {# priority step ready} other {# priority steps ready}} · {more, plural, one {# more recommendation} other {# more recommendations}}",
+          "progress": "{done} of {total} priority steps done",
+          "waitingOutside": "{breakdown} in backlog",
           "openActions": "Open actions ({count})"
-        }
+        },
+        "thesisKicker": "Strategy",
+        "strategyOverviewKicker": "Strategy overview",
+        "fallbackHeadlineLevers": "Focus on {levers} first",
+        "fallbackHeadlineLeversMore": "Focus on {levers} and {more, plural, one {# more area} other {# more areas}} first",
+        "fallbackHeadlineSteps": "Focus on {steps, plural, one {# priority step} other {# priority steps}} first",
+        "fallbackSummary": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} to address the strongest audit signals first and turn existing search demand into measurable results.",
+        "fallbackSummaryWithMore": "Across {levers, plural, one {# focus area} other {# focus areas}}, this plan prioritizes {steps, plural, one {# ordered action} other {# ordered actions}} ahead of {more, plural, one {# additional recommendation} other {# additional recommendations}} — tackling the highest-impact issues first so search visibility converts into results.",
+        "insightsIntro": "{count, plural, one {The strongest audit signal behind this strategy.} other {The # strongest audit signals behind this strategy.}}"
       },
       "reportPlan": {
         "changedShort": "Since the previous report, the first step has changed.",
@@ -17242,7 +17255,11 @@
           "pass": "Within all limits",
           "passOn": "Within all limits on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known"
+          "unknown": "Not known",
+          "veryFast": "Very fast",
+          "veryFastOn": "Very fast on {devices}",
+          "fast": "Fast",
+          "fastOn": "Fast on {devices}"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17308,6 +17325,15 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        },
+        "lcpReadout": "· {value} LCP",
+        "unmeasured": {
+          "templateCovered": "Covered by {template} test",
+          "noVisitorData": "No visitor data yet"
+        },
+        "source": {
+          "sharedTemplate": "Shared template",
+          "notMeasured": "Not measured"
         }
       },
       "fixCheck": {

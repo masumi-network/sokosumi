@@ -53,8 +53,8 @@ function seoSyncedSearchSeries(
 
 /**
  * Single-column Search performance hero card on the Agent tab:
- * header with period and chart switch, interactive 4-up recessed KPI tray with keyword pills,
- * full-width area-line search metric (or keyword demand) chart, and optional run-diff footer.
+ * header with period and chart switch, keyword summary chips, unified 4-up KPI tab strip
+ * directly attached to the area-line search metric (or keyword demand) chart, and optional run-diff footer.
  */
 export function SeoSearchPerformance({
   model,
@@ -149,10 +149,57 @@ export function SeoSearchPerformance({
 
   const activeSeriesLabel = t(`metrics.${activeMetricLabelKey}`);
   const showSeriesHeading = Boolean(
-    showingTrend &&
-      activeSeries &&
-      (!both || (activeMetricKey && activeMetricKey !== "clicks")),
+    showingTrend && activeSeries && !both && !auditReport?.propertyTotals,
   );
+
+  const plotContent = hasGraphic ? (
+    <div className="min-w-0 space-y-2.5">
+      {showSeriesHeading || seriesDateNote ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          {showSeriesHeading ? (
+            <p aria-hidden className="text-foreground text-xs font-medium">
+              {activeSeriesLabel}
+            </p>
+          ) : (
+            <span />
+          )}
+          {seriesDateNote}
+        </div>
+      ) : null}
+      <div
+        key={`${shown}:${activeMetricKey ?? "none"}`}
+        className="content-in min-w-0"
+      >
+        {showingTrend && activeSeries ? (
+          <SeoTrendChart
+            key={activeSeries.id}
+            series={activeSeries}
+            label={activeSeriesLabel}
+            points={activeSeries.points}
+            unit={activeSeries.unit}
+            unavailable={t("none")}
+            formatValue={(value) => formatMetricValue(value, activeSeries.unit)}
+            markers={seoChartMarkers(model.data, activeSeries.timeZone)}
+            compact
+            variant="area"
+            groupPendingMarkers
+            interactiveUpdates
+            hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
+          />
+        ) : (
+          <SeoDemandChart
+            demand={demand}
+            compact
+            onOpenKeyword={(keyword) => {
+              // The Rankings tab opens filtered to the keyword.
+              model.setKeywordSearch(keyword);
+              void model.setFilters({ tab: "rankings" });
+            }}
+          />
+        )}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <section
@@ -192,12 +239,25 @@ export function SeoSearchPerformance({
           </div>
           {both ? (
             <div className="min-w-0 max-w-full">
-              <SeoAgentChartSwitch shown={shown} onChange={setPicked} compact />
+              <SeoAgentChartSwitch
+                shown={shown}
+                onChange={setPicked}
+                trendLabel={activeSeriesLabel}
+                compact
+              />
             </div>
           ) : null}
         </div>
 
-        {/* Row 2: Interactive 4-up recessed KPI tray + keyword summary chips. */}
+        {/* Row 2: Keyword summary chips (separate from the KPI-tabbed chart frame below). */}
+        <SeoAgentFigures
+          model={model}
+          traffic={traffic}
+          periodId={periodId}
+          trafficLead={false}
+        />
+
+        {/* Row 3: Unified KPI tab bar directly attached to the active chart plot. */}
         {auditReport?.propertyTotals ? (
           <SeoPropertyPerformance
             evidence={auditReport}
@@ -209,67 +269,12 @@ export function SeoSearchPerformance({
               setPickedMetric(key);
               if (both && shown !== "clicks") setPicked("clicks");
             }}
-          />
-        ) : null}
-        <SeoAgentFigures
-          model={model}
-          traffic={traffic}
-          periodId={periodId}
-          trafficLead={false}
-        />
-
-        {/* Row 3: Full-width single-column plot. */}
-        {hasGraphic ? (
-          <div className="border-border min-w-0 space-y-2 border-t pt-3">
-            {showSeriesHeading || seriesDateNote ? (
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                {showSeriesHeading ? (
-                  <p
-                    aria-hidden
-                    className="text-foreground text-xs font-medium"
-                  >
-                    {activeSeriesLabel}
-                  </p>
-                ) : (
-                  <span />
-                )}
-                {seriesDateNote}
-              </div>
-            ) : null}
-            <div
-              key={`${shown}:${activeMetricKey ?? "none"}`}
-              className="content-in min-w-0"
-            >
-              {showingTrend && activeSeries ? (
-                <SeoTrendChart
-                  key={activeSeries.id}
-                  series={activeSeries}
-                  label={activeSeriesLabel}
-                  points={activeSeries.points}
-                  unit={activeSeries.unit}
-                  unavailable={t("none")}
-                  formatValue={(value) =>
-                    formatMetricValue(value, activeSeries.unit)
-                  }
-                  markers={seoChartMarkers(model.data, activeSeries.timeZone)}
-                  compact
-                  variant="area"
-                  groupPendingMarkers
-                  interactiveUpdates
-                  hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
-                />
-              ) : (
-                <SeoDemandChart
-                  demand={demand}
-                  compact
-                  onOpenKeyword={(keyword) => {
-                    // The Rankings tab opens filtered to the keyword.
-                    model.setKeywordSearch(keyword);
-                    void model.setFilters({ tab: "rankings" });
-                  }}
-                />
-              )}
-            </div>
+          >
+            {plotContent}
+          </SeoPropertyPerformance>
+        ) : plotContent ? (
+          <div className="border-border min-w-0 border-t pt-3">
+            {plotContent}
           </div>
         ) : null}
 
