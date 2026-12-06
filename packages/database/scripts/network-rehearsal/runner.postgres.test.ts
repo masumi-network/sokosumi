@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { format, isDeepStrictEqual } from "node:util";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -16,6 +17,12 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import {
+  cursorSnapshot,
+  expectedCursorMove,
+  seedCursorKeys,
+} from "./__tests__/__fixtures__/cursor-keys.js";
+import { interruptionCauses } from "./__tests__/__fixtures__/interruptions.js";
 import {
   buildAssetSplit,
   legacyKeys,
@@ -331,9 +338,15 @@ describe.skipIf(!databaseUrl)(
       database: string,
       directory: string,
       runMove?: Move,
-      options: { roles?: string[]; probes?: () => ProbeSet } = {},
+      options: {
+        roles?: string[];
+        probes?: () => ProbeSet;
+        observeLog?: (line: string) => void;
+      } = {},
     ) {
-      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const log = vi
+        .spyOn(console, "log")
+        .mockImplementation((...args) => options.observeLog?.(format(...args)));
       try {
         return await rehearse(
           [
@@ -672,6 +685,27 @@ describe.skipIf(!databaseUrl)(
           );
         };
       }
+
+      it("recovers the committed cursor record after losing the reply", async () => {
+        const { present } = await withDatabase(database, seedCursorKeys);
+        const original = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        const expected = expectedCursorMove(original, present);
+        const lost = loseReply(async (db) => {
+          await db.query("COMMIT");
+        });
+        expect(await execute("run", database, directory, lost)).toBe(0);
+        await withDatabase(database, async (db) => {
+          expect((await savedDelta(db)).keys).toEqual(expected.keys);
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(db, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+        });
+      });
 
       it("rolls back both catalog changes when the mover ends at its pending line", async () => {
         let xid: string | undefined;
@@ -1223,6 +1257,247 @@ describe.skipIf(!databaseUrl)(
         expect(await originalLayout(observer)).toEqual(before);
       });
     }
+
+    describe("Network cursor keys", { timeout: 15_000 }, () => {
+      async function fixture() {
+        const database = await copy(`${prefix}_cursor`);
+        const seeded = await withDatabase(database, seedCursorKeys);
+        const original = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        return {
+          database,
+          directory: join(output, randomUUID()),
+          original,
+          ...seeded,
+        };
+      }
+
+      it("preserves every other byte of each cursor across the move and way back", async () => {
+        const { database, directory, original, present, markers } =
+          await fixture();
+        const expected = expectedCursorMove(original, present);
+        const outputContainsMarker = (line: string) =>
+          markers.some((marker) => line.includes(marker));
+        let exposed = false;
+        const observeLog = (line: string) => {
+          exposed ||= outputContainsMarker(line);
+        };
+        const options = { observeLog };
+        expect(
+          await execute("run", database, directory, undefined, options),
+        ).toBe(0);
+        await withDatabase(database, async (db) => {
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(db, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+          expect((await savedDelta(db)).keys).toEqual(expected.keys);
+        });
+        expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+          'Rows and checksum "shared"."sync_metadata" | PASS',
+        );
+        expect(
+          await execute("rollback", database, directory, undefined, options),
+        ).toBe(0);
+        const restored = await withDatabase(database, (db) =>
+          cursorSnapshot(db, "public"),
+        );
+        expect(isDeepStrictEqual(restored, original)).toBe(true);
+        expect(
+          await readFile(join(directory, "rollback-report.md"), "utf8"),
+        ).toContain("## Drift: 0 differences");
+        for (const file of await readdir(directory))
+          observeLog(await readFile(join(directory, file), "utf8"));
+        expect(exposed).toBe(false);
+      });
+
+      it("accepts the recorded checksum change of the renamed cursors", async () => {
+        const { database, directory } = await fixture();
+        const exit = await execute("run", database, directory);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(
+          report.includes('Rows and checksum "shared"."sync_metadata" | PASS'),
+        ).toBe(true);
+        expect(exit).toBe(0);
+      });
+
+      it("publishes the renamed cursors and placement record at the same commit", async () => {
+        const { database, directory, original, present } = await fixture();
+        const expected = expectedCursorMove(original, present);
+        await withDatabase(database, async (observer) => {
+          await observer.query(
+            "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY",
+          );
+          const visible = async () =>
+            (
+              await observer.query<{
+                record: boolean;
+                old: boolean;
+                locked: boolean;
+              }>(
+                `SELECT to_regclass($1) IS NOT NULL AS record,
+              EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE c.relname='sync_metadata' AND n.nspname='public') AS old,
+              EXISTS (SELECT FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+                WHERE c.relname='sync_metadata' AND l.granted AND l.mode='AccessExclusiveLock'
+                AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS locked`,
+                [qualified(placementRecord.schema, placementRecord.name)],
+              )
+            ).rows[0];
+          let snapshotAtGate: string | undefined;
+          const inspect: Move = (db, time, mode, log, id, endpoint, gate) =>
+            move(db, time, mode, log, id, endpoint, async (...args) => {
+              await gate!(...args);
+              expect(
+                isDeepStrictEqual(
+                  await cursorSnapshot(db, "shared"),
+                  expected.rows,
+                ),
+              ).toBe(true);
+              expect((await savedDelta(db)).keys).toEqual(expected.keys);
+              expect(await visible()).toEqual({
+                record: false,
+                old: true,
+                locked: true,
+              });
+              snapshotAtGate = (
+                await observer.query<{ snapshot: string }>(
+                  "SELECT pg_catalog.pg_current_snapshot()::text AS snapshot",
+                )
+              ).rows[0].snapshot;
+            });
+          expect(await execute("run", database, directory, inspect)).toBe(0);
+          expect(snapshotAtGate).toBeDefined();
+          // The table lock prevents reading the rows at the gate. Check their committed versions against that snapshot.
+          const visibleAtGate = await observer.query(
+            `SELECT key FROM shared.sync_metadata
+            WHERE key=ANY($1::text[]) AND pg_catalog.pg_visible_in_snapshot(xmin::text::xid8, $2::pg_snapshot)`,
+            [expected.keys.map(({ to }) => to), snapshotAtGate],
+          );
+          expect(visibleAtGate.rows).toEqual([]);
+          expect(await visible()).toEqual({
+            record: true,
+            old: false,
+            locked: false,
+          });
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(observer, "shared"),
+              expected.rows,
+            ),
+          ).toBe(true);
+          expect((await savedDelta(observer)).keys).toEqual(expected.keys);
+          await observer.query("ROLLBACK");
+        });
+      });
+
+      it("rolls back the cursor renames and placement record in a dry run", async () => {
+        const { database, directory, original, present } = await fixture();
+        const expected = expectedCursorMove(original, present);
+        let inspected = false;
+        const inspect: Move = (db, time, ...args) =>
+          move(
+            db,
+            (name, run) =>
+              time(name, async () => {
+                if (name === "Rollback") {
+                  expect(
+                    isDeepStrictEqual(
+                      await cursorSnapshot(db, "shared"),
+                      expected.rows,
+                    ),
+                  ).toBe(true);
+                  expect((await savedDelta(db)).keys).toEqual(expected.keys);
+                  inspected = true;
+                }
+                return run();
+              }),
+            ...args,
+          );
+        await withDatabase(database, async (observer) => {
+          const layout = await originalLayout(observer);
+          expect(await execute("dry-run", database, directory, inspect)).toBe(
+            0,
+          );
+          expect(inspected).toBe(true);
+          expect(await userSchemas(observer)).toEqual(["public"]);
+          expect(await originalLayout(observer)).toEqual(layout);
+          expect(
+            isDeepStrictEqual(
+              await cursorSnapshot(observer, "public"),
+              original,
+            ),
+          ).toBe(true);
+        });
+      });
+
+      const { causes } = interruptionCauses(() => admin, withDatabase);
+      it.each(Object.entries(causes))(
+        "rolls back a forward cursor rename interrupted by %s",
+        async (_name, fault) => {
+          const { database, directory, original } = await fixture();
+          const stage = "Rename Network cursor keys";
+          let interrupted = false;
+          const inject: Move = (db, time, ...args) =>
+            move(
+              db,
+              (name, run) =>
+                time(name, async () => {
+                  if (name === stage) {
+                    interrupted = true;
+                    await fault(db, stage);
+                  }
+                  return run();
+                }),
+              ...args,
+            );
+          await withDatabase(database, async (observer) => {
+            const layout = await originalLayout(observer);
+            expect(await execute("run", database, directory, inject)).toBe(1);
+            expect(interrupted).toBe(true);
+            expect(await userSchemas(observer)).toEqual(["public"]);
+            expect(await originalLayout(observer)).toEqual(layout);
+            expect(
+              isDeepStrictEqual(
+                await cursorSnapshot(observer, "public"),
+                original,
+              ),
+            ).toBe(true);
+          });
+        },
+      );
+
+      describe.each(["run", "dry-run"] as const)("%s", (mode) => {
+        it.each(["equal cursor", "without unique index", "unknown key"])(
+          "refuses an existing Mainnet cursor with %s",
+          async (kind) => {
+            const { database, present } = await fixture();
+            const target =
+              kind === "unknown key"
+                ? "mainnet:anything"
+                : `mainnet:${present[0]}`;
+            await withDatabase(database, async (db) => {
+              if (kind === "without unique index")
+                await db.query("DROP INDEX public.sync_metadata_key_key");
+              await db.query(
+                `INSERT INTO public.sync_metadata (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+                SELECT gen_random_uuid(), $1, "cursorId", "lastSyncedAt", "updatedAt"
+                FROM public.sync_metadata WHERE key=$2`,
+                [target, present[0]],
+              );
+              const before = await cursorSnapshot(db, "public");
+              await expectRefused(database, mode, target);
+              expect(
+                isDeepStrictEqual(await cursorSnapshot(db, "public"), before),
+              ).toBe(true);
+            });
+          },
+        );
+      });
+    });
 
     const outcomeStage = "Check outcome before commit";
     function atStage(stage: string, statement: string): Move {

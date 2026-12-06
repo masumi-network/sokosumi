@@ -1,6 +1,7 @@
 import type { Client } from "pg";
 import { mainnetCatalogPath, qualified, RehearsalError } from "./catalog.js";
 import type { Destination } from "./destination.js";
+import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
   MEMBERS,
   type Namespaces,
@@ -26,6 +27,7 @@ interface Bindings {
   membership: Namespaces;
 }
 export interface MoveDelta {
+  keys: CursorRename[];
   path: readonly string[];
   quoting: "on" | "off";
   functions: { schema: string; signature: string; previous: string | null }[];
@@ -105,7 +107,20 @@ const indexFields: Checks<MoveDelta["indexes"][number]> = {
   name: string,
   definition: string,
 };
+const md5 = (v: unknown) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+const cursorFields: Checks<CursorRename> = {
+  from: (v) =>
+    typeof v === "string" && v.length > 0 && !/^(mainnet|preprod):/.test(v),
+  to: string,
+  before: md5,
+  after: md5,
+};
 const deltaFields: Checks<MoveDelta> = {
+  keys: (v) =>
+    Array.isArray(v) &&
+    v.length <= networkCursorKeys.length &&
+    v.every((k) => matches(k, cursorFields) && k.to === `mainnet:${k.from}`) &&
+    new Set(v.map((k) => k.from)).size === v.length,
   path: (v) =>
     Array.isArray(v) &&
     v.length === mainnetCatalogPath.length &&
