@@ -176,6 +176,28 @@ describe("ToolConnectors", () => {
     expect(screen.queryByText("figma")).toBeNull();
   });
 
+  it("says what the bot does with a suggested app, and keeps the app's own blurb for search results", async () => {
+    const blurb = "Slack is a channel-based messaging platform.";
+    searchCatalog.mockImplementation(async ({ query }: { query: string }) => ({
+      ok: true,
+      value: catalog
+        .filter((entry) => entry.provider.includes(query))
+        .map((entry) => ({ ...entry, description: blurb })),
+    }));
+    const user = userEvent.setup();
+    renderConnectors([integration({ provider: "gmail", name: "Gmail" })]);
+
+    const slack = (await screen.findByText("slack")).closest("li");
+    expect(slack).not.toBeNull();
+    expect(
+      within(slack as HTMLElement).getByText("Uses it when you ask"),
+    ).toBeTruthy();
+    expect(screen.queryByText(blurb)).toBeNull();
+
+    await user.type(screen.getByRole("searchbox"), "slack");
+    expect(await screen.findByText(blurb)).toBeTruthy();
+  });
+
   it("searches every app, past the popular ones", async () => {
     const user = userEvent.setup();
     renderConnectors([integration({ provider: "gmail", name: "Gmail" })]);

@@ -1254,6 +1254,7 @@ export const sokoBotDailyStatsSchema = z
       lastSelfStartedAt: z.string().nullable(),
       items: z.array(
         z.object({
+          id: z.string(),
           key: z.string(),
           name: z.string(),
           lastRunAt: z.string().nullable(),
