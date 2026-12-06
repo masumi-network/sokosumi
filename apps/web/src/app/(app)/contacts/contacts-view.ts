@@ -424,6 +424,11 @@ export function nextWeekFollowUp(today: Date): string {
   return `${monday.getFullYear()}-${month}-${day}`;
 }
 
+/** Core answered 404: the record is gone, not just out of reach. */
+export function isCoreNotFound(error: unknown): boolean {
+  return (error as { error?: unknown } | null)?.error === "NotFound";
+}
+
 /** A thrown Core error's stable kind and payload, from the client's parsed body. */
 export function coreErrorOf(error: unknown): {
   kind?: string;
@@ -548,4 +553,23 @@ export function smartFilterOf(
   // Only a list alone is just that list again.
   const keys = Object.keys(filter);
   return keys.length > 0 && !(keys.length === 1 && listed) ? filter : null;
+}
+
+/**
+ * Why the map has no dot to show, or null when it has one. People who match
+ * but have no location are not "nobody matches": the count says they exist.
+ */
+export function mapEmptyState(
+  map: {
+    places: unknown[];
+    unplaced: number;
+    pending: number;
+    withoutLocation: number;
+  },
+  filtered: boolean,
+): "noMatch" | "unplaced" | "noLocation" | "empty" | null {
+  if (map.places.length > 0 || map.pending > 0) return null;
+  if (map.unplaced > 0) return "unplaced";
+  if (map.withoutLocation > 0) return "noLocation";
+  return filtered ? "noMatch" : "empty";
 }

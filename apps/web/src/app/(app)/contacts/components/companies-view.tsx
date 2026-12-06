@@ -160,7 +160,10 @@ export function CompaniesView({
     <div className="flex min-w-0 flex-col gap-3">
       <div className="@container/page-toolbar flex min-w-0 flex-wrap items-center gap-2">
         <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
-          {companies.isPending ? null : t("count", { count: total })}
+          {/* A failed read has no count; "0 companies" would be a guess. */}
+          {companies.isPending || companies.error
+            ? null
+            : t("count", { count: total })}
         </span>
         <PageSearchActions>
           <PageSearchField
@@ -306,6 +309,7 @@ export function CompaniesView({
             </div>
           ) : companies.error ? (
             <EmptyState
+              messageRole="alert"
               title={t("loadFailed")}
               description={coreErrorOf(companies.error).message ?? te("load")}
               action={

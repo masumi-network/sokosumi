@@ -45,6 +45,7 @@ import {
   channelLabel,
   coreErrorOf,
   IMPORTANCE_LEVELS,
+  isCoreNotFound,
   isFollowUpDue,
   primaryEmail,
   sortChannels,
@@ -174,17 +175,25 @@ export function ContactPanel({
             <ActivitySection contact={detail.data} />
           </>
         ) : detail.error ? (
-          <div className="grid gap-3 p-6">
-            <SheetTitle>{t("notFoundTitle")}</SheetTitle>
-            <SheetDescription>{t("notFound")}</SheetDescription>
-            <Button
-              variant="outline"
-              className="w-fit"
-              onClick={() => void detail.refetch()}
-            >
-              {t("retry")}
-            </Button>
-          </div>
+          // A 404 is final; anything else (a timeout, a 500) may pass.
+          isCoreNotFound(detail.error) ? (
+            <div className="grid gap-3 p-6">
+              <SheetTitle>{t("notFoundTitle")}</SheetTitle>
+              <SheetDescription>{t("notFound")}</SheetDescription>
+            </div>
+          ) : (
+            <div className="grid gap-3 p-6">
+              <SheetTitle>{t("loadFailedTitle")}</SheetTitle>
+              <SheetDescription>{t("loadFailed")}</SheetDescription>
+              <Button
+                variant="outline"
+                className="w-fit"
+                onClick={() => void detail.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            </div>
+          )
         ) : (
           <div className="grid gap-4 p-6" role="status">
             <SheetTitle className="sr-only">{t("loading")}</SheetTitle>
@@ -1207,6 +1216,12 @@ function TimelineSection({ contact }: { contact: ContactDetail }) {
     >
       {timeline.isPending ? (
         <Skeleton className="h-24 w-full" />
+      ) : timeline.isError && !timeline.data ? (
+        <HistoryFailed
+          message={t("historyFailed")}
+          retry={t("retry")}
+          onRetry={() => void timeline.refetch()}
+        />
       ) : items.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("noInteractions")}</p>
       ) : (
@@ -1373,6 +1388,12 @@ function ActivitySection({ contact }: { contact: ContactDetail }) {
     <Section title={t("panel.activityTitle")}>
       {activity.isPending ? (
         <Skeleton className="h-16 w-full" />
+      ) : activity.isError && !activity.data ? (
+        <HistoryFailed
+          message={t("panel.historyFailed")}
+          retry={t("panel.retry")}
+          onRetry={() => void activity.refetch()}
+        />
       ) : (
         <ul className="grid gap-2.5">
           {items.map((entry) => (
@@ -1420,6 +1441,28 @@ function ActivitySection({ contact }: { contact: ContactDetail }) {
         </Button>
       ) : null}
     </Section>
+  );
+}
+
+/** A panel section whose read failed: says so, never "nothing yet". */
+function HistoryFailed({
+  message,
+  retry,
+  onRetry,
+}: {
+  message: string;
+  retry: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p role="alert" className="text-muted-foreground text-sm">
+        {message}
+      </p>
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        {retry}
+      </Button>
+    </div>
   );
 }
 
