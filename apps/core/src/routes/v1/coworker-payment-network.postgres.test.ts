@@ -37,6 +37,7 @@ import { err, ok } from "neverthrow";
 import type { Pool, PoolClient } from "pg";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 
 import { expectCoreLog } from "@/test/core-log";
 import { observeQueryAnswer } from "@/test/spend-comparison";
@@ -807,7 +808,7 @@ async function x402Agent(
   await syncMetadata(
     loaded,
     world,
-    "x402-buy-side-readiness",
+    readinessKey("mainnet", "x402"),
     JSON.stringify([
       {
         caip2Network,

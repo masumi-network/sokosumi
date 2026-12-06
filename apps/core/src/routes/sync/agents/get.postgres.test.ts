@@ -1,3 +1,4 @@
+import { networkCursorKeys } from "@sokosumi/database/network-rehearsal";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import {
@@ -11,11 +12,13 @@ import {
   vi,
 } from "vitest";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { networkCursorKey } from "@/lib/network";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import {
   registrySyncRevision,
   stubMasumiSyncHttp,
 } from "@/test/masumi-sync-http";
+import { cursorObserver, layoutKey } from "@/test/network-cursors";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
@@ -63,8 +66,8 @@ vi.mock("@vercel/functions", async (load) => {
 });
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
-const cursor = "agents-sync-metadata:dynamic-pricing-v1";
-const preprodCursor = "preprod:" + cursor;
+let cursor: string;
+let preprodCursor: string;
 const headers = { authorization: "Bearer test-cron-secret" };
 const baseline = new Date("2026-11-01T00:00:00.000Z");
 let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>>;
@@ -174,7 +177,11 @@ if (enabled) {
     vi.stubEnv("DATABASE_URL", database.url);
     vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
     const { createNetworkScope } = await import("@/lib/db/network-scope");
-    const { default: mountAgents } = await import("./get");
+    const { default: mountAgents, AGENTS_SYNC_METADATA_KEY } = await import(
+      "./get"
+    );
+    cursor = networkCursorKey("mainnet", AGENTS_SYNC_METADATA_KEY);
+    preprodCursor = networkCursorKey("preprod", AGENTS_SYNC_METADATA_KEY);
     const { default: mountSummaries } = await import("../agents-summary/get");
     control = await import("@/helpers/preprod-control");
     mainnet = createNetworkScope("mainnet");
@@ -249,6 +256,128 @@ it.skipIf(!enabled)(
     expect(state.summary).not.toHaveBeenCalled();
     expect(await locks()).toEqual(before);
   },
+);
+
+it
+  .skipIf(!enabled)
+  .each(["empty", "both", ...(onSplitLayout ? ["rename"] : [])])(
+  "resumes the registry across two ticks with %s cursor names",
+  async (initial) => {
+    const { AGENTS_SYNC_METADATA_KEY: name } = await import("./get");
+    const { cardanoV2ReadySources, x402ReadySources } = await import(
+      "@/lib/agent-catalog/availability"
+    );
+    const observer = await cursorObserver(database.url);
+    const node = stubMasumiSyncHttp();
+    const key = layoutKey(name);
+    const other = onSplitLayout ? name : `mainnet:${name}`;
+    expect((await observer.rows()).length).toBe(0);
+    if (initial === "both") {
+      // The first successful Cardano readiness refresh requests a registry replay.
+      await tick("/agents");
+      await setControl(key, registrySyncRevision(1).id);
+      await setControl(other, registrySyncRevision(2).id);
+    }
+    const before = await observer.rows();
+    node.registryEntries = [registrySyncRevision(3)];
+    expect((await tick("/agents")).status).toBe(200);
+    if (initial === "both") {
+      expect(
+        node.registryRequests.at(-1)?.cursorId ===
+          before.find((row) => row.key === key)?.cursorId,
+      ).toBe(true);
+    }
+    const first = await observer.rows();
+    const { PURCHASE_DIFF_SYNC_METADATA_KEY } = await import(
+      "@/services/job-purchase-diff.service"
+    );
+    const expected = networkCursorKeys
+      .filter(
+        (n) => n !== PURCHASE_DIFF_SYNC_METADATA_KEY && !n.endsWith("-failure"),
+      )
+      .map(layoutKey);
+    expect(first.map((row) => row.key).sort()).toEqual(
+      (initial === "both" ? [...expected, other] : expected).sort(),
+    );
+    const stored = first.find((row) => row.key === key)!;
+    expect(stored.cursorId === node.registryEntries[0].id).toBe(true);
+    expect((await cardanoV2ReadySources(mainnet)).length).toBeGreaterThan(0);
+    expect((await x402ReadySources(mainnet)).length).toBeGreaterThan(0);
+    if (initial === "rename") await observer.rehearseRename();
+    node.registryEntries = [registrySyncRevision(4)];
+    expect((await tick("/agents")).status).toBe(200);
+    const next = node.registryRequests.at(-1);
+    expect(
+      next?.cursorId === stored.cursorId &&
+        next?.statusUpdatedAfter === stored.lastSyncedAt.toISOString(),
+    ).toBe(true);
+    const after = await observer.rows();
+    expect(
+      after.find((row) => row.key === key)?.cursorId ===
+        node.registryEntries[0].id,
+    ).toBe(true);
+    expect(
+      after.find((row) => row.key === other)?.content ===
+        before.find((row) => row.key === other)?.content,
+    ).toBe(true);
+  },
+  30_000,
+);
+
+it.skipIf(!enabled)(
+  "escalates a sustained readiness failure once and clears both markers on recovery",
+  async () => {
+    const { captureException } = await import("@sentry/node");
+    const observer = await cursorObserver(database.url);
+    const node = stubMasumiSyncHttp();
+    const markerNames = networkCursorKeys
+      .filter((n) => n.endsWith("-failure"))
+      .map(layoutKey);
+    const markers = async () =>
+      (await observer.rows()).filter((row) => row.key.endsWith("-failure"));
+    await tick("/agents");
+    vi.mocked(captureException).mockClear();
+    expectCoreLog(
+      "warn",
+      "A Cardano V2 rail readiness check attempt failed",
+      9,
+    );
+    expectCoreLog("warn", "The Cardano V2 rail readiness check failed", 3);
+    expectCoreLog("warn", "The x402 buy-side readiness check failed", 3);
+    node.offline = true;
+    await tick("/agents");
+    expect((await markers()).map((row) => row.key).sort()).toEqual(
+      markerNames.toSorted(),
+    );
+    // Age the open streak past the escalation threshold while keeping the lease clock live.
+    await mainnet.sharedDb.syncMetadata.updateMany({
+      where: { key: { in: markerNames } },
+      data: { lastSyncedAt: new Date(Date.now() - 60 * 60_000) },
+    });
+    await tick("/agents");
+    await tick("/agents");
+    expect((await markers()).map((row) => row.key).sort()).toEqual(
+      markerNames.toSorted(),
+    );
+    expect(
+      (await markers()).filter((row) => row.cursorId === "escalated").length,
+    ).toBe(1);
+    expect(
+      vi
+        .mocked(captureException)
+        .mock.calls.filter(
+          ([, ctx]) =>
+            typeof ctx === "object" &&
+            ctx &&
+            "tags" in ctx &&
+            ctx.tags?.cardano_v2_readiness === "stale_sustained",
+        ).length,
+    ).toBe(1);
+    node.offline = false;
+    await tick("/agents");
+    expect((await markers()).length).toBe(0);
+  },
+  30_000,
 );
 
 describe.runIf(enabled && onSplitLayout)(

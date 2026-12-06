@@ -37,10 +37,12 @@ import {
  * catalog it reads holds only its own rows.
  */
 import "@hono/zod-openapi";
+
 import { readFileSync } from "node:fs";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 import { expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { observing, statements } from "@/test/spend-comparison";
@@ -312,7 +314,7 @@ async function seed() {
   });
   await scope.sharedDb.syncMetadata.create({
     data: {
-      key: "cardano-v2-rail-readiness",
+      key: readinessKey(scope.network, "cardanoV2"),
       cursorId: JSON.stringify([
         { policyId: POLICY, smartContractAddress: READY_CONTRACT },
         { policyId: POLICY, smartContractAddress: SECOND_READY_CONTRACT },

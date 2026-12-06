@@ -39,6 +39,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { readinessKey } from "@/lib/agent-catalog/readiness";
 
 await vi.hoisted(async () => {
   const { useHistoricalTaskEventDatabase } = await import(
@@ -166,7 +167,7 @@ const PAY_TO = "0x1111111111111111111111111111111111111111";
 const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 /** What the Agent asks: 2 USDC, at 1 credit per USDC. */
 const ASKED = 2_000_000n;
-const READINESS = { key: "x402-buy-side-readiness" };
+const READINESS = { key: readinessKey("mainnet", "x402") };
 
 const record = made();
 let app: ReturnType<typeof createCoreApp>;

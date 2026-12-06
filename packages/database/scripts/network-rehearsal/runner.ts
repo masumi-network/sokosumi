@@ -73,6 +73,7 @@ type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
+export { renameCursorKeys } from "./keys.js";
 export { networkCursorKeys, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
