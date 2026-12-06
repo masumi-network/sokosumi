@@ -11394,7 +11394,21 @@
       "formatting": "Formato",
       "source": "Fuente",
       "titleLabel": "Título del documento",
-      "renameFailed": "No se pudo renombrar"
+      "renameFailed": "No se pudo renombrar",
+      "makeTasks": {
+        "button": "{count, plural, one {Crear # tarea} other {Crear # tareas}}",
+        "title": "Crear tareas a partir de este documento",
+        "description": "Cada pendiente abierto se convierte en una {private, select, true {tarea privada en borrador} other {tarea en borrador}}. Su línea en el documento recibe un enlace a la tarea.",
+        "source": "Del documento",
+        "taskLink": "Tarea",
+        "cancel": "Cancelar",
+        "create": "{count, plural, one {Crear # borrador} other {Crear # borradores}}",
+        "creating": "Creando {done} de {count}…",
+        "created": "{count, plural, one {# borrador creado} other {# borradores creados}}",
+        "openTasks": "Abrir tareas",
+        "failed": "{count, plural, =0 {No se pudieron crear las tareas. Inténtalo de nuevo.} one {Se creó # tarea y luego se detuvo. Inténtalo de nuevo para el resto.} other {Se crearon # tareas y luego se detuvo. Inténtalo de nuevo para el resto.}}",
+        "createdNotSaved": "{count, plural, one {Se creó # tarea en borrador, pero el documento aún no se ha guardado. Quédate en él hasta que se guarde.} other {Se crearon # tareas en borrador, pero el documento aún no se ha guardado. Quédate en él hasta que se guarde.}}"
+      }
     },
     "Drive": {
       "breadcrumbNavLabel": "Navegación de carpetas de Archivos",
