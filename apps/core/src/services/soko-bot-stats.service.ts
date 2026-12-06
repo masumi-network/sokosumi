@@ -1,4 +1,5 @@
 import {
+  getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
   SOKO_BOT_SANDBOX_CAPABILITIES,
 } from "@sokosumi/soko-bot";
@@ -169,7 +170,7 @@ export async function sokoBotAutomationChecks(
     }),
     prisma.sokoBotIntegration.findMany({
       where: { sokoBotId, status: "ACTIVE" },
-      select: { provider: true, cursor: true, lastIngestAt: true },
+      select: { provider: true, name: true, cursor: true, lastIngestAt: true },
     }),
     prisma.sokoBotTurn.findFirst({
       where: { sokoBotId, source: { in: ["SCHEDULE", "EVENT", "INGEST"] } },
@@ -197,7 +198,11 @@ export async function sokoBotAutomationChecks(
     const isMail = isSokoBotEmailProvider(integration.provider);
     items.push({
       key: isMail ? "mail" : "calendar",
-      name: integration.provider,
+      // The owner knows "Google Calendar", not the toolkit id.
+      name:
+        integration.name ??
+        getSokoBotIntegrationProvider(integration.provider)?.name ??
+        integration.provider,
       lastRunAt,
       nextRunAt: null,
       // Mail is pulled hourly by the ingest cron. A calendar is read by the

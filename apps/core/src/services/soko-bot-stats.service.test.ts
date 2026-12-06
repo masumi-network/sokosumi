@@ -45,13 +45,13 @@ describe("sokoBotAutomationChecks", () => {
     expect(checks.items).toEqual([
       expect.objectContaining({
         key: "mail",
-        name: "gmail",
+        name: "Gmail",
         lastRunAt: recent.toISOString(),
         late: false,
       }),
       expect.objectContaining({
         key: "calendar",
-        name: "googlecalendar",
+        name: "Google Calendar",
         lastRunAt: recent.toISOString(),
         late: false,
       }),
@@ -70,6 +70,22 @@ describe("sokoBotAutomationChecks", () => {
     expect(checks.items.map((item) => [item.key, item.late])).toEqual([
       ["mail", true],
       ["calendar", false],
+    ]);
+  });
+
+  it("names each app as the owner knows it, not by its id", async () => {
+    integrationFindManyMock.mockResolvedValue([
+      { provider: "github", name: "GitHub", cursor: null, lastIngestAt: null },
+      { provider: "outlook", name: null, cursor: null, lastIngestAt: null },
+      { provider: "someapp", name: null, cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.name)).toEqual([
+      "GitHub",
+      "Outlook",
+      "someapp",
     ]);
   });
 });

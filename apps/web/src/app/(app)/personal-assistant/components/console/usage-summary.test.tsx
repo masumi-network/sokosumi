@@ -20,7 +20,7 @@ const usage: SokoBotUsage = {
   totalCredits: 147,
 };
 
-function renderUsage(detailed: boolean) {
+function renderUsage(detailed: boolean, over: Partial<SokoBotUsage> = {}) {
   return render(
     <NextIntlClientProvider
       locale="en"
@@ -28,7 +28,7 @@ function renderUsage(detailed: boolean) {
       messages={messages}
       formats={createFormats("h12")}
     >
-      <UsageSummary usage={usage} detailed={detailed} />
+      <UsageSummary usage={{ ...usage, ...over }} detailed={detailed} />
     </NextIntlClientProvider>,
   );
 }
@@ -53,5 +53,18 @@ describe("UsageSummary", () => {
 
     expect(screen.getByText("Model cost")).toBeTruthy();
     expect(screen.getByText(/over 12 turns/)).toBeTruthy();
+  });
+
+  it("counts reused tokens in the split so it adds up to the total", () => {
+    renderUsage(false, {
+      cacheReadTokens: 50_000,
+      cacheWriteTokens: 8_000,
+      totalTokens: 100_000,
+    });
+
+    expect(screen.getByText("100,000")).toBeTruthy();
+    expect(
+      screen.getByText("40,000 in · 58,000 reused · 2,000 out"),
+    ).toBeTruthy();
   });
 });
