@@ -9189,6 +9189,7 @@
         "createButton": "Crear",
         "loading": "Cargando API Keys...",
         "noKeysFound": "Crea tu primera API Key para empezar.",
+        "noMatches": "Ninguna API Key coincide con tu búsqueda.",
         "Table": {
           "name": "Nombre",
           "key": "Key",
@@ -9354,6 +9355,7 @@
         },
         "loading": "Cargando clientes OAuth...",
         "noClientsFound": "Crea tu primer cliente OAuth para empezar.",
+        "noMatches": "Ningún cliente OAuth coincide con tu búsqueda.",
         "retry": "Reintentar",
         "clientIdLabel": "ID de cliente",
         "redirectUrisLabel": "URIs de redirección",
@@ -10120,6 +10122,7 @@
         },
         "List": {
           "empty": "Aún no tienes coworkers activos accesibles.",
+          "noMatches": "Ningún coworker coincide con tu búsqueda.",
           "noCaption": "Sin subtítulo",
           "edit": "Editar"
         },
@@ -10236,7 +10239,8 @@
         "backToList": "Volver a proveedores",
         "List": {
           "manage": "Gestionar",
-          "empty": "No eres admin de ningún proveedor."
+          "empty": "No eres admin de ningún proveedor.",
+          "noMatches": "Ningún proveedor coincide con tu búsqueda."
         }
       },
       "Cli": {

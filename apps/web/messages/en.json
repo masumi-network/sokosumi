@@ -9225,6 +9225,7 @@
         "createButton": "Create",
         "loading": "Loading API keys...",
         "noKeysFound": "Create your first API key to get started.",
+        "noMatches": "No API keys match your search.",
         "Table": {
           "name": "Name",
           "key": "Key",
@@ -9390,6 +9391,7 @@
         },
         "loading": "Loading OAuth clients...",
         "noClientsFound": "Create your first OAuth client to get started.",
+        "noMatches": "No OAuth clients match your search.",
         "retry": "Retry",
         "clientIdLabel": "Client ID",
         "redirectUrisLabel": "Redirect URIs",
@@ -10147,6 +10149,7 @@
         },
         "List": {
           "empty": "You do not have any active accessible coworkers yet.",
+          "noMatches": "No coworkers match your search.",
           "noCaption": "No caption",
           "edit": "Edit"
         },
@@ -10263,7 +10266,8 @@
         "backToList": "Back to vendors",
         "List": {
           "manage": "Manage",
-          "empty": "You are not an admin of any vendor."
+          "empty": "You are not an admin of any vendor.",
+          "noMatches": "No vendors match your search."
         }
       },
       "Docs": {

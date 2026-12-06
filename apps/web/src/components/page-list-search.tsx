@@ -31,16 +31,22 @@ export function usePageListSearch<T>(
 }
 
 // Server components supply rendered rows so their translations and actions stay on the server.
+// `empty` replaces the rows when a query hides them all, so the list never shows as a bare frame.
 export function PageSearchRows({
   rows,
+  empty,
 }: {
   rows: {
     primary: (string | null | undefined)[];
     secondary?: (string | null | undefined)[];
     content: ReactNode;
   }[];
+  empty?: ReactNode;
 }) {
-  return usePageListSearch(rows, (row) => row).map((row) => row.content);
+  const visible = usePageListSearch(rows, (row) => row);
+  return visible.length === 0 && rows.length > 0
+    ? empty
+    : visible.map((row) => row.content);
 }
 
 /** Reuse the list's existing pager while a query is active. Retry failures through its normal button. */
