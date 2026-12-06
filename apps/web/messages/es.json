@@ -4957,7 +4957,8 @@
         "tableNote": "El catálogo admite {limit} productos. Revísalos y luego guarda.",
         "addFromTable": "{count, plural, one {Añadir # producto} other {Añadir # productos}}",
         "tableAdded": "{count, plural, =0 {No se añadió ningún producto de «{table}».} one {Se añadió # producto de «{table}». Revísalo y guárdalo para conservarlo.} other {Se añadieron # productos de «{table}». Revísalos y guárdalos para conservarlos.}}",
-        "tableLeftOut": "Sin añadir: {withoutName} sin nombre, {notAdded} ya en el catálogo o por encima del límite de {limit} productos.",
+        "tableWithoutName": "{count, plural, one {# fila no tenía nombre y se omitió.} other {# filas no tenían nombre y se omitieron.}}",
+        "tableNotAdded": "{count, plural, one {# producto ya estaba en el catálogo o superaba el límite de {limit} productos.} other {# productos ya estaban en el catálogo o superaban el límite de {limit} productos.}}",
         "tableLinksDropped": "{count, plural, one {# enlace no era una dirección web y quedó vacío.} other {# enlaces no eran direcciones web y quedaron vacíos.}}"
       },
       "productBatchLimit": "Reduce los productos, las copias o las ubicaciones para respetar el límite de {count} imágenes.",

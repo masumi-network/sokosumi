@@ -414,7 +414,7 @@ describe("Studio product catalog", () => {
     fireEvent.click(screen.getByRole("button", { name: "addFromTable" }));
 
     expect(
-      await screen.findByText("tableAdded tableLeftOut tableLinksDropped"),
+      await screen.findByText("tableAdded tableWithoutName tableLinksDropped"),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("name")).toHaveValue("Clay mug");
     expect(saveCatalog).not.toHaveBeenCalled();

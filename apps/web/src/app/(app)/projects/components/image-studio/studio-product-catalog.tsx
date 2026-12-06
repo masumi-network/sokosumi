@@ -217,16 +217,15 @@ export function StudioProductCatalogDialog({
   function handleTableImport(result: StudioTableImport) {
     if (!catalog || pending) return;
     const added = applyImportedProducts(result.products, catalog);
-    const leftOut = result.withoutName + result.products.length - added;
+    const notAdded = result.products.length - added;
     setMessage(
       [
         t("tableAdded", { count: added, table: result.table }),
-        leftOut
-          ? t("tableLeftOut", {
-              withoutName: result.withoutName,
-              notAdded: result.products.length - added,
-              limit: MAX_PRODUCTS,
-            })
+        result.withoutName
+          ? t("tableWithoutName", { count: result.withoutName })
+          : "",
+        notAdded
+          ? t("tableNotAdded", { count: notAdded, limit: MAX_PRODUCTS })
           : "",
         result.droppedLinks
           ? t("tableLinksDropped", { count: result.droppedLinks })

@@ -4957,7 +4957,8 @@
         "tableNote": "The catalog holds {limit} products. Review them, then save.",
         "addFromTable": "{count, plural, one {Add # product} other {Add # products}}",
         "tableAdded": "{count, plural, =0 {No products were added from “{table}”.} one {# product added from “{table}”. Review and save to keep it.} other {# products added from “{table}”. Review and save to keep them.}}",
-        "tableLeftOut": "Left out: {withoutName} without a name, {notAdded} already in the catalog or over the {limit}-product limit.",
+        "tableWithoutName": "{count, plural, one {# row had no name and was left out.} other {# rows had no name and were left out.}}",
+        "tableNotAdded": "{count, plural, one {# product was already in the catalog or over the {limit}-product limit.} other {# products were already in the catalog or over the {limit}-product limit.}}",
         "tableLinksDropped": "{count, plural, one {# link wasn't a web address and was left empty.} other {# links weren't web addresses and were left empty.}}"
       },
       "productBatchLimit": "Reduce products, copies or placements to fit the {count}-image limit.",
