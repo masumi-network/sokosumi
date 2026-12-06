@@ -78,6 +78,10 @@ describe("page content search", () => {
     );
     const status = screen.getByRole("status");
     expect(status).toBeEmptyDOMElement();
+    // Visually hidden while empty, never display:none, so it stays in the
+    // accessibility tree for the first announcement.
+    expect(status).toHaveClass("empty:sr-only");
+    expect(status.className).not.toMatch(/(^|\s)(empty:)?hidden(\s|$)/);
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "zebra" },
     });
