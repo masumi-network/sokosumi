@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { taskClientService } from "@/lib/services/task.client";
 import { cn } from "@/lib/utils";
+import { restoredMessageKey } from "./restored-message-key";
 
 export interface ArchivedTaskRow {
   id: string;
@@ -71,16 +72,19 @@ export function ArchivedTasksList({
   async function handleRestore(task: ArchivedTaskRow) {
     setRestoringIds((current) => new Set(current).add(task.id));
     try {
-      await taskClientService.restore(task.id);
+      const status = await taskClientService.restore(task.id);
       // The board hides ids archived in this tab; let it show this one again.
       unmarkTaskArchived(task.id);
       setRestoredIds((current) => new Set(current).add(task.id));
-      toast.success(t("restored", { name: task.name }), {
-        action: {
-          label: t("open"),
-          onClick: () => router.push(taskHref(task)),
+      toast.success(
+        t(restoredMessageKey(task.status, status), { name: task.name }),
+        {
+          action: {
+            label: t("open"),
+            onClick: () => router.push(taskHref(task)),
+          },
         },
-      });
+      );
       router.refresh();
     } catch {
       toast.error(t("restoreError"));
