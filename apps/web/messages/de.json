@@ -812,6 +812,8 @@
       "emptyNeedsYouStateDescription": "Nichts wartet auf deine Antwort. Anfragen, die dich brauchen, erscheinen hier.",
       "emptyMentionsState": "Niemand hat dich erwähnt",
       "emptyMentionsStateDescription": "Wenn dich jemand in einem Chat erwähnt, erscheint es hier.",
+      "noMatches": "Keine Benachrichtigungen passen zu „{query}“.",
+      "clearSearch": "Suche zurücksetzen",
       "viewAll": "Alle Benachrichtigungen anzeigen",
       "showAll": "Alle anzeigen",
       "showOlder": "Ältere Benachrichtigungen anzeigen",

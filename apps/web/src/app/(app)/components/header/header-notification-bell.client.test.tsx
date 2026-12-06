@@ -260,4 +260,33 @@ describe("HeaderNotificationBell", () => {
     expect(markReadMock).not.toHaveBeenCalled();
     expect(markAllReadMock).not.toHaveBeenCalled();
   });
+
+  it("leaves focus off the bell when a child closes the panel to navigate", async () => {
+    // Focus back on the bell opened its tooltip over the page the reader
+    // had just asked for, right on top of Mark all read.
+    const user = userEvent.setup();
+    render(<HeaderNotificationBell />);
+    const bell = screen.getByRole("button", { name: "Notifications" });
+
+    await user.click(bell);
+    await user.click(screen.getByRole("button", { name: "close-panel" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("notification-panel-content"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(bell).not.toHaveFocus();
+  });
+
+  it("returns focus to the bell when the reader dismisses the panel", async () => {
+    const user = userEvent.setup();
+    render(<HeaderNotificationBell />);
+    const bell = screen.getByRole("button", { name: "Notifications" });
+
+    await user.click(bell);
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(bell).toHaveFocus());
+  });
 });

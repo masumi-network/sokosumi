@@ -6,6 +6,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NOTIFICATION_PREFERENCES_HREF } from "@/app/account/constants";
 import { NotificationBrowserPermissionPrimer } from "./notification-browser-permission-primer";
 
+// Next calls onNavigate only for a same-tab client navigation; a modified
+// click opens a new tab and leaves this page alone. The stub keeps that rule
+// without an app router.
+vi.mock("next/link", () => ({
+  default: ({
+    onNavigate,
+    onClick,
+    ...props
+  }: React.ComponentProps<"a"> & { onNavigate?: () => void }) => (
+    <a
+      {...props}
+      onClick={(event) => {
+        onClick?.(event);
+        event.preventDefault();
+        if (!(event.metaKey || event.ctrlKey || event.shiftKey)) onNavigate?.();
+      }}
+    />
+  ),
+}));
+
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
@@ -158,6 +178,19 @@ describe("NotificationBrowserPermissionPrimer", () => {
     await userEvent.click(settingsLink());
 
     expect(handleNavigate).toHaveBeenCalled();
+  });
+
+  it("leaves the panel open when the link opens in a new tab", async () => {
+    setNotificationPermission("default");
+    const handleNavigate = vi.fn();
+    const user = userEvent.setup();
+    render(<NotificationBrowserPermissionPrimer onNavigate={handleNavigate} />);
+
+    await user.keyboard("{Control>}");
+    await user.click(settingsLink());
+    await user.keyboard("{/Control}");
+
+    expect(handleNavigate).not.toHaveBeenCalled();
   });
 
   /**

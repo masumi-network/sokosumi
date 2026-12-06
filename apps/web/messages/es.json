@@ -812,6 +812,8 @@
       "emptyNeedsYouStateDescription": "Nada espera tu respuesta. Las solicitudes que te necesitan aparecen aquí.",
       "emptyMentionsState": "Nadie te ha mencionado",
       "emptyMentionsStateDescription": "Cuando alguien te mencione en un chat, aparecerá aquí.",
+      "noMatches": "Ninguna notificación coincide con «{query}».",
+      "clearSearch": "Limpiar búsqueda",
       "viewAll": "Ver todas las notificaciones",
       "showAll": "Mostrar todas",
       "showOlder": "Mostrar notificaciones anteriores",
