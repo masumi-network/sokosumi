@@ -102,7 +102,7 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       // region and its result is read out when it changes.
       const status = wizard.getByRole("status");
       await status
-        .filter({ hasText: /Brand is ready|couldn't finish/ })
+        .filter({ hasText: /Brand is ready|Brand didn't finish/ })
         .waitFor({ timeout: 120_000 });
       await shot(page, size, "brand-status");
       await wizard.getByRole("button", { name: "Open project" }).focus();
