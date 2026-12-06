@@ -1,5 +1,5 @@
 import type { Client } from "pg";
-import { qualified, RehearsalError } from "./catalog.js";
+import { mainnetCatalogPath, qualified, RehearsalError } from "./catalog.js";
 import type { Destination } from "./destination.js";
 import {
   MEMBERS,
@@ -25,6 +25,17 @@ interface Bindings {
   ledgerOid: string;
   membership: Namespaces;
 }
+export interface MoveDelta {
+  path: readonly string[];
+  quoting: "on" | "off";
+  functions: { schema: string; signature: string; previous: string | null }[];
+  indexes: {
+    schema: string;
+    table: string;
+    name: string;
+    definition: string;
+  }[];
+}
 interface Format1 {
   format: 1;
   revision: string;
@@ -32,7 +43,7 @@ interface Format1 {
   runId: string;
   bindings: Bindings;
   receipts: Record<Role, Receipt>;
-  delta: Record<string, never>;
+  delta: MoveDelta;
 }
 
 type OldPublic = { state: "old-public" };
@@ -83,6 +94,33 @@ const bindingChecks: Checks<Bindings> = {
   ledgerOid: oid,
   membership: (v) => schemaMap(v, (h) => h === "" || hash(h)),
 };
+const functionFields: Checks<MoveDelta["functions"][number]> = {
+  schema: (v) => roles.some((role) => role === v),
+  signature: string,
+  previous: (v) => v === null || string(v),
+};
+const indexFields: Checks<MoveDelta["indexes"][number]> = {
+  schema: (v) => v === "shared",
+  table: string,
+  name: string,
+  definition: string,
+};
+const deltaFields: Checks<MoveDelta> = {
+  path: (v) =>
+    Array.isArray(v) &&
+    v.length === mainnetCatalogPath.length &&
+    mainnetCatalogPath.every((name, i) => v[i] === name),
+  quoting: (v) => v === "on" || v === "off",
+  functions: (v) =>
+    Array.isArray(v) &&
+    v.every(
+      (entry) =>
+        matches(entry, functionFields) &&
+        (entry.schema === "preprod") === (entry.previous === null),
+    ),
+  indexes: (v) =>
+    Array.isArray(v) && v.every((entry) => matches(entry, indexFields)),
+};
 const fields: Checks<Format1> = {
   format: (v) => v === 1,
   revision: (v) => typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v),
@@ -97,7 +135,7 @@ const fields: Checks<Format1> = {
         (r) => v[k] === r,
       ),
     ),
-  delta: (v) => object(v) && !Object.keys(v).length,
+  delta: (v) => matches(v, deltaFields),
 };
 
 // The generated constant and its immediate primary key enforce one row. Deparse
@@ -260,6 +298,7 @@ export async function createRecord(
   target: Target,
   previous: RecordState,
   runId: string,
+  delta: MoveDelta,
 ) {
   await settled(db);
   const source =
@@ -291,7 +330,7 @@ export async function createRecord(
       origin: "move",
       runId,
       receipts: { shared: "pending", mainnet: "pending", preprod: "pending" },
-      delta: {},
+      delta,
     };
     const { rows } = await db.query<{ payload: unknown }>(
       `

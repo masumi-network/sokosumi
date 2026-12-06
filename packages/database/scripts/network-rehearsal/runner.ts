@@ -61,6 +61,7 @@ import {
   type Timing,
 } from "./move.js";
 import { lockSchemas, placementSchemas } from "./placement.js";
+import type { MoveDelta } from "./record.js";
 import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
@@ -219,7 +220,18 @@ function compareInventory(
   before: CatalogEntry[],
   after: CatalogEntry[],
   reverse: boolean,
+  delta?: MoveDelta,
+  functionChecksums?: Map<string, string | null>,
 ): Check[] {
+  const functions = new Map(
+    delta?.functions.map((entry) => [
+      qualified(entry.schema, entry.signature),
+      entry,
+    ]),
+  );
+  const indexes = new Map(
+    delta?.indexes.map((entry) => [qualified(entry.schema, entry.name), entry]),
+  );
   const found = new Map(after.map((row) => [objectKey(row), row]));
   const checks: Check[] = [];
   for (const row of before) {
@@ -272,6 +284,35 @@ function compareInventory(
       const key = objectKey(expected);
       const actual = found.get(key);
       found.delete(key);
+      const identity = qualified(target, row.name);
+      const index = row.kind === "index" && indexes.get(identity);
+      if (index && index.table === row.table) {
+        indexes.delete(identity);
+        if (actual || digest(index.definition) !== row.definitionChecksum)
+          checks.push({
+            name: `index ${objectName(expected)}`,
+            pass: false,
+            detail: "Recorded index or expected absence differs.",
+          });
+        continue;
+      }
+      if (delta && row.kind === "function" && target !== "public") {
+        const fn = functions.get(identity);
+        functions.delete(identity);
+        if (
+          !fn ||
+          (fn.previous !== null &&
+            digest(fn.previous) !== row.definitionChecksum)
+        )
+          checks.push({
+            name: `function ${objectName(expected)}`,
+            pass: false,
+            detail: "Recorded previous definition differs.",
+          });
+        if (fn)
+          expected.definitionChecksum =
+            functionChecksums?.get(identity) ?? null;
+      }
       if (ownLiteral)
         expected.definitionChecksum = digest(linkNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
@@ -294,6 +335,12 @@ function compareInventory(
       }
     }
   }
+  for (const name of [...functions.keys(), ...indexes.keys()])
+    checks.push({
+      name,
+      pass: false,
+      detail: "Unexpected object in the placement delta.",
+    });
   for (const row of found.values()) {
     checks.push({
       name: `${row.kind} ${objectName(row)}`,
@@ -630,7 +677,7 @@ function renderReport(
       `Rows read under ACCESS EXCLUSIVE in ${secs(rowRead.milliseconds)} s.`,
     lockStart >= 0 &&
       lockEnd >= lockStart &&
-      `Lock window (Lock split layout to ${timings[lockEnd].name}): ${secs(timings.slice(lockStart, lockEnd + 1).reduce((s, r) => s + r.milliseconds, 0))} s.`,
+      `Lock window (Lock split layout to ${timings[lockEnd].name}): ${secs(timings[lockEnd].start + timings[lockEnd].milliseconds - timings[lockStart].start)} s.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -996,6 +1043,7 @@ export async function rehearse(
     if (reverse) recorded = baselineCatalog.filter(isRecordedTable);
     compared = [...new Set(baselineCatalog.map(({ kind }) => kind))].sort();
 
+    let functionChecksums: Map<string, string | null> | undefined;
     stage = reverse ? "Reverse move" : "Move schemas";
     await timedMove(
       db,
@@ -1022,8 +1070,9 @@ export async function rehearse(
             log,
             runId,
             endpointDigest,
-            async (rows, transaction, moveStarted) => {
+            async (rows, transaction, moveStarted, checksums) => {
               if (!reverse) {
+                functionChecksums = checksums;
                 xid = transaction;
                 started = moveStarted;
                 await writeFile(
@@ -1102,6 +1151,7 @@ export async function rehearse(
       },
     );
     const phase = reverse ? "rollback" : "after";
+    let forwardCatalog: CatalogEntry[] = [];
     await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
@@ -1139,13 +1189,11 @@ export async function rehearse(
         pass: equivalent(schemas.toSorted(), expected.toSorted()),
         detail: `Expected ${expected.join(", ")}. Found ${schemas.join(", ")}.`,
       });
-      catalogChecks.push(
-        ...compareInventory(
-          baselineCatalog,
-          publicCatalog(comparable),
-          reverse,
-        ),
-      );
+      if (reverse)
+        catalogChecks.push(
+          ...compareInventory(baselineCatalog, publicCatalog(comparable), true),
+        );
+      else forwardCatalog = publicCatalog(comparable);
       if (!reverse) {
         catalogChecks.push(...fkChecks(before, after), {
           name: "Recorded move marker and catalog digest",
@@ -1213,23 +1261,42 @@ export async function rehearse(
     });
     if (!reverse) {
       stage = "Check placement record";
-      await time(stage, async () => {
-        await db.query("BEGIN READ ONLY");
-        try {
-          await db.query("SET LOCAL row_security = off");
-          await lockSchemas(db);
-          await checkPendingMove(db, endpointDigest, runId);
+      let delta: MoveDelta | undefined;
+      try {
+        delta = await time(stage, async () => {
+          let checked: MoveDelta;
+          await db.query("BEGIN READ ONLY");
+          try {
+            await db.query("SET LOCAL row_security = off");
+            await lockSchemas(db);
+            ({ delta: checked } = await checkPendingMove(
+              db,
+              endpointDigest,
+              runId,
+            ));
+          } catch (error) {
+            await db.query("ROLLBACK").catch(() => {});
+            throw error;
+          }
+          await db.query("ROLLBACK");
           catalogChecks.push({
             name: stage,
             pass: true,
             detail: "Pending for this move.",
           });
-        } catch (error) {
-          await db.query("ROLLBACK").catch(() => {});
-          throw error;
-        }
-        await db.query("ROLLBACK");
-      });
+          return checked;
+        });
+      } finally {
+        catalogChecks.push(
+          ...compareInventory(
+            baselineCatalog,
+            forwardCatalog,
+            false,
+            delta,
+            functionChecksums,
+          ),
+        );
+      }
     }
     if (
       !reverse &&

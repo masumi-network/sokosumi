@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import {
   afterAll,
   afterEach,
@@ -12,6 +13,11 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  publicDefinitions,
+  savedDelta,
+  splitFunctions,
+} from "./__tests__/__fixtures__/trigger-delta.js";
 import {
   digest,
   qualified,
@@ -158,18 +164,11 @@ describe.skipIf(!databaseUrl)(
         END $$;
         RESET search_path;
       `);
-          // Trigger functions keep the write's effect, so the forward run's
-          // write probes pass (as in runner.postgres.test.ts).
-          const { rows } = await db.query<{ fn: string }>(
-            `SELECT DISTINCT t.tgfoid::regprocedure::text AS fn
-           FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-           WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
-             AND t.tgname <> 'soko_bot_admin_action_append_only'`,
+          await db.query(
+            `GRANT MAINTAIN ON pg_catalog.pg_event_trigger TO ${quote(owner)}`,
           );
-          for (const { fn } of rows) {
-            await db.query(`CREATE OR REPLACE FUNCTION ${fn} RETURNS trigger LANGUAGE plpgsql
-            AS $$ BEGIN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$`);
-          }
+          // The forward write probes exercise the migrated functions after the
+          // move installs their bodies for the split schemas.
           // Everything the migrations created belongs to the owner, as on a
           // hosted database. Extensions stay the superuser's.
           await db.query(
@@ -903,6 +902,185 @@ describe.skipIf(!databaseUrl)(
       expect(exit).toBe(0);
       return { database, source };
     }
+
+    it("rolls back the forward when the owner cannot lock the event-trigger catalog", async () => {
+      const database = await copy("without_catalog_maintain");
+      await within(
+        database,
+        (db) =>
+          db.query(
+            `REVOKE MAINTAIN ON pg_catalog.pg_event_trigger FROM ${quote(owner)}`,
+          ),
+        true,
+      );
+      const baseline = await attemptRecord(database, undefined, layouts.public);
+      expect(await execute("run", database)).toBe(1);
+      expect(await report(database, "report.md")).toContain(
+        "Check event triggers: operation failed [42501]",
+      );
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await recordRelations(database)).toEqual([]);
+      expect(await attemptRecord(database, undefined, layouts.public)).toEqual(
+        baseline,
+      );
+    });
+
+    it.each([
+      "partial delta",
+      "changed function",
+      "recreated index",
+      "duplicate jobs",
+    ])(
+      "preserves the committed split when it finds %s",
+      async (kind) => {
+        const { database } = await moved(kind.replaceAll(" ", "_"));
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        await within(database, async (db) => {
+          const delta = await savedDelta(db);
+          if (kind === "partial delta") {
+            const index = delta.functions.findIndex(
+              (fn) => fn.schema === "shared",
+            );
+            expect(index).toBeGreaterThanOrEqual(0);
+            await db.query(
+              `UPDATE ${table} SET payload=payload #- ARRAY['delta','functions',$1]`,
+              [String(index)],
+            );
+          } else if (kind === "changed function") {
+            await db.query(`CREATE OR REPLACE FUNCTION shared.reject_soko_bot_admin_action_mutation()
+              RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$`);
+          } else if (kind === "recreated index") {
+            const i = delta.indexes.find((i) => i.table === "history")!;
+            await db.query(
+              `CREATE INDEX ${quote(i.name)} ON shared.history(network)`,
+            );
+          } else {
+            const result = await db.query(
+              `INSERT INTO shared.history (id,kind,"entityId",network,title,status,"sortAt")
+              SELECT $1,kind,"entityId",'preprod',title,status,"sortAt" FROM shared.history
+              WHERE kind='JOB' AND network='mainnet' AND "entityId"='fixture-job'`,
+              [uuidv7()],
+            );
+            expect(result.rowCount).toBe(1);
+          }
+        });
+        const beforeAttempt = await attemptRecord(database);
+        const observed = hooked({});
+        expect(await execute("rollback", database, observed.runMove)).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(await report(database)).toContain("## Way back: FAIL");
+        if (kind === "changed function" || kind === "recreated index") {
+          expect(observed.calls.stages).toContain("Check move marker");
+          expect(observed.calls.stages).not.toContain(
+            "Remove placement record",
+          );
+        }
+      },
+      30_000,
+    );
+
+    it("restores every recorded definition before reading the row gate", async () => {
+      const database = await copy("restore_catalog");
+      const baseline = await within(database, publicDefinitions, true);
+      expect(await execute("run", database)).toBe(0);
+      const delta = await within(database, savedDelta, true);
+      const settings = async (db: Client) =>
+        (
+          await db.query(
+            "SELECT current_setting('search_path'), current_setting('quote_all_identifiers') AS quoting, current_setting('check_function_bodies') AS checking",
+          )
+        ).rows[0];
+      let priorSettings: unknown;
+      let restoredSplit = false;
+      let restoredPublic = false;
+      const inspect = hooked({
+        "Restore function bodies and indexes": async (db) => {
+          priorSettings = await settings(db);
+        },
+        "Ticket 54 reversal (pending)": async (db) => {
+          expect(await settings(db)).toEqual(priorSettings);
+          await db.query("SAVEPOINT verify_restored");
+          await db.query(
+            `SET LOCAL search_path TO ${delta.path.map(quote).join(", ")}`,
+          );
+          for (const schema of ["shared", "mainnet"]) {
+            const live = await splitFunctions(db, schema);
+            const recorded = delta.functions.filter(
+              (fn) => fn.schema === schema,
+            );
+            expect(live.map((fn) => fn.signature).sort()).toEqual(
+              recorded.map((fn) => fn.signature).sort(),
+            );
+            for (const fn of recorded) {
+              const definition = live.find(
+                (row) => row.signature === fn.signature,
+              )?.definition;
+              expect(definition).toEqual(
+                fn.previous?.replace(
+                  "CREATE OR REPLACE FUNCTION ",
+                  `CREATE OR REPLACE FUNCTION ${schema}.`,
+                ),
+              );
+            }
+          }
+          await db.query(
+            "ROLLBACK TO verify_restored; RELEASE verify_restored",
+          );
+          restoredSplit = true;
+        },
+        "Read recorded rows": async (db) => {
+          expect(await publicDefinitions(db)).toEqual(baseline);
+          restoredPublic = true;
+        },
+      });
+      expect(await execute("rollback", database, inspect.runMove)).toBe(0);
+      expect({ restoredSplit, restoredPublic }).toEqual({
+        restoredSplit: true,
+        restoredPublic: true,
+      });
+    }, 30_000);
+
+    it("bounds the reported lock window by the elapsed reversal and its longest stage", async () => {
+      const { database } = await moved("lock_window");
+      let lockStart: number | undefined;
+      let lockEnd: number | undefined;
+      let longest = 0;
+      let depth = 0;
+      let nested = false;
+      const observe: Move = (db, measure, ...args) =>
+        move(
+          db,
+          async (stage, run) => {
+            const start = performance.now();
+            if (stage === "Lock split layout") lockStart = start;
+            if (lockStart === undefined || lockEnd !== undefined)
+              return measure(stage, run);
+            nested ||= depth > 0;
+            depth++;
+            try {
+              return await measure(stage, run);
+            } finally {
+              depth--;
+              const end = performance.now();
+              longest = Math.max(longest, end - start);
+              if (stage === "Commit") lockEnd = end;
+            }
+          },
+          ...args,
+        );
+      expect(await execute("rollback", database, observe)).toBe(0);
+      expect(nested).toBe(true);
+      expect(lockEnd).toBeDefined();
+      const seconds = (await report(database)).match(
+        /Lock window [^\n]*?: ([\d.]+) s/,
+      );
+      const milliseconds = Math.round(Number(seconds?.[1]) * 1000);
+      expect(milliseconds).toBeGreaterThanOrEqual(Math.round(longest));
+      expect(milliseconds).toBeLessThanOrEqual(
+        Math.round(lockEnd! - lockStart!),
+      );
+    }, 30_000);
 
     /** Starts a statement and reports whether it waits for a lock. */
     async function queued(other: Client, sql: string) {
@@ -1780,10 +1958,25 @@ describe.skipIf(!databaseUrl)(
       30_000,
     );
 
+    async function installJobRowWrite(database: string) {
+      await within(
+        database,
+        (db) =>
+          db.query(`
+          CREATE FUNCTION information_schema.fixture_write_job(value text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog SET session_replication_role = replica
+          AS $$ BEGIN
+            UPDATE public."Job" SET name = value WHERE id = 'fixture-job' AND name IS DISTINCT FROM value;
+          END $$`),
+        true,
+      );
+    }
+
     it.each(["enabled", "unvalidated"] as const)(
       "accounts for moved rows written during DDL (%s)",
       async (mode) => {
         const { database, source } = await moved(`ddl_rows_${mode}`);
+        await installJobRowWrite(database);
         await within(
           database,
           (db) =>
@@ -1791,7 +1984,7 @@ describe.skipIf(!databaseUrl)(
           CREATE FUNCTION information_schema.fixture_ddl_row() RETURNS event_trigger LANGUAGE plpgsql
           AS $$ BEGIN
             IF to_regclass('public."Job"') IS NOT NULL THEN
-              UPDATE public."Job" SET name = 'DDL fixture' WHERE id = 'fixture-job' AND name IS DISTINCT FROM 'DDL fixture';
+              PERFORM information_schema.fixture_write_job('DDL fixture');
             END IF;
           END $$;
           CREATE EVENT TRIGGER fixture_ddl_row ON ddl_command_end WHEN TAG IN ('ALTER TABLE')
@@ -1980,6 +2173,7 @@ describe.skipIf(!databaseUrl)(
         } else if (
           cellName === "row written after its table was read by the gate"
         ) {
+          await installJobRowWrite(database);
           run = (db, time, ...rest) =>
             move(
               new Proxy(db, {
@@ -1993,7 +2187,7 @@ describe.skipIf(!databaseUrl)(
                       sql.includes('ONLY "public"."Job"')
                     )
                       await db.query(
-                        `UPDATE public."Job" SET name = 'after gate read' WHERE id = 'fixture-job'`,
+                        `SELECT information_schema.fixture_write_job('after gate read')`,
                       );
                     return result;
                   };
