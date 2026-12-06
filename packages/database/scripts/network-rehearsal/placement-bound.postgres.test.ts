@@ -832,11 +832,35 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   let migrated: string;
 
   const fixtureDelta = (): MoveDelta => ({
+    keys: [],
     path: mainnetCatalogPath,
     quoting: "off",
     functions: [],
     indexes: [],
   });
+
+  function malformedCursorDeltas() {
+    const { keys: _keys, ...oldDelta } = fixtureDelta();
+    const entry = {
+      from: "cursor",
+      to: "mainnet:cursor",
+      before: "a".repeat(32),
+      after: "b".repeat(32),
+    };
+    return [
+      oldDelta,
+      ...[
+        [{}],
+        [{ ...entry, extra: true }],
+        [{ ...entry, to: "cursor" }],
+        [entry, entry],
+        [{ ...entry, before: "invalid" }],
+        [{ ...entry, after: "invalid" }],
+        [{ ...entry, from: "preprod:cursor", to: "mainnet:preprod:cursor" }],
+        [{ ...entry, from: "mainnet:cursor", to: "mainnet:mainnet:cursor" }],
+      ].map((keys) => ({ ...oldDelta, keys })),
+    ];
+  }
 
   async function connect(database: string) {
     const db = new Client({ ...destination.pgConfig, database });
@@ -1055,6 +1079,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     ).rejects.toThrow(RehearsalError);
     expect(await evidence(db)).toEqual(before);
     for (const delta of [
+      ...malformedCursorDeltas(),
       {},
       { ...fixtureDelta(), extra: true },
       { ...fixtureDelta(), indexes: "wrong" },
@@ -1315,6 +1340,22 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           check: "record format",
         });
         await db.query("ROLLBACK TO format");
+      }
+    });
+
+    it("requires complete cursor renames in the placement record", async () => {
+      const { db } = fixture;
+      for (const delta of malformedCursorDeltas()) {
+        await db.query("SAVEPOINT cursor_format");
+        await db.query(
+          `UPDATE ${table} SET payload=jsonb_set(payload,'{delta}',$1::jsonb)`,
+          [delta],
+        );
+        expect(await observed(db)).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await db.query("ROLLBACK TO cursor_format");
       }
     });
 

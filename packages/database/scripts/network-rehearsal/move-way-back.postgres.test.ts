@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,12 @@ import {
   it,
   vi,
 } from "vitest";
+import { seedCursorKeys } from "./__tests__/__fixtures__/cursor-keys.js";
+import {
+  interruptionCauses,
+  pidOf,
+  until,
+} from "./__tests__/__fixtures__/interruptions.js";
 import {
   publicDefinitions,
   savedDelta,
@@ -1579,79 +1585,79 @@ describe.skipIf(!databaseUrl)(
       }
     }, 30_000);
 
-    const pidOf = async (db: Client) =>
-      (await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
-        .rows[0].pid;
+    const { causes, gone, cancel } = interruptionCauses(() => admin, within);
 
-    async function until(observed: () => Promise<boolean>) {
-      const start = performance.now();
-      while (!(await observed())) {
-        if (performance.now() - start > 10_000)
-          throw Error("Server barrier timed out");
-      }
-    }
-
-    const gone = (pid: number) =>
-      until(
-        async () =>
-          !(
-            await admin.query("SELECT FROM pg_stat_activity WHERE pid = $1", [
-              pid,
-            ])
-          ).rowCount,
-      );
-
-    async function cancel(db: Client) {
-      const pid = await pidOf(db);
-      const sleeping = db.query("SELECT pg_catalog.pg_sleep(60)").then(
-        () => null,
-        (error: unknown) => error,
-      );
-      await until(async () =>
-        Boolean(
-          (
-            await admin.query(
-              "SELECT FROM pg_stat_activity WHERE pid = $1 AND wait_event = 'PgSleep'",
-              [pid],
-            )
-          ).rowCount,
-        ),
-      );
-      await admin.query("SELECT pg_cancel_backend($1)", [pid]);
-      throw await sleeping;
-    }
-
-    const causes = {
-      async kill(db: Client, stage: string) {
-        const pid = await pidOf(db);
-        await admin.query("SELECT pg_terminate_backend($1)", [pid]);
-        await gone(pid);
-        if (stage === "Ticket 54 reversal (pending)")
-          await db.query("SELECT 1");
+    it.each([
+      "advanced",
+      "missing",
+      "reverse target",
+      "unrecorded",
+      "before digest",
+    ] as const)(
+      "keeps the split layout and record when a cursor is %s",
+      async (kind) => {
+        const database = await copy(`cursor_${kind.replaceAll(" ", "_")}`);
+        const { present } = await within(database, seedCursorKeys);
+        const source = await record(database);
+        expect(await execute("run", database)).toBe(0);
+        const from = present[0];
+        const to = `mainnet:${from}`;
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        await within(database, async (db) => {
+          const keys = (await savedDelta(db)).keys;
+          const index = keys.findIndex((entry) => entry.from === from);
+          expect(index).toBeGreaterThanOrEqual(0);
+          switch (kind) {
+            case "advanced":
+              await db.query(
+                'UPDATE shared.sync_metadata SET "cursorId"=gen_random_uuid()::text WHERE key=$1',
+                [to],
+              );
+              break;
+            case "missing":
+              await db.query("DELETE FROM shared.sync_metadata WHERE key=$1", [
+                to,
+              ]);
+              break;
+            case "reverse target":
+              await db.query(
+                `INSERT INTO shared.sync_metadata (id,key,"updatedAt","lastSyncedAt")
+                VALUES (gen_random_uuid(),$1,now(),now())`,
+                [from],
+              );
+              break;
+            case "unrecorded":
+              await db.query(
+                `UPDATE ${table} SET payload=payload #- $1::text[]`,
+                [["delta", "keys", String(index)]],
+              );
+              break;
+            case "before digest":
+              await db.query(
+                `UPDATE ${table} SET payload=jsonb_set(payload,$1::text[],to_jsonb($2::text))`,
+                [["delta", "keys", String(index), "before"], "0".repeat(32)],
+              );
+              break;
+          }
+        });
+        const before = await attemptRecord(database);
+        const exit = await execute("rollback", database);
+        const text = await report(database);
+        expect(exit).toBe(1);
+        expect(await within(database, userSchemas)).toEqual(split);
+        await assertOutcome(database, source, before, exit, text);
+        const reason = {
+          advanced: `Recorded Network cursor missing or changed: ${to}`,
+          missing: `Recorded Network cursor missing or changed: ${to}`,
+          "reverse target": from,
+          unrecorded:
+            'Gate: recorded rows differ before COMMIT in "public"."sync_metadata"',
+          "before digest": `Restored Network cursor differs: ${from}`,
+        };
+        expect(text).toContain(reason[kind]);
       },
-      cancel,
-      async lock_timeout(db: Client) {
-        const key = randomInt(1, 0x7fffffff);
-        // Advisory locks belong to the database in which they were taken.
-        const holder = await session(db.database!);
-        try {
-          await holder.query("SELECT pg_advisory_lock($1)", [key]);
-          await db.query("SET lock_timeout = '10ms'");
-          await db.query("SELECT pg_advisory_xact_lock($1)", [key]);
-        } finally {
-          await close(holder);
-        }
-      },
-      async session_timeout(db: Client, stage: string) {
-        const pid = await pidOf(db);
-        await db.query(
-          "SET idle_in_transaction_session_timeout = '10ms'; SET idle_session_timeout = '10ms'",
-        );
-        await gone(pid);
-        if (stage === "Ticket 54 reversal (pending)")
-          await db.query("SELECT 1");
-      },
-    };
+      30_000,
+    );
 
     type Source = Awaited<ReturnType<typeof record>>;
 
