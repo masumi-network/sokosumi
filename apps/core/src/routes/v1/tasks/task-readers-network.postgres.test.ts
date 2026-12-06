@@ -428,13 +428,44 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expectCursorPageSql(statements, "taskEvent", onSplitLayout ? 16 : 17, {
+    // By role, not by count: the Coworker key's throttled lastUsedAt write
+    // runs after the response and may land in this recording.
+    const pageIndex = expectCursorPageSql(statements, "taskEvent", null, {
       retained: first.id,
       lookahead: lookahead.id,
     });
-    expect(statements.map(({ text }) => text)).toContain(
+    const texts = statements.map(({ text }) => text);
+    const isolation = texts.indexOf(
       "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
     );
+    const commit = texts.indexOf("COMMIT", isolation);
+    // The page and its exact total read one REPEATABLE READ snapshot.
+    expect(texts[isolation - 1]).toBe("BEGIN");
+    expect(isolation).toBeLessThan(pageIndex);
+    expect(commit).toBeGreaterThan(pageIndex);
+    const total = texts.findIndex((text) =>
+      /^\s*SELECT\s+COUNT\(\*\)/i.test(text),
+    );
+    expect(total).toBeGreaterThan(isolation);
+    expect(total).toBeLessThan(commit);
+    // The projections read the retained row only, after the page.
+    const projections = statements.filter(({ values }) =>
+      values.includes(first.id),
+    );
+    expect(projections.length).toBeGreaterThan(0);
+    for (const projection of projections) {
+      expect(statements.indexOf(projection), projection.text).toBeGreaterThan(
+        pageIndex,
+      );
+    }
+    // No unbounded read: every other Task event read is bound to that row.
+    for (const read of statements) {
+      const index = statements.indexOf(read);
+      if (index === pageIndex || index === total) continue;
+      if (/\bFROM\s+"[^"]+"\."taskEvent"/i.test(read.text)) {
+        expect(read.values, read.text).toContain(first.id);
+      }
+    }
 
     const poll = await recordCursorPage(() =>
       world.request(
@@ -453,7 +484,12 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       },
     });
-    expect(poll.statements).toHaveLength(onSplitLayout ? 12 : 13);
+    // Without a total the poll reads no COUNT and opens no transaction.
+    const pollTexts = poll.statements.map(({ text }) => text);
+    expect(pollTexts).not.toContain("BEGIN");
+    expect(
+      pollTexts.filter((text) => /^\s*SELECT\s+COUNT\(\*\)/i.test(text)),
+    ).toEqual([]);
   });
 
   it.each([

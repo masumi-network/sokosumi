@@ -18,10 +18,12 @@ export async function recordCursorPage(
 export function expectCursorPageSql(
   statements: Awaited<ReturnType<typeof recorded>>["statements"],
   table: string,
-  statementCount: number,
+  // `null` for a request whose auth may add a timed write (an agent key's
+  // throttled lastUsedAt update): the caller asserts the statements by role.
+  statementCount: number | null,
   pageIds?: { retained: string; lookahead: string },
 ) {
-  expect(statements).toHaveLength(statementCount);
+  if (statementCount !== null) expect(statements).toHaveLength(statementCount);
 
   const fromTable = new RegExp(`\\bFROM\\s+"[^"]+"\\."${table}"`, "i");
   // These requests use limit=1. The look-ahead query binds LIMIT 2.
@@ -49,7 +51,7 @@ export function expectCursorPageSql(
   );
   if (!pageIds) {
     expect(extras).toEqual([]);
-    return;
+    return pageIndex;
   }
   for (const statement of extras) {
     expect(statements.indexOf(statement), statement.text).toBeGreaterThan(
@@ -61,4 +63,5 @@ export function expectCursorPageSql(
   expect(
     JSON.stringify(statements.slice(pageIndex + 1).map(({ values }) => values)),
   ).not.toContain(pageIds.lookahead);
+  return pageIndex;
 }
