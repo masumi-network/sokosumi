@@ -2340,7 +2340,8 @@
           "partial": "{saved} von {total} Zeilen gespeichert. Tippe erneut auf „Als Tabelle speichern“, um den Rest zu speichern.",
           "failed": "Die Tabelle konnte nicht gespeichert werden. Versuch es noch einmal.",
           "tooLarge": "Diese Tabelle ist zu groß zum Speichern. Eine Tabelle fasst bis zu 100 Spalten, Spaltennamen mit bis zu 100 Zeichen, Zellen mit bis zu 20.000 Zeichen und Zeilen mit bis zu 1 MB Text. Kürze die längsten Zellen oder Zeilen und versuch es noch einmal."
-        }
+        },
+        "attachingSeoReport": "Dein SEO-Bericht wird fertiggestellt und Dateien werden angehängt…"
       },
       "NewTask": {
         "ContextAttachments": {
@@ -16093,7 +16094,7 @@
           "offsite": "Außerhalb der Website",
           "measure": "Messung"
         },
-        "insights": "Worauf der Plan beruht",
+        "insights": "Wichtigste Signale",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analytics",
@@ -16134,7 +16135,6 @@
         "briefLabel": "Strategiebriefing",
         "skippedForNow": "Vorerst zurückgestellt:",
         "revisitWhen": "Erneut prüfen, wenn:",
-        "followUpDiscussion": "Anschlussgespräch",
         "evidence": {
           "basedOn": "Basiert auf dem vollständigen Audit vom {day}",
           "pages": "{count, plural, one {# Seite} other {# Seiten}}",
@@ -16142,26 +16142,44 @@
           "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
         },
         "demand": {
-          "title": "Wo die Nachfrage liegt",
+          "title": "Wo die Suchnachfrage liegt",
           "sample": "Top-Suchanfragen",
-          "volumePerMonth": "{volume}/Monat"
+          "volumePerMonth": "{volume}/Monat",
+          "contextRanked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · {ranked, plural, one {# rankt bereits} other {# ranken bereits}}",
+          "contextUnranked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · noch keines im Ranking"
         },
         "posture": {
-          "label": "Strategische Ausrichtung nach Hebel",
-          "pushNow": "Jetzt angehen",
-          "hold": "Zurückstellen",
-          "firstWaveCount": "{count, plural, one {# erste Welle} other {# erste Welle}}",
+          "label": "Strategischer Fokus",
+          "introActive": "{active, plural, one {# aktiver Fokusbereich} other {# aktive Fokusbereiche}} mit {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritten}} · Zeile anklicken für Details",
+          "introMixed": "{active, plural, one {# aktiver Fokusbereich} other {# aktive Fokusbereiche}} · {held, plural, one {# zurückgestellt} other {# zurückgestellt}} · Zeile anklicken für Details",
+          "pushNow": "Jetzt im Fokus",
+          "hold": "Zurückgestellt",
+          "holdShort": "Für später",
+          "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
+          "openInActions": "In Aktionen öffnen",
+          "askAbout": "Zu {lever} fragen",
+          "askHold": "Fragen, warum {lever} zurückgestellt ist",
           "ask": "Fragen",
+          "askActiveLeverAria": "Zu {lever} fragen",
+          "askActiveLeverDraft": "Erkläre mir die Prioritäten für {lever} und womit ich anfangen sollte.",
           "askLeverAria": "Fragen, warum {lever} zurückgestellt ist",
           "askLeverDraft": "Warum stellen wir {lever} vorerst zurück?"
         },
         "handoff": {
-          "title": "{firstWave, plural, one {Bereit zum Handeln? # Schritt der ersten Welle} other {Bereit zum Handeln? # Schritte der ersten Welle}}",
-          "titleWithMore": "{firstWave, plural, one {Bereit zum Handeln? # Schritt der ersten Welle + {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}} other {Bereit zum Handeln? # Schritte der ersten Welle + {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}}}",
-          "progress": "{done} von {total} Schritten der ersten Welle erledigt",
-          "waitingOutside": "{breakdown} außerhalb der ersten Welle offen",
+          "title": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}}",
+          "titleWithMore": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}} · {more, plural, one {# weitere Empfehlung} other {# weitere Empfehlungen}}",
+          "progress": "{done} von {total} Prioritätsschritten erledigt",
+          "waitingOutside": "{breakdown} im Backlog",
           "openActions": "Aktionen öffnen ({count})"
-        }
+        },
+        "thesisKicker": "Strategie",
+        "strategyOverviewKicker": "Strategieübersicht",
+        "fallbackHeadlineLevers": "Zuerst auf {levers} konzentrieren",
+        "fallbackHeadlineLeversMore": "Zuerst auf {levers} und {more, plural, one {# weiteren Bereich} other {# weitere Bereiche}} konzentrieren",
+        "fallbackHeadlineSteps": "Zuerst {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}} umsetzen",
+        "fallbackSummary": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}}, um zuerst die stärksten Audit-Signale zu lösen und bestehende Suchnachfrage in messbare Ergebnisse zu verwandeln.",
+        "fallbackSummaryWithMore": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}} vor {more, plural, one {# weiteren Empfehlung} other {# weiteren Empfehlungen}} — damit die wirkungsvollsten Probleme zuerst gelöst werden und Sichtbarkeit zu Ergebnissen führt.",
+        "insightsIntro": "{count, plural, one {Das wichtigste Audit-Signal hinter dieser Strategie.} other {Die # wichtigsten Audit-Signale hinter dieser Strategie.}}"
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",
@@ -17242,7 +17260,11 @@
           "pass": "Within all limits",
           "passOn": "Within all limits on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known"
+          "unknown": "Not known",
+          "veryFast": "Very fast",
+          "veryFastOn": "Very fast on {devices}",
+          "fast": "Fast",
+          "fastOn": "Fast on {devices}"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17308,6 +17330,15 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        },
+        "lcpReadout": "· {value} LCP",
+        "unmeasured": {
+          "templateCovered": "Covered by {template} test",
+          "noVisitorData": "No visitor data yet"
+        },
+        "source": {
+          "sharedTemplate": "Shared template",
+          "notMeasured": "Not measured"
         }
       },
       "fixCheck": {

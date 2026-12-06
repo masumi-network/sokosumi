@@ -4,6 +4,7 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import type {
   SeoDeviceVerdict,
+  SeoSpeedPace,
   SeoSpeedVerdict,
   SeoVital,
   SeoVitalStatus,
@@ -68,18 +69,26 @@ export function seoSpeedVerdictText(
     verdict,
     over,
     passOn,
+    pace,
   }: {
     verdict: SeoSpeedVerdict;
     over: SeoVital[];
     passOn?: SeoDeviceVerdict["device"][] | null;
+    pace?: SeoSpeedPace | null;
   },
 ) {
-  if (verdict === "pass" && passOn)
-    return t("pageSpeed.verdict.passOn", {
-      devices: passOn
-        .map((device) => t(`breakdown.devices.${device}`).toLowerCase())
-        .join(", "),
-    });
+  if (verdict === "pass") {
+    const tierKey =
+      pace === "very_fast" ? "veryFast" : pace === "fast" ? "fast" : "pass";
+    if (passOn) {
+      return t(`pageSpeed.verdict.${tierKey}On`, {
+        devices: passOn
+          .map((device) => t(`breakdown.devices.${device}`).toLowerCase())
+          .join(", "),
+      });
+    }
+    return t(`pageSpeed.verdict.${tierKey}`);
+  }
   return verdict === "over"
     ? t("pageSpeed.verdict.over", {
         metrics: over

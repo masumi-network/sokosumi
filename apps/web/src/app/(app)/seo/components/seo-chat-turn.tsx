@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   Settings2,
+  User,
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -72,10 +73,54 @@ export function SeoAgentOrb({
   );
 }
 
+const GRAPHEME_SEGMENTER =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+function graphemes(text: string): string[] {
+  if (GRAPHEME_SEGMENTER) {
+    return Array.from(GRAPHEME_SEGMENTER.segment(text), (part) => part.segment);
+  }
+  return Array.from(text);
+}
+
+function memberInitials(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  if (parts.length === 1) {
+    return graphemes(parts[0]).slice(0, 2).join("").toUpperCase();
+  }
+  const first = graphemes(parts[0])[0] ?? "";
+  const last = graphemes(parts[parts.length - 1])[0] ?? "";
+  return `${first}${last}`.toUpperCase();
+}
+
+function MemberAvatar({
+  name,
+  className,
+}: {
+  name: string | null | undefined;
+  className?: string;
+}) {
+  const initials = memberInitials(name);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "bg-quinary border-border text-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold select-none",
+        className,
+      )}
+    >
+      {initials || <User className="text-muted-foreground size-4" />}
+    </span>
+  );
+}
+
 /** A question longer than this folds to three lines until the reader opens it. */
 const QUESTION_PREVIEW_CHARS = 200;
 
-function TurnQuestion({ text }: { text: string }) {
+function TurnQuestion({ text, mine = true }: { text: string; mine?: boolean }) {
   const t = useTranslations("App.Seo.chat");
   const [open, setOpen] = useState(false);
   const long = text.length > QUESTION_PREVIEW_CHARS;
@@ -93,7 +138,10 @@ function TurnQuestion({ text }: { text: string }) {
         <Button
           variant="link"
           size="sm"
-          className="h-auto px-0 py-1 text-xs"
+          className={cn(
+            "h-auto px-0 py-1 text-xs underline underline-offset-2",
+            mine ? "text-secondary-foreground" : "text-foreground",
+          )}
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
@@ -222,27 +270,54 @@ function ChatActions({
   );
 }
 
-/** A question, on the trailing side. Also drawn for a question still in flight. */
-export function SeoChatQuestion({ text }: { text: string }) {
+/** A question bubble: trailing high-contrast for your own question, incoming tinted for a teammate's. */
+export function SeoChatQuestion({
+  text,
+  mine = true,
+}: {
+  text: string;
+  mine?: boolean;
+}) {
+  if (!mine) {
+    return (
+      <div className="bg-quinary border-border text-foreground relative w-fit max-w-full rounded-3xl rounded-tl-xs border px-4 py-2.5 shadow-xs">
+        <span
+          aria-hidden
+          className="bg-quinary border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
+        />
+        <TurnQuestion text={text} mine={false} />
+      </div>
+    );
+  }
   return (
-    <div className="bg-quinary max-w-[85%] rounded-lg px-3 py-2">
-      <TurnQuestion text={text} />
+    <div className="bg-secondary text-secondary-foreground relative w-fit max-w-full rounded-3xl rounded-br-xs px-4 py-2.5 shadow-xs">
+      <span
+        aria-hidden
+        className="bg-secondary pointer-events-none absolute -right-1 bottom-2 size-2.5 rotate-45 rounded-xs"
+      />
+      <TurnQuestion text={text} mine />
     </div>
   );
 }
 
-/** The agent at work: its face and one moving line. */
+/** The agent at work: its face and one moving line inside an incoming bubble. */
 export function SeoChatWorking() {
   const t = useTranslations("App.Seo");
   return (
-    <div className="flex items-start gap-3">
-      <SeoAgentOrb thinking className="mx-1 size-6" />
-      <p className="reasoning-text-shine pt-0.5 text-sm">{t("chat.working")}</p>
+    <div className="flex items-start gap-3 sm:pe-14 lg:pe-24">
+      <SeoAgentOrb thinking className="mt-1 size-8" />
+      <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-4 py-2.5 shadow-xs">
+        <span
+          aria-hidden
+          className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 size-3 rotate-45 border-b border-l"
+        />
+        <p className="reasoning-text-shine text-sm">{t("chat.working")}</p>
+      </div>
     </div>
   );
 }
 
-/** One exchange: the question on the right, the agent's reply on the left. */
+/** One exchange: your question on the right (or a teammate's on the left with their avatar), the agent's reply on the left. */
 export function SeoChatTurn({
   turn,
   model,
@@ -255,44 +330,82 @@ export function SeoChatTurn({
 }) {
   const t = useTranslations("App.Seo");
   const running = turn.status === "running";
+  const authorName = turn.author?.name?.trim() || t("chat.member");
+  const questionMeta = (
+    <>
+      {/* No page count when the scope names none: "0 pages" explains nothing. */}
+      {turn.scope.pageIds.length > 0 ? (
+        <>{t("chat.pages", { count: turn.scope.pageIds.length })} · </>
+      ) : null}
+      <SeoDate value={turn.createdAt} />
+    </>
+  );
   return (
-    <article className="content-rise space-y-3">
-      <div className="flex flex-col items-end gap-1">
-        <p className={cn("text-xs font-medium", mine && "sr-only")}>
-          {mine ? t("chat.you") : turn.author?.name || t("chat.member")}
-        </p>
-        <SeoChatQuestion text={turn.question} />
-        <p className="text-muted-foreground text-xs">
-          {/* No page count when the scope names none: "0 pages" explains nothing. */}
-          {turn.scope.pageIds.length > 0 ? (
-            <>{t("chat.pages", { count: turn.scope.pageIds.length })} · </>
-          ) : null}
-          <SeoDate value={turn.createdAt} />
-        </p>
-      </div>
+    <article className="content-rise space-y-4">
+      {mine ? (
+        <div className="flex flex-col items-end gap-1 ps-10 sm:ps-24">
+          <p className="sr-only">{t("chat.you")}</p>
+          <SeoChatQuestion text={turn.question} mine />
+          <p className="text-muted-foreground px-1 text-xs">{questionMeta}</p>
+        </div>
+      ) : (
+        <div className="space-y-1 sm:pe-14 lg:pe-24">
+          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-11">
+            <MemberAvatar
+              name={turn.author?.name}
+              className="size-6 sm:hidden"
+            />
+            <span>{authorName}</span>
+          </p>
+          <div className="flex items-start gap-3">
+            <MemberAvatar
+              name={turn.author?.name}
+              className="mt-1 hidden size-8 sm:flex"
+            />
+            <div className="min-w-0 space-y-1">
+              <SeoChatQuestion text={turn.question} mine={false} />
+              <p className="text-muted-foreground px-1 text-xs">
+                {questionMeta}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       {running ? (
         <SeoChatWorking />
       ) : (
-        <div className="flex items-start gap-3">
-          <SeoAgentOrb className="mx-1 size-6" />
-          <div className="min-w-0 flex-1 space-y-3">
-            {turn.status === "failed" ? (
-              // No alert role: an old failed turn must not interrupt on load.
-              // The composer announces a send that fails now.
-              <p className="text-destructive pt-0.5 text-sm">
-                {t("chat.failed")}
-              </p>
-            ) : (
-              <>
-                <SeoChatReply text={turn.response ?? ""} />
-                {turn.creditsCharged != null ? (
-                  <p className="text-muted-foreground text-xs">
-                    {t("chat.creditsCharged", { credits: turn.creditsCharged })}
-                  </p>
-                ) : null}
-                <ChatActions turn={turn} model={model} />
-              </>
-            )}
+        <div className="space-y-1 sm:pe-14 lg:pe-24">
+          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-11">
+            <SeoAgentOrb className="size-5 sm:hidden" />
+            <span>{t("planMessage.authorName")}</span>
+          </p>
+          <div className="flex items-start gap-3">
+            <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
+            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3 rounded-3xl rounded-tl-xs border px-4 py-3 shadow-xs">
+              <span
+                aria-hidden
+                className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
+              />
+              {turn.status === "failed" ? (
+                // No alert role: an old failed turn must not interrupt on load.
+                // The composer announces a send that fails now.
+                <p className="text-destructive pt-0.5 text-sm">
+                  {t("chat.failed")}
+                </p>
+              ) : (
+                <>
+                  <SeoChatReply text={turn.response ?? ""} />
+                  {turn.creditsCharged != null ? (
+                    <p className="text-muted-foreground text-xs">
+                      {t("chat.creditsCharged", {
+                        credits: turn.creditsCharged,
+                      })}
+                    </p>
+                  ) : null}
+                  <ChatActions turn={turn} model={model} />
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

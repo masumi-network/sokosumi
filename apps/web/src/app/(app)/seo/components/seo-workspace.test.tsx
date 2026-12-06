@@ -10255,11 +10255,13 @@ it.each([true, false])(
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
     if (!chatAvailable) {
+      expect(block.queryByRole("button", { name: /Authority/ })).toBeNull();
       expect(
         block.queryByRole("button", { name: "Ask why Authority is on hold" }),
       ).toBeNull();
       return;
     }
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10356,6 +10358,7 @@ describe("an earlier report whose written plan has no supported action left", ()
     expect(block.getByText("A private summary.")).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10378,6 +10381,7 @@ describe("an earlier report whose written plan has no supported action left", ()
       block.getByText("Fix the price first, then widen the content."),
     ).toBeVisible();
     expect(block.queryByText(/no supported next action/)).toBeNull();
+    await user.click(block.getByRole("button", { name: /Authority/ }));
     await user.click(
       block.getByRole("button", { name: "Ask why Authority is on hold" }),
     );
@@ -10473,18 +10477,19 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   // The thesis leads; the facts it stands on sit under it; the posture list shows both active and held levers.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
-    within(
-      card.getByRole("list", { name: "What the plan stands on" }),
-    ).getByText("2 prices on the home page"),
+    within(card.getByRole("list", { name: "Key signals" })).getByText(
+      "2 prices on the home page",
+    ),
   ).toBeVisible();
   const posture = within(card.getByTestId("seo-plan-posture"));
   expect(posture.getByText("Content")).toBeVisible();
-  expect(posture.getByText("Push now")).toBeVisible();
+  expect(posture.getByText("Focus now")).toBeVisible();
   expect(posture.getByText("The guide.")).toBeVisible();
   expect(posture.getByText("Authority")).toBeVisible();
-  expect(posture.getByText("Hold")).toBeVisible();
+  expect(posture.getByText("On hold")).toBeVisible();
   expect(posture.getByText("Fix the page first.")).toBeVisible();
-  // Clicking Ask on a held lever prefills the inline composer without opening a modal sheet.
+  // Expanding a held lever reveals Ask, which prefills the inline composer without opening a modal sheet.
+  await user.click(posture.getByRole("button", { name: /Authority/ }));
   await user.click(
     posture.getByRole("button", { name: "Ask why Authority is on hold" }),
   );
@@ -10756,7 +10761,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const handoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(handoff).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
   const row = within(handoff).getByRole("button", {
@@ -10795,7 +10800,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   const earlierHandoff = await screen.findByTestId("seo-plan-remaining");
   expect(
     within(earlierHandoff).getByText(
-      "Ready to act? 1 first-wave move + 2 other recommendations",
+      "1 priority step ready · 2 more recommendations",
     ),
   ).toBeVisible();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
@@ -10805,7 +10810,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   expect(
     within(await screen.findByTestId("seo-plan-remaining")).getByText(
-      "Ready to act? 1 first-wave move + 48 other recommendations",
+      "1 priority step ready · 48 more recommendations",
     ),
   ).toBeVisible();
 });

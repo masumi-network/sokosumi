@@ -39,8 +39,10 @@ export const SEO_LEVER_STEP_KINDS: Record<
 };
 
 export interface SeoPlanLeverSummary extends PlanLever {
-  /** Number of active first-wave steps in this plan that belong to this lever. */
+  /** Number of active priority steps in this plan that belong to this lever. */
   stepCount: number;
+  /** Active priority steps in this plan belonging to this lever, for inline disclosure. */
+  steps: SeoPlanMessageStep[];
 }
 
 /**
@@ -165,10 +167,10 @@ export function seoPlanMessage(
     ...rawLevers.filter((lever) => lever.status === "not_now"),
   ].map((lever) => {
     const kinds = SEO_LEVER_STEP_KINDS[lever.lever];
-    const stepCount = visibleSteps.filter(
+    const leverSteps = visibleSteps.filter(
       (step) => step.kind !== undefined && kinds.includes(step.kind),
-    ).length;
-    return { ...lever, stepCount };
+    );
+    return { ...lever, stepCount: leverSteps.length, steps: leverSteps };
   });
   // The writer explained the original first move. If its findings are dismissed, lead with the next active step's evidence.
   const leadSettled = settledSteps.has(0);
@@ -256,6 +258,39 @@ export function seoPlanSentences(text: string, count: number) {
   return { lead, rest: full.slice(lead.length).trimStart() };
 }
 
+const CALIBRATION_TELEMETRY =
+  /\s*The audit found matching monthly search history for \d+ of \d+ strategy rows?\.?/gi;
+const MECHANICAL_SUMMARY = /^The audit checked \d+ pages?\.$/i;
+const MECHANICAL_STRATEGY = /^Follow these \d+ steps? in order\.$/i;
+
+/** Removes internal strategy-row calibration telemetry from legacy saved plan copy. */
+export function seoPlanCleanText(text: string | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(CALIBRATION_TELEMETRY, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * True when the stored plan only contains the worker's mechanical code opening
+ * ("The audit checked N pages." / "Follow these N steps in order.") without a real thesis.
+ */
+export function seoPlanIsMechanicalFallback(
+  summary: string,
+  strategy: string | undefined,
+  thesis?: string,
+): boolean {
+  if (thesis?.trim()) return false;
+  const cleanSummary = seoPlanCleanText(summary);
+  const cleanStrategy = seoPlanCleanText(strategy);
+  const summaryMechanical =
+    !cleanSummary || MECHANICAL_SUMMARY.test(cleanSummary);
+  const strategyMechanical =
+    !cleanStrategy || MECHANICAL_STRATEGY.test(cleanStrategy);
+  return summaryMechanical && strategyMechanical;
+}
+
 /**
  * What the plan leads with: two sentences, the evidence first and the direction it points, each from its own
  * text. A text alone leads with two of its own sentences. The rest of both goes under the fold.
@@ -266,24 +301,25 @@ export function seoPlanLead(
   strategy: string | undefined,
   thesis?: string,
 ) {
+  const cleanSummary = seoPlanCleanText(summary);
+  const cleanStrategy = seoPlanCleanText(strategy);
   const brief = thesis?.trim();
   if (brief) {
-    const own = (text: string | undefined) =>
-      text?.trim() && text.trim() !== brief ? text.trim() : "";
+    const own = (text: string) => (text && text !== brief ? text : "");
     return {
       lead: brief,
-      summaryRest: own(summary),
-      directionRest: own(strategy),
+      summaryRest: own(cleanSummary),
+      directionRest: own(cleanStrategy),
     };
   }
-  const evidence = seoPlanSentences(summary, 1);
-  const direction = seoPlanSentences(strategy ?? "", 1);
+  const evidence = seoPlanSentences(cleanSummary, 1);
+  const direction = seoPlanSentences(cleanStrategy, 1);
   if (!direction.lead) {
-    const own = seoPlanSentences(summary, 2);
+    const own = seoPlanSentences(cleanSummary, 2);
     return { lead: own.lead, summaryRest: own.rest, directionRest: "" };
   }
   if (!evidence.lead) {
-    const own = seoPlanSentences(strategy ?? "", 2);
+    const own = seoPlanSentences(cleanStrategy, 2);
     return { lead: own.lead, summaryRest: "", directionRest: own.rest };
   }
   return {

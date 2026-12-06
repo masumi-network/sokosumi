@@ -2340,7 +2340,8 @@
           "partial": "Se guardaron {saved} de {total} filas. Pulsa Guardar como tabla otra vez para terminar.",
           "failed": "No se pudo guardar la tabla. Inténtalo de nuevo.",
           "tooLarge": "Esta tabla es demasiado grande para guardarla. Una tabla admite hasta 100 columnas, nombres de columna de hasta 100 caracteres, celdas de hasta 20.000 caracteres y filas de hasta 1 MB de texto. Acorta las celdas o filas más largas e inténtalo de nuevo."
-        }
+        },
+        "attachingSeoReport": "Finalizando tu informe SEO y adjuntando archivos…"
       },
       "NewTask": {
         "ContextAttachments": {
@@ -16093,7 +16094,7 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "insights": "En qué se basa el plan",
+        "insights": "Señales clave",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analítica",
@@ -16134,7 +16135,6 @@
         "briefLabel": "Resumen de estrategia",
         "skippedForNow": "Pospuesto por ahora:",
         "revisitWhen": "Volver a revisar cuando:",
-        "followUpDiscussion": "Conversación de seguimiento",
         "evidence": {
           "basedOn": "Basado en la auditoría completa del {day}",
           "pages": "{count, plural, one {# página} other {# páginas}}",
@@ -16142,26 +16142,44 @@
           "competitors": "{count, plural, one {# competidor} other {# competidores}}"
         },
         "demand": {
-          "title": "Dónde está la demanda",
+          "title": "Dónde está la demanda de búsqueda",
           "sample": "Principales búsquedas",
-          "volumePerMonth": "{volume}/mes"
+          "volumePerMonth": "{volume}/mes",
+          "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
+          "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
         },
         "posture": {
-          "label": "Enfoque estratégico por palanca",
-          "pushNow": "Impulsar ahora",
+          "label": "Enfoque estratégico",
+          "introActive": "{active, plural, one {# área activa} other {# áreas activas}} con {steps, plural, one {# paso prioritario} other {# pasos prioritarios}} · Haz clic en cualquier fila para ver el plan",
+          "introMixed": "{active, plural, one {# área activa} other {# áreas activas}} · {held, plural, one {# en espera} other {# en espera}} · Haz clic en cualquier fila para ver detalles",
+          "pushNow": "Prioritario",
           "hold": "En espera",
-          "firstWaveCount": "{count, plural, one {# primera ola} other {# primera ola}}",
+          "holdShort": "Para después",
+          "stepCount": "{count, plural, one {# paso} other {# pasos}}",
+          "openInActions": "Abrir en acciones",
+          "askAbout": "Preguntar sobre {lever}",
+          "askHold": "Preguntar por qué {lever} está en espera",
           "ask": "Preguntar",
+          "askActiveLeverAria": "Preguntar sobre {lever}",
+          "askActiveLeverDraft": "Explícame las prioridades de {lever} y por dónde empezar.",
           "askLeverAria": "Preguntar por qué {lever} está en espera",
           "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?"
         },
         "handoff": {
-          "title": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola} other {¿Listo para actuar? # pasos de la primera ola}}",
-          "titleWithMore": "{firstWave, plural, one {¿Listo para actuar? # paso de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}} other {¿Listo para actuar? # pasos de la primera ola + {more, plural, one {# recomendación más} other {# recomendaciones más}}}}",
-          "progress": "{done} de {total} pasos de la primera ola completados",
-          "waitingOutside": "{breakdown} pendientes fuera de la primera ola",
+          "title": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}}",
+          "titleWithMore": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}} · {more, plural, one {# recomendación más} other {# recomendaciones más}}",
+          "progress": "{done} de {total} pasos prioritarios completados",
+          "waitingOutside": "{breakdown} en pendientes",
           "openActions": "Abrir acciones ({count})"
-        }
+        },
+        "thesisKicker": "Estrategia",
+        "strategyOverviewKicker": "Resumen estratégico",
+        "fallbackHeadlineLevers": "Empieza por {levers}",
+        "fallbackHeadlineLeversMore": "Empieza por {levers} y {more, plural, one {# área más} other {# áreas más}}",
+        "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
+        "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
+        "fallbackSummaryWithMore": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} antes de {more, plural, one {# recomendación adicional} other {# recomendaciones adicionales}}, resolviendo primero los puntos de mayor impacto para que la visibilidad se traduzca en resultados.",
+        "insightsIntro": "{count, plural, one {La señal de auditoría más fuerte detrás de esta estrategia.} other {Las # señales de auditoría más fuertes detrás de esta estrategia.}}"
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",
@@ -17242,7 +17260,11 @@
           "pass": "Within all limits",
           "passOn": "Within all limits on {devices}",
           "over": "Over a limit: {metrics}",
-          "unknown": "Not known"
+          "unknown": "Not known",
+          "veryFast": "Very fast",
+          "veryFastOn": "Very fast on {devices}",
+          "fast": "Fast",
+          "fastOn": "Fast on {devices}"
         },
         "metricShort": {
           "lcp": "loading (LCP)",
@@ -17308,6 +17330,15 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        },
+        "lcpReadout": "· {value} LCP",
+        "unmeasured": {
+          "templateCovered": "Covered by {template} test",
+          "noVisitorData": "No visitor data yet"
+        },
+        "source": {
+          "sharedTemplate": "Shared template",
+          "notMeasured": "Not measured"
         }
       },
       "fixCheck": {
