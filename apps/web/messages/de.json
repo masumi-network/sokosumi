@@ -12815,6 +12815,7 @@
         "join": "Beitreten",
         "edit": "Bearbeiten",
         "duplicate": "Duplizieren",
+        "followUp": "Nachfassen",
         "delete": "Löschen",
         "more": "Mehr"
       },
@@ -12969,7 +12970,13 @@
         "sokoBot": "Was deine Soko Bots wann ausführen",
         "social": "Geplante und veröffentlichte Posts"
       },
-      "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist."
+      "offline": "Du bist offline. Änderungen werden erst gespeichert, wenn du wieder online bist.",
+      "followUp": {
+        "untitled": "Termin",
+        "name": "Nachfassen: {title}",
+        "from": "Nachbereitung des Termins „{title}“ am {when}.",
+        "event": "Termin"
+      }
     },
     "You": {
       "Metadata": {

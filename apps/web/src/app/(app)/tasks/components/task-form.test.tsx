@@ -1523,6 +1523,32 @@ describe("TaskForm", () => {
       );
     });
 
+    it("never publishes a form opened Private, such as a meeting follow-up, by picking another person", async () => {
+      const user = userEvent.setup();
+      renderCopy({ copyOfTaskId: undefined, visibility: "PRIVATE" });
+
+      expect(
+        screen.getByText("Private tasks cannot go to other people."),
+      ).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("combobox", { name: /^(Coworker|Assignee)/i }),
+      );
+      expect(screen.getByRole("option", { name: "Bob" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await user.click(screen.getByRole("option", { name: "Bob" }));
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Create Task" }));
+
+      expect(createTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assigneeUserId: null,
+          visibility: "PRIVATE",
+        }),
+      );
+    });
+
     it("assigns another person only after Private is turned off", async () => {
       const user = userEvent.setup();
       renderCopy({ assigneeId: "coworker-2", visibility: "PRIVATE" });
