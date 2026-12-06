@@ -34,7 +34,7 @@ import {
 import {
   advance,
   createRecord,
-  type RecordState,
+  placementRecord,
   readPlacement,
 } from "./record.js";
 
@@ -816,8 +816,8 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
 // PostgreSQL 17 measured 1.25 s for the slowest record case, including its moved fixture.
 // The four-file gates measured 1.46 s on 17 and 1.78 s on 18 against the 30 s case limit.
 describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
-  const name = "sokosumi_network_placement";
-  const table = qualified("public", name);
+  const { name, schema } = placementRecord;
+  const table = qualified(schema, name);
   const receipts = {
     mainnet: "resolved on move",
     shared: "resolved on move",
@@ -949,25 +949,14 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   async function recorded() {
     const database = migrated;
     const db = await connect(database);
-    let initial: RecordState | undefined;
     const runId = randomUUID();
     await move(
       db,
-      async (stage, run) => {
-        if (stage === "Create schemas") {
-          await lockSchemas(db, undefined, ["public"]);
-          initial = await readPlacement(db, destination);
-        }
-        return run();
-      },
+      (_stage, run) => run(),
       "move",
       () => {},
       runId,
-      async () => {
-        await lockSchemas(db);
-        if (!initial) throw new Error("Missing old-public proof.");
-        await createRecord(db, destination, initial, runId);
-      },
+      destination.endpointDigest,
     );
     await begin(db);
     await lockSchemas(db);

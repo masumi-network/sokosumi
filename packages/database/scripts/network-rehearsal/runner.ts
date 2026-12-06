@@ -51,14 +51,16 @@ import {
 import { rehearsalDestination } from "./destination.js";
 import {
   CommitRolledBack,
+  checkPendingMove,
   crossingKeys,
+  isPlacementRecord,
   matchesMoveMarker,
   move,
   recordTiming,
   type Time,
   type Timing,
 } from "./move.js";
-import { placementSchemas } from "./placement.js";
+import { lockSchemas, placementSchemas } from "./placement.js";
 import type { ProbeSet } from "./write-probes.js";
 
 type Phase = "before" | "after" | "rollback";
@@ -822,7 +824,10 @@ export async function rehearse(
 ) {
   const { mode, hosts, directory, roles } = parseArguments(args);
   const reverse = mode === "rollback";
-  const { pgConfig, databaseChecksum } = rehearsalDestination(input, hosts);
+  const { pgConfig, databaseChecksum, endpointDigest } = rehearsalDestination(
+    input,
+    hosts,
+  );
   let db = connection(pgConfig, false, reverse);
   const log = console.log;
   const locks: LockObservation[] = [];
@@ -844,7 +849,7 @@ export async function rehearse(
     try {
       await db.connect();
       await db.query("SET search_path = pg_catalog");
-      await runMove(db, time, mode, log, randomUUID());
+      await runMove(db, time, mode, log, randomUUID(), endpointDigest);
       log("Dry-run DDL and transaction gates completed and were rolled back.");
       log(
         "NOT CHECKED: Post-move checks require a committed forward rehearsal.",
@@ -1016,6 +1021,7 @@ export async function rehearse(
             reverse ? "rollback" : "move",
             log,
             runId,
+            endpointDigest,
             async (rows, transaction, moveStarted) => {
               if (!reverse) {
                 xid = transaction;
@@ -1116,7 +1122,9 @@ export async function rehearse(
       const comparable = reverse
         ? after
         : after.filter(
-            (row) => row.kind !== "schema comment" || row.schema !== "mainnet",
+            (row) =>
+              !isPlacementRecord(row) &&
+              (row.kind !== "schema comment" || row.schema !== "mainnet"),
           );
       const schemas = await userSchemas(db);
       const expected = (
@@ -1203,6 +1211,26 @@ export async function rehearse(
         });
       }
     });
+    if (!reverse) {
+      stage = "Check placement record";
+      await time(stage, async () => {
+        await db.query("BEGIN READ ONLY");
+        try {
+          await db.query("SET LOCAL row_security = off");
+          await lockSchemas(db);
+          await checkPendingMove(db, endpointDigest, runId);
+          catalogChecks.push({
+            name: stage,
+            pass: true,
+            detail: "Pending for this move.",
+          });
+        } catch (error) {
+          await db.query("ROLLBACK").catch(() => {});
+          throw error;
+        }
+        await db.query("ROLLBACK");
+      });
+    }
     if (
       !reverse &&
       [...catalogChecks, ...comparisons, ...gates].every(({ pass }) => pass)

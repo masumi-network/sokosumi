@@ -377,19 +377,27 @@ LEFT JOIN LATERAL (SELECT t.relname AS rel FROM pg_catalog.pg_depend d
     AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
     AND d.deptype IN ('a', 'i') AND c.relkind = 'S' LIMIT 1) own ON true
 WHERE c.relkind IN ('r', 'p', 'v', 'S') AND (n.nspname = ANY($1::text[])
-  OR (n.nspname = 'public' AND c.relname = '_prisma_migrations'))
+  OR (n.nspname = 'public' AND c.relname = '_prisma_migrations')
+  OR (n.nspname = $2 AND c.relname = $3))
 ORDER BY n.nspname, c.relname`;
 
 /**
  * Hold ACCESS EXCLUSIVE on the split tables, views, sequences and migration
  * ledger. Moving a sequence or its owner into its current schema takes its
  * relation lock. Verify the granted locks against a fresh catalog read.
+ * The lock set also includes the placement record relation named by the caller.
  */
-export async function lockSplitRelations(db: Client, schemas: string[]) {
+export async function lockSplitRelations(
+  db: Client,
+  schemas: string[],
+  record: { schema: string; name: string },
+) {
   await settled(db);
   const targets = () =>
     db.query<{ name: string; lock: string; held: boolean }>(SPLIT_RELATIONS, [
       schemas,
+      record.schema,
+      record.name,
     ]);
   for (const { name, lock } of (await targets()).rows) {
     try {

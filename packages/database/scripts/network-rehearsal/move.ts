@@ -41,6 +41,41 @@ import {
   placementSchemas,
 } from "./placement.js";
 
+import {
+  createRecord,
+  placementRecord,
+  type RecordState,
+  readPlacement,
+} from "./record.js";
+
+export function isPlacementRecord(row: CatalogObject) {
+  return (
+    row.schema === placementRecord.schema &&
+    (row.table === placementRecord.name ||
+      (row.kind === "table" && row.name === placementRecord.name))
+  );
+}
+
+function placementDetail(state: RecordState) {
+  return state.state === "invalid" ? state.check : state.state;
+}
+
+export async function checkPendingMove(
+  db: Client,
+  endpointDigest: string,
+  runId: string,
+) {
+  const state = await readPlacement(db, { endpointDigest });
+  if (state.state !== "pending")
+    throw new RehearsalError(
+      `Check placement record: ${placementDetail(state)}.`,
+    );
+  if (state.record.origin !== "move")
+    throw new RehearsalError("Check placement record: origin differs.");
+  if (state.record.runId !== runId)
+    throw new RehearsalError("Check placement record: runId differs.");
+}
+
 export type Timing = { name: string; milliseconds: number };
 export type Time = <T>(name: string, run: () => Promise<T>) => Promise<T>;
 
@@ -433,6 +468,7 @@ export async function move(
   mode: "move" | "dry-run" | "rollback",
   log: (message: string) => void,
   runId: string,
+  endpointDigest: string,
   gate?: (
     rows: Record<string, Summary>,
     xid: string,
@@ -445,7 +481,11 @@ export async function move(
       if (!gate) throw new RehearsalError("Gate: row comparison is required.");
       await time("Lock placement schemas", () => lockSchemas(db));
       await time("Lock split layout", () =>
-        lockSplitRelations(db, ["shared", "mainnet", "preprod"]),
+        lockSplitRelations(
+          db,
+          ["shared", "mainnet", "preprod"],
+          placementRecord,
+        ),
       );
     }
     const schemas =
@@ -464,6 +504,9 @@ export async function move(
     }
 
     if (mode === "rollback") {
+      await time("Check placement record", () =>
+        checkPendingMove(db, endpointDigest, runId),
+      );
       const split = await time("Check move marker", async () => {
         const catalog = await readSplitCatalog(db);
         if (!matchesMoveMarker(catalog, runId)) {
@@ -474,7 +517,15 @@ export async function move(
         return catalog;
       });
       const originals = split.filter((row) => row.schema !== "preprod");
-      verifyInventory(originals, true);
+      verifyInventory(
+        originals.filter((row) => !isPlacementRecord(row)),
+        true,
+      );
+      await time("Remove placement record", () =>
+        db.query(
+          `DROP TABLE ${qualified(placementRecord.schema, placementRecord.name)} RESTRICT`,
+        ),
+      );
       const dropSchema = (schema: string) =>
         step(`Drop schema ${schema}`, () =>
           db.query(`DROP SCHEMA ${schema} RESTRICT`),
@@ -561,6 +612,15 @@ export async function move(
       return;
     }
 
+    const previous = await time("Read placement state", async () => {
+      await lockSchemas(db, undefined, ["public"]);
+      const state = await readPlacement(db, { endpointDigest });
+      if (state.state !== "old-public")
+        throw new RehearsalError(
+          `Read placement state: ${placementDetail(state)}.`,
+        );
+      return state;
+    });
     const catalog = await time(
       "Validate source and resolve placement",
       async () => {
@@ -722,6 +782,7 @@ export async function move(
       await db.query(
         `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(split)}'`,
       );
+      await createRecord(db, { endpointDigest }, previous, runId);
       if (mode === "move" && gate) {
         const {
           rows: [transaction],
