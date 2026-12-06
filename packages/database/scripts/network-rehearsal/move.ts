@@ -381,7 +381,7 @@ async function refuseEnabledEventTrigger(db: Client) {
   );
   if (rows.length)
     throw new RehearsalError(
-      `Enabled event trigger ${quote(rows[0].evtname)}.`,
+      `Check event triggers: Enabled event trigger ${quote(rows[0].evtname)}.`,
     );
 }
 
@@ -509,6 +509,7 @@ async function applyBodies(
   time: Time,
   split: CatalogObject[],
 ): Promise<MoveDelta> {
+  await time("Check event triggers", () => refuseEnabledEventTrigger(db));
   const captured = captureDelta(split);
   const versions = await time("Drop legacy unique indexes", async () => {
     const { rows } = await db.query<{

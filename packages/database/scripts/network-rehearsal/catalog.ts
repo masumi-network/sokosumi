@@ -303,14 +303,14 @@ ORDER BY kind COLLATE "C", schema COLLATE "C", "table" COLLATE "C", name COLLATE
 
 export async function readCatalog(
   db: Client,
-  schemas: string[],
+  schemas: readonly string[],
   path = schemas,
 ) {
   await db.query(`SET LOCAL search_path TO ${path.map(quote).join(", ")}`);
   return (await db.query<CatalogObject>(CATALOG, [schemas])).rows;
 }
 
-export const mainnetCatalogPath = ["mainnet", "shared", "public"];
+export const mainnetCatalogPath = ["mainnet", "shared", "public"] as const;
 
 export async function readSplitCatalog(db: Client) {
   return [

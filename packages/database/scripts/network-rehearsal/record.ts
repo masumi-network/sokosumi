@@ -26,7 +26,7 @@ interface Bindings {
   membership: Namespaces;
 }
 export interface MoveDelta {
-  path: string[];
+  path: readonly string[];
   quoting: "on" | "off";
   functions: { schema: string; signature: string; previous: string | null }[];
   indexes: {

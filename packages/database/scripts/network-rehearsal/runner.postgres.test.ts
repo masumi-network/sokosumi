@@ -1179,6 +1179,116 @@ describe.skipIf(!databaseUrl)(
       });
     }, 30_000);
 
+    describe("event trigger before applying trigger bodies", () => {
+      let database: string;
+      let directory: string;
+
+      beforeEach(async () => {
+        database = await copy(`${prefix}_event_trigger`);
+        directory = join(output, randomUUID());
+        await withDatabase(database, (db) =>
+          db.query(`
+            CREATE FUNCTION information_schema.fixture_progress() RETURNS integer
+              LANGUAGE sql AS 'SELECT 0';
+            CREATE FUNCTION information_schema.fixture_mark_progress() RETURNS event_trigger
+              LANGUAGE plpgsql AS $$
+              BEGIN
+                IF information_schema.fixture_progress() = 0 THEN
+                  CREATE OR REPLACE FUNCTION information_schema.fixture_progress() RETURNS integer
+                    LANGUAGE sql AS 'SELECT 1';
+                END IF;
+              END $$;
+            CREATE EVENT TRIGGER fixture_mark_progress ON ddl_command_end
+              WHEN TAG IN ('CREATE FUNCTION')
+              EXECUTE FUNCTION information_schema.fixture_mark_progress();
+          `),
+        );
+      });
+
+      it.each(["run", "dry-run"] as const)(
+        "refuses an enabled event trigger on %s and preserves the original catalog",
+        async (mode) => {
+          await withDatabase(database, async (observer) => {
+            const baseline = await publicDefinitions(observer);
+            const outside = await splitFunctions(
+              observer,
+              "information_schema",
+            );
+            const keys = await legacyKeys(observer);
+            const result = execute(mode, database, directory);
+            const refusal =
+              /Check event triggers: Enabled event trigger "fixture_mark_progress"/;
+            if (mode === "dry-run") {
+              await expect(result).rejects.toThrow(refusal);
+            } else {
+              const exit = await result;
+              expect(exit).toBe(1);
+              expect(
+                await readFile(join(directory, "report.md"), "utf8"),
+              ).toMatch(refusal);
+            }
+            expect(await userSchemas(observer)).toEqual(["public"]);
+            expect(
+              (
+                await observer.query("SELECT FROM pg_class WHERE relname=$1", [
+                  placementRecord.name,
+                ])
+              ).rows,
+            ).toEqual([]);
+            expect(await legacyKeys(observer)).toEqual(keys);
+            expect(await publicDefinitions(observer)).toEqual(baseline);
+            expect(
+              await splitFunctions(observer, "information_schema"),
+            ).toEqual(outside);
+          });
+        },
+        30_000,
+      );
+
+      it("passes the round trip with a disabled event trigger", async () => {
+        await withDatabase(database, async (db) => {
+          await db.query("ALTER EVENT TRIGGER fixture_mark_progress DISABLE");
+          const before = await publicDefinitions(db);
+          expect(await execute("run", database, directory)).toBe(0);
+          expect(await execute("rollback", database, directory)).toBe(0);
+          expect(await userSchemas(db)).toEqual(["public"]);
+          expect(await publicDefinitions(db)).toEqual(before);
+        });
+      }, 30_000);
+    });
+
+    it("reports a recorded index absent from the baseline", async () => {
+      const database = await copy(`${prefix}_late_index`);
+      const directory = join(output, "late-index");
+      await withDatabase(database, async (observer) => {
+        const [key] = await legacyKeys(observer);
+        const name = qualified("public", key.name);
+        const {
+          rows: [index],
+        } = await observer.query<{ definition: string }>(
+          "SELECT pg_get_indexdef($1::regclass) AS definition",
+          [name],
+        );
+        await observer.query(`DROP INDEX ${name}`);
+        const restore: Move = async (...args) => {
+          await observer.query(index.definition);
+          return move(...args);
+        };
+        const exit = await execute("run", database, directory, restore);
+        expect(
+          (await savedDelta(observer)).indexes.map((index) => index.name),
+        ).toContain(key.name);
+        expect(await liveKeyNames(observer, [key.name])).toEqual([]);
+        expect(exit).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(
+          report
+            .split("\n")
+            .some((line) => line.includes(key.name) && line.includes("FAIL")),
+        ).toBe(true);
+      });
+    }, 30_000);
+
     it("records the committed index replacement under the relocation locks", async () => {
       const database = await copy(`${prefix}_capture`);
       const directory = join(output, "capture");
