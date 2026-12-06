@@ -518,14 +518,15 @@ export function cardanoV2ReadySources(
  * Preprod intentionally permits hidden online entries; offline entries never
  * remain payable through a remembered id. The charge transaction supplies
  * the Agent table until ticket 29 can select it by scope.
+ * On the split layout the caller now supplies the catalog Network’s handle.
  */
 export async function findListedX402Agent(
   scope: NetworkScope,
   agentId: string,
-  tx: CatalogChargeTransaction,
+  db: NetworkDb,
 ) {
   const network = scopeRail(scope);
-  const agent = await tx.agent.findFirst({
+  const agent = await db.agent.findFirst({
     where: {
       id: agentId,
       ...getX402AgentCatalogWhere(network),

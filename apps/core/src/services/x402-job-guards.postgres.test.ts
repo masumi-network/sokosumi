@@ -19,7 +19,7 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { X402_JOB_IN_FLIGHT_PER_PAYER } from "@/services/x402-job.admission";
-import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { testSchemaNames } from "@/test/split-layout";
 import {
   ANSWER,
   CASE_TIMEOUT,
@@ -92,8 +92,7 @@ vi.mock("@/lib/redis-rate-limit", async (importOriginal) => ({
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  process.env.DATABASE_URL?.startsWith("postgres") &&
-  !onSplitLayout;
+  process.env.DATABASE_URL?.startsWith("postgres");
 
 const STALE_MS = 6 * 60 * 1000;
 const JOB_EVENTS = `"${testSchemaNames().DATABASE_SCHEMA_MAINNET}"."jobEvent"`;
@@ -246,8 +245,9 @@ describe.runIf(enabled)("x402 Job hire guards (PostgreSQL)", () => {
         expect(read.status).toBe(200);
         expect(readBody.data?.status).toBe("failed");
 
+        const { netFunction } = await import("@sokosumi/database/sql-tables");
         const [history] = await loaded.prisma.$queryRaw<{ status: string }[]>`
-          SELECT compute_history_job_status(${jobId}) AS status
+          SELECT ${netFunction("mainnet", "compute_history_job_status")}(${jobId}) AS status
         `;
         expect(history?.status).toBe("failed");
         expect(await world.debits()).toHaveLength(1);

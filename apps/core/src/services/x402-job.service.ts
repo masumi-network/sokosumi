@@ -45,6 +45,7 @@ import {
   type NetworkScope,
   networkUsesSharedSchema,
   type SharedDb,
+  sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -253,9 +254,15 @@ async function hireAdmitted(
     authorize: input.authorize,
   };
   const [listed, readySources, creditCosts] = await Promise.all([
+    // The following restriction applied before the scoped catalog read below.
     // As the Task payment: the shared client supplies the Agent table until
     // ticket 29 selects it by scope, so the split layout refuses here.
-    findListedX402Agent(catalogScope, agentId, prisma),
+    findListedX402Agent(
+      catalogScope,
+      agentId,
+      sharedTxAsNetworkDb(catalogScope, catalogScope.sharedDb) ??
+        catalogScope.networkDb,
+    ),
     x402ReadySources(catalogScope),
     requireRates(catalogScope),
   ]);

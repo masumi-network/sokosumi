@@ -212,7 +212,24 @@ export function isBlockchainIdentifierUniqueConstraintError(
  * in the same transaction as a duplicate payment intent.
  */
 export function isIdempotencyKeyUniqueConstraintError(error: unknown): boolean {
-  return isPrismaUniqueViolationOnField(error, "idempotencyKey");
+  if (isPrismaUniqueViolationOnField(error, "idempotencyKey")) return true;
+  const raw = error as {
+    code?: string;
+    meta?: {
+      driverAdapterError?: {
+        cause?: {
+          originalCode?: string;
+          constraint?: { index?: string };
+        };
+      };
+    };
+  } | null;
+  const cause = raw?.meta?.driverAdapterError?.cause;
+  return (
+    raw?.code === "P2010" &&
+    cause?.originalCode === "23505" &&
+    cause.constraint?.index === "task_x402_payment_taskId_idempotencyKey_key"
+  );
 }
 
 /**

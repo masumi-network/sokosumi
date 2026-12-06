@@ -25,7 +25,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Pool, PoolClient } from "pg";
 import { expect } from "vitest";
-import { rememberMissingTable } from "./network-statement-invariants";
 import {
   comparingRecordedSql,
   expectRecordedParity,
@@ -182,10 +181,7 @@ export function observePool(pool: Pool): void {
           entry.answered ??= ++sent.ticks;
           pending?.delete(index);
         };
-        return observeQueryAnswer(query, args, (error) => {
-          rememberMissingTable(entry, error);
-          answered();
-        });
+        return observeQueryAnswer(query, args, answered);
       }
       return query(...args);
     };

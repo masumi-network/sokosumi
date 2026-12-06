@@ -1,5 +1,5 @@
 import { type Prisma, TaskX402PaymentStatus } from "@sokosumi/database";
-import { netTable } from "@sokosumi/database/sql-tables";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   normalizeX402PaymentRequiredWithSources,
   X402_MAX_TIMEOUT_SECONDS,
@@ -16,12 +16,17 @@ import {
   type X402ReadySource,
 } from "@/helpers/x402-readiness";
 import { describeX402PaymentHeader } from "@/helpers/x402-settlement";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import {
+  type MainnetScope,
+  type NetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import type { TaskX402PaymentSigned } from "@/schemas/x402-payment.schema";
 import {
   assertReplayAgentIdentity,
   assertReplayMatchesStoredDemand,
   assertVerifiedReplayReferencesStoredDemand,
+  type ChargeAgentSnapshot,
   createX402DemandFingerprint,
   pendingReplayHeld,
   requireStoredDemandFingerprint,
@@ -29,6 +34,7 @@ import {
   suppliedDemandReproducesStored,
   type X402ReplayVerification,
 } from "@/services/task-x402-payment.replay-demand";
+import { readStoredPayment } from "./task-x402-payment.rows";
 
 /**
  * Replay / idempotency-resolution concern for the coworker x402 pay flow
@@ -156,6 +162,8 @@ function isSignLeaseHeld(processingAt: Date | null, now: Date): boolean {
 /** Everything a replay needs; only PENDING re-signing consumes readiness. */
 export interface X402ReplayInput extends X402ReplayVerification {
   catalogScope: NetworkScope;
+  paymentRows: MainnetScope;
+  catalogSnapshot?: ChargeAgentSnapshot;
   /**
    * Buy-side readiness, read OUTSIDE the charge transaction. It is
    * configuration (a `SyncMetadata` row a cron rewrites) that the charge
@@ -335,16 +343,27 @@ function throwConsumedIdempotencyKey(
  * Concurrent goodwill refund wins the lock and flips status first → consumed.
  */
 async function lockVerifiedTaskX402PaymentForReplay(
+  scope: MainnetScope,
   tx: Prisma.TransactionClient,
   snapshot: StoredTaskX402Payment,
 ): Promise<StoredTaskX402Payment> {
-  await tx.$queryRaw`
-    SELECT 1 FROM ${netTable("mainnet", "task_x402_payment")} WHERE "id" = ${snapshot.id} FOR UPDATE
+  const db = sharedTxAsNetworkDb(scope, tx);
+  let locked: StoredTaskX402Payment | null;
+  if (db) {
+    await tx.$queryRaw`
+    SELECT 1 FROM ${scope.networkTable("task_x402_payment")} WHERE "id" = ${snapshot.id} FOR UPDATE
   `;
-  const locked = await tx.taskX402Payment.findUnique({
-    where: { id: snapshot.id },
-    select: STORED_TASK_X402_PAYMENT_SELECT,
-  });
+    locked = await db.taskX402Payment.findUnique({
+      where: { id: snapshot.id },
+      select: STORED_TASK_X402_PAYMENT_SELECT,
+    });
+  } else {
+    locked = await readStoredPayment(
+      scope,
+      tx,
+      PrismaRaw.sql`id = ${snapshot.id} FOR UPDATE`,
+    );
+  }
   if (locked === null) {
     throw internalServerError(
       `Verified x402 payment ${snapshot.id} disappeared under replay lock`,
@@ -384,7 +403,12 @@ export async function resolveExistingPayment(
 
   // Identity first, alias-aware: consolidation may have repointed the stored
   // row's agentId to the canonical agent underneath a legitimate replay.
-  await assertReplayAgentIdentity(existing, input.agentId, tx);
+  await assertReplayAgentIdentity(
+    input.paymentRows,
+    existing,
+    input.agentId,
+    tx,
+  );
 
   if (existing.status === TaskX402PaymentStatus.VERIFIED) {
     // VERIFIED is not immutable: admin goodwill refund flips it to REFUNDED
@@ -396,7 +420,11 @@ export async function resolveExistingPayment(
     // pure replays stay out of the SERIALIZABLE conflict graph. That snapshot
     // can go stale across `assertReplayAgentIdentity`'s DB round-trip. Lock
     // and reload before returning the bearer instrument.
-    const verified = await lockVerifiedTaskX402PaymentForReplay(tx, existing);
+    const verified = await lockVerifiedTaskX402PaymentForReplay(
+      input.paymentRows,
+      tx,
+      existing,
+    );
     assertVerifiedReplayReferencesStoredDemand(verified, input);
     await input.requireNetwork(verified.caip2Network, tx);
     if (
@@ -452,6 +480,7 @@ export async function resolveExistingPayment(
     existing,
     input,
     tx,
+    input.catalogSnapshot,
   );
   if (
     createX402DemandFingerprint(
@@ -528,17 +557,29 @@ export async function resolveExistingPayment(
   // outcome (timeout) that leaves the record PENDING still burned an attempt,
   // and a same-key request arriving mid-call sees the lease.
   const signStartedAt = new Date();
-  await tx.taskX402Payment.update({
-    where: { id: existing.id },
-    data: {
-      signAttemptCount: { increment: 1 },
-      processingAt: signStartedAt,
-      signRiskExpiresAt: calculateX402SignRiskExpiresAt(
-        signStartedAt,
-        signedRequirement.maxTimeoutSeconds,
-      ),
-    },
-  });
+  const signRiskExpiresAt = calculateX402SignRiskExpiresAt(
+    signStartedAt,
+    signedRequirement.maxTimeoutSeconds,
+  );
+  const db = sharedTxAsNetworkDb(input.paymentRows, tx);
+  if (db) {
+    await db.taskX402Payment.update({
+      where: { id: existing.id },
+      data: {
+        signAttemptCount: { increment: 1 },
+        processingAt: signStartedAt,
+        signRiskExpiresAt,
+      },
+    });
+  } else {
+    const changed = await tx.$executeRaw`
+      UPDATE ${input.paymentRows.networkTable("task_x402_payment")}
+      SET "signAttemptCount" = "signAttemptCount" + 1, "processingAt" = ${signStartedAt},
+          "signRiskExpiresAt" = ${signRiskExpiresAt}, "updatedAt" = statement_timestamp()
+      WHERE id = ${existing.id}`;
+    if (changed !== 1)
+      throw internalServerError("The payment lease row was missing");
+  }
 
   // Source-of-truth rule for the charged-demand fields (mirrored by the fresh
   // path in the pay service): fields PERSISTED on the row come from

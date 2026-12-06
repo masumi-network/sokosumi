@@ -24,11 +24,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
-import {
-  expectPendingMissingTableUsed,
-  inspectParityStatements,
-  rememberMissingTable,
-} from "@/test/network-statement-invariants";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   expectRecordedParity,
   recordingBaseline,
@@ -247,17 +243,18 @@ async function load(env: Record<string, string>) {
         ),
       x402Refusal: (paymentId: string) =>
         x402.refundRefusedTaskX402Payment(
+          mainnet,
           paymentId,
           x402.TASK_X402_FAILURE_REASONS.NODE_REFUSED_OPERATIONAL,
         ),
       x402Refund: (paymentId: string, operatorId: string) =>
-        x402.refundVerifiedTaskX402Payment({
+        x402.refundVerifiedTaskX402Payment(mainnet, {
           paymentId,
           operatorId,
           reason: "support_adjustment",
         }),
       x402Resolve: (paymentId: string, operatorId: string) =>
-        x402.resolvePendingTaskX402Payment({
+        x402.resolvePendingTaskX402Payment(mainnet, {
           paymentId,
           operatorId,
           reason: "node_unreachable",
@@ -1318,6 +1315,192 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
         "an operator's resolve of a pending Task x402 payment",
       ],
     ] as const)("%s: %s", (lever, status, caller) => {
+      it.each([undefined, "mainnet", "preprod"])(
+        "settles the Mainnet payment with Preprod off and Network header %s",
+        (header) =>
+          withWorld(async (world) => {
+            const payer = await world.person("operator");
+            const admin = await loaded.prisma.user.update({
+              where: { id: payer.userId },
+              data: { role: "admin" },
+              select: { email: true },
+            });
+            const app = loaded.fixture.createCoreApp();
+            const cookie = await loaded.fixture.signIn(app, admin.email);
+            const charge = await world.charge("payment", payer, [
+              { bucket: "soon of operator", cents: CREDIT },
+            ]);
+            const id = await world.record(
+              "x402",
+              "payment",
+              payer,
+              charge,
+              status,
+            );
+            const refund = lever === "x402Refund";
+            const response = await app.request(
+              `${loaded.fixture.ORIGIN}/v1/admin/task-x402-payments/${id}/${refund ? "refund" : "resolve"}`,
+              {
+                method: "POST",
+                headers: {
+                  cookie,
+                  origin: loaded.fixture.ORIGIN,
+                  "content-type": "application/json",
+                  ...(header && { "X-Sokosumi-Network": header }),
+                },
+                body: JSON.stringify({
+                  reason: refund ? "support_adjustment" : "node_unreachable",
+                }),
+              },
+            );
+            expect(response.status).toBe(200);
+            const db = loaded.createNetworkScope("mainnet").networkDb;
+            expect(
+              await db.taskX402PaymentAction.count({
+                where: { paymentId: id },
+              }),
+            ).toBe(1);
+            expect(
+              await db.taskX402Payment.count({
+                where: {
+                  id,
+                  status: "REFUNDED",
+                  refundTransactionId: { not: null },
+                },
+              }),
+            ).toBe(1);
+          }),
+        CASE_TIMEOUT,
+      );
+
+      it(
+        "rolls back the refund when its action cannot be written",
+        () =>
+          withWorld(async (world) => {
+            const payer = await world.person("action payer");
+            const charge = await world.charge("payment", payer, [
+              { bucket: "soon of action payer", cents: CREDIT },
+            ]);
+            const id = await world.record(
+              "x402",
+              "payment",
+              payer,
+              charge,
+              status,
+            );
+            const before = await world.rows();
+            const client = new Client({
+              connectionString: process.env.DATABASE_URL,
+            });
+            await client.connect();
+            const schema = testSchemaNames().DATABASE_SCHEMA_MAINNET;
+            const table = `"${schema}".task_x402_payment_action`;
+            try {
+              await client.query(`CREATE FUNCTION "${schema}".test_refuse_payment_action() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture action write refused'; END $$`);
+              await client.query(`CREATE TRIGGER test_refuse_action BEFORE INSERT ON ${table}
+            FOR EACH ROW EXECUTE FUNCTION "${schema}".test_refuse_payment_action()`);
+              expect(
+                await loaded.callers[lever](id, payer.userId).then(
+                  () => false,
+                  () => true,
+                ),
+              ).toBe(true);
+              const after = await world.rows();
+              expect(after.payments[0]?.status).toBe(status);
+              expect(after.payments[0]?.refundTransactionId == null).toBe(true);
+              expect(after.transactions.length).toBe(
+                before.transactions.length,
+              );
+              expect(after.buckets.length).toBe(before.buckets.length);
+              expect(after.paymentActions.length).toBe(0);
+            } finally {
+              try {
+                await client.query(
+                  `DROP TRIGGER IF EXISTS test_refuse_action ON ${table}`,
+                );
+                await client.query(
+                  `DROP FUNCTION IF EXISTS "${schema}".test_refuse_payment_action()`,
+                );
+              } finally {
+                await client.end();
+              }
+            }
+            const retry = await loaded.callers[lever](id, payer.userId);
+            expect(retry.status).toBe(
+              lever === "x402Refund" ? "refunded" : "resolved",
+            );
+            const afterRetry = await world.rows();
+            expect(afterRetry.paymentActions.length).toBe(1);
+            expect(Boolean(afterRetry.payments[0]?.refundTransactionId)).toBe(
+              true,
+            );
+          }),
+        CASE_TIMEOUT,
+      );
+
+      it(
+        "restores the charged credits on Mainnet once",
+        () =>
+          withWorld(async (world) => {
+            const payer = await world.person("refund owner");
+            const charge = await world.charge("payment", payer, [
+              { bucket: "soon of refund owner", cents: CREDIT },
+              { bucket: "later of refund owner", cents: CREDIT },
+            ]);
+            const id = await world.record(
+              "x402",
+              "payment",
+              payer,
+              charge,
+              status,
+            );
+            const before = await world.rows();
+            const invoke = () => loaded.callers[lever](id, payer.userId);
+            expect((await invoke()).status).toBe(
+              lever === "x402Refund" ? "refunded" : "resolved",
+            );
+            expect((await invoke()).status).toBe(
+              lever === "x402Refund" ? "already_refunded" : "already_resolved",
+            );
+            const after = await world.rows();
+            const newBuckets = after.buckets.filter(
+              (bucket) => !before.buckets.some(({ id }) => id === bucket.id),
+            );
+            expect(
+              newBuckets.reduce(
+                (total, bucket) => total + bucket.amount,
+                0n,
+              ) ===
+                2n * CREDIT,
+            ).toBe(true);
+            expect(Boolean(after.payments[0]?.refundTransactionId)).toBe(true);
+            expect(
+              after.paymentActions.filter((action) => action.paymentId === id)
+                .length,
+            ).toBe(1);
+            if (onSplitLayout) {
+              const client = new Client({
+                connectionString: process.env.DATABASE_URL,
+              });
+              await client.connect();
+              try {
+                const schema = testSchemaNames().DATABASE_SCHEMA_PREPROD;
+                const { rows } = await client.query<{ untouched: boolean }>(
+                  `SELECT
+                  NOT EXISTS (SELECT 1 FROM "${schema}".credit_bucket WHERE "userId"=$1)
+                  AND NOT EXISTS (SELECT 1 FROM "${schema}".task_x402_payment_action WHERE "paymentId"=$2) AS untouched`,
+                  [payer.userId, id],
+                );
+                expect(rows[0]?.untouched).toBe(true);
+              } finally {
+                await client.end();
+              }
+            }
+          }),
+        CASE_TIMEOUT,
+      );
+
       it(
         "splits an Organization charge between its Project and the pool, and refunds once when asked twice",
         () =>
@@ -1920,35 +2103,12 @@ describe.runIf(enabled)(
   },
 );
 
-it.runIf(enabled && onSplitLayout).each([
-  ['SELECT id FROM "shared"."Job"', "shared.Job", "Cannot classify statement"],
-  [
-    'SELECT j.id FROM "shared"."task_x402_payment" t, "preprod"."Job" j WHERE j.id = t.id',
-    "shared.task_x402_payment",
-    "mainnet statement reaches preprod.Job",
-  ],
-])(
-  "rejects a failed Mainnet statement that also reaches the wrong table: %s",
-  async (text, missing, reason) => {
-    const client = new Client({ connectionString: process.env.DATABASE_URL });
-    await client.connect();
-    try {
-      const entry = { text };
-      await client
-        .query(entry.text)
-        .catch((error: unknown) => rememberMissingTable(entry, error));
-      expect(entry).toHaveProperty(
-        "missingTableError",
-        `relation "${missing}" does not exist`,
-      );
-      await expect(inspectParityStatements([entry])).rejects.toThrow(reason);
-    } finally {
-      await client.end();
-    }
-  },
-);
-
 it.runIf(enabled && onSplitLayout)(
-  "still needs its missing Task x402 table exception",
-  expectPendingMissingTableUsed,
+  "rejects a failed Mainnet statement on a missing table",
+  async () => {
+    const entry = { text: 'SELECT id FROM "shared"."task_x402_payment"' };
+    await expect(inspectParityStatements([entry])).rejects.toThrow(
+      "Cannot classify statement",
+    );
+  },
 );

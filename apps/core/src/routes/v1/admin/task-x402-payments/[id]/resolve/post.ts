@@ -1,12 +1,13 @@
 import { createRoute } from "@hono/zod-openapi";
-
 import { conflict, notFound } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import {
   jsonContent,
   jsonErrorResponse,
   jsonSuccessResponse,
 } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireInteractiveAdminAuthContext } from "@/middleware/auth";
 import {
@@ -60,11 +61,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id } = c.req.valid("param");
     const { reason } = c.req.valid("json");
     const operator = requireInteractiveAdminAuthContext(c.var.authContext);
-    const result = await resolvePendingTaskX402Payment({
-      paymentId: id,
-      operatorId: operator.userId,
-      reason,
-    });
+    requireMainnetMasumiPayment(c.var.networkScope);
+    const result = await resolvePendingTaskX402Payment(
+      createNetworkScope("mainnet"),
+      {
+        paymentId: id,
+        operatorId: operator.userId,
+        reason,
+      },
+    );
     if (result.status === "not_found") {
       throw notFound("Task x402 payment not found");
     }
