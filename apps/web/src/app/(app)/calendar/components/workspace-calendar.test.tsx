@@ -499,6 +499,47 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("lets a link replace details the person opened on the same day", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+      prefs: prefs(["tasks"]),
+    });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Competitor report",
+    );
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("opens a linked entry from a calendar switched off in the sidebar", () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    expect(
+      screen
+        .queryAllByTestId("calendar-entry")
+        .some((entry) => entry.textContent?.includes("Board call")),
+    ).toBe(false);
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("moves focus into a linked entry's details on arrival", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+  });
+
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
     deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");

@@ -14,7 +14,7 @@ const route = createRoute({
   method: "get",
   path: "/calendar/events",
   description:
-    "Search the caller's own Calendar events by title: their Sokosumi calendar and their connected Google or Outlook calendars, from 30 days back to 60 days ahead. Upcoming events come first, soonest first, then past ones, latest first. Teammates' calendars are not searched.",
+    "Search the caller's own Calendar events by title: their Sokosumi calendar and their connected Google or Outlook calendars, from 30 days back to 60 days ahead (up to 1,000 events per connected calendar). Upcoming events come first, soonest first, then past ones, latest first. Teammates' calendars are not searched.",
   tags: ["Workspaces"],
   request: { query: calendarEventSearchQuerySchema },
   responses: {

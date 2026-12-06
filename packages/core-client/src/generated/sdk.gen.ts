@@ -10085,7 +10085,7 @@ export const postWorkspacesCalendarConnectionsByIdHide = <ThrowOnError extends b
 });
 
 /**
- * Search the caller's own Calendar events by title: their Sokosumi calendar and their connected Google or Outlook calendars, from 30 days back to 60 days ahead. Upcoming events come first, soonest first, then past ones, latest first. Teammates' calendars are not searched.
+ * Search the caller's own Calendar events by title: their Sokosumi calendar and their connected Google or Outlook calendars, from 30 days back to 60 days ahead (up to 1,000 events per connected calendar). Upcoming events come first, soonest first, then past ones, latest first. Teammates' calendars are not searched.
  */
 export const getWorkspacesCalendarEvents = <ThrowOnError extends boolean = false>(options: Options<GetWorkspacesCalendarEventsData, ThrowOnError>): RequestResult<GetWorkspacesCalendarEventsResponses, GetWorkspacesCalendarEventsErrors, ThrowOnError> => (options.client ?? client).get<GetWorkspacesCalendarEventsResponses, GetWorkspacesCalendarEventsErrors, ThrowOnError>({
     responseTransformer: getWorkspacesCalendarEventsResponseTransformer,

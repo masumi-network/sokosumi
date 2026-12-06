@@ -34,7 +34,7 @@ export function useCalendarEventSearchGroup(input: {
   return { events: data ?? [], isLoading: enabled && isPending };
 }
 
-/** The Calendar on the event's day, with its details open. */
+/** The Calendar in Day view on the event's day, with its details open. */
 export function calendarEventHref(
   event: Pick<MeetingCalendarItem, "id" | "scheduledAt" | "allDay">,
   timeZone: string,
@@ -45,7 +45,8 @@ export function calendarEventHref(
     : new Intl.DateTimeFormat("en-CA", { timeZone }).format(
         new Date(event.scheduledAt),
       );
-  const query = new URLSearchParams({ date, entry: event.id });
+  // Day view: a phone's agenda starts today and would drop a past event.
+  const query = new URLSearchParams({ date, view: "day", entry: event.id });
   return `/calendar?${query}`;
 }
 

@@ -307,13 +307,12 @@ function WorkspaceCalendarView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [chosenPanel, setChosenPanel] = useState<Panel | null>(null);
-  // A link from Search names an entry: its details show until the person
-  // picks or closes a panel, also when the Calendar is already open.
-  const linked: Panel | null =
-    chosenPanel === null && state.entry
-      ? { type: "entry", id: state.entry }
-      : null;
-  const panel = chosenPanel ?? linked;
+  // A link from Search names an entry: its details show, also when the
+  // Calendar is already open, until the person picks or closes a panel.
+  const linked: Panel | null = state.entry
+    ? { type: "entry", id: state.entry }
+    : null;
+  const panel = linked ?? chosenPanel;
   /** Any panel the person picks or closes ends the link's entry. */
   function setPanel(next: Panel | null) {
     setChosenPanel(next);
@@ -394,48 +393,51 @@ function WorkspaceCalendarView({
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   const needle = query.trim().toLowerCase();
-  const visible = [
+  const entries = [
     ...shownItems,
     ...createdMeetings.filter(
       (created) => !items.some((item) => item.id === created.id),
     ),
-  ]
-    .map((entry) => {
-      const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
-      return to
-        ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
-        : entry;
-    })
-    .filter((entry) => {
-      if (deletedIds.includes(entry.id)) return false;
-      if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-      if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+  ].map((entry) => {
+    const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
+    return to
+      ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
+      : entry;
+  });
+  const visible = entries.filter((entry) => {
+    if (deletedIds.includes(entry.id)) return false;
+    if (!shownTypes.includes(calendarTypeOf(entry))) return false;
+    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+    if (
+      entry.kind === "meeting" &&
+      hiddenCalendars.includes(entry.connectionId)
+    )
+      return false;
+    if (entry.kind === "socialPost") {
+      // A canceled post is history; it shows only when asked for by status.
       if (
-        entry.kind === "meeting" &&
-        hiddenCalendars.includes(entry.connectionId)
+        state.postStatus
+          ? entry.status !== state.postStatus
+          : entry.status === "CANCELED"
       )
         return false;
-      if (entry.kind === "socialPost") {
-        // A canceled post is history; it shows only when asked for by status.
-        if (
-          state.postStatus
-            ? entry.status !== state.postStatus
-            : entry.status === "CANCELED"
-        )
-          return false;
-      }
-      if (
-        needle &&
-        !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
-          .toLowerCase()
-          .includes(needle)
-      )
-        return false;
-      return true;
-    });
+    }
+    if (
+      needle &&
+      !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
+        .toLowerCase()
+        .includes(needle)
+    )
+      return false;
+    return true;
+  });
   const loops = loopIds(visible);
   const selectedId = panel?.type === "entry" ? panel.id : null;
-  const selected = visible.find((entry) => entry.id === selectedId) ?? null;
+  // A linked entry opens even when a layer, person or calendar is switched off.
+  const selected =
+    (linked ? entries : visible).find(
+      (entry) => entry.id === selectedId && !deletedIds.includes(entry.id),
+    ) ?? null;
 
   const weekStart = weekStartOf(cursor);
   const days =
@@ -1643,8 +1645,9 @@ function WorkspaceCalendarView({
                 event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              // A title field takes focus itself; a details card does not need a ring.
-              if (panel?.type !== "form") event.preventDefault();
+              // A title field takes focus itself; a details card does not need a
+              // ring, unless a link opened it and focus has nowhere else to be.
+              if (panel?.type !== "form" && !linked) event.preventDefault();
             }}
             side="right"
             sideOffset={10}

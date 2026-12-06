@@ -1,13 +1,19 @@
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { integrationFindMany, memberFindUnique, fetchEvents, nativeFindMany } =
-  vi.hoisted(() => ({
-    integrationFindMany: vi.fn(),
-    memberFindUnique: vi.fn(),
-    fetchEvents: vi.fn(),
-    nativeFindMany: vi.fn(),
-  }));
+const {
+  integrationFindMany,
+  memberFindUnique,
+  fetchEvents,
+  fetchPage,
+  nativeFindMany,
+} = vi.hoisted(() => ({
+  integrationFindMany: vi.fn(),
+  memberFindUnique: vi.fn(),
+  fetchEvents: vi.fn(),
+  fetchPage: vi.fn(),
+  nativeFindMany: vi.fn(),
+}));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
@@ -19,6 +25,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
   ...(await load<object>()),
   fetchCalendarEvents: fetchEvents,
+  fetchCalendarPage: fetchPage,
 }));
 
 import { SOKOSUMI_CALENDAR_ID } from "@/schemas/workspace-calendar.schema";
@@ -375,7 +382,7 @@ describe("searchOwnMeetings", () => {
 
   beforeEach(() => {
     clearMeetingsCache();
-    fetchEvents.mockReset();
+    fetchPage.mockReset();
     integrationFindMany.mockReset();
     integrationFindMany.mockResolvedValue([
       {
@@ -391,10 +398,11 @@ describe("searchOwnMeetings", () => {
         sokoBot: { user: OWNER },
       },
     ]);
-    fetchEvents.mockResolvedValue([
-      event,
-      { ...event, id: "evt-2", title: "Lunch" },
-    ]);
+    fetchPage.mockResolvedValue({
+      events: [event, { ...event, id: "evt-2", title: "Lunch" }],
+      raw: [],
+      nextPageToken: null,
+    });
   });
 
   it("finds own Sokosumi and connected events by title, upcoming first", async () => {
@@ -439,5 +447,38 @@ describe("searchOwnMeetings", () => {
     ]);
     const found = await searchOwnMeetings(WORKSPACE, OWNER.id, "board", 2, NOW);
     expect(found).toHaveLength(2);
+  });
+
+  it("finds a connected event on a later provider page", async () => {
+    fetchPage
+      .mockResolvedValueOnce({
+        events: [{ ...event, id: "evt-2", title: "Lunch" }],
+        raw: [],
+        nextPageToken: "page-2",
+      })
+      .mockResolvedValueOnce({
+        events: [{ ...event, id: "evt-9", title: "Board retro" }],
+        raw: [],
+        nextPageToken: null,
+      });
+    const found = await searchOwnMeetings(WORKSPACE, OWNER.id, "retro", 5, NOW);
+    expect(found.map((entry) => entry.id)).toEqual([
+      `meeting:${CONNECTION}:evt-9`,
+    ]);
+    expect(fetchPage.mock.calls[1]![1]).toMatchObject({ pageToken: "page-2" });
+  });
+
+  it("stops following pages after four", async () => {
+    fetchPage.mockResolvedValue({ events: [], raw: [], nextPageToken: "more" });
+    await searchOwnMeetings(WORKSPACE, OWNER.id, "board", 5, NOW);
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+  });
+
+  it("escapes LIKE wildcards in the Sokosumi calendar search", async () => {
+    await searchOwnMeetings(WORKSPACE, OWNER.id, "50%_", 5, NOW);
+    expect(nativeFindMany.mock.calls[0]![0].where.title).toEqual({
+      contains: "50\\%\\_",
+      mode: "insensitive",
+    });
   });
 });
