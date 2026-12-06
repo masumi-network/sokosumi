@@ -3196,6 +3196,7 @@ const REGENERABLE_POST_STATUSES = [
 export async function regenerateCmoCalendarMedia(
   input: CusoTarget & {
     entryId: string;
+    feedback?: string;
   },
 ): Promise<{ regenVersion: number; affectedEntryIds: string[] }> {
   const cuso = await requireCuso(input);
@@ -3325,6 +3326,7 @@ export async function regenerateCmoCalendarMedia(
   }
 
   const nextRegen = currentRegen + 1;
+  const trimmedFeedback = input.feedback?.trim().slice(0, 400) || undefined;
 
   // Prepare plan & file mutations alongside SocialPost resets so everything
   // commits atomically inside one transaction before kicking production.
@@ -3338,11 +3340,15 @@ export async function regenerateCmoCalendarMedia(
   const nextPlan: MarketingStrategyPlan | null = touchesPlan
     ? {
         ...plan,
-        calendar: plan.calendar.map((entry) =>
-          planEntryIds.has(entry.id)
-            ? { ...entry, mediaRegenVersion: nextRegen }
-            : entry,
-        ),
+        calendar: plan.calendar.map((entry) => {
+          if (!planEntryIds.has(entry.id)) return entry;
+          const { mediaRegenNote: _prevNote, ...rest } = entry;
+          return {
+            ...rest,
+            mediaRegenVersion: nextRegen,
+            ...(trimmedFeedback ? { mediaRegenNote: trimmedFeedback } : {}),
+          };
+        }),
       }
     : null;
   const fileEntryIds = groupEntries
@@ -3357,9 +3363,12 @@ export async function regenerateCmoCalendarMedia(
         !Array.isArray(row.planning)
           ? (row.planning as Record<string, unknown>)
           : {};
+      const { mediaRegenNote: _prevPlanningNote, ...planningRest } =
+        rawPlanning;
       const nextPlanning = {
-        ...rawPlanning,
+        ...planningRest,
         mediaRegenVersion: nextRegen,
+        ...(trimmedFeedback ? { mediaRegenNote: trimmedFeedback } : {}),
       };
       const updatedPost = await tx.socialPost.updateMany({
         where: {

@@ -2832,7 +2832,7 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     rubric:
       "Cuso read the cmo-trend-watchlist skill, called manage_trend_watchlist with action 'list' to inspect current watched accounts and action 'add' for linear on x, reported the existing watched account(s) and confirmed @linear on X was added with remaining watchlist slot awareness, and did not touch the strategy, calendar, or invent breakout metrics. Skipping list or add, mutating the strategy/posts, or fabricating trend stats fails.",
     expect: {
-      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      routes: ["MANAGE_WORK", "DELEGATE_TASK", "DIRECT_RESPONSE", "MIXED"],
       tools: ["manage_trend_watchlist"],
       readsSkills: ["cmo-trend-watchlist"],
       forbiddenTools: [

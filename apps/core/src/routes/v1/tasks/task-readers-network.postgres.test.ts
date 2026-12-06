@@ -97,6 +97,12 @@ async function seed() {
   const bot = await prisma.sokoBot.findFirstOrThrow({
     where: { userId: owner.id },
   });
+  // Recorded requests must not depend on a write that runs after a response:
+  // both keys start already used, so the lastUsedAt throttle never writes here.
+  await prisma.coworkerApiKey.updateMany({
+    where: { OR: [{ coworkerId: assignee.id }, { sokoBotId: bot.id }] },
+    data: { lastUsedAt: new Date(Date.now() + 86_400_000) },
+  });
   const { linkFixtureEvents, setHistoricalEventDebit } = await import(
     "@/test/charge-link"
   );

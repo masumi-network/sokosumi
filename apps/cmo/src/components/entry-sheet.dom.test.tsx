@@ -216,6 +216,56 @@ describe("EntrySheet PostPreview", () => {
       "Making a fresh visual.",
     );
   });
+
+  it("sends optional remake direction when the owner uses With note", async () => {
+    const overview = cmoOverview();
+    const onRegenerateVisual = vi.fn(async () => null);
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={baseEntry}
+          media={{
+            entryId: "cal-1",
+            kind: "image",
+            url: "https://blob/i.png",
+          }}
+          overview={overview}
+          onClose={() => {}}
+          onRegenerateVisual={onRegenerateVisual}
+        />,
+      );
+    });
+
+    const noteToggle = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "With note",
+    );
+    expect(noteToggle).toBeDefined();
+    await act(async () => {
+      noteToggle?.click();
+    });
+
+    const input = host.querySelector<HTMLInputElement>("#regen-note-cal-1");
+    expect(input).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    await act(async () => {
+      setter?.call(input, "Darker background, less text");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const form = input?.closest("form");
+    await act(async () => {
+      form?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(onRegenerateVisual).toHaveBeenCalledWith(
+      "Darker background, less text",
+    );
+  });
 });
 
 describe("EntrySheet non-social file editing", () => {

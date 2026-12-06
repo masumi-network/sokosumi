@@ -15,4 +15,4 @@
 - It sounds like the brand and links to their site.
 - Open and click numbers in the month review.
 
-**Today:** live in `/newsletter`. Owners and admins configure their newsletter name, sender, and optional custom sending domain, import subscribers with an explicit opt-in consent choice, write or load Cuso's drafted calendar newsletter issues, approve and send or schedule directly from CMO without Sokosumi Tasks, and view 30-day open and click rates. Test copies are read-only and never send mail.
+**Today:** live in `/newsletter`. Owners and admins configure their newsletter name, sender, and verified own sending domain, import subscribers with an explicit opt-in consent choice, write or load Cuso's drafted calendar newsletter issues, send a test preview to their own email, approve and send or schedule directly from CMO without Sokosumi Tasks, and view 30-day open and click rates. Test copies are read-only and never send mail.

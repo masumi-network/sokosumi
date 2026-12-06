@@ -93,6 +93,7 @@ import {
   type SocialAccountChoice,
   searchCmoKeywordsForProject,
   sendCmoNewsletterIssueForProject,
+  sendCmoNewsletterIssueTestForProject,
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
@@ -683,11 +684,14 @@ export async function updatePieceText(
 export async function regenerateVisual(
   projectId: string,
   entryId: string,
+  feedback?: string,
 ): Promise<{ overview: CmoOverview | null; error: string | null }> {
   const core = await requireCore();
+  const trimmed = feedback?.trim();
   const { data, error } = await regenerateCmoCalendarEntryVisualForProject({
     ...core,
     path: { projectId, id: entryId },
+    ...(trimmed ? { body: { feedback: trimmed } } : {}),
   });
   if (error || !data) {
     return {
@@ -2163,6 +2167,25 @@ export async function sendNewsletterIssue(
     };
   }
   return { state: data.data, error: null };
+}
+
+/** Sends a test preview of one newsletter issue to the signed-in owner's email. */
+export async function sendNewsletterTestEmail(
+  projectId: string,
+  issueId: string,
+) {
+  const core = await requireCore();
+  const { data, error } = await sendCmoNewsletterIssueTestForProject({
+    ...core,
+    path: { projectId, issueId },
+  });
+  if (error || !data) {
+    return {
+      sentTo: null,
+      error: errorText(error, "Could not send a test email."),
+    };
+  }
+  return { sentTo: data.data.sentTo, error: null };
 }
 
 /** Cancels a scheduled newsletter issue back to draft. */

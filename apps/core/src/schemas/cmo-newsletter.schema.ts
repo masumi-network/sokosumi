@@ -178,6 +178,12 @@ export const cancelCmoNewsletterIssueRequestSchema = z
   })
   .openapi("CancelCmoNewsletterIssueRequest");
 
+export const cmoNewsletterTestSendResponseSchema = z
+  .object({
+    sentTo: z.email(),
+  })
+  .openapi("CmoNewsletterTestSendResponse");
+
 export const putCmoNewsletterSendingDomainRequestSchema =
   putNewsletterSendingDomainRequestSchema.openapi(
     "PutCmoNewsletterSendingDomainRequest",

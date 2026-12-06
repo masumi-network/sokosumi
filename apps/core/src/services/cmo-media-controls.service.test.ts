@@ -465,4 +465,53 @@ describe("regenerateCmoCalendarMedia", () => {
     );
     expect(socialPostUpdateMany).not.toHaveBeenCalled();
   });
+
+  it("stores optional owner remake feedback on planning JSON and clears it on a plain remake", async () => {
+    const posts = makeSocialPosts();
+    socialPostFindMany
+      .mockResolvedValueOnce(posts)
+      .mockResolvedValueOnce(posts);
+
+    await regenerateCmoCalendarMedia({
+      userId: "user-1",
+      projectId: "project-1",
+      entryId: POST_VID_1,
+      feedback: "  Darker background, less text  ",
+    });
+
+    expect(socialPostUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: POST_VID_1 }),
+        data: expect.objectContaining({
+          planning: expect.objectContaining({
+            mediaRegenVersion: 1,
+            mediaRegenNote: "Darker background, less text",
+          }),
+        }),
+      }),
+    );
+
+    socialPostUpdateMany.mockClear();
+    const postsWithNote = makeSocialPosts({ vid1Regen: 1 }).map((post) => ({
+      ...post,
+      planning: {
+        ...(post.planning as Record<string, unknown>),
+        mediaRegenNote: "Old note",
+      },
+    }));
+    socialPostFindMany
+      .mockResolvedValueOnce(postsWithNote)
+      .mockResolvedValueOnce(postsWithNote);
+
+    await regenerateCmoCalendarMedia({
+      userId: "user-1",
+      projectId: "project-1",
+      entryId: POST_VID_1,
+    });
+
+    const savedPlanning =
+      socialPostUpdateMany.mock.calls[0]?.[0]?.data?.planning;
+    expect(savedPlanning).toMatchObject({ mediaRegenVersion: 2 });
+    expect(savedPlanning).not.toHaveProperty("mediaRegenNote");
+  });
 });

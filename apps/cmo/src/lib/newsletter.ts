@@ -22,6 +22,11 @@ export interface NewsletterImportMutationResult {
   error: string | null;
 }
 
+export interface NewsletterTestSendResult {
+  sentTo: string | null;
+  error: string | null;
+}
+
 export interface NewsletterActions {
   loadNewsletter: () => Promise<CmoNewsletterState | null>;
   saveSettings: (
@@ -47,6 +52,7 @@ export interface NewsletterActions {
     issueId: string,
     input: SendCmoNewsletterIssueRequest,
   ) => Promise<NewsletterMutationResult>;
+  sendTestIssue?: (issueId: string) => Promise<NewsletterTestSendResult>;
   cancelIssue: (
     issueId: string,
     revision: number,
