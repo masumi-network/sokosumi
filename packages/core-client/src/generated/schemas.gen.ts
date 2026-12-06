@@ -11930,6 +11930,17 @@ export const TaskSeoAuditSchema = {
         },
         resultAvailable: {
             type: 'boolean'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'page_check',
+                'rankings',
+                'links',
+                'audit_lite',
+                'audit_full',
+                'crawl_next'
+            ]
         }
     },
     required: [

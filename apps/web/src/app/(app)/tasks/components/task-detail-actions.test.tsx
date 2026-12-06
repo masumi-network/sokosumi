@@ -2525,6 +2525,22 @@ describe("TaskDetailActions", () => {
       expect(screen.queryByRole("menuitem", { name: "duplicate" })).toBeNull();
     });
 
+    it("are not offered for a Task flagged as a focused SEO check without a raw seo_job line", async () => {
+      const user = userEvent.setup();
+      renderActions({
+        taskBlueprint: {
+          ...focusedCheck,
+          description: "Check titles.",
+        },
+        isFocusedSeoCheck: true,
+      });
+
+      await user.click(screen.getByRole("button", { name: actionsMenuLabel }));
+
+      expect(screen.queryByRole("menuitem", { name: "repeat" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "duplicate" })).toBeNull();
+    });
+
     it("starts the menu with its only action, not a separator", async () => {
       const user = userEvent.setup();
       renderActions({

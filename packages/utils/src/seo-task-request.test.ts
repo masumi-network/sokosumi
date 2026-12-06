@@ -80,15 +80,23 @@ describe("removeSeoTaskRequest", () => {
 });
 
 describe("hideSeoAuditRequest", () => {
-  it("hides a full audit's price terms and keeps a focused check's line", () => {
+  it("hides full-audit and focused-check machine request lines while keeping prose", () => {
     expect(
       hideSeoAuditRequest(
         'Full SEO audit of 2 selected pages:\n\nseo_audit: {"version":1}',
       ),
     ).toBe("Full SEO audit of 2 selected pages:");
-    const focused = 'Check titles\n\nseo_job: {"version":1}';
-    expect(hideSeoAuditRequest(focused)).toBe(focused);
+    expect(hideSeoAuditRequest('Check titles\n\nseo_job: {"version":1}')).toBe(
+      "Check titles",
+    );
+    expect(hideSeoAuditRequest("Check titles\n\nseo_job: [1, 2]")).toBe(
+      "Check titles",
+    );
+    expect(hideSeoAuditRequest("seo_job: fix titles")).toBe(
+      "seo_job: fix titles",
+    );
     expect(hideSeoAuditRequest('seo_audit: {"version":1}')).toBeNull();
+    expect(hideSeoAuditRequest('seo_job: {"version":1}')).toBeNull();
   });
 
   it("shows the Light audit summary and keeps the settlement packet private", () => {

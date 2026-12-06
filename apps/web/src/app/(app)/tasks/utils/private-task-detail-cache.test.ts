@@ -3,6 +3,7 @@ import { defaultOrbSeed } from "@/lib/aurora-orb";
 
 const getTaskByIdMock = vi.fn();
 const getMySokoBotActivityMock = vi.fn();
+const getAvailableAgentsWithCreditsPriceMock = vi.fn(async () => []);
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
@@ -17,6 +18,12 @@ vi.mock("@/lib/auth/auth.server", () => ({
 }));
 const hasAssignedSeatMock = vi.fn();
 const resolvePlanMock = vi.fn();
+vi.mock("@/lib/services/agent.service", () => ({
+  agentService: {
+    getAvailableAgentsWithCreditsPrice: () =>
+      getAvailableAgentsWithCreditsPriceMock(),
+  },
+}));
 vi.mock("@/lib/services/organization-seat.service", () => ({
   organizationSeatService: {
     hasAssignedSeat: (...args: unknown[]) => hasAssignedSeatMock(...args),
@@ -64,6 +71,11 @@ describe("getPrivateCachedTask", () => {
 // A hover prefetch keeps whatever these reads settle to. A rejection would be
 // kept as the error page the click opens, out of the refresh's reach.
 describe("startPrivateTaskDetailReads", () => {
+  beforeEach(() => {
+    getAvailableAgentsWithCreditsPriceMock.mockReset();
+    getAvailableAgentsWithCreditsPriceMock.mockResolvedValue([]);
+  });
+
   it("degrades a failed seat or plan read instead of rejecting", async () => {
     hasAssignedSeatMock.mockRejectedValue(new Error("Core answered 503"));
     resolvePlanMock.mockRejectedValue(new Error("Core answered 503"));
@@ -160,5 +172,42 @@ describe("startPrivateTaskDetailReads", () => {
     const reads = startPrivateTaskDetailReads(task, false);
 
     await expect(reads.hasAssignedSeatPromise).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("degrades a failed agents read to empty and rethrows sign-in redirects without unhandledRejection", async () => {
+    const task = {
+      projectId: null,
+      organizationId: "org-1",
+      visibility: "PRIVATE",
+      workspace: { organizationId: "org-1" },
+    } as unknown as Parameters<typeof startPrivateTaskDetailReads>[0];
+    hasAssignedSeatMock.mockResolvedValue(true);
+    resolvePlanMock.mockResolvedValue(null);
+    getMySokoBotActivityMock.mockRejectedValue(coreError(404));
+
+    getAvailableAgentsWithCreditsPriceMock.mockRejectedValueOnce(
+      new Error("Preprod Core 503"),
+    );
+    await expect(
+      startPrivateTaskDetailReads(task, false).agentsPromise,
+    ).resolves.toEqual([]);
+
+    const { redirect } = await import("next/navigation");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    getAvailableAgentsWithCreditsPriceMock.mockImplementationOnce(async () =>
+      redirect("/signin"),
+    );
+    try {
+      const reads = startPrivateTaskDetailReads(task, false);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      await expect(reads.agentsPromise).rejects.toThrow("NEXT_REDIRECT");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

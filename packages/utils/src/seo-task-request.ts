@@ -111,31 +111,15 @@ export function hasSeoTaskRequest(
 }
 
 /**
- * Text for a person: a full audit's and a crawl continuation's request line
- * hold the owner's price terms, which only the SEO worker reads. A focused
- * check's line stays unless its owner approved a paid Light audit.
+ * Text for a person: hides every machine SEO request line (`seo_audit:`,
+ * `seo_job:`, `seo_crawl_next:` followed by a JSON object or array), which
+ * only the assigned SEO worker reads. Prose that starts with a marker stays.
  */
 export function hideSeoAuditRequest(
   text: string | null | undefined,
 ): string | null {
   if (!text) return null;
-  const lines = text.split(LINE_BREAK);
-  const kept = lines.filter((line) => {
-    if (isRequestLine(line, SEO_PRIVATE_MARKERS)) return false;
-    if (!PREFIX.seo_job.test(line)) return true;
-    try {
-      const packet: unknown = JSON.parse(line.replace(PREFIX.seo_job, ""));
-      return !(
-        packet &&
-        typeof packet === "object" &&
-        "lightAudit" in packet &&
-        packet.lightAudit === true
-      );
-    } catch {
-      return true;
-    }
-  });
-  return (kept.length === lines.length ? text : kept.join("\n").trim()) || null;
+  return removeSeoTaskRequest(text, ALL_MARKERS) || null;
 }
 
 /**
