@@ -100,6 +100,21 @@ it("copies the result as formatted HTML with the Markdown as plain text", async 
   expect(m.success).toHaveBeenCalledWith("Result copied with formatting");
 });
 
+it("copies a result that opens with a delimited block as it is", async () => {
+  const clipboard = stubClipboard(true);
+  const result = "---\nstatus: done\n---\n\n# Leads\n";
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <TaskResultDownload markdown={result} fileName="Find leads" />
+    </NextIntlClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+
+  const [item] = clipboard.write.mock.calls[0][0] as FakeClipboardItem[];
+  expect(await textOf(item, "text/plain")).toBe(result);
+  expect(await textOf(item, "text/html")).toContain("status: done");
+});
+
 it("copies the Markdown where the browser cannot copy formatting", async () => {
   const clipboard = stubClipboard(false);
 
