@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -43,9 +43,11 @@ import {
   ledger,
   orphanGate,
   summarizeTable,
+  triggerFiringChecks,
   writeSmoke,
 } from "./checks.js";
 import { crossingKeys, matchesMoveMarker, move } from "./move.js";
+import { readAssetOutcome } from "./outcome.js";
 import {
   inventory,
   lockRelations,
@@ -1180,6 +1182,399 @@ describe.skipIf(!databaseUrl)(
       });
     }, 30_000);
 
+    // These cases run a full move and use this file's usual timeout because hosted runners are several times slower than a local machine.
+    const outcomeTimeout = 15_000;
+
+    async function originalLayout(db: Client) {
+      return {
+        schemas: await userSchemas(db),
+        record: (
+          await db.query(
+            "SELECT relname FROM pg_catalog.pg_class WHERE relname=$1",
+            [placementRecord.name],
+          )
+        ).rows,
+        keys: await legacyKeys(db),
+        definitions: await publicDefinitions(db),
+      };
+    }
+
+    async function expectRefused(
+      database: string,
+      mode: "run" | "dry-run",
+      diagnostic: string,
+      runMove?: Move,
+    ) {
+      const directory = join(output, randomUUID());
+      await withDatabase(database, async (observer) => {
+        const before = await originalLayout(observer);
+        expect(before.schemas).toEqual(["public"]);
+        expect(before.record).toEqual([]);
+        const result = execute(mode, database, directory, runMove);
+        if (mode === "dry-run") {
+          await expect(result).rejects.toThrow(diagnostic);
+        } else {
+          expect(await result).toBe(1);
+          expect(await userSchemas(observer)).toEqual(["public"]);
+          expect(
+            await readFile(join(directory, "report.md"), "utf8"),
+          ).toContain(diagnostic);
+        }
+        expect(await originalLayout(observer)).toEqual(before);
+      });
+    }
+
+    const outcomeStage = "Check outcome before commit";
+    function atStage(stage: string, statement: string): Move {
+      return (db, time, ...rest) =>
+        move(
+          db,
+          (name, run) =>
+            time(name, async () => {
+              if (name === stage) await db.query(statement);
+              return run();
+            }),
+          ...rest,
+        );
+    }
+
+    it.each(["run", "dry-run"] as const)(
+      "compares the moved routine body with the assets in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_asset_body`);
+        await expectRefused(
+          database,
+          mode,
+          "mainnet.history_job_amount(pg_catalog.text)",
+          atStage(
+            "Read final split catalog",
+            "CREATE OR REPLACE FUNCTION mainnet.history_job_amount(job_id text) RETURNS bigint LANGUAGE sql STABLE AS 'SELECT 1::bigint'",
+          ),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    it.each(["run", "dry-run"] as const)(
+      "refuses an enabled event trigger before schema creation in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_start`);
+        await withDatabase(database, async (db) => {
+          await db.query(`CREATE SEQUENCE information_schema.fixture_progress_count;
+          CREATE FUNCTION information_schema.fixture_progress() RETURNS integer LANGUAGE sql AS
+            'SELECT is_called::integer FROM information_schema.fixture_progress_count';
+          CREATE FUNCTION information_schema.fixture_count_schema() RETURNS event_trigger LANGUAGE plpgsql AS
+            $$ BEGIN PERFORM nextval('information_schema.fixture_progress_count'); END $$;
+          CREATE EVENT TRIGGER fixture_count_schema ON ddl_command_end WHEN TAG IN ('CREATE SCHEMA')
+            EXECUTE FUNCTION information_schema.fixture_count_schema();`);
+          await expectRefused(
+            database,
+            mode,
+            'Enabled event trigger "fixture_count_schema"',
+          );
+          expect(
+            (
+              await db.query(
+                "SELECT information_schema.fixture_progress() AS advanced",
+              )
+            ).rows,
+          ).toEqual([{ advanced: 0 }]);
+        });
+      },
+      outcomeTimeout,
+    );
+
+    describe.each(["run", "dry-run"] as const)(
+      "final outcome in %s",
+      (mode) => {
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        it.each([
+          [
+            "requires the mover's search path",
+            "SET LOCAL search_path TO preprod, shared, public, pg_temp",
+            "Unexpected search path",
+          ],
+          [
+            "requires row security to be disabled",
+            `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+            "Placement record row security",
+          ],
+          [
+            "requires forced row security to be disabled",
+            `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+            "Placement record forced row security",
+          ],
+          [
+            "requires the record to have zero policies",
+            `CREATE POLICY fixture_policy ON ${table} USING (true)`,
+            "Placement record policies",
+          ],
+          [
+            "compares trigger dependencies by schema-qualified identity",
+            `CREATE OR REPLACE TRIGGER calendar_contact_invalidation AFTER INSERT OR UPDATE OR DELETE ON shared.contact
+               FOR EACH ROW EXECUTE FUNCTION shared.invalidate_calendar_for_contact_change();
+             ALTER TRIGGER calendar_contact_invalidation ON shared.contact DEPENDS ON EXTENSION pg_trgm`,
+            "Split outcome differs for triggers: shared.contact.calendar_contact_invalidation",
+          ],
+          [
+            "requires a live payload column",
+            `ALTER TABLE ${table} DROP COLUMN payload`,
+            "Placement record payload",
+          ],
+          [
+            "requires a jsonb payload",
+            `ALTER TABLE ${table} ALTER COLUMN payload TYPE pg_catalog.json USING payload::pg_catalog.json`,
+            "Placement record payload",
+          ],
+          [
+            "requires a non-generated payload",
+            `ALTER TABLE ${table} RENAME COLUMN payload TO stored_payload;
+             ALTER TABLE ${table} ADD COLUMN payload pg_catalog.jsonb GENERATED ALWAYS AS (stored_payload) STORED`,
+            "Placement record payload",
+          ],
+          [
+            "requires the heap access method",
+            `CREATE ACCESS METHOD fixture_heap TYPE TABLE HANDLER pg_catalog.heap_tableam_handler;
+             ALTER TABLE ${table} SET ACCESS METHOD fixture_heap`,
+            "Placement record access method",
+          ],
+          [
+            "requires an ordinary record table",
+            `ALTER TABLE ${table} RENAME TO fixture_record;
+           CREATE VIEW ${table} AS SELECT * FROM public.fixture_record`,
+            "Placement record relation kind",
+          ],
+        ])(
+          "%s",
+          async (_rule, statement, diagnostic) => {
+            const database = await copy(`${prefix}_final`);
+            await expectRefused(
+              database,
+              mode,
+              diagnostic,
+              atStage(outcomeStage, statement),
+            );
+          },
+          outcomeTimeout,
+        );
+      },
+    );
+
+    const helper = "shared.history_task_amount(pg_catalog.text)";
+    it.each(["run", "dry-run"] as const)(
+      "accepts routine grants in byte order in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_acl`);
+        const assets = await copy(
+          `${prefix}_acl_assets`,
+          decodeURIComponent(base.pathname.slice(1)),
+        );
+        await buildAssetSplit(url(assets));
+        const {
+          rows: [asset],
+        } = await withDatabase(assets, (db) =>
+          db.query<{ ddl: string }>(
+            "SELECT pg_catalog.pg_get_functiondef($1::pg_catalog.regprocedure) AS ddl",
+            [helper],
+          ),
+        );
+
+        const grantees = ["Z", "a"].map(
+          (letter) => `${prefix}_${mode}_${letter}`,
+        );
+        for (const role of grantees) {
+          await admin.query(`CREATE ROLE ${quote(role)}`);
+          roles.add(role);
+        }
+        const grant = (schema: string) =>
+          `GRANT EXECUTE ON FUNCTION ${schema}.history_task_amount(pg_catalog.text) TO ${grantees.map(quote).join(", ")}`;
+        const control = `${prefix}_acl_c`;
+        await admin.query(
+          `CREATE DATABASE ${quote(control)} TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C' ENCODING 'UTF8'`,
+        );
+        databases.add(control);
+        const byteOrdered = await withDatabase(control, async (db) => {
+          await db.query(
+            `CREATE SCHEMA shared; SET check_function_bodies TO off; ${asset.ddl}; ${grant("shared")}`,
+          );
+          return (await readAssetOutcome(db)).routines[helper];
+        });
+        const { default: reference } = await import("./split-outcome.json", {
+          with: { type: "json" },
+        });
+        vi.doMock("./split-outcome.json", () => ({
+          default: {
+            ...reference,
+            routines: { ...reference.routines, [helper]: byteOrdered },
+          },
+        }));
+        onTestFinished(() => vi.doUnmock("./split-outcome.json"));
+
+        const directory = join(output, randomUUID());
+        await withDatabase(database, (db) => db.query(grant("public")));
+        expect(await execute(mode, database, directory)).toBe(0);
+        if (mode === "run") await expectPending(database, directory);
+        else
+          expect(await withDatabase(database, userSchemas)).toEqual(["public"]);
+      },
+      30_000,
+    );
+
+    const contactTrigger = "shared.contact.calendar_contact_invalidation";
+    it.each([
+      [
+        "changed routine body",
+        "CREATE OR REPLACE FUNCTION shared.history_task_amount(task_id text) RETURNS bigint LANGUAGE sql STABLE AS 'SELECT 2::bigint'",
+        helper,
+      ],
+      [
+        "missing routine",
+        "DROP FUNCTION shared.history_task_amount(text)",
+        helper,
+      ],
+      [
+        "shared routine",
+        "CREATE FUNCTION shared.fixture_value() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "shared.fixture_value()",
+      ],
+      [
+        "public routine",
+        "CREATE FUNCTION public.fixture_value() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "public.fixture_value()",
+      ],
+      [
+        "routine overload",
+        "CREATE FUNCTION mainnet.history_job_amount(i integer) RETURNS bigint LANGUAGE sql AS 'SELECT 1::bigint'",
+        "mainnet.history_job_amount(pg_catalog.int4)",
+      ],
+      [
+        "routine property",
+        "ALTER FUNCTION shared.history_task_amount(text) SECURITY DEFINER",
+        helper,
+      ],
+      [
+        "routine grant",
+        `CREATE ROLE ${quote(prefix)}; GRANT EXECUTE ON FUNCTION shared.history_task_amount(text) TO ${quote(prefix)}`,
+        helper,
+      ],
+      [
+        "routine owner",
+        `CREATE ROLE ${quote(prefix)}; ALTER FUNCTION shared.history_task_amount(text) OWNER TO ${quote(prefix)}`,
+        helper,
+      ],
+      [
+        "disabled trigger",
+        "ALTER TABLE shared.contact DISABLE TRIGGER calendar_contact_invalidation",
+        contactTrigger,
+      ],
+      [
+        "trigger binding",
+        `CREATE FUNCTION information_schema.fixture_contact() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
+        CREATE OR REPLACE TRIGGER calendar_contact_invalidation AFTER INSERT OR DELETE OR UPDATE ON shared.contact
+        FOR EACH ROW EXECUTE FUNCTION information_schema.fixture_contact()`,
+        contactTrigger,
+      ],
+      [
+        "record trigger",
+        `CREATE TRIGGER fixture_record BEFORE UPDATE ON public.sokosumi_network_placement
+        FOR EACH ROW EXECUTE FUNCTION pg_catalog.suppress_redundant_updates_trigger()`,
+        "public.sokosumi_network_placement.fixture_record",
+      ],
+      [
+        "legacy index",
+        'CREATE UNIQUE INDEX "history_kind_entityId_key" ON shared.history(kind, "entityId")',
+        'Unexpected legacy index "history_kind_entityId_key"',
+      ],
+      [
+        "record contents",
+        `UPDATE public.sokosumi_network_placement SET payload=pg_catalog.jsonb_set(payload,'{delta,functions,0,previous}','"fixture"')`,
+        "Placement record differs",
+      ],
+      [
+        "move marker",
+        "COMMENT ON SCHEMA mainnet IS 'fixture'",
+        "Move marker differs",
+      ],
+      [
+        "holdable cursor",
+        "DECLARE fixture_cursor CURSOR WITH HOLD FOR SELECT 1",
+        'Open holdable cursor "fixture_cursor"',
+      ],
+    ])(
+      "refuses a different split outcome for %s",
+      async (_kind, statement, diagnostic) => {
+        const database = await copy(`${prefix}_outcome`);
+        await expectRefused(
+          database,
+          "run",
+          diagnostic,
+          atStage(outcomeStage, statement),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    it(
+      "refuses a source trigger disabled before the forward",
+      async () => {
+        const database = await copy(`${prefix}_disabled_source`);
+        // Disabled before the move, so the catalog comparison stays equal.
+        // The independent asset split still requires an enabled trigger.
+        await withDatabase(database, (db) =>
+          db.query(
+            "ALTER TABLE public.contact DISABLE TRIGGER calendar_contact_invalidation",
+          ),
+        );
+        await expectRefused(database, "run", contactTrigger);
+      },
+      outcomeTimeout,
+    );
+
+    it(
+      "finishes deferred work before the dry run rolls back",
+      async () => {
+        const database = await copy(`${prefix}_deferred`);
+        await expectRefused(
+          database,
+          "dry-run",
+          "Check outcome before commit: operation failed [23503]",
+          atStage(
+            outcomeStage,
+            `CREATE TEMP TABLE fixture_parent (id integer PRIMARY KEY);
+         CREATE TEMP TABLE fixture_child (id integer REFERENCES fixture_parent DEFERRABLE INITIALLY DEFERRED);
+         INSERT INTO fixture_child VALUES (1)`,
+          ),
+        );
+      },
+      outcomeTimeout,
+    );
+
+    // From the root with NETWORK_REHEARSAL_TEST_DATABASE_URL pointing to a fresh migrated test database:
+    // NETWORK_REHEARSAL_WRITE_OUTCOME=1 HEAVY_RUN_PRIORITY=high ~/.local/bin/heavy-run pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts -t "matches the split outcome reference" --maxWorkers=2
+    it(
+      "matches the split outcome reference built from the assets",
+      async () => {
+        const database = await copy(
+          `${prefix}_asset_outcome`,
+          decodeURIComponent(base.pathname.slice(1)),
+        );
+        await buildAssetSplit(url(database));
+        const actual = await withDatabase(database, async (db) => {
+          await db.query("BEGIN READ ONLY");
+          await readSplitCatalog(db);
+          const outcome = await readAssetOutcome(db);
+          await db.query("ROLLBACK");
+          return outcome;
+        });
+        const file = new URL("./split-outcome.json", import.meta.url);
+        const contents = JSON.stringify(actual, null, 2) + "\n";
+        if (process.env.NETWORK_REHEARSAL_WRITE_OUTCOME === "1")
+          await writeFile(file, contents);
+        expect(contents).toBe(await readFile(file, "utf8"));
+      },
+      outcomeTimeout,
+    );
+
     describe("event trigger before applying trigger bodies", () => {
       let database: string;
       let directory: string;
@@ -1955,30 +2350,68 @@ describe.skipIf(!databaseUrl)(
       expect(probeKeys(writeProbes())).toEqual(await triggerKeys(database));
     }, 15_000);
 
-    it.each([
+    const triggerInventoryCases = [
       [
         "a trigger without a probe",
-        `CREATE TRIGGER t_extra BEFORE INSERT ON task
-           FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.task_assign_number()`,
+        "shared.task.t_extra",
+        (
+          schema: string,
+        ) => `CREATE TRIGGER t_extra BEFORE INSERT ON ${schema}.task
+           FOR EACH ROW WHEN (false) EXECUTE FUNCTION ${schema}.task_assign_number()`,
         /No probe for "shared"\."task"\."t_extra"/,
       ],
       [
         "a probe without its trigger",
-        "DROP TRIGGER calendar_contact_invalidation ON contact",
+        "shared.contact.calendar_contact_invalidation",
+        (schema: string) =>
+          `DROP TRIGGER calendar_contact_invalidation ON ${schema}.contact`,
         /Probe for a trigger that does not exist: "shared"\."contact"\."calendar_contact_invalidation"/,
       ],
-    ])(
-      "fails the report with %s",
-      async (kind, fault, failure) => {
-        const database = await copy(`${prefix}_${kind.replaceAll(" ", "_")}`);
-        await withDatabase(database, (db) => db.query(fault));
-        const directory = join(output, kind);
-        expect(await execute("run", database, directory)).toBe(1);
-        expect(await readFile(join(directory, "report.md"), "utf8")).toMatch(
-          failure,
+    ] as const;
+
+    it.each(triggerInventoryCases)(
+      "refuses %s before the move commits",
+      async (_kind, key, fault) => {
+        const database = await copy(`${prefix}_trigger_set`);
+        await withDatabase(database, (db) => db.query(fault("public")));
+        await expectRefused(
+          database,
+          "run",
+          `Split outcome differs for triggers: ${key}`,
         );
       },
-      15_000,
+      outcomeTimeout,
+    );
+
+    it.each(triggerInventoryCases)(
+      "reports %s in the committed split",
+      async (_kind, _key, fault, failure) => {
+        const database = await copy(`${prefix}_trigger_smoke`);
+        expect(await execute("run", database, join(output, randomUUID()))).toBe(
+          0,
+        );
+        await withDatabase(database, async (db) => {
+          await db.query(fault("shared"));
+          await db.query("BEGIN READ ONLY");
+          const keys = (await readSplitCatalog(db))
+            .filter((row) => row.kind === "trigger")
+            .map(
+              (row) => qualified(row.schema, row.table) + "." + quote(row.name),
+            );
+          await db.query("ROLLBACK");
+          const { evidence } = await writeSmoke(
+            db,
+            await applicationRoles(db, []),
+          );
+          expect(triggerFiringChecks(keys, evidence)).toContainEqual(
+            expect.objectContaining({
+              pass: false,
+              detail: expect.stringMatching(failure),
+            }),
+          );
+        });
+      },
+      outcomeTimeout,
     );
 
     it("fails a trigger whose WHEN clause the probe values do not meet", async () => {
@@ -2009,10 +2442,9 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger that is disabled", async () => {
       const database = await copy(`${prefix}_disabled`);
-      // Disabled before the move, so the catalog comparison stays equal.
-      await withDatabase(database, (db) =>
+      await beforeSmoke((db) =>
         db.query(
-          "ALTER TABLE contact DISABLE TRIGGER calendar_contact_invalidation",
+          "ALTER TABLE shared.contact DISABLE TRIGGER calendar_contact_invalidation",
         ),
       );
       const directory = join(output, "disabled");

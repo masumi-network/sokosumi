@@ -26,6 +26,8 @@ const ALLOWED: Record<string, string> = {
     "standalone rehearsal only: reads application login paths and sets a transaction-local path for the write smoke on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/move.ts":
     "standalone rehearsal only: sets a transaction-local path to replay catalog definitions into Preprod on its dedicated connection to the caller's isolated database",
+  "packages/database/scripts/network-rehearsal/outcome.ts":
+    "standalone rehearsal only: reads the path without setting it to compare it with the path the mover set on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/runner.ts":
     "standalone rehearsal only: sets the session path to pg_catalog on its own `pg.Client` connections to the caller's isolated database for the rehearsal and lock sampler",
 };

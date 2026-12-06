@@ -347,6 +347,7 @@ export async function createRecord(
         "Placement creation requires complete bindings.",
       );
     await db.query("RELEASE SAVEPOINT placement_create");
+    return rows[0].payload;
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT placement_create");
     await db.query("RELEASE SAVEPOINT placement_create");
