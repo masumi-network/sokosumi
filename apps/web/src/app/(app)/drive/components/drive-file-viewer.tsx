@@ -14,6 +14,7 @@ import {
 import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcript";
 import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
 import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
+import { ReadImageText } from "@/app/drive/components/read-image-text";
 import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
 import { CapTableFileView } from "@/components/cap-table/cap-table-view";
 import { SpreadsheetFileView } from "@/components/spreadsheet/spreadsheet-view";
@@ -124,13 +125,22 @@ export function DriveFileViewer({
         }}
         actions={
           file.pathname ? (
-            <CropForSocial
-              pathname={file.pathname}
-              name={file.displayName}
-              mimeType={file.mimeType}
-              sizeBytes={file.sizeBytes ?? null}
-              store={store}
-            />
+            <>
+              <ReadImageText
+                pathname={file.pathname}
+                name={file.displayName}
+                mimeType={file.mimeType}
+                sizeBytes={file.sizeBytes ?? null}
+                store={store}
+              />
+              <CropForSocial
+                pathname={file.pathname}
+                name={file.displayName}
+                mimeType={file.mimeType}
+                sizeBytes={file.sizeBytes ?? null}
+                store={store}
+              />
+            </>
           ) : null
         }
       />

@@ -11988,6 +11988,16 @@
         "lookupFailed": "Couldn't check for a transcript of this recording.",
         "retry": "Try again",
         "pendingHint": "This takes up to a minute. You can keep listening; the text appears here."
+      },
+      "ImageText": {
+        "make": "Make text from this image",
+        "pending": "Reading the text…",
+        "saved": "Saved {name} next to {image}.",
+        "exists": "{name} is already in this folder.",
+        "taken": "A file or folder with that name is already in this folder. Rename it, then try again.",
+        "tooLarge": "This image is over {max} MB, the most that can be read.",
+        "noText": "No readable text was found in this image.",
+        "failed": "Couldn't read the text in this image. Try again in a moment."
       }
     },
     "SokoBot": {

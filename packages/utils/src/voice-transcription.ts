@@ -15,6 +15,22 @@ export const TRANSCRIBABLE_RECORDING_CONTENT_TYPES = [
   "video/webm",
 ];
 
+/** Drive images Core reads the text of (photos, screenshots, scans). */
+export const READABLE_IMAGE_CONTENT_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+/** True when a Drive file is an image Core reads the text of. */
+export function isReadableImage(
+  contentType: string | null,
+  fileName: string,
+): boolean {
+  const type = resolveUserUploadContentType(fileName, contentType ?? "");
+  return type !== null && READABLE_IMAGE_CONTENT_TYPES.includes(type);
+}
+
 /**
  * True when a Drive file is a recording Core transcribes. The type is read
  * as uploads read it, so a generic or vendor type falls back to the name.
@@ -27,9 +43,12 @@ export function isTranscribableRecording(
   return type !== null && TRANSCRIBABLE_RECORDING_CONTENT_TYPES.includes(type);
 }
 
-/** `Call 03.m4a` → `Call 03 transcript.md`, kept within Drive's name limit. */
-export function transcriptName(recordingName: string): string {
+/**
+ * `Call 03.m4a` → `Call 03 transcript.md`, or for an image `Receipt.jpg` →
+ * `Receipt text.md`, kept within Drive's name limit.
+ */
+export function transcriptName(recordingName: string, image = false): string {
   const base = recordingName.replace(/\.[^.]+$/, "") || recordingName;
-  const suffix = " transcript.md";
+  const suffix = image ? " text.md" : " transcript.md";
   return `${base.slice(0, DRIVE_FILE_MAX_NAME_LENGTH - suffix.length)}${suffix}`;
 }
