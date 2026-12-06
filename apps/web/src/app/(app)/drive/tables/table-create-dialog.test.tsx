@@ -151,6 +151,17 @@ describe("TableCreateDialog from a Files CSV", () => {
     );
   });
 
+  it("explains the Number guess only under the column it made a Number", async () => {
+    openFromFiles(
+      new Response(
+        "Email,Score,Signed up\nada@example.com,82,2026-03-02\nbo@example.com,64,2026-03-05\n",
+      ),
+    );
+
+    expect(await screen.findByText("82 · 64")).toBeTruthy();
+    expect(screen.getAllByText("numberGuess")).toHaveLength(1);
+  });
+
   it("shows each column's first filled values, read once from the file", async () => {
     openFromFiles(
       new Response("Name,Zip\nAda,\n,0101\nBo,0202\nCy,0303\nDi,0404\n"),
