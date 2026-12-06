@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   awayOn,
+  closureSplit,
   isFreshCompany,
   parseWholeNumber,
   personKey,
@@ -52,6 +53,28 @@ describe("awayOn", () => {
       "Bob",
     ]);
     expect(awayOn({ people, leave }, "2026-12-12")).toEqual([]);
+  });
+});
+
+describe("closureSplit", () => {
+  it("records everyone free on those days and skips who is already away", () => {
+    const { record, skipped } = closureSplit(
+      { people, leave },
+      "2026-12-10",
+      "2026-12-14",
+    );
+    expect(record.map((p) => p.name)).toEqual(["Bob", "Cy"]);
+    expect(skipped.map((p) => p.name)).toEqual(["Ada"]);
+  });
+
+  it("skips nobody when no leave overlaps", () => {
+    const { record, skipped } = closureSplit(
+      { people, leave },
+      "2026-12-24",
+      "2026-12-31",
+    );
+    expect(record).toHaveLength(3);
+    expect(skipped).toEqual([]);
   });
 });
 
