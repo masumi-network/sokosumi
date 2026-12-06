@@ -30,7 +30,7 @@ export function UsageSummary({
           delegated: format.number(usage.delegatedCredits),
         })
       : t("creditsOwnOnly");
-  const reused = usage.cacheReadTokens + usage.cacheWriteTokens;
+  const cached = usage.cacheReadTokens + usage.cacheWriteTokens;
   const cells = [
     {
       label: t("credits"),
@@ -42,11 +42,11 @@ export function UsageSummary({
     {
       label: t("tokens"),
       value: format.number(usage.totalTokens),
-      // The total counts tokens reused from the prompt cache; the split names
-      // them too, so its parts add up to the number above it.
-      hint: t(reused > 0 ? "tokenSplitReused" : "tokenSplit", {
+      // The total counts tokens read from and written to the prompt cache; the
+      // split names them too, so its parts add up to the number above it.
+      hint: t(cached > 0 ? "tokenSplitCached" : "tokenSplit", {
         input: format.number(usage.inputTokens),
-        reused: format.number(reused),
+        cached: format.number(cached),
         output: format.number(usage.outputTokens),
       }),
     },

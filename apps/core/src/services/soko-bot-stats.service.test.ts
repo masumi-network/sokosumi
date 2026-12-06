@@ -88,4 +88,36 @@ describe("sokoBotAutomationChecks", () => {
       "someapp",
     ]);
   });
+
+  it("gives each check an id that does not depend on its name", async () => {
+    scheduleFindManyMock.mockResolvedValue([
+      {
+        id: "sched-1",
+        name: "Notes",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 60_000),
+      },
+      {
+        id: "sched-2",
+        name: "Notes",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    integrationFindManyMock.mockResolvedValue([
+      { provider: "gmail", name: "Mail", cursor: null, lastIngestAt: null },
+      { provider: "outlook", name: "Mail", cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.id)).toEqual([
+      "schedule:sched-1",
+      "schedule:sched-2",
+      "integration:gmail",
+      "integration:outlook",
+    ]);
+  });
 });

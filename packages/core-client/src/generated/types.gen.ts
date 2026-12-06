@@ -18935,6 +18935,7 @@ export type SokoBotDailyStats = {
     checks: {
         lastSelfStartedAt: string | null;
         items: Array<{
+            id: string;
             key: string;
             name: string;
             lastRunAt: string | null;

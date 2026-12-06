@@ -20,6 +20,8 @@ import { proactiveGate } from "@/services/soko-bot-proactive.service";
 const DAYS = 30;
 
 export interface SokoBotAutomationCheck {
+  /** Stable per check (`schedule:<id>`, `integration:<provider>`); names can repeat. */
+  id: string;
   /** `standup`, `weekly-wrap`, `mail`, or `schedule` for an owner's own. */
   key: string;
   name: string;
@@ -162,6 +164,7 @@ export async function sokoBotAutomationChecks(
       where: { sokoBotId, enabled: true },
       orderBy: { nextRunAt: "asc" },
       select: {
+        id: true,
         name: true,
         systemKey: true,
         lastRunAt: true,
@@ -180,6 +183,7 @@ export async function sokoBotAutomationChecks(
   ]);
 
   const items: SokoBotAutomationCheck[] = schedules.map((schedule) => ({
+    id: `schedule:${schedule.id}`,
     key: schedule.systemKey ?? "schedule",
     name: schedule.name,
     lastRunAt: schedule.lastRunAt?.toISOString() ?? null,
@@ -197,6 +201,8 @@ export async function sokoBotAutomationChecks(
       (typeof cursor.lastIngestAt === "string" ? cursor.lastIngestAt : null);
     const isMail = isSokoBotEmailProvider(integration.provider);
     items.push({
+      // A bot connects each provider once.
+      id: `integration:${integration.provider}`,
       key: isMail ? "mail" : "calendar",
       // The owner knows "Google Calendar", not the toolkit id.
       name:

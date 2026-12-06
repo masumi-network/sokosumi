@@ -12364,7 +12364,7 @@
           "turns": "over {count, plural, one {# turn} other {# turns}}",
           "tokens": "Tokens",
           "tokenSplit": "{input} in · {output} out",
-          "tokenSplitReused": "{input} in · {reused} reused · {output} out",
+          "tokenSplitCached": "{input} in · {cached} cached · {output} out",
           "modelCost": "Model cost",
           "modelCostHint": "What the tokens cost, before the per-turn minimum",
           "creditSplit": "{own} by the assistant itself · {delegated} on Coworkers and Agents",

@@ -12364,7 +12364,7 @@
           "turns": "in {count, plural, one {# Durchlauf} other {# Durchläufen}}",
           "tokens": "Tokens",
           "tokenSplit": "{input} rein · {output} raus",
-          "tokenSplitReused": "{input} rein · {reused} wiederverwendet · {output} raus",
+          "tokenSplitCached": "{input} rein · {cached} im Cache · {output} raus",
           "modelCost": "Modellkosten",
           "modelCostHint": "Was die Tokens gekostet haben, vor dem Mindestbetrag pro Durchlauf",
           "creditSplit": "{own} vom Assistenten selbst · {delegated} für Coworker und Agents",

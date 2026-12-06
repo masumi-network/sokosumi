@@ -55,7 +55,7 @@ describe("UsageSummary", () => {
     expect(screen.getByText(/over 12 turns/)).toBeTruthy();
   });
 
-  it("counts reused tokens in the split so it adds up to the total", () => {
+  it("counts cached tokens in the split so it adds up to the total", () => {
     renderUsage(false, {
       cacheReadTokens: 50_000,
       cacheWriteTokens: 8_000,
@@ -64,7 +64,20 @@ describe("UsageSummary", () => {
 
     expect(screen.getByText("100,000")).toBeTruthy();
     expect(
-      screen.getByText("40,000 in · 58,000 reused · 2,000 out"),
+      screen.getByText("40,000 in · 58,000 cached · 2,000 out"),
     ).toBeTruthy();
+  });
+
+  it("calls tokens written to the cache cached, not reused", () => {
+    renderUsage(false, {
+      cacheReadTokens: 0,
+      cacheWriteTokens: 8_000,
+      totalTokens: 50_000,
+    });
+
+    expect(
+      screen.getByText("40,000 in · 8,000 cached · 2,000 out"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/reused/)).toBeNull();
   });
 });
