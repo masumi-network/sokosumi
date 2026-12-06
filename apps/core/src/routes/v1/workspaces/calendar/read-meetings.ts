@@ -3,9 +3,11 @@ import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 
 import { forbidden } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
+import { escapeLikeText } from "@/helpers/query-params";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import {
+  type MeetingCalendarItem,
   meetingCalendarItemSchema,
   SOKOSUMI_CALENDAR_ID,
 } from "@/schemas/workspace-calendar.schema";
@@ -66,6 +68,12 @@ interface CalendarConnectionRow {
   hiddenCalendarEventIds: string[];
 }
 
+/**
+ * Provider pages read per calendar and range: 1,000 events. The Calendar and
+ * Search read the same pages, so an event Search finds is on the Calendar.
+ */
+const PROVIDER_PAGES = 4;
+
 /** One connection's events in the range, read at most once per five minutes. */
 function cachedEvents(
   row: CalendarConnectionRow,
@@ -89,6 +97,7 @@ function cachedEvents(
     from,
     to,
     limit: EVENTS_PER_READ,
+    pages: PROVIDER_PAGES,
   }).catch((error: unknown) => {
     eventCache.delete(key);
     recordCoreWarning(
@@ -121,7 +130,7 @@ export function meetingAsSeen(
   event: SokoBotCalendarEvent,
   viewerId: string,
   workspaceId: string,
-): CalendarEntry | null {
+): MeetingCalendarItem | null {
   const own = owner.id === viewerId;
   if (!own && row.calendarVisibility === CalendarVisibility.PRIVATE)
     return null;
@@ -182,7 +191,7 @@ export function nativeEventAsSeen(
   owner: { id: string; name: string; image: string | null },
   viewerId: string,
   workspaceId: string,
-): CalendarEntry | null {
+): MeetingCalendarItem | null {
   const own = owner.id === viewerId;
   if (!own && row.visibility === CalendarVisibility.PRIVATE) return null;
   const busy = !own && row.visibility === CalendarVisibility.BUSY;
@@ -233,6 +242,21 @@ async function readNativeEvents(
   });
 }
 
+const CONNECTION_SELECT = {
+  id: true,
+  sokoBotId: true,
+  provider: true,
+  composioAccountId: true,
+  connectorUserId: true,
+  cursor: true,
+  updatedAt: true,
+  calendarVisibility: true,
+  hiddenCalendarEventIds: true,
+  sokoBot: {
+    select: { user: { select: { id: true, name: true, image: true } } },
+  },
+} as const;
+
 /**
  * Meetings from each member's connected Google Calendar or Outlook, read
  * through the connection their personal Soko Bot already has. The owner's
@@ -252,20 +276,7 @@ export const readMeetings: CalendarReader = async (ctx) => {
         deletedAt: null,
       },
     },
-    select: {
-      id: true,
-      sokoBotId: true,
-      provider: true,
-      composioAccountId: true,
-      connectorUserId: true,
-      cursor: true,
-      updatedAt: true,
-      calendarVisibility: true,
-      hiddenCalendarEventIds: true,
-      sokoBot: {
-        select: { user: { select: { id: true, name: true, image: true } } },
-      },
-    },
+    select: CONNECTION_SELECT,
   });
   const [nativeEvents, perConnection] = await Promise.all([
     readNativeEvents(ctx, viewerId),
@@ -297,6 +308,84 @@ export const readMeetings: CalendarReader = async (ctx) => {
   ]);
   return pageInMemory([...nativeEvents, ...perConnection.flat()], ctx);
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** What Search looks through: one provider page covers about 90 days. */
+export const SEARCH_DAYS_BACK = 30;
+export const SEARCH_DAYS_AHEAD = 60;
+
+/**
+ * The caller's own events, Sokosumi and connected, whose title holds `q`,
+ * within 30 days back and 60 ahead: upcoming first, soonest first, then
+ * past ones, latest first. The window starts at a UTC day so repeated
+ * searches reuse the connection cache. Teammates' calendars are not read.
+ */
+export async function searchOwnMeetings(
+  workspaceId: string,
+  userId: string,
+  q: string,
+  limit: number,
+  now = new Date(),
+): Promise<MeetingCalendarItem[]> {
+  const needle = q.trim();
+  const day = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const from = new Date(day - SEARCH_DAYS_BACK * DAY_MS);
+  const to = new Date(day + (SEARCH_DAYS_AHEAD + 1) * DAY_MS);
+  const [nativeRows, connections] = await Promise.all([
+    prisma.calendarEvent.findMany({
+      where: {
+        workspaceId,
+        userId,
+        // Prisma's contains is ILIKE: % and _ in a search are literal text.
+        title: { contains: escapeLikeText(needle), mode: "insensitive" },
+        startsAt: { lt: to },
+        endsAt: { gt: from },
+      },
+      include: { user: { select: { id: true, name: true, image: true } } },
+    }),
+    prisma.sokoBotIntegration.findMany({
+      where: {
+        status: "ACTIVE",
+        provider: { in: [...CALENDAR_PROVIDERS] },
+        sokoBot: { workspaceId, userId, archivedAt: null, deletedAt: null },
+      },
+      select: CONNECTION_SELECT,
+    }),
+  ]);
+  const lowered = needle.toLowerCase();
+  const connected = await Promise.all(
+    connections.map(async (row) => {
+      const owner = row.sokoBot.user;
+      if (!owner) return [];
+      const events = await cachedEvents(row, from, to);
+      return events.flatMap((event) => {
+        if (!event.title?.toLowerCase().includes(lowered)) return [];
+        const seen = meetingAsSeen(row, owner, event, userId, workspaceId);
+        return seen ? [seen] : [];
+      });
+    }),
+  );
+  const native = nativeRows.flatMap((row) => {
+    const seen = nativeEventAsSeen(row, row.user, userId, workspaceId);
+    return seen ? [seen] : [];
+  });
+  const nowMs = now.getTime();
+  const endOf = (entry: MeetingCalendarItem) =>
+    Date.parse(entry.endsAt ?? entry.scheduledAt);
+  const startOf = (entry: MeetingCalendarItem) => Date.parse(entry.scheduledAt);
+  return [...native, ...connected.flat()]
+    .sort((a, b) => {
+      const aNext = endOf(a) >= nowMs;
+      const bNext = endOf(b) >= nowMs;
+      if (aNext !== bNext) return aNext ? -1 : 1;
+      return aNext ? startOf(a) - startOf(b) : startOf(b) - startOf(a);
+    })
+    .slice(0, limit);
+}
 
 /** Owners and admins may read the Calendar as another member sees it. */
 export async function assertCanViewAs(

@@ -601,6 +601,21 @@ export const meetingCalendarItemSchema = z
   })
   .openapi("MeetingCalendarItem");
 
+export type MeetingCalendarItem = z.infer<typeof meetingCalendarItemSchema>;
+
+/** Search for the caller's own Calendar events by title. */
+export const calendarEventSearchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(200).openapi({
+      description: "Words in the event title, matched case-insensitively",
+      example: "board",
+    }),
+    limit: z.coerce.number().int().min(1).max(20).default(5).openapi({
+      description: "Most events to return",
+    }),
+  })
+  .openapi("CalendarEventSearchQuery");
+
 /** One of the caller's connected Google or Outlook calendars and its visibility. */
 export const calendarConnectionSchema = z
   .object({

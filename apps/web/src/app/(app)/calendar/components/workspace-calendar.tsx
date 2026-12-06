@@ -306,7 +306,21 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [chosenPanel, setChosenPanel] = useState<Panel | null>(null);
+  // A link from Search names an entry: its details show, also when the
+  // Calendar is already open, until the person picks or closes a panel.
+  const linked: Panel | null = state.entry
+    ? { type: "entry", id: state.entry }
+    : null;
+  const panel = linked ?? chosenPanel;
+  /** Any panel the person picks or closes ends the link's entry. */
+  function setPanel(next: Panel | null) {
+    setChosenPanel(next);
+    if (!state.entry) return;
+    // Closing a link's details sends focus back to its block, as a pick does.
+    if (next === null) lastEntryId.current = state.entry;
+    void setState({ entry: null });
+  }
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -330,6 +344,8 @@ function WorkspaceCalendarView({
     start: number;
     end: number;
   } | null>(null);
+  /** This Calendar's root: focus never goes back to another one's block. */
+  const root = useRef<HTMLDivElement>(null);
   /** The entry the popover last described: where focus goes when it closes. */
   const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
@@ -382,48 +398,53 @@ function WorkspaceCalendarView({
   const { moveBotRun, restoreBotRun, skipBotRun } = useBotRunChanges();
 
   const needle = query.trim().toLowerCase();
-  const visible = [
+  const entries = [
     ...shownItems,
     ...createdMeetings.filter(
       (created) => !items.some((item) => item.id === created.id),
     ),
-  ]
-    .map((entry) => {
-      const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
-      return to
-        ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
-        : entry;
-    })
-    .filter((entry) => {
-      if (deletedIds.includes(entry.id)) return false;
-      if (!shownTypes.includes(calendarTypeOf(entry))) return false;
-      if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+  ].map((entry) => {
+    const to = entry.kind === "meeting" ? movedMeetings[entry.id] : undefined;
+    return to
+      ? { ...entry, scheduledAt: to.startsAt, endsAt: to.endsAt }
+      : entry;
+  });
+  const visible = entries.filter((entry) => {
+    if (deletedIds.includes(entry.id)) return false;
+    if (!shownTypes.includes(calendarTypeOf(entry))) return false;
+    if (entry.person && !shownPeople.includes(entry.person.id)) return false;
+    if (
+      entry.kind === "meeting" &&
+      hiddenCalendars.includes(entry.connectionId)
+    )
+      return false;
+    if (entry.kind === "socialPost") {
+      // A canceled post is history; it shows only when asked for by status.
       if (
-        entry.kind === "meeting" &&
-        hiddenCalendars.includes(entry.connectionId)
+        state.postStatus
+          ? entry.status !== state.postStatus
+          : entry.status === "CANCELED"
       )
         return false;
-      if (entry.kind === "socialPost") {
-        // A canceled post is history; it shows only when asked for by status.
-        if (
-          state.postStatus
-            ? entry.status !== state.postStatus
-            : entry.status === "CANCELED"
-        )
-          return false;
-      }
-      if (
-        needle &&
-        !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
-          .toLowerCase()
-          .includes(needle)
-      )
-        return false;
-      return true;
-    });
+    }
+    if (
+      needle &&
+      !`${entryTitle(entry)} ${entryDetail(entry) ?? ""} ${entry.person?.name ?? ""}`
+        .toLowerCase()
+        .includes(needle)
+    )
+      return false;
+    return true;
+  });
   const loops = loopIds(visible);
   const selectedId = panel?.type === "entry" ? panel.id : null;
-  const selected = visible.find((entry) => entry.id === selectedId) ?? null;
+  // A linked entry opens even when a layer, person or calendar is switched off.
+  const selected =
+    selectedId && !deletedIds.includes(selectedId)
+      ? ((linked ? entries : visible).find(
+          (entry) => entry.id === selectedId,
+        ) ?? null)
+      : null;
 
   const weekStart = weekStartOf(cursor);
   const days =
@@ -1265,6 +1286,7 @@ function WorkspaceCalendarView({
 
   return (
     <div
+      ref={root}
       className={cn(
         "bg-background relative flex min-h-[560px] overflow-hidden",
         // An embed is a card on its page; the tab fills the content area edge
@@ -1323,7 +1345,11 @@ function WorkspaceCalendarView({
 
       <section className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-13 shrink-0 items-center gap-2 px-3 md:px-4">
-          <h1 className="min-w-0 text-lg font-semibold whitespace-nowrap max-md:truncate">
+          <h1
+            className="min-w-0 text-lg font-semibold whitespace-nowrap outline-none max-md:truncate"
+            data-calendar-heading
+            tabIndex={-1}
+          >
             {title}
             {titleYear ? (
               <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
@@ -1603,7 +1629,11 @@ function WorkspaceCalendarView({
         >
           <PopoverAnchor
             virtualRef={
-              anchor as React.RefObject<{ getBoundingClientRect(): DOMRect }>
+              linked?.type === "entry"
+                ? { current: linkedEntryAnchor(linked.id) }
+                : (anchor as React.RefObject<{
+                    getBoundingClientRect(): DOMRect;
+                  }>)
             }
           />
           <PopoverContent
@@ -1612,23 +1642,30 @@ function WorkspaceCalendarView({
             className="calendar-popover max-h-[min(640px,calc(100dvh-32px))] w-80 overflow-y-auto p-0"
             collisionPadding={16}
             onCloseAutoFocus={(event) => {
-              // Back to the block it described, not the top of the page.
+              // Back to the block it described, not the top of the page; to
+              // the Calendar's heading when that block is not shown.
               event.preventDefault();
               const id = lastEntryId.current;
-              if (id)
-                document
-                  .querySelector<HTMLElement>(
+              const block = id
+                ? root.current?.querySelector<HTMLElement>(
                     `[data-entry-id="${CSS.escape(id)}"]`,
                   )
-                  ?.focus();
+                : null;
+              (
+                block ??
+                root.current?.querySelector<HTMLElement>(
+                  "[data-calendar-heading]",
+                )
+              )?.focus();
             }}
             onInteractOutside={(event) => {
               if (panel?.type === "form" && formDirty.current)
                 event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              // A title field takes focus itself; a details card does not need a ring.
-              if (panel?.type !== "form") event.preventDefault();
+              // A title field takes focus itself; a details card does not need a
+              // ring, unless a link opened it and focus has nowhere else to be.
+              if (panel?.type !== "form" && !linked) event.preventDefault();
             }}
             side="right"
             sideOffset={10}
@@ -1711,4 +1748,15 @@ function WorkspaceCalendarView({
       ) : null}
     </div>
   );
+}
+
+/** The block a linked entry shows as, once drawn; the middle of the screen until then. */
+function linkedEntryAnchor(id: string) {
+  return {
+    getBoundingClientRect: () =>
+      document
+        .querySelector(`[data-entry-id="${CSS.escape(id)}"]`)
+        ?.getBoundingClientRect() ??
+      new DOMRect(window.innerWidth / 2 - 1, window.innerHeight / 3, 2, 2),
+  };
 }

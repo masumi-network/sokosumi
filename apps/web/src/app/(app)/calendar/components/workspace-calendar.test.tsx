@@ -1,11 +1,13 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { useQueryState } from "nuqs";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
@@ -242,6 +244,14 @@ const ITEMS: WorkspaceCalendarEntry[] = [
   },
 ];
 
+/** Sets `entry` from inside the page, as a Search link does on an open Calendar. */
+let linkToEntry: (entry: string) => void = () => {};
+function LinkFromSearch() {
+  const [, setEntry] = useQueryState("entry");
+  linkToEntry = (entry) => void setEntry(entry);
+  return null;
+}
+
 function renderCalendar(
   search = "",
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
@@ -253,6 +263,7 @@ function renderCalendar(
       searchParams={search}
     >
       <CalendarSidebarSlot />
+      <LinkFromSearch />
       <WorkspaceCalendar
         activeOrganizationId="org"
         canViewAs
@@ -466,6 +477,102 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     fireEvent.keyDown(document, { key: "?" });
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
+  });
+
+  it("opens a linked entry's details on arrival and drops the link on close", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(detail).toHaveTextContent("Board call");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    await waitFor(() => expect(urlUpdates.at(-1)?.has("entry")).toBe(false));
+  });
+
+  it("opens a linked entry's details when the Calendar is already open", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("lets a link replace details the person opened on the same day", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+      prefs: prefs(["tasks"]),
+    });
+    fireEvent.click(
+      screen
+        .getAllByTestId("calendar-entry")
+        .find((entry) => entry.dataset.kind === "RUN")!,
+    );
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Competitor report",
+    );
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("opens a linked entry from a calendar switched off in the sidebar", () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    expect(
+      screen
+        .queryAllByTestId("calendar-entry")
+        .some((entry) => entry.textContent?.includes("Board call")),
+    ).toBe(false);
+    expect(screen.getByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
+  });
+
+  it("moves focus into a linked entry's details on arrival", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("returns focus to the linked block when its details close", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    act(() => linkToEntry("meeting:c0:e2"));
+    const detail = await screen.findByTestId("calendar-detail");
+    await waitFor(() =>
+      expect(detail.contains(document.activeElement)).toBe(true),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-entry-id="meeting:c0:e2"]'),
+      ),
+    );
+  });
+
+  it("returns focus to the heading when the linked block is not shown", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&hideCal=${CONNECTION}&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    fireEvent.keyDown(screen.getByTestId("calendar-detail"), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("calendar-detail")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("[data-calendar-heading]"),
+      ),
+    );
   });
 
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {

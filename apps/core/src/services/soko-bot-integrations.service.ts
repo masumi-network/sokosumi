@@ -813,9 +813,30 @@ export async function fetchInboxAttachment(
 
 export async function fetchCalendarEvents(
   integration: ActiveIntegration,
-  options: { from: Date; to: Date; limit: number },
+  options: {
+    from: Date;
+    to: Date;
+    limit: number;
+    /** Provider pages to follow; one unless asked. */
+    pages?: number;
+  },
 ): Promise<SokoBotCalendarEvent[]> {
-  const { events } = await fetchCalendarPage(integration, options);
+  const { pages = 1, ...range } = options;
+  const events: SokoBotCalendarEvent[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < pages; page++) {
+    let result: Awaited<ReturnType<typeof fetchCalendarPage>>;
+    try {
+      result = await fetchCalendarPage(integration, { ...range, pageToken });
+    } catch (error) {
+      // A later page failing keeps the pages already read.
+      if (page === 0) throw error;
+      break;
+    }
+    events.push(...result.events);
+    if (!result.nextPageToken) break;
+    pageToken = result.nextPageToken;
+  }
   // A calendar is read inside the stand-up, meeting prep and briefings, not
   // by the hourly mail ingest, so the read itself records that it worked.
   try {
