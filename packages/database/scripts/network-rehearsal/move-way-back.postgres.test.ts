@@ -2898,7 +2898,6 @@ describe.skipIf(!databaseUrl)(
           }),
         ).toMatchObject({ state: "pending", record: { runId } });
       },
-      30_000,
     );
   },
 );

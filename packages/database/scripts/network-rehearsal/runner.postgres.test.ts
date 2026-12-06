@@ -2307,7 +2307,7 @@ describe.skipIf(!databaseUrl)(
         "Preprod-tagged Soko Bot schedules | PASS",
         "Retired link columns absent | PASS",
         "Crossing keys match the Ticket 54 manifest | PASS",
-        "Native constraint verified against the Ticket 54 manifest",
+        "Native constraint present (manifest asserted before commit)",
       ]) {
         expect(report).toContain(gate);
       }
@@ -3030,6 +3030,9 @@ describe.skipIf(!databaseUrl)(
       15_000,
     );
     describe("Ticket 54 crossing-key assertions", { timeout: 15_000 }, () => {
+      // Multi-database cases copy 3-4 fixtures and run 7-10 refusal passes, which exceeds 15s on slower hosted runners.
+      const multiPassTimeout = 30_000;
+
       async function publicSnapshot(database: string) {
         return withDatabase(database, async (db) => {
           const layout = await originalLayout(db);
@@ -3113,7 +3116,6 @@ describe.skipIf(!databaseUrl)(
             );
           }
         },
-        30_000,
       );
 
       it("refuses a Preprod-tagged Soko Bot delegation before and inside the move", async () => {
@@ -3145,45 +3147,49 @@ describe.skipIf(!databaseUrl)(
             },
           );
         }
-      }, 30_000);
+      });
 
-      it("refuses a missing crossing foreign key before and inside the move", async () => {
-        const droppedBefore = await copy(`${prefix}_missing_fk_pre`);
-        await withDatabase(droppedBefore, (db) =>
-          db.query(
-            'ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey"',
-          ),
-        );
-        await expectPreMoveRefused(
-          droppedBefore,
-          "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
-          "Crossing keys match the Ticket 54 manifest",
-        );
-        for (const mode of ["move", "dry-run"] as const) {
-          await expectDirectMoveRefused(
-            droppedBefore,
-            mode,
-            "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+      it(
+        "refuses a missing crossing foreign key before and inside the move",
+        async () => {
+          const droppedBefore = await copy(`${prefix}_missing_fk_pre`);
+          await withDatabase(droppedBefore, (db) =>
+            db.query(
+              'ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey"',
+            ),
           );
-        }
-
-        for (const schema of ["mainnet", "preprod"] as const) {
-          const database = await copy(`${prefix}_missing_fk_${schema}`);
-          for (const mode of ["run", "dry-run"] as const) {
-            const before = await publicSnapshot(database);
-            await expectRefused(
-              database,
+          await expectPreMoveRefused(
+            droppedBefore,
+            "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+            "Crossing keys match the Ticket 54 manifest",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              droppedBefore,
               mode,
-              `Missing crossing foreign key ${schema}.Job(taskId) -> shared.task.`,
-              atStage(
-                "Read final split catalog",
-                `ALTER TABLE ${schema}."Job" DROP CONSTRAINT "Job_taskId_fkey"`,
-              ),
+              "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
             );
-            expect(await publicSnapshot(database)).toEqual(before);
           }
-        }
-      }, 30_000);
+
+          for (const schema of ["mainnet", "preprod"] as const) {
+            const database = await copy(`${prefix}_missing_fk_${schema}`);
+            for (const mode of ["run", "dry-run"] as const) {
+              const before = await publicSnapshot(database);
+              await expectRefused(
+                database,
+                mode,
+                `Missing crossing foreign key ${schema}.Job(taskId) -> shared.task.`,
+                atStage(
+                  "Read final split catalog",
+                  `ALTER TABLE ${schema}."Job" DROP CONSTRAINT "Job_taskId_fkey"`,
+                ),
+              );
+              expect(await publicSnapshot(database)).toEqual(before);
+            }
+          }
+        },
+        multiPassTimeout,
+      );
 
       it.each(["run", "dry-run"] as const)(
         "refuses an unexpected shared -> preprod foreign key in %s",
@@ -3204,20 +3210,63 @@ describe.skipIf(!databaseUrl)(
       );
 
       it.each([
-        ["onDelete", "ON DELETE RESTRICT ON UPDATE CASCADE"],
-        ["onUpdate", "ON DELETE CASCADE ON UPDATE RESTRICT"],
+        [
+          "child",
+          `ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_coworkerId_fkey";
+           ALTER TABLE public.soko_bot_usage ADD COLUMN "coworkerId" text;
+           ALTER TABLE public.soko_bot_usage ADD CONSTRAINT "coworker_usage_coworkerId_fkey"
+             FOREIGN KEY ("coworkerId") REFERENCES public.coworker(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.soko_bot_usage(coworkerId) -> shared.coworker.",
+        ],
+        [
+          "sourceColumns",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("referenceId") REFERENCES public."user"(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.coworker_usage(referenceId) -> shared.user.",
+        ],
+        [
+          "parent",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("userId") REFERENCES public."organization"(id)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Unexpected crossing foreign key mainnet.coworker_usage(userId) -> shared.organization.",
+        ],
+        [
+          "targetColumns",
+          `DELETE FROM public.coworker_usage;
+           ALTER TABLE public.coworker_usage DROP CONSTRAINT "coworker_usage_userId_fkey";
+           ALTER TABLE public.coworker_usage ADD CONSTRAINT "coworker_usage_userId_fkey"
+             FOREIGN KEY ("userId") REFERENCES public."user"(email)
+             ON DELETE CASCADE ON UPDATE CASCADE`,
+          "Crossing foreign key mainnet.coworker_usage(userId) -> shared.user targetColumns differs",
+        ],
+        [
+          "onDelete",
+          `ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+           ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+             FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+             ON DELETE RESTRICT ON UPDATE CASCADE`,
+          "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job onDelete differs",
+        ],
+        [
+          "onUpdate",
+          `ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+           ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+             FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+             ON DELETE CASCADE ON UPDATE RESTRICT`,
+          "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job onUpdate differs",
+        ],
       ] as const)(
-        "refuses a crossing foreign key with an altered %s action",
-        async (field, clause) => {
-          const database = await copy(`${prefix}_action_${field}`);
-          await withDatabase(database, (db) =>
-            db.query(`
-              ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
-              ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
-                FOREIGN KEY ("jobId") REFERENCES public."Job"(id) ${clause}
-            `),
-          );
-          const diagnostic = `Crossing foreign key shared.jobShare(jobId) -> mainnet.Job ${field} differs`;
+        "refuses a crossing foreign key with an altered %s",
+        async (field, sql, diagnostic) => {
+          const database = await copy(`${prefix}_altered_${field}`);
+          await withDatabase(database, (db) => db.query(sql));
           await expectPreMoveRefused(
             database,
             diagnostic,
@@ -3227,63 +3276,66 @@ describe.skipIf(!databaseUrl)(
             await expectDirectMoveRefused(database, mode, diagnostic);
           }
         },
-        30_000,
       );
 
-      it("refuses a NOT VALID or PG 18 NOT ENFORCED crossing foreign key", async () => {
-        const versionNum = await withDatabase(template, async (db) => {
-          const { rows } = await db.query<{ server_version_num: string }>(
-            "SHOW server_version_num",
-          );
-          return Number(rows[0].server_version_num);
-        });
-        const modifiers =
-          versionNum >= 180000
-            ? (["NOT VALID", "NOT ENFORCED"] as const)
-            : (["NOT VALID"] as const);
-        for (const modifier of modifiers) {
-          const suffix = modifier.toLowerCase().replaceAll(" ", "_");
-          const preDb = await copy(`${prefix}_fk_${suffix}_pre`);
-          await withDatabase(preDb, (db) =>
-            db.query(`
-              ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
-              ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
-                FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
-                ON DELETE CASCADE ON UPDATE CASCADE ${modifier}
-            `),
-          );
-          await expectPreMoveRefused(
-            preDb,
-            "invalid_keys = 1",
-            "Native foreign key validation",
-          );
-          for (const mode of ["move", "dry-run"] as const) {
-            await expectDirectMoveRefused(
+      it(
+        "refuses a NOT VALID or PG 18 NOT ENFORCED crossing foreign key",
+        async () => {
+          const versionNum = await withDatabase(template, async (db) => {
+            const { rows } = await db.query<{ server_version_num: string }>(
+              "SHOW server_version_num",
+            );
+            return Number(rows[0].server_version_num);
+          });
+          const modifiers =
+            versionNum >= 180000
+              ? (["NOT VALID", "NOT ENFORCED"] as const)
+              : (["NOT VALID"] as const);
+          for (const modifier of modifiers) {
+            const suffix = modifier.toLowerCase().replaceAll(" ", "_");
+            const preDb = await copy(`${prefix}_fk_${suffix}_pre`);
+            await withDatabase(preDb, (db) =>
+              db.query(`
+                ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+                ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                  FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+                  ON DELETE CASCADE ON UPDATE CASCADE ${modifier}
+              `),
+            );
+            await expectPreMoveRefused(
               preDb,
-              mode,
-              "Native foreign key validation: Expected zero. invalid_keys = 1",
+              "invalid_keys = 1",
+              "Native foreign key validation",
             );
-          }
+            for (const mode of ["move", "dry-run"] as const) {
+              await expectDirectMoveRefused(
+                preDb,
+                mode,
+                "Native foreign key validation: Expected zero. invalid_keys = 1",
+              );
+            }
 
-          const lateDb = await copy(`${prefix}_fk_${suffix}_late`);
-          for (const mode of ["run", "dry-run"] as const) {
-            const before = await publicSnapshot(lateDb);
-            await expectRefused(
-              lateDb,
-              mode,
-              "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job is not validated.",
-              atStage(
-                "Read final split catalog",
-                `ALTER TABLE shared."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
-                 ALTER TABLE shared."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
-                   FOREIGN KEY ("jobId") REFERENCES mainnet."Job"(id)
-                   ON DELETE CASCADE ON UPDATE CASCADE ${modifier}`,
-              ),
-            );
-            expect(await publicSnapshot(lateDb)).toEqual(before);
+            const lateDb = await copy(`${prefix}_fk_${suffix}_late`);
+            for (const mode of ["run", "dry-run"] as const) {
+              const before = await publicSnapshot(lateDb);
+              await expectRefused(
+                lateDb,
+                mode,
+                "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job is not validated.",
+                atStage(
+                  "Read final split catalog",
+                  `ALTER TABLE shared."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+                   ALTER TABLE shared."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                     FOREIGN KEY ("jobId") REFERENCES mainnet."Job"(id)
+                     ON DELETE CASCADE ON UPDATE CASCADE ${modifier}`,
+                ),
+              );
+              expect(await publicSnapshot(lateDb)).toEqual(before);
+            }
           }
-        }
-      }, 30_000);
+        },
+        multiPassTimeout,
+      );
     });
   },
 );

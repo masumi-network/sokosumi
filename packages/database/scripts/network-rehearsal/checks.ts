@@ -190,8 +190,8 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
     db,
     "Preprod-tagged Task events",
     `
-    SELECT count(*) AS preprod_task_events FROM ${qualified(shared, "taskEvent")}
-    WHERE network = 'preprod'
+    SELECT pg_catalog.count(*) AS preprod_task_events FROM ${qualified(shared, "taskEvent")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
   `,
   );
 }
@@ -201,8 +201,8 @@ export function sokoBotDelegationTagsGate(db: Client, { shared }: Layout) {
     db,
     "Preprod-tagged Soko Bot delegations",
     `
-    SELECT count(*) AS preprod_soko_bot_delegations FROM ${qualified(shared, "soko_bot_delegation")}
-    WHERE network = 'preprod'
+    SELECT pg_catalog.count(*) AS preprod_soko_bot_delegations FROM ${qualified(shared, "soko_bot_delegation")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
   `,
   );
 }
@@ -214,8 +214,8 @@ export function sokoBotScheduleTagsGate(db: Client, { mainnet }: Layout) {
     db,
     "Preprod-tagged Soko Bot schedules",
     `
-    SELECT count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
-    WHERE network = 'preprod'
+    SELECT pg_catalog.count(*) AS preprod_soko_bot_schedules FROM ${qualified(mainnet, "soko_bot_schedule")}
+    WHERE network OPERATOR(pg_catalog.=) 'preprod'::pg_catalog.text
   `,
   );
 }

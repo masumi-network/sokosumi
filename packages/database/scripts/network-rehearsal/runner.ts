@@ -843,7 +843,7 @@ function fkChecks(before: CatalogObject[], after: CatalogObject[]): Check[] {
     return {
       name: `${schema}.${row.table}.${row.name}`,
       pass,
-      detail: `${pass ? "Native constraint verified against the Ticket 54 manifest" : "Missing native constraint"}.
+      detail: `${pass ? "Native constraint present (manifest asserted before commit)" : "Missing native constraint"}.
         References ${ref && tableDestination(ref.table)}.${ref?.table}. ON DELETE ${ref?.onDelete}. ON UPDATE ${ref?.onUpdate}.`,
     };
   });
