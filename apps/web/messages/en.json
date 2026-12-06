@@ -12404,6 +12404,7 @@
         "shuffle": "Shuffle",
         "moreDetails": "More details",
         "moreDetailsHint": "Colours, face, headwear, corner and size",
+        "unreadableHint": "Crossed-out colours are unavailable: they would be hard to see with your other picks.",
         "animal": "Animal",
         "background": "Background",
         "body": "Animal colour",
