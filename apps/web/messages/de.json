@@ -6214,7 +6214,7 @@
     },
     "HistorySearchDialog": {
       "title": "Suche",
-      "description": "Suche nach Aufgaben, Tags, Personen, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
+      "description": "Suche nach Aufgaben, Tags, Personen, Teammitgliedern, Projekten, Kanälen, Zeitplänen, Coworkern, Jobs, Job-Ergebnissen, Bildern oder Dateien",
       "searchPlaceholder": "Suchen...",
       "empty": "Keine Ergebnisse gefunden",
       "loading": "Lädt...",
@@ -6237,7 +6237,11 @@
       "channelsGroup": "Kanäle",
       "schedulesGroup": "Zeitpläne",
       "coworkersGroup": "Coworker",
-      "newTask": "Neue Aufgabe"
+      "newTask": "Neue Aufgabe",
+      "teammatesGroup": "Teammitglieder",
+      "message": "Nachricht",
+      "messageFailed": "Chat mit {name} konnte nicht geöffnet werden",
+      "messageOpening": "Chat mit {name} wird geöffnet…"
     },
     "NoticeDialog": {
       "defaultTitle": "Hinweis",
