@@ -2,8 +2,10 @@
 
 import { Check, ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoCopyButton, useSeoPlanStepInstructions } from "./seo-action-copy";
 import { SeoActionTaskButton } from "./seo-action-finding";
 import {
@@ -35,12 +37,15 @@ export function SeoPlanStep({
   step,
   index,
   defaultOpen,
+  highlighted = false,
   lead,
   model,
 }: {
   step: SeoPlanStepItem;
   index: number;
   defaultOpen: boolean;
+  /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
+  highlighted?: boolean;
   /** The sentences the plan leads with: a reason that is one of them shows there, not here again. */
   lead: string;
   model: SeoWorkspaceModel;
@@ -48,6 +53,14 @@ export function SeoPlanStep({
   const ui = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
   const format = useFormatter();
+  const [open, setOpen] = useState(defaultOpen || highlighted);
+  const [prevHighlighted, setPrevHighlighted] = useState(highlighted);
+  if (highlighted && !prevHighlighted) {
+    setPrevHighlighted(true);
+    setOpen(true);
+  } else if (!highlighted && prevHighlighted) {
+    setPrevHighlighted(false);
+  }
   const reason = seoPlanExcerpt(step.why);
   const instructions = useSeoPlanStepInstructions(step);
   // A measurement can cite an older proposed fix. Keep its instructions and evidence grounded in the ranked step.
@@ -101,8 +114,23 @@ export function SeoPlanStep({
       : model.setReviewDismissed(step.review.target, !step.dismissed);
   }
   return (
-    <li className="border-border border-b">
-      <details className="group min-w-0" open={defaultOpen}>
+    <li
+      data-highlighted={highlighted ? "true" : undefined}
+      className={cn(
+        "border-border border-b",
+        highlighted &&
+          "bg-senary ring-ring my-1 rounded-lg px-3 ring-2 ring-inset",
+      )}
+    >
+      <details
+        className="group min-w-0"
+        open={open}
+        onToggle={(event) => {
+          const next = event.currentTarget.open;
+          setOpen(next);
+          if (highlighted && !next) model.setHighlightedAction?.(null);
+        }}
+      >
         <summary className="hover:bg-quinary focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
           <span
             aria-hidden

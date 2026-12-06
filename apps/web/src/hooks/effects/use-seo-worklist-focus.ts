@@ -11,6 +11,8 @@ export function useSeoWorklistFocus(
   onFocusHandled: () => void,
   /** A row that comes back to the list, by its action key; the list gives it the focus once it shows. */
   returned?: { key: string | null; handled: () => void },
+  /** A row highlighted from an Agent/Chat action popup (may be active or inside the dismissed fold). */
+  highlighted?: { key: string | null; handled: () => void },
 ) {
   // Read in each render, before its commit: a new check can take away the filter, the row or the whole filter
   // line that has the focus.
@@ -30,6 +32,17 @@ export function useSeoWorklistFocus(
       target?.scrollIntoView?.({ block: "nearest" });
       target?.focus({ preventScroll: true });
       onFocusHandled();
+      return;
+    }
+    if (highlighted?.key) {
+      const row = root.current?.querySelector<HTMLElement>(
+        `[data-action-key="${highlighted.key}"]`,
+      );
+      if (row) {
+        row.scrollIntoView?.({ block: "center" });
+        row.focus({ preventScroll: true });
+      }
+      highlighted.handled();
       return;
     }
     if (returned?.key) {

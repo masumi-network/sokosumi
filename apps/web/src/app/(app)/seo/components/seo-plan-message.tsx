@@ -2,7 +2,7 @@
 
 import { ArrowRight } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, type RefObject, useId } from "react";
+import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
@@ -11,9 +11,11 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoActionDialog } from "./seo-agent-steps";
 import { SEO_INLINE_CHAT_INPUT_ID, SeoInlineChat } from "./seo-chat-panel";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { SeoSelect } from "./seo-form-fields";
+import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanInsights } from "./seo-plan-brief";
 import {
   type SeoPlanLeverSummary,
@@ -25,7 +27,7 @@ import { SeoPlanDemandSample, SeoPlanPosture } from "./seo-plan-posture";
 import { seoSiteUrl } from "./seo-shared";
 import { seoKeywordDemand, seoSummary } from "./seo-summary-model";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
+import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 const TOP_DEMAND_ROWS = 5;
 
@@ -59,6 +61,17 @@ export function SeoPlanMessage({
   const reportFormat = useSeoResultFormatter();
   const regionTitleId = useId();
   const selector = useId();
+  const [inspectedActionKey, setInspectedActionKey] = useState<string | null>(
+    null,
+  );
+  const dialogTriggerRef = useRef<HTMLElement | null>(null);
+  const jumpingToActionsRef = useRef(false);
+  const overview = seoOverviewModel(model.data);
+  const inspectedAction = inspectedActionKey
+    ? model.data.actions.find(
+        (action) => seoActionKey(action) === inspectedActionKey,
+      )
+    : undefined;
   const { options, report, setPicked } = selected;
   const numbers = seoSummary(model.data);
   const pageCount = report?.pageIds.length || model.data.scope.pageIds.length;
@@ -285,89 +298,85 @@ export function SeoPlanMessage({
               className="bg-background border-border pointer-events-none absolute top-4 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
             />
             <div className="min-w-0 space-y-6 overflow-hidden rounded-3xl rounded-tl-xs p-5 sm:p-6">
-              <div
-                className={cn(
-                  "grid gap-6",
-                  hasDemandSample &&
-                    "md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-start",
+              <div className="min-w-0 space-y-3">
+                {kickerText ? (
+                  <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+                    {kickerText}
+                  </p>
+                ) : null}
+                <h3
+                  lang={usesLocalizedFallbackHeadline ? undefined : "en"}
+                  ref={titleRef}
+                  tabIndex={-1}
+                  className="text-foreground focus-visible:outline-ring rounded-sm text-lg leading-snug font-semibold tracking-tight break-words focus-visible:outline-2 sm:text-xl"
+                >
+                  {headline}
+                </h3>
+                {supportingLead ? (
+                  <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
+                    {supportingLead}
+                  </p>
+                ) : (
+                  <>
+                    {summaryRest ? (
+                      <p
+                        lang="en"
+                        className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
+                      >
+                        {summaryRest}
+                      </p>
+                    ) : null}
+                    {directionRest ? (
+                      <p
+                        lang="en"
+                        className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
+                      >
+                        {directionRest}
+                      </p>
+                    ) : null}
+                  </>
                 )}
-              >
-                <div className="min-w-0 space-y-3">
-                  {kickerText ? (
-                    <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-                      {kickerText}
-                    </p>
-                  ) : null}
-                  <h3
-                    lang={usesLocalizedFallbackHeadline ? undefined : "en"}
-                    ref={titleRef}
-                    tabIndex={-1}
-                    className="text-foreground focus-visible:outline-ring rounded-sm text-lg leading-snug font-semibold tracking-tight break-words focus-visible:outline-2 sm:text-xl"
-                  >
-                    {headline}
-                  </h3>
-                  {supportingLead ? (
-                    <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
-                      {supportingLead}
-                    </p>
-                  ) : (
-                    <>
-                      {summaryRest ? (
-                        <p
-                          lang="en"
-                          className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
-                        >
-                          {summaryRest}
-                        </p>
-                      ) : null}
-                      {directionRest ? (
-                        <p
-                          lang="en"
-                          className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words"
-                        >
-                          {directionRest}
-                        </p>
-                      ) : null}
-                    </>
-                  )}
-                  {message.alternative || message.revisit ? (
-                    <div className="border-border text-muted-foreground space-y-1.5 border-t pt-3 text-xs leading-relaxed">
-                      {message.alternative ? (
-                        <p>
-                          <span className="text-foreground font-medium">
-                            {ui("planMessage.skippedForNow")}
-                          </span>{" "}
-                          <span lang="en">{message.alternative.option}</span>
-                          {message.alternative.whyNot ? (
-                            <>
-                              {" — "}
-                              <span lang="en">
-                                {message.alternative.whyNot}
-                              </span>
-                            </>
-                          ) : null}
-                        </p>
-                      ) : null}
-                      {message.revisit ? (
-                        <p>
-                          <span className="text-foreground font-medium">
-                            {ui("planMessage.revisitWhen")}
-                          </span>{" "}
-                          <span lang="en">{message.revisit}</span>
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-                {hasDemandSample ? <SeoPlanDemandSample model={model} /> : null}
+                {message.alternative || message.revisit ? (
+                  <div className="border-border text-muted-foreground space-y-1.5 border-t pt-3 text-xs leading-relaxed">
+                    {message.alternative ? (
+                      <p>
+                        <span className="text-foreground font-medium">
+                          {ui("planMessage.skippedForNow")}
+                        </span>{" "}
+                        <span lang="en">{message.alternative.option}</span>
+                        {message.alternative.whyNot ? (
+                          <>
+                            {" — "}
+                            <span lang="en">{message.alternative.whyNot}</span>
+                          </>
+                        ) : null}
+                      </p>
+                    ) : null}
+                    {message.revisit ? (
+                      <p>
+                        <span className="text-foreground font-medium">
+                          {ui("planMessage.revisitWhen")}
+                        </span>{" "}
+                        <span lang="en">{message.revisit}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               <SeoPlanInsights insights={message.insights} />
+
+              {hasDemandSample ? <SeoPlanDemandSample model={model} /> : null}
 
               <SeoPlanPosture
                 levers={message.levers}
                 siteUrl={seoSiteUrl(model.data)}
                 onOpenActions={model.showActions}
+                onInspectAction={(action, trigger) => {
+                  dialogTriggerRef.current = trigger;
+                  jumpingToActionsRef.current = false;
+                  setInspectedActionKey(seoActionKey(action));
+                }}
                 onAskLever={askAboutLever}
               />
 
@@ -427,6 +436,38 @@ export function SeoPlanMessage({
           <SeoInlineChat model={model} plan={planChatContext} />
         </div>
       ) : null}
+
+      <SeoActionDialog
+        action={inspectedAction}
+        severity={
+          inspectedAction ? overview.actionSeverity(inspectedAction) : null
+        }
+        model={model}
+        onClose={() => setInspectedActionKey(null)}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (jumpingToActionsRef.current) {
+            jumpingToActionsRef.current = false;
+            return;
+          }
+          const trigger = dialogTriggerRef.current;
+          if (trigger?.isConnected) {
+            trigger.focus();
+          } else {
+            titleRef.current?.focus();
+          }
+        }}
+        onShowInActions={
+          inspectedAction
+            ? () => {
+                const key = seoActionKey(inspectedAction);
+                jumpingToActionsRef.current = true;
+                setInspectedActionKey(null);
+                model.highlightAction(key);
+              }
+            : undefined
+        }
+      />
     </section>
   );
 }

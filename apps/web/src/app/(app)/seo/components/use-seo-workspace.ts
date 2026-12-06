@@ -430,24 +430,35 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   }
   // The lead of the Agent tab opens its action on the Actions tab, in the list with the other actions.
   const [shownAction, setShownAction] = useState<string | null>(null);
+  const [highlightedAction, setHighlightedAction] = useState<string | null>(
+    null,
+  );
   const [prevTab, setPrevTab] = useState(filters.tab);
+  const hasActionKey = (key: string) =>
+    data.actions.some((action) => seoActionKey(action) === key);
   if (prevTab !== filters.tab) {
     setPrevTab(filters.tab);
-    if (prevTab === "actions" && shownAction !== null) {
-      setShownAction(null);
+    if (prevTab === "actions") {
+      if (shownAction !== null) setShownAction(null);
+      if (highlightedAction !== null) setHighlightedAction(null);
     }
-  } else if (
-    filters.tab === "actions" &&
-    shownAction !== null &&
-    !data.actions.some((action) => seoActionKey(action) === shownAction)
-  ) {
+  } else if (filters.tab === "actions") {
     // Clear the request when the action leaves the list (even if it was the last action and the list unmounts).
-    setShownAction(null);
+    if (shownAction !== null && !hasActionKey(shownAction))
+      setShownAction(null);
+    if (highlightedAction !== null && !hasActionKey(highlightedAction))
+      setHighlightedAction(null);
   }
-  function showAction(key: string) {
+  const showAction = (key: string) => {
+    setHighlightedAction(null);
     setShownAction(key);
     void setFilters({ tab: "actions" });
-  }
+  };
+  const highlightAction = (key: string) => {
+    setShownAction(null);
+    setHighlightedAction(key);
+    void setFilters({ tab: "actions" });
+  };
   const chatIdentity = JSON.stringify([
     session?.session.activeOrganizationId,
     session?.user.id,
@@ -666,6 +677,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     shownAction,
     setShownAction,
     showAction,
+    highlightedAction,
+    setHighlightedAction,
+    highlightAction,
     chatDraft,
     setChatDraft,
     chatQuestion,

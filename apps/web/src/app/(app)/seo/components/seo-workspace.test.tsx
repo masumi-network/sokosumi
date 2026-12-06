@@ -10567,6 +10567,141 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   ).toBeVisible();
 });
 
+it("previews action details in a popup from both focus pillars and chat replies, then highlights that action on the Actions tab", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  const pageUrl = workspace.pages[0]!.url;
+  const planAction = {
+    id: "act-plan-content",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Add FAQ answers to the guide",
+    why: "Adds direct answers for rising searches.",
+    effort: "low" as const,
+    expectedEffect: "Higher relevance for rising queries.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "opportunity" as const,
+    evidence: [],
+  };
+  const chatAction = {
+    id: "act-chat-worklist",
+    observationId: audit.id,
+    pageUrl,
+    findingIds: [],
+    title: "Fix structured price mismatch",
+    why: "Server HTML and loaded page disagree on price.",
+    effort: "low" as const,
+    expectedEffect: "Consistent structured pricing for crawlers.",
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "fix" as const,
+    evidence: [],
+  };
+  workspace.actions = [planAction, chatAction];
+  audit.auditPlan = {
+    summary: "Focus on content and pricing clarity.",
+    strategy: "Update the guide first, then fix the pricing markup.",
+    thesis: "Align the guide and pricing first.",
+    levers: [
+      {
+        lever: "content",
+        status: "in_plan",
+        why: "Guide already earns impressions.",
+      },
+    ],
+    steps: [
+      {
+        action: "Add FAQ answers to the guide",
+        pageUrl,
+        kind: "content",
+        priority: "high",
+        why: "Adds direct answers for rising searches.",
+        nextCheck: "Recheck the guide after editing.",
+        actionIds: [planAction.id],
+      },
+    ],
+  };
+  const history = {
+    sharing: "organization",
+    turns: [
+      {
+        id: "turn-action-preview",
+        author: { id: "owner", name: "Sandro" },
+        question: "What else needs fixing?",
+        response: "Fix the structured price mismatch next.",
+        status: "completed",
+        creditsCharged: 1,
+        actions: [
+          {
+            kind: "task",
+            actionId: chatAction.id,
+            observationId: audit.id,
+          },
+        ],
+        scope: { pageIds: workspace.scope.pageIds },
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json(history)
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const card = within(await screen.findByRole("region", { name: "Strategy" }));
+
+  // 1) Focus pillar -> View details opens the action popup right inside the Agent tab.
+  const posture = within(card.getByTestId("seo-plan-posture"));
+  await user.click(posture.getByRole("button", { name: /Content/ }));
+  await user.click(posture.getByRole("button", { name: "View details" }));
+  const planDialog = await screen.findByRole("dialog", {
+    name: "Add FAQ answers to the guide",
+  });
+  await user.click(
+    within(planDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const firstWave = await screen.findByTestId("seo-first-wave");
+  const highlightedStep = firstWave.querySelector('[data-highlighted="true"]');
+  expect(highlightedStep).not.toBeNull();
+  expect(highlightedStep?.textContent).toContain(
+    "Add FAQ answers to the guide",
+  );
+
+  // 2) Chat reply action row -> clicking its title opens the popup and Show in actions highlights its worklist row.
+  await user.click(screen.getByRole("tab", { name: "Agent" }));
+  const chatRegion = within(await screen.findByTestId("seo-plan-inline-chat"));
+  await user.click(
+    await chatRegion.findByRole("button", {
+      name: "Fix structured price mismatch",
+    }),
+  );
+  const chatDialog = await screen.findByRole("dialog", {
+    name: "Fix structured price mismatch",
+  });
+  await user.click(
+    within(chatDialog).getByRole("button", { name: "Show in actions" }),
+  );
+  const highlightedRow = await waitFor(() => {
+    const el = document.querySelector(
+      'button[data-highlighted="true"]',
+    ) as HTMLElement | null;
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(highlightedRow.textContent).toContain("Fix structured price mismatch");
+});
+
 it("dismisses a finding from its row, names each of its devices to Core, and keeps it once in a fold for its Restore", async () => {
   const user = userEvent.setup(),
     workspace = seoTestCheckedAudit();

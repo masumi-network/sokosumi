@@ -284,8 +284,10 @@ function SeoChatSheet({ model }: { model: SeoWorkspaceModel }) {
             ?.focus();
         }}
         // The sheet has no trigger of its own: without this the focus falls to the page start.
+        // Skip refocusing the Ask button when closing to jump to a highlighted action on the Actions tab.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
+          if (model.highlightedAction) return;
           document.getElementById(SEO_ASK_BUTTON_ID)?.focus();
         }}
       >

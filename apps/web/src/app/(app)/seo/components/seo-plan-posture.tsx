@@ -1,6 +1,12 @@
 "use client";
 
-import { ArrowRight, ChevronDown, MessageSquare } from "lucide-react";
+import type { ProjectSeoAction } from "@sokosumi/core-client";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  MessageSquare,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +19,7 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 const TOP_DEMAND_ROWS = 5;
 
 /**
- * Compact top-5 search demand bars displayed beside the Strategy thesis,
+ * Full-width top-5 search demand bars displayed below Key signals inside the Strategy brief,
  * with a site-specific summary line of total search volume and current rankings.
  */
 export function SeoPlanDemandSample({ model }: { model: SeoWorkspaceModel }) {
@@ -100,11 +106,13 @@ export function SeoPlanPosture({
   levers,
   siteUrl,
   onOpenActions,
+  onInspectAction,
   onAskLever,
 }: {
   levers: readonly SeoPlanLeverSummary[];
   siteUrl?: string | null;
   onOpenActions: () => void;
+  onInspectAction?: (action: ProjectSeoAction, trigger: HTMLElement) => void;
   onAskLever?: (lever: SeoPlanLeverSummary) => void;
 }) {
   const ui = useTranslations("App.Seo");
@@ -250,37 +258,70 @@ export function SeoPlanPosture({
                               ui("pages.home"),
                             )
                           : null;
-                        return (
-                          <li
-                            key={`${row.lever}-${step.index}`}
-                            className="bg-background border-border space-y-1.5 rounded-lg border p-3.5"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <p
+                        const linkedAction = step.actions[0];
+                        const cardBody = (
+                          <>
+                            <span className="flex flex-wrap items-start justify-between gap-2">
+                              <span
                                 lang="en"
                                 className="text-foreground min-w-0 flex-1 text-sm leading-snug font-medium break-words"
                               >
                                 {step.action}
-                              </p>
-                              {step.priority ? (
-                                <span className="bg-senary text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs font-medium">
-                                  {ui(`planMessage.priority.${step.priority}`)}
-                                </span>
-                              ) : null}
-                            </div>
+                              </span>
+                              <span className="flex shrink-0 items-center gap-1.5">
+                                {step.priority ? (
+                                  <span className="bg-senary text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium">
+                                    {ui(
+                                      `planMessage.priority.${step.priority}`,
+                                    )}
+                                  </span>
+                                ) : null}
+                                {linkedAction && onInspectAction ? (
+                                  <ChevronRight
+                                    aria-hidden
+                                    className="text-muted-foreground size-4"
+                                  />
+                                ) : null}
+                              </span>
+                            </span>
                             {pageName ? (
-                              <p className="text-muted-foreground text-xs break-all">
+                              <span className="text-muted-foreground block text-xs break-all">
                                 {pageName}
-                              </p>
+                              </span>
                             ) : null}
                             {step.why ? (
-                              <p
+                              <span
                                 lang="en"
-                                className="text-muted-foreground max-w-prose text-xs leading-relaxed break-words"
+                                className="text-muted-foreground block max-w-prose text-xs leading-relaxed break-words"
                               >
                                 {step.why}
-                              </p>
+                              </span>
                             ) : null}
+                          </>
+                        );
+                        return (
+                          <li
+                            key={`${row.lever}-${step.index}`}
+                            className="bg-background border-border overflow-hidden rounded-lg border"
+                          >
+                            {linkedAction && onInspectAction ? (
+                              <button
+                                type="button"
+                                onClick={(event) =>
+                                  onInspectAction(
+                                    linkedAction,
+                                    event.currentTarget,
+                                  )
+                                }
+                                className="hover:bg-senary focus-visible:ring-ring block w-full space-y-1.5 p-3.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                              >
+                                {cardBody}
+                              </button>
+                            ) : (
+                              <div className="space-y-1.5 p-3.5">
+                                {cardBody}
+                              </div>
+                            )}
                           </li>
                         );
                       })}
@@ -288,17 +329,39 @@ export function SeoPlanPosture({
                   ) : null}
                   {hasActions ? (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {active ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={onOpenActions}
-                        >
-                          {ui("planMessage.posture.openInActions")}
-                          <ArrowRight aria-hidden className="size-3.5" />
-                        </Button>
-                      ) : null}
+                      {active
+                        ? (() => {
+                            const firstLinkedAction = row.steps.find(
+                              (step) => step.actions[0],
+                            )?.actions[0];
+                            return firstLinkedAction && onInspectAction ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={(event) =>
+                                  onInspectAction(
+                                    firstLinkedAction,
+                                    event.currentTarget,
+                                  )
+                                }
+                              >
+                                {ui("planMessage.posture.viewDetails")}
+                                <ArrowRight aria-hidden className="size-3.5" />
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={onOpenActions}
+                              >
+                                {ui("planMessage.posture.openInActions")}
+                                <ArrowRight aria-hidden className="size-3.5" />
+                              </Button>
+                            );
+                          })()
+                        : null}
                       {onAskLever ? (
                         <Button
                           type="button"

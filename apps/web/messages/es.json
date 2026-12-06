@@ -16157,6 +16157,8 @@
           "holdShort": "Para después",
           "stepCount": "{count, plural, one {# paso} other {# pasos}}",
           "openInActions": "Abrir en acciones",
+          "viewDetails": "Ver detalles",
+          "showInActions": "Mostrar en acciones",
           "askAbout": "Preguntar sobre {lever}",
           "askHold": "Preguntar por qué {lever} está en espera",
           "ask": "Preguntar",

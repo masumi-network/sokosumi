@@ -3,6 +3,7 @@
 import type { SeoAuditChatTurn } from "@sokosumi/core-client";
 import {
   ArrowUpRight,
+  ChevronRight,
   ClipboardPlus,
   PencilLine,
   Play,
@@ -13,18 +14,24 @@ import {
 import { useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AssistantOrb } from "@/components/aurora-orb";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoChatReply } from "./seo-chat-reply";
 import { SeoConnectionButton } from "./seo-connection-button";
+import { seoOverviewModel } from "./seo-overview-model";
 import {
   canDraftSeoAction,
   useSeasonalClock,
 } from "./seo-seasonal-ideas-model";
 import { SeoDate } from "./seo-shared";
-import type { SeoDialog, SeoWorkspaceModel } from "./use-seo-workspace";
+import {
+  type SeoDialog,
+  type SeoWorkspaceModel,
+  seoActionKey,
+} from "./use-seo-workspace";
 
 const ACTION_LABELS = {
   page: "addPage",
@@ -160,6 +167,17 @@ function ChatActions({
   model: SeoWorkspaceModel;
 }) {
   const t = useTranslations("App.Seo");
+  const [inspectedActionKey, setInspectedActionKey] = useState<string | null>(
+    null,
+  );
+  const dialogTriggerRef = useRef<HTMLElement | null>(null);
+  const jumpingToActionsRef = useRef(false);
+  const overview = seoOverviewModel(model.data);
+  const inspectedAction = inspectedActionKey
+    ? model.data.actions.find(
+        (action) => seoActionKey(action) === inspectedActionKey,
+      )
+    : undefined;
   const now = useSeasonalClock(
     turn.actions.some(
       (action) =>
@@ -191,16 +209,28 @@ function ChatActions({
             row.observationId === action.observationId),
       );
       if (!current) return;
-      // One list row per task: the title as text and one small button, not a long button per title.
-      // A reader who cannot edit still sees the fix the reply points to, without the button.
+      // One list row per task: clicking the title previews full action details in a popup;
+      // the trailing button creates or opens its Task directly.
       tasks.push(
         <li
           key={`${action.actionId}:${index}`}
           className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
         >
-          <span className="min-w-48 flex-1 text-sm break-words">
-            {current.title}
-          </span>
+          <button
+            type="button"
+            onClick={(event) => {
+              dialogTriggerRef.current = event.currentTarget;
+              jumpingToActionsRef.current = false;
+              setInspectedActionKey(seoActionKey(current));
+            }}
+            className="focus-visible:ring-ring group flex min-w-48 flex-1 items-center gap-1.5 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
+          >
+            <span className="min-w-0 flex-1">{current.title}</span>
+            <ChevronRight
+              aria-hidden
+              className="text-muted-foreground size-3.5 shrink-0"
+            />
+          </button>
           {current.taskId ? (
             <Button asChild size="sm" variant="ghost" className="shrink-0">
               <Link
@@ -266,6 +296,34 @@ function ChatActions({
       {buttons.length ? (
         <div className="flex flex-wrap gap-2">{buttons}</div>
       ) : null}
+      <SeoActionDialog
+        action={inspectedAction}
+        severity={
+          inspectedAction ? overview.actionSeverity(inspectedAction) : null
+        }
+        model={model}
+        onClose={() => setInspectedActionKey(null)}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (jumpingToActionsRef.current) {
+            jumpingToActionsRef.current = false;
+            return;
+          }
+          const trigger = dialogTriggerRef.current;
+          if (trigger?.isConnected) trigger.focus();
+        }}
+        onShowInActions={
+          inspectedAction
+            ? () => {
+                const key = seoActionKey(inspectedAction);
+                jumpingToActionsRef.current = true;
+                setInspectedActionKey(null);
+                model.highlightAction(key);
+                model.setChatOpen(false);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
