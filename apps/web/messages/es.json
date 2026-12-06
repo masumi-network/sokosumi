@@ -6214,7 +6214,7 @@
     },
     "HistorySearchDialog": {
       "title": "Buscar",
-      "description": "Buscar tareas, etiquetas, personas, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
+      "description": "Buscar tareas, etiquetas, personas, eventos, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
       "searchPlaceholder": "Buscar...",
       "empty": "No se encontraron resultados",
       "loading": "Cargando...",
@@ -6225,6 +6225,8 @@
       "tasksSeeAll": "Buscar «{query}» en tareas y resultados",
       "filesFilenameMatch": "Coincide el nombre",
       "peopleGroup": "Personas",
+      "eventsGroup": "Eventos",
+      "eventAllDay": "Todo el día",
       "copyEmail": "Copiar {email}",
       "emailCopied": "Correo copiado",
       "emailCopyFailed": "No se pudo copiar el correo",

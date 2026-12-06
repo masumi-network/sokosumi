@@ -866,6 +866,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "The caller's connected Google and Outlook calendars in the workspace and what teammates see of each: PRIVATE, BUSY or SHARED. Changing it is the person's own step in the Web app or CLI.",
   },
   {
+    name: "workspaces_search_calendar_events",
+    operation: "GET /workspaces/calendar/events",
+    description:
+      "Find the caller's own Calendar events whose title holds `q` (Sokosumi calendar and connected Google or Outlook calendars, 30 days back to 60 ahead), upcoming first. Teammates' calendars are not searched.",
+  },
+  {
     name: "workspaces_create_calendar_event",
     operation: "POST /workspaces/calendar/events",
     description:

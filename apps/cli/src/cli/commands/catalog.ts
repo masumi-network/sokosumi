@@ -648,6 +648,12 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /workspaces/calendar/connections/{id}/hide",
   },
   {
+    command: "workspaces search-calendar-events",
+    usage:
+      "--query q=TEXT [--query limit=5] [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /workspaces/calendar/events",
+  },
+  {
     command: "workspaces create-calendar-event",
     usage:
       '--input-json \'{"connectionId":"CONNECTION_ID","title":"Standup","startsAt":"ISO","endsAt":"ISO","timeZone":"Europe/Zurich"}\' [--organization-slug WORKSPACE_SLUG]',

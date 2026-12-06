@@ -110,6 +110,7 @@ import type {
   GetTransactionsTotalData,
   GetWorkspacesCalendarConnectionsData,
   GetWorkspacesCalendarData,
+  GetWorkspacesCalendarEventsData,
   GetWorkspacesCalendarSourcesData,
   GetWorkspacesSocialPostsData,
   ImportNewsletterSubscribersRequest,
@@ -428,6 +429,7 @@ import {
   getWorkspacesById as coreGetWorkspacesById,
   getWorkspacesCalendar as coreGetWorkspacesCalendar,
   getWorkspacesCalendarConnections as coreGetWorkspacesCalendarConnections,
+  getWorkspacesCalendarEvents as coreGetWorkspacesCalendarEvents,
   getWorkspacesCalendarSources as coreGetWorkspacesCalendarSources,
   getWorkspacesDesignMd as coreGetWorkspacesDesignMd,
   getWorkspacesSocialPosts as coreGetWorkspacesSocialPosts,
@@ -6811,6 +6813,22 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  /** The caller's own Calendar events whose title holds `q`, upcoming first. */
+  async function searchCalendarEvents(
+    query: GetWorkspacesCalendarEventsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetWorkspacesCalendarEvents({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to search calendar events",
+    );
+  }
+
   async function getWorkspaceCalendarSources(
     query?: GetWorkspacesCalendarSourcesData["query"],
   ) {
@@ -7742,6 +7760,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getWorkspaceCalendar,
     getWorkspaceCalendarSources,
     getWorkspaceCalendarConnections,
+    searchCalendarEvents,
     getWorkspaceOrganizationId,
     setMyDesignMd,
     setMyPreferredWorkspace,

@@ -19,7 +19,9 @@ const {
   taskScheduleOccurrenceFindManyMock,
   vendorGrantFindUniqueMock,
   resolveWorkspaceForContextMock,
+  searchOwnMeetingsMock,
 } = vi.hoisted(() => ({
+  searchOwnMeetingsMock: vi.fn(),
   coworkerFindFirstMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   projectFindFirstMock: vi.fn(),
@@ -141,6 +143,11 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     vendorGrant: { findUnique: vendorGrantFindUniqueMock },
   },
+}));
+
+vi.mock("./calendar/read-meetings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./calendar/read-meetings")>()),
+  searchOwnMeetings: searchOwnMeetingsMock,
 }));
 
 let workspacesRouter: Hono<EnvVariables>;
@@ -388,5 +395,47 @@ describe("GET /workspaces/calendar", () => {
 
     expect(response.status).toBe(403);
     expect(taskScheduleOccurrenceFindManyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /workspaces/calendar/events", () => {
+  const user: AuthenticationContext = {
+    actor: "user",
+    userId: "user_123",
+    organizationId: "org_123",
+    role: "user",
+  };
+
+  beforeAll(async () => {
+    workspacesRouter = (await import("./index")).default;
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchOwnMeetingsMock.mockResolvedValue([]);
+  });
+
+  it("searches the caller's own events in the active workspace", async () => {
+    const response = await createApp(user).request(
+      "http://localhost/calendar/events?q=%20board%20",
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: [] });
+    expect(searchOwnMeetingsMock).toHaveBeenCalledWith(
+      "22222222-2222-7222-8222-222222222222",
+      "user_123",
+      "board",
+      5,
+    );
+  });
+
+  it("refuses an empty search", async () => {
+    const response = await createApp(user).request(
+      "http://localhost/calendar/events?q=%20",
+    );
+
+    expect(response.status).toBe(422);
+    expect(searchOwnMeetingsMock).not.toHaveBeenCalled();
   });
 });

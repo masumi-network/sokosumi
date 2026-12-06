@@ -468,6 +468,17 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByTestId("calendar-keys")).toBeInTheDocument();
   });
 
+  it("opens a linked entry's details on arrival and drops the link on close", async () => {
+    renderCalendar(
+      `?view=week&timezone=UTC&date=2026-12-01&entry=${encodeURIComponent("meeting:c0:e2")}`,
+    );
+    const detail = screen.getByTestId("calendar-detail");
+    expect(detail).toHaveTextContent("Board call");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    await waitFor(() => expect(urlUpdates.at(-1)?.has("entry")).toBe(false));
+  });
+
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {
     deleteEventMock.mockResolvedValue({ data: { ok: true } });
     renderCalendar("?view=week&timezone=UTC");
