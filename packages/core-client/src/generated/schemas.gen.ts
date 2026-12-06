@@ -76204,6 +76204,440 @@ export const CmoMeasurementConnectSchema = {
     ]
 } as const;
 
+export const CmoNewsletterStateSchema = {
+    type: 'object',
+    properties: {
+        newsletter: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Newsletter'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        defaultName: {
+            type: 'string'
+        },
+        defaultSenderName: {
+            type: 'string'
+        },
+        defaultReplyTo: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        subscriberCounts: {
+            type: 'object',
+            properties: {
+                PENDING: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                ACTIVE: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                UNSUBSCRIBED: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                BOUNCED: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'PENDING',
+                'ACTIVE',
+                'UNSUBSCRIBED',
+                'BOUNCED'
+            ]
+        },
+        subscribers: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoNewsletterSubscriberSummary'
+            }
+        },
+        sendingDomain: {
+            $ref: '#/components/schemas/NewsletterSendingDomainState'
+        },
+        issues: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/NewsletterIssue'
+            }
+        },
+        draftPieces: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoNewsletterDraftPiece'
+            }
+        },
+        analytics: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoNewsletterAnalyticsSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        viewerCanManage: {
+            type: 'boolean'
+        },
+        isTestCopy: {
+            type: 'boolean'
+        },
+        timeZone: {
+            type: 'string'
+        }
+    },
+    required: [
+        'newsletter',
+        'defaultName',
+        'defaultSenderName',
+        'defaultReplyTo',
+        'subscriberCounts',
+        'subscribers',
+        'sendingDomain',
+        'issues',
+        'draftPieces',
+        'analytics',
+        'viewerCanManage',
+        'isTestCopy',
+        'timeZone'
+    ]
+} as const;
+
+export const CmoNewsletterSubscriberSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        email: {
+            type: 'string',
+            format: 'email'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/NewsletterSubscriberStatus'
+        },
+        source: {
+            $ref: '#/components/schemas/NewsletterSubscriberSource'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'email',
+        'name',
+        'status',
+        'source',
+        'createdAt'
+    ]
+} as const;
+
+export const CmoNewsletterDraftPieceSchema = {
+    type: 'object',
+    properties: {
+        entryId: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        date: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        preview: {
+            type: 'string'
+        }
+    },
+    required: [
+        'entryId',
+        'title',
+        'date',
+        'preview'
+    ]
+} as const;
+
+export const CmoNewsletterAnalyticsSummarySchema = {
+    type: 'object',
+    properties: {
+        sent: {
+            type: 'integer',
+            minimum: 0
+        },
+        delivered: {
+            type: 'integer',
+            minimum: 0
+        },
+        uniqueOpens: {
+            type: 'integer',
+            minimum: 0
+        },
+        uniqueClicks: {
+            type: 'integer',
+            minimum: 0
+        },
+        openRate: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1
+        },
+        clickRate: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1
+        },
+        unsubscribes: {
+            type: 'integer',
+            minimum: 0
+        },
+        bounces: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'sent',
+        'delivered',
+        'uniqueOpens',
+        'uniqueClicks',
+        'openRate',
+        'clickRate',
+        'unsubscribes',
+        'bounces'
+    ]
+} as const;
+
+export const PutCmoNewsletterRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        senderName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        replyTo: {
+            type: 'string'
+        },
+        brand: {
+            $ref: '#/components/schemas/NewsletterBrand'
+        },
+        welcomeEmailEnabled: {
+            type: 'boolean'
+        },
+        welcomeSubject: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        welcomeBody: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 100000
+        }
+    },
+    required: [
+        'name',
+        'senderName',
+        'replyTo'
+    ]
+} as const;
+
+export const AddCmoNewsletterSubscriberRequestSchema = {
+    type: 'object',
+    properties: {
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        consent: {
+            $ref: '#/components/schemas/NewsletterConsent'
+        }
+    },
+    required: [
+        'email',
+        'consent'
+    ]
+} as const;
+
+export const CmoNewsletterImportResponseSchema = {
+    type: 'object',
+    properties: {
+        result: {
+            $ref: '#/components/schemas/NewsletterImportResult'
+        },
+        state: {
+            $ref: '#/components/schemas/CmoNewsletterState'
+        }
+    },
+    required: [
+        'result',
+        'state'
+    ]
+} as const;
+
+export const ImportCmoNewsletterSubscribersRequestSchema = {
+    type: 'object',
+    properties: {
+        csv: {
+            type: 'string',
+            maxLength: 5000000
+        },
+        consent: {
+            $ref: '#/components/schemas/NewsletterConsent'
+        }
+    },
+    required: [
+        'csv',
+        'consent'
+    ]
+} as const;
+
+export const CreateCmoNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        body: {
+            type: 'string',
+            maxLength: 100000
+        },
+        entryId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        }
+    },
+    required: [
+        'subject'
+    ]
+} as const;
+
+export const UpdateCmoNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        body: {
+            type: 'string',
+            maxLength: 100000
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const SendCmoNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        timezone: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const CancelCmoNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const PutCmoNewsletterSendingDomainRequestSchema = {
+    type: 'object',
+    properties: {
+        fromAddress: {
+            type: 'string',
+            maxLength: 254,
+            format: 'email'
+        }
+    },
+    required: [
+        'fromAddress'
+    ]
+} as const;
+
 export const CmoTurnStartedSchema = {
     type: 'object',
     properties: {

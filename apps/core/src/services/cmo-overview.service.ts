@@ -664,8 +664,17 @@ export const CMO_MAILING_LIST_NAME = "Newsletter";
 
 /** How many people are on the newsletter list. */
 async function cmoMailingListSize(
-  cuso: Pick<Cuso, "workspaceId">,
+  cuso: Pick<Cuso, "workspaceId" | "projectId">,
 ): Promise<number> {
+  const newsletter = await prisma.newsletter.findUnique({
+    where: { projectId: cuso.projectId },
+    select: { id: true },
+  });
+  if (newsletter) {
+    return prisma.newsletterSubscriber.count({
+      where: { newsletterId: newsletter.id, status: "ACTIVE" },
+    });
+  }
   return prisma.contactListMember.count({
     where: {
       list: {

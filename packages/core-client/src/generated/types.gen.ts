@@ -18158,6 +18158,108 @@ export type CmoMeasurementConnect = {
     redirectUrl: string;
 };
 
+export type CmoNewsletterState = {
+    newsletter: Newsletter | null;
+    defaultName: string;
+    defaultSenderName: string;
+    defaultReplyTo: string | null;
+    subscriberCounts: {
+        PENDING: number;
+        ACTIVE: number;
+        UNSUBSCRIBED: number;
+        BOUNCED: number;
+    };
+    subscribers: Array<CmoNewsletterSubscriberSummary>;
+    sendingDomain: NewsletterSendingDomainState;
+    issues: Array<NewsletterIssue>;
+    draftPieces: Array<CmoNewsletterDraftPiece>;
+    analytics: CmoNewsletterAnalyticsSummary | null;
+    viewerCanManage: boolean;
+    isTestCopy: boolean;
+    timeZone: string;
+};
+
+export type CmoNewsletterSubscriberSummary = {
+    id: string;
+    email: string;
+    name: string | null;
+    status: NewsletterSubscriberStatus;
+    source: NewsletterSubscriberSource;
+    createdAt: Date;
+};
+
+export type CmoNewsletterDraftPiece = {
+    entryId: string;
+    title: string;
+    date: string | null;
+    preview: string;
+};
+
+export type CmoNewsletterAnalyticsSummary = {
+    sent: number;
+    delivered: number;
+    uniqueOpens: number;
+    uniqueClicks: number;
+    openRate: number;
+    clickRate: number;
+    unsubscribes: number;
+    bounces: number;
+};
+
+export type PutCmoNewsletterRequest = {
+    name: string;
+    senderName: string;
+    replyTo: string;
+    brand?: NewsletterBrand;
+    welcomeEmailEnabled?: boolean;
+    welcomeSubject?: string | null;
+    welcomeBody?: string | null;
+};
+
+export type AddCmoNewsletterSubscriberRequest = {
+    email: string;
+    name?: string | null;
+    consent: NewsletterConsent;
+};
+
+export type CmoNewsletterImportResponse = {
+    result: NewsletterImportResult;
+    state: CmoNewsletterState;
+};
+
+export type ImportCmoNewsletterSubscribersRequest = {
+    csv: string;
+    consent: NewsletterConsent;
+};
+
+export type CreateCmoNewsletterIssueRequest = {
+    subject: string;
+    previewText?: string | null;
+    body?: string;
+    entryId?: string;
+};
+
+export type UpdateCmoNewsletterIssueRequest = {
+    revision: number;
+    subject?: string;
+    previewText?: string | null;
+    body?: string;
+};
+
+export type SendCmoNewsletterIssueRequest = {
+    revision: number;
+    scheduledAt?: Date;
+    timezone?: string;
+};
+
+export type CancelCmoNewsletterIssueRequest = {
+    revision: number;
+};
+
+export type PutCmoNewsletterSendingDomainRequest = {
+    fromAddress: string;
+};
+
 export type CmoTurnStarted = {
     turnId: string;
 };
@@ -103768,6 +103870,1074 @@ export type FinalizeCmoMeasurementForProjectResponses = {
 };
 
 export type FinalizeCmoMeasurementForProjectResponse = FinalizeCmoMeasurementForProjectResponses[keyof FinalizeCmoMeasurementForProjectResponses];
+
+export type GetCmoNewsletterForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter';
+};
+
+export type GetCmoNewsletterForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetCmoNewsletterForProjectError = GetCmoNewsletterForProjectErrors[keyof GetCmoNewsletterForProjectErrors];
+
+export type GetCmoNewsletterForProjectResponses = {
+    /**
+     * CMO newsletter state
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetCmoNewsletterForProjectResponse = GetCmoNewsletterForProjectResponses[keyof GetCmoNewsletterForProjectResponses];
+
+export type PutCmoNewsletterForProjectData = {
+    body: PutCmoNewsletterRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter';
+};
+
+export type PutCmoNewsletterForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutCmoNewsletterForProjectError = PutCmoNewsletterForProjectErrors[keyof PutCmoNewsletterForProjectErrors];
+
+export type PutCmoNewsletterForProjectResponses = {
+    /**
+     * Newsletter saved
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutCmoNewsletterForProjectResponse = PutCmoNewsletterForProjectResponses[keyof PutCmoNewsletterForProjectResponses];
+
+export type AddCmoNewsletterSubscriberForProjectData = {
+    body: AddCmoNewsletterSubscriberRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/subscribers';
+};
+
+export type AddCmoNewsletterSubscriberForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Newsletter not set up yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type AddCmoNewsletterSubscriberForProjectError = AddCmoNewsletterSubscriberForProjectErrors[keyof AddCmoNewsletterSubscriberForProjectErrors];
+
+export type AddCmoNewsletterSubscriberForProjectResponses = {
+    /**
+     * Subscriber added
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type AddCmoNewsletterSubscriberForProjectResponse = AddCmoNewsletterSubscriberForProjectResponses[keyof AddCmoNewsletterSubscriberForProjectResponses];
+
+export type ImportCmoNewsletterSubscribersForProjectData = {
+    body: ImportCmoNewsletterSubscribersRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/subscribers/import';
+};
+
+export type ImportCmoNewsletterSubscribersForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Newsletter not set up yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ImportCmoNewsletterSubscribersForProjectError = ImportCmoNewsletterSubscribersForProjectErrors[keyof ImportCmoNewsletterSubscribersForProjectErrors];
+
+export type ImportCmoNewsletterSubscribersForProjectResponses = {
+    /**
+     * Subscribers imported
+     */
+    200: {
+        data: CmoNewsletterImportResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ImportCmoNewsletterSubscribersForProjectResponse = ImportCmoNewsletterSubscribersForProjectResponses[keyof ImportCmoNewsletterSubscribersForProjectResponses];
+
+export type CreateCmoNewsletterIssueForProjectData = {
+    body: CreateCmoNewsletterIssueRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/issues';
+};
+
+export type CreateCmoNewsletterIssueForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Newsletter not set up yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateCmoNewsletterIssueForProjectError = CreateCmoNewsletterIssueForProjectErrors[keyof CreateCmoNewsletterIssueForProjectErrors];
+
+export type CreateCmoNewsletterIssueForProjectResponses = {
+    /**
+     * Issue created
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateCmoNewsletterIssueForProjectResponse = CreateCmoNewsletterIssueForProjectResponses[keyof CreateCmoNewsletterIssueForProjectResponses];
+
+export type UpdateCmoNewsletterIssueForProjectData = {
+    body: UpdateCmoNewsletterIssueRequest;
+    path: {
+        projectId: string;
+        issueId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/issues/{issueId}';
+};
+
+export type UpdateCmoNewsletterIssueForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Issue not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpdateCmoNewsletterIssueForProjectError = UpdateCmoNewsletterIssueForProjectErrors[keyof UpdateCmoNewsletterIssueForProjectErrors];
+
+export type UpdateCmoNewsletterIssueForProjectResponses = {
+    /**
+     * Issue updated
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpdateCmoNewsletterIssueForProjectResponse = UpdateCmoNewsletterIssueForProjectResponses[keyof UpdateCmoNewsletterIssueForProjectResponses];
+
+export type SendCmoNewsletterIssueForProjectData = {
+    body: SendCmoNewsletterIssueRequest;
+    path: {
+        projectId: string;
+        issueId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/issues/{issueId}/send';
+};
+
+export type SendCmoNewsletterIssueForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Issue not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SendCmoNewsletterIssueForProjectError = SendCmoNewsletterIssueForProjectErrors[keyof SendCmoNewsletterIssueForProjectErrors];
+
+export type SendCmoNewsletterIssueForProjectResponses = {
+    /**
+     * Issue sent or scheduled
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SendCmoNewsletterIssueForProjectResponse = SendCmoNewsletterIssueForProjectResponses[keyof SendCmoNewsletterIssueForProjectResponses];
+
+export type CancelCmoNewsletterIssueForProjectData = {
+    body: CancelCmoNewsletterIssueRequest;
+    path: {
+        projectId: string;
+        issueId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/issues/{issueId}/cancel';
+};
+
+export type CancelCmoNewsletterIssueForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Issue not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CancelCmoNewsletterIssueForProjectError = CancelCmoNewsletterIssueForProjectErrors[keyof CancelCmoNewsletterIssueForProjectErrors];
+
+export type CancelCmoNewsletterIssueForProjectResponses = {
+    /**
+     * Issue canceled
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CancelCmoNewsletterIssueForProjectResponse = CancelCmoNewsletterIssueForProjectResponses[keyof CancelCmoNewsletterIssueForProjectResponses];
+
+export type PutCmoNewsletterSendingDomainForProjectData = {
+    body: PutCmoNewsletterSendingDomainRequest;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/sending-domain';
+};
+
+export type PutCmoNewsletterSendingDomainForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutCmoNewsletterSendingDomainForProjectError = PutCmoNewsletterSendingDomainForProjectErrors[keyof PutCmoNewsletterSendingDomainForProjectErrors];
+
+export type PutCmoNewsletterSendingDomainForProjectResponses = {
+    /**
+     * Sending domain saved
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutCmoNewsletterSendingDomainForProjectResponse = PutCmoNewsletterSendingDomainForProjectResponses[keyof PutCmoNewsletterSendingDomainForProjectResponses];
+
+export type VerifyCmoNewsletterSendingDomainForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/sending-domain/verify';
+};
+
+export type VerifyCmoNewsletterSendingDomainForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No sending domain configured
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Bad Gateway
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type VerifyCmoNewsletterSendingDomainForProjectError = VerifyCmoNewsletterSendingDomainForProjectErrors[keyof VerifyCmoNewsletterSendingDomainForProjectErrors];
+
+export type VerifyCmoNewsletterSendingDomainForProjectResponses = {
+    /**
+     * Sending domain checked
+     */
+    200: {
+        data: CmoNewsletterState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type VerifyCmoNewsletterSendingDomainForProjectResponse = VerifyCmoNewsletterSendingDomainForProjectResponses[keyof VerifyCmoNewsletterSendingDomainForProjectResponses];
 
 export type RetryCmoOnboardingForProjectData = {
     body?: never;

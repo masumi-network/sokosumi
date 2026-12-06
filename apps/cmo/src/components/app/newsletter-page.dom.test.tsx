@@ -1,0 +1,247 @@
+// @vitest-environment happy-dom
+
+import type { CmoNewsletterState } from "@sokosumi/core-client";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import type { NewsletterActions } from "../../lib/newsletter";
+import { NewsletterPage } from "./newsletter-page";
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+function sampleState(
+  overrides: Partial<CmoNewsletterState> = {},
+): CmoNewsletterState {
+  return {
+    newsletter: {
+      id: "nl-1",
+      projectId: "proj-1",
+      workspaceId: "ws-1",
+      contactListId: null,
+      name: "Acme Dispatch",
+      senderName: "Acme",
+      replyTo: "founder@acme.example",
+      brand: {},
+      welcomeEmailEnabled: false,
+      welcomeSubject: null,
+      welcomeBody: null,
+      publicSlug: "acme-dispatch",
+      createdAt: new Date("2026-11-01T10:00:00Z"),
+      updatedAt: new Date("2026-11-01T10:00:00Z"),
+    },
+    defaultName: "Acme Newsletter",
+    defaultSenderName: "Acme",
+    defaultReplyTo: "founder@acme.example",
+    subscriberCounts: {
+      PENDING: 1,
+      ACTIVE: 12,
+      UNSUBSCRIBED: 0,
+      BOUNCED: 0,
+    },
+    subscribers: [
+      {
+        id: "sub-1",
+        email: "reader@acme.example",
+        name: "Reader",
+        status: "ACTIVE",
+        source: "MANUAL",
+        createdAt: new Date("2026-11-02T10:00:00Z"),
+      },
+    ],
+    sendingDomain: {
+      sendingDomain: {
+        id: "dom-1",
+        domain: "acme.example",
+        fromAddress: "news@acme.example",
+        status: "VERIFIED",
+        dnsRecords: [],
+        lastCheckedAt: new Date("2026-11-02T10:00:00Z"),
+        failureReason: null,
+        createdAt: new Date("2026-11-01T10:00:00Z"),
+        warmup: {
+          startedAt: new Date("2026-11-02T10:00:00Z"),
+          day: 5,
+          dailyCap: 1000,
+          sentToday: 0,
+          pausedAt: null,
+          pauseReason: null,
+        },
+      },
+      canManage: true,
+      fallbackAvailable: false,
+    },
+    issues: [
+      {
+        id: "iss-1",
+        newsletterId: "nl-1",
+        projectId: "proj-1",
+        workspaceId: "ws-1",
+        subject: "November product notes",
+        previewText: "What shipped this month",
+        template: "TEXT",
+        content: [{ type: "text", text: "Hello subscribers." }],
+        status: "DRAFT",
+        publicSlug: "november-product-notes",
+        revision: 3,
+        scheduledAt: null,
+        timezone: null,
+        sentAt: null,
+        approvedByUserId: null,
+        approvedByName: null,
+        approvedAt: null,
+        taskId: null,
+        lastError: null,
+        createdAt: new Date("2026-11-05T10:00:00Z"),
+        updatedAt: new Date("2026-11-05T10:00:00Z"),
+      },
+    ],
+    draftPieces: [],
+    analytics: {
+      sent: 24,
+      delivered: 24,
+      uniqueOpens: 12,
+      uniqueClicks: 3,
+      openRate: 0.5,
+      clickRate: 0.125,
+      unsubscribes: 0,
+      bounces: 0,
+    },
+    viewerCanManage: true,
+    isTestCopy: false,
+    timeZone: "UTC",
+    ...overrides,
+  };
+}
+
+function makeActions(
+  state: CmoNewsletterState,
+  overrides: Partial<NewsletterActions> = {},
+): NewsletterActions {
+  return {
+    loadNewsletter: vi.fn(async () => state),
+    saveSettings: vi.fn(async () => ({ state, error: null })),
+    addSubscriber: vi.fn(async () => ({ state, error: null })),
+    importSubscribers: vi.fn(async () => ({
+      result: {
+        imported: 2,
+        skippedExisting: 0,
+        skippedUnsubscribed: 0,
+        skippedBounced: 0,
+        pendingConfirmation: 2,
+        invalid: [],
+      },
+      state,
+      error: null,
+    })),
+    createIssue: vi.fn(async () => ({ state, error: null })),
+    updateIssue: vi.fn(async () => ({ state, error: null })),
+    sendIssue: vi.fn(async () => ({ state, error: null })),
+    cancelIssue: vi.fn(async () => ({ state, error: null })),
+    setSendingDomain: vi.fn(async () => ({ state, error: null })),
+    verifySendingDomain: vi.fn(async () => ({ state, error: null })),
+    ...overrides,
+  };
+}
+
+async function mount(actions: NewsletterActions) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<NewsletterPage actions={actions} />);
+  });
+  return container;
+}
+
+function buttonNamed(host: HTMLElement, text: string): HTMLButtonElement {
+  const match = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === text,
+  );
+  if (!match) throw new Error(`Button "${text}" not found`);
+  return match;
+}
+
+it("renders sending status, analytics, and requires explicit confirmation naming recipients and sender before sending", async () => {
+  const state = sampleState();
+  const actions = makeActions(state);
+  const host = await mount(actions);
+
+  expect(host.textContent).toContain("12 active subscribers.");
+  expect(host.textContent).toContain("Verified");
+  expect(host.textContent).toContain("50%");
+
+  await act(async () => {
+    buttonNamed(host, "Approve & send").click();
+  });
+  // First click opens inline confirmation and must NOT send yet.
+  expect(actions.sendIssue).not.toHaveBeenCalled();
+  expect(host.textContent).toContain(
+    'Send "November product notes" now to 12 active subscribers from news@acme.example?',
+  );
+
+  await act(async () => {
+    buttonNamed(host, "Yes, send now").click();
+  });
+  expect(actions.sendIssue).toHaveBeenCalledWith("iss-1", { revision: 3 });
+});
+
+it("defaults CSV import consent to ASK and sends explicit consent choice", async () => {
+  const state = sampleState();
+  const actions = makeActions(state);
+  const host = await mount(actions);
+
+  await act(async () => {
+    buttonNamed(host, "Import CSV").click();
+  });
+  const askRadio = host.querySelector<HTMLInputElement>(
+    'input[type="radio"][value="ASK"]',
+  );
+  expect(askRadio?.checked).toBe(true);
+
+  const textarea = host.querySelector<HTMLTextAreaElement>("#nl-csv");
+  if (!textarea) throw new Error("CSV textarea not found");
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  )?.set;
+  await act(async () => {
+    setter?.call(textarea, "a@acme.example\nb@acme.example");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const form = textarea.closest("form");
+  await act(async () => {
+    form?.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  expect(actions.importSubscribers).toHaveBeenCalledWith({
+    csv: "email\na@acme.example\nb@acme.example",
+    consent: "ASK",
+  });
+});
+
+it("disables sending on test copies with a clear notice", async () => {
+  const state = sampleState({ isTestCopy: true });
+  const actions = makeActions(state);
+  const host = await mount(actions);
+
+  expect(host.textContent).toContain("This is a test copy.");
+  const sendButtons = [...host.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Approve & send",
+  );
+  expect(sendButtons).toHaveLength(0);
+});
