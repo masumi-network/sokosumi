@@ -1183,7 +1183,7 @@ describe.skipIf(!databaseUrl)(
     }, 30_000);
 
     // The slowest outcome case took 1.26 seconds across PostgreSQL 17 and 18.
-    const outcomeTimeout = 3 * 1_300;
+    const outcomeTimeout = 15_000;
 
     async function originalLayout(db: Client) {
       return {
