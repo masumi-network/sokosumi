@@ -1310,6 +1310,35 @@ describe.skipIf(!databaseUrl)(
             "Placement record policies",
           ],
           [
+            "compares trigger dependencies by schema-qualified identity",
+            `CREATE OR REPLACE TRIGGER calendar_contact_invalidation AFTER INSERT OR UPDATE OR DELETE ON shared.contact
+               FOR EACH ROW EXECUTE FUNCTION shared.invalidate_calendar_for_contact_change();
+             ALTER TRIGGER calendar_contact_invalidation ON shared.contact DEPENDS ON EXTENSION pg_trgm`,
+            "Split outcome differs for triggers: shared.contact.calendar_contact_invalidation",
+          ],
+          [
+            "requires a live payload column",
+            `ALTER TABLE ${table} DROP COLUMN payload`,
+            "Placement record payload",
+          ],
+          [
+            "requires a jsonb payload",
+            `ALTER TABLE ${table} ALTER COLUMN payload TYPE pg_catalog.json USING payload::pg_catalog.json`,
+            "Placement record payload",
+          ],
+          [
+            "requires a non-generated payload",
+            `ALTER TABLE ${table} RENAME COLUMN payload TO stored_payload;
+             ALTER TABLE ${table} ADD COLUMN payload pg_catalog.jsonb GENERATED ALWAYS AS (stored_payload) STORED`,
+            "Placement record payload",
+          ],
+          [
+            "requires the heap access method",
+            `CREATE ACCESS METHOD fixture_heap TYPE TABLE HANDLER pg_catalog.heap_tableam_handler;
+             ALTER TABLE ${table} SET ACCESS METHOD fixture_heap`,
+            "Placement record access method",
+          ],
+          [
             "requires an ordinary record table",
             `ALTER TABLE ${table} RENAME TO fixture_record;
            CREATE VIEW ${table} AS SELECT * FROM public.fixture_record`,
@@ -1332,6 +1361,65 @@ describe.skipIf(!databaseUrl)(
     );
 
     const helper = "shared.history_task_amount(pg_catalog.text)";
+    it.each(["run", "dry-run"] as const)(
+      "accepts routine grants in byte order in %s",
+      async (mode) => {
+        const database = await copy(`${prefix}_acl`);
+        const assets = await copy(
+          `${prefix}_acl_assets`,
+          decodeURIComponent(base.pathname.slice(1)),
+        );
+        await buildAssetSplit(url(assets));
+        const {
+          rows: [asset],
+        } = await withDatabase(assets, (db) =>
+          db.query<{ ddl: string }>(
+            "SELECT pg_catalog.pg_get_functiondef($1::pg_catalog.regprocedure) AS ddl",
+            [helper],
+          ),
+        );
+
+        const grantees = ["Z", "a"].map(
+          (letter) => `${prefix}_${mode}_${letter}`,
+        );
+        for (const role of grantees) {
+          await admin.query(`CREATE ROLE ${quote(role)}`);
+          roles.add(role);
+        }
+        const grant = (schema: string) =>
+          `GRANT EXECUTE ON FUNCTION ${schema}.history_task_amount(pg_catalog.text) TO ${grantees.map(quote).join(", ")}`;
+        const control = `${prefix}_acl_c`;
+        await admin.query(
+          `CREATE DATABASE ${quote(control)} TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C' ENCODING 'UTF8'`,
+        );
+        databases.add(control);
+        const byteOrdered = await withDatabase(control, async (db) => {
+          await db.query(
+            `CREATE SCHEMA shared; SET check_function_bodies TO off; ${asset.ddl}; ${grant("shared")}`,
+          );
+          return (await readAssetOutcome(db)).routines[helper];
+        });
+        const { default: reference } = await import("./split-outcome.json", {
+          with: { type: "json" },
+        });
+        vi.doMock("./split-outcome.json", () => ({
+          default: {
+            ...reference,
+            routines: { ...reference.routines, [helper]: byteOrdered },
+          },
+        }));
+        onTestFinished(() => vi.doUnmock("./split-outcome.json"));
+
+        const directory = join(output, randomUUID());
+        await withDatabase(database, (db) => db.query(grant("public")));
+        expect(await execute(mode, database, directory)).toBe(0);
+        if (mode === "run") await expectPending(database, directory);
+        else
+          expect(await withDatabase(database, userSchemas)).toEqual(["public"]);
+      },
+      30_000,
+    );
+
     const contactTrigger = "shared.contact.calendar_contact_invalidation";
     it.each([
       [

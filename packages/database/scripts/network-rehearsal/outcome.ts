@@ -30,7 +30,7 @@ const columns = `WITH namespaces AS (
           JOIN types t ON t.oid ${eq} a.id ORDER BY a.i) END,
         p.proargmodes, p.proargnames, p.prosqlbody IS NULL, p.proargdefaults IS NULL, p.proowner ${eq} owner.datdba,
         CASE WHEN p.proacl IS NULL THEN pg_catalog.to_jsonb('default'::pg_catalog.text) ELSE (
-          SELECT pg_catalog.jsonb_agg(entry ORDER BY entry) FROM (
+          SELECT pg_catalog.jsonb_agg(entry ORDER BY entry::pg_catalog.text COLLATE pg_catalog."C") FROM (
             SELECT pg_catalog.jsonb_build_array(
               CASE WHEN a.grantee ${eq} owner.datdba THEN 'owner' WHEN a.grantee ${eq} 0::pg_catalog.oid THEN 'public'
                 ELSE pg_catalog.format('role:%s', pg_catalog.pg_get_userbyid(a.grantee)) END,
@@ -45,7 +45,12 @@ const columns = `WITH namespaces AS (
       AND d.objid ${eq} p.oid AND d.deptype ${eq} 'e')
   ), triggers AS (
     SELECT pg_catalog.format('%I.%I.%I', n.nspname, c.relname, g.tgname) AS key,
-      pg_catalog.jsonb_build_array(pg_catalog.pg_get_triggerdef(g.oid), g.tgenabled) AS value
+      pg_catalog.jsonb_build_array(pg_catalog.pg_get_triggerdef(g.oid), g.tgenabled, ARRAY(
+        SELECT pg_catalog.jsonb_build_array(d.deptype, ref.identity)
+        FROM pg_catalog.pg_depend d
+        CROSS JOIN LATERAL pg_catalog.pg_identify_object(d.refclassid, d.refobjid, d.refobjsubid) ref
+        WHERE d.classid ${eq} 'pg_catalog.pg_trigger'::pg_catalog.regclass AND d.objid ${eq} g.oid
+        ORDER BY d.deptype::pg_catalog.text COLLATE pg_catalog."C", ref.identity COLLATE pg_catalog."C")) AS value
     FROM pg_catalog.pg_trigger g JOIN pg_catalog.pg_class c ON c.oid ${eq} g.tgrelid
     JOIN namespaces n ON n.oid ${eq} c.relnamespace WHERE NOT g.tgisinternal
   )`;
@@ -91,6 +96,8 @@ export async function checkOutcome(
       relrowsecurity: boolean;
       relforcerowsecurity: boolean;
       policies: number;
+      heap: boolean;
+      payload: boolean;
       records: { delta: unknown }[] | null;
       marker: string | null;
       index: string | null;
@@ -101,7 +108,9 @@ export async function checkOutcome(
     `${columns} SELECT ${definitions},
     pg_catalog.current_setting('search_path') AS path, c.relkind, c.relrowsecurity, c.relforcerowsecurity,
     (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_policy p WHERE p.polrelid ${eq} c.oid) AS policies,
-    (SELECT pg_catalog.jsonb_agg(payload) FROM ONLY ${table}) AS records,
+    shape.heap, shape.valid_payload AS payload,
+    CASE WHEN shape.heap AND shape.valid_payload THEN
+      (SELECT pg_catalog.jsonb_agg(r.payload) FROM (SELECT payload FROM ONLY ${table}) r) END AS records,
     (SELECT d.description FROM pg_catalog.pg_description d JOIN namespaces n ON n.oid ${eq} d.objoid
       WHERE d.classoid ${eq} 'pg_catalog.pg_namespace'::pg_catalog.regclass AND d.objsubid ${eq} 0 AND n.nspname ${eq} 'mainnet') AS marker,
     (SELECT c.relname FROM pg_catalog.pg_class c JOIN namespaces n ON n.oid ${eq} c.relnamespace
@@ -109,7 +118,14 @@ export async function checkOutcome(
         AND c.relname ${eq} ANY($2::pg_catalog.name[]) ORDER BY c.relname LIMIT 1) AS index,
     (SELECT evtname FROM pg_catalog.pg_event_trigger WHERE evtenabled OPERATOR(pg_catalog.<>) 'D' ORDER BY evtname LIMIT 1) AS event,
     (SELECT name FROM pg_catalog.pg_cursors WHERE is_holdable ORDER BY name LIMIT 1) AS cursor
-    FROM pg_catalog.pg_class c WHERE c.oid ${eq} '${table}'::pg_catalog.regclass`,
+    FROM pg_catalog.pg_class c CROSS JOIN LATERAL (SELECT
+      EXISTS (SELECT FROM pg_catalog.pg_am am WHERE am.oid ${eq} c.relam AND am.amname ${eq} 'heap') AS heap,
+      (SELECT pg_catalog.count(*) ${eq} 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid ${eq} c.oid
+        AND a.attname ${eq} 'payload' AND NOT a.attisdropped AND a.attnum OPERATOR(pg_catalog.>) 0
+        AND a.atttypid ${eq} 'pg_catalog.jsonb'::pg_catalog.regtype AND a.attgenerated ${eq} '') AS valid_payload,
+      -- Keep the payload reference resolvable when the column is missing.
+      NULL::pg_catalog.jsonb AS payload) shape
+    WHERE c.oid ${eq} '${table}'::pg_catalog.regclass`,
     [schemas, indexes],
   );
   if (row.path !== preprodCatalogPath.join(", "))
@@ -126,6 +142,12 @@ export async function checkOutcome(
     );
   if (row.policies !== 0)
     throw new RehearsalError("Placement record policies must be absent.");
+  if (!row.heap)
+    throw new RehearsalError("Placement record access method must be heap.");
+  if (!row.payload)
+    throw new RehearsalError(
+      "Placement record payload must be a non-generated jsonb column.",
+    );
   if (row.event)
     throw new RehearsalError(
       `Check event triggers: Enabled event trigger ${quote(row.event)}.`,
