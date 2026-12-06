@@ -29,7 +29,8 @@ afterAll(() => browser.close());
 
 /** The step's heading sits in the page's one main landmark. */
 async function expectStep(page: Page, path: RegExp, heading: string) {
-  await page.waitForURL(path);
+  // Path only: setup steps carry `?next=`.
+  await page.waitForURL((url) => path.test(url.pathname));
   const main = page.getByRole("main");
   await main.getByRole("heading", { name: heading }).waitFor();
   assert.equal(await main.count(), 1, `${page.url()} has one main landmark`);
@@ -517,6 +518,24 @@ for (const { name, ...viewport } of PROJECTS) {
         await page.waitForURL(/\/chat\/rooms$/);
         await globalSearch.waitFor();
         await newTask.waitFor();
+        // The Chats list lists the bot once too: its Direct, with All Soko
+        // Bots at its end, and no second row above the list.
+        const botLink = page.getByRole("link", {
+          name: new RegExp(`^${BOT}\\b`),
+        });
+        const list = page.getByRole("main");
+        const botEntries = list.locator(botLink).filter({ visible: true });
+        // `has` matches inside each item, so its locator starts at the page.
+        await list
+          .getByRole("listitem")
+          .filter({ has: botLink })
+          .getByRole("link", { name: "All Soko Bots", exact: true })
+          .waitFor();
+        assert.equal(
+          await botEntries.count(),
+          1,
+          `${BOT} is listed once on the Chats list`,
+        );
       }
       await context.close();
       assert.deepEqual(errors, []);
