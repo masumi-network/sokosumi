@@ -578,6 +578,7 @@ export interface CmoMediaPiece
     | "socialPostId"
     | "videoOf"
     | "mediaRegenVersion"
+    | "mediaRegenNote"
   > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
@@ -655,15 +656,18 @@ export function cmoVisualKey(
     | "shortFormat"
     | "hookLine"
     | "mediaRegenVersion"
+    | "mediaRegenNote"
     | "videoSettings"
   >,
 ): string {
   // Non-default video settings and regen counts join the key only when set, so
   // keys of pieces made with defaults do not change or orphan in-flight jobs.
-  const regen =
+  const regen = [
     piece.mediaRegenVersion && piece.mediaRegenVersion > 0
       ? `|regen:${piece.mediaRegenVersion}`
-      : "";
+      : "",
+    piece.mediaRegenNote?.trim() ? `|note:${piece.mediaRegenNote.trim()}` : "",
+  ].join("");
   const vs = piece.videoSettings;
   // A short is cut from its scene picture, its script, kind and hook line.
   if (piece.shortFormat) {
@@ -1006,8 +1010,10 @@ export function cmoImagePrompt(input: {
     piece.format === "quote_card" || slides > 0
       ? "Any words in the picture are short, spelled exactly as given."
       : "No words, letters, numbers or logos in the picture.";
+  const regenNote = piece.mediaRegenNote?.trim();
   return [
     piece.visual?.trim() ?? piece.title,
+    regenNote ? `Owner direction for this remake: ${regenNote}.` : "",
     slides > 0
       ? `Slide ${slot + 1} of ${slides} of one ${channel?.name ?? piece.channel} carousel: every slide in the same style and colours${slot === 0 ? "; this first slide is the hook" : ", each showing a different view"}.${slide ? ` This slide: ${slide}` : ""}`
       : "",
@@ -1205,7 +1211,12 @@ export function withStyleRetryFeedback(
 export function cmoStylePrompt(input: {
   piece: Pick<
     CmoMediaPiece,
-    "visual" | "title" | "headline" | "slides" | "slideHeadlines"
+    | "visual"
+    | "title"
+    | "headline"
+    | "slides"
+    | "slideHeadlines"
+    | "mediaRegenNote"
   >;
   slot: number;
   businessName: string;
@@ -1259,6 +1270,9 @@ export function cmoStylePrompt(input: {
         ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is, like a plate printed into the page: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
         : "",
       `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same style and colours. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
+      piece.mediaRegenNote?.trim()
+        ? `Owner direction for this remake: ${piece.mediaRegenNote.trim()}.`
+        : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
         : "",
@@ -1405,6 +1419,7 @@ export function cmoLayoutPrompt(input: {
     | "slides"
     | "slideHeadlines"
     | "pictureKind"
+    | "mediaRegenNote"
   >;
   slot: number;
   businessName: string;
@@ -1463,6 +1478,9 @@ export function cmoLayoutPrompt(input: {
         ? `${own > 1 ? `Images ${firstOwn} and on are` : `Image ${firstOwn} is`} ${input.businessName}'s own picture${own > 1 ? "s" : ""} of its site or product. Set what the scene shows of it into the composition as it is: its layout, words and colours unchanged and readable. Invent no price, number, plan, label or interface detail it does not show.`
         : "",
       `Make an original ad for ${input.businessName}. Scene: ${piece.visual?.trim() ?? piece.title}.${slides > 1 ? " One picture of a series: the others share this same look. Draw no slide number, page number or counter." : ""}${slide ? ` This slide: ${slide}.` : ""}`,
+      piece.mediaRegenNote?.trim()
+        ? `Owner direction for this remake: ${piece.mediaRegenNote.trim()}.`
+        : "",
       input.screen
         ? `Leave one plain, light, empty panel ${SCREEN_PANEL_WORDS}, with nothing drawn in it and no frame of your own: the brand's real screen is placed there afterwards. Draw no other screen, browser, phone, laptop, monitor or web page anywhere in the picture. Keep the headline in the top quarter, above the panel.`
         : "",

@@ -34,6 +34,12 @@ export const cmoPieceTextUpdateSchema = z
   })
   .openapi("CmoPieceTextUpdate");
 
+export const cmoRegenerateMediaBodySchema = z
+  .object({
+    feedback: z.string().trim().max(400).optional(),
+  })
+  .openapi("CmoRegenerateMediaBody");
+
 export const cmoRegenerateMediaResponseSchema = z
   .object({
     regenVersion: z.number().int().min(1),

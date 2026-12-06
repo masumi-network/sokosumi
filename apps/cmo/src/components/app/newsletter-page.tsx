@@ -66,30 +66,28 @@ export function NewsletterPage({
 
   if (failed && !data) {
     return (
-      <div className="stack">
+      <>
         <PageLead kicker="Newsletter" title="Could not load your newsletter." />
-        <section className="card stack-sm">
-          <p className="muted">Try again in a moment.</p>
-          <div>
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={reload}
-            >
-              Retry
-            </button>
-          </div>
-        </section>
-      </div>
+        <div className="page-body">
+          <section className="card stack-sm">
+            <p className="muted">Try again in a moment.</p>
+            <div>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={reload}
+              >
+                Retry
+              </button>
+            </div>
+          </section>
+        </div>
+      </>
     );
   }
 
   if (!data) {
-    return (
-      <div className="stack">
-        <PageLead kicker="Newsletter" title="Loading newsletter..." />
-      </div>
-    );
+    return <PageLead kicker="Newsletter" title="Loading newsletter..." />;
   }
 
   return (
@@ -119,102 +117,101 @@ function NewsletterLoaded({
     data.sendingDomain.fallbackAvailable;
 
   return (
-    <div className="stack">
+    <>
       <PageLead {...newsletterLead(data)} />
+      <div className="page-body">
+        {data.isTestCopy ? (
+          <section className="card" role="status">
+            <p className="muted">
+              This is a test copy. Newsletter setup, subscriber confirmations,
+              and sending are disabled here so no real email goes out.
+            </p>
+          </section>
+        ) : null}
 
-      {data.isTestCopy ? (
-        <section className="card" role="status">
-          <p className="muted">
-            This is a test copy. Newsletter setup, subscriber confirmations, and
-            sending are disabled here so no real email goes out.
-          </p>
-        </section>
-      ) : null}
+        {!data.viewerCanManage ? (
+          <section className="card" role="status">
+            <p className="muted">
+              Only an owner or admin can change newsletter settings, import
+              subscribers, or send issues.
+            </p>
+          </section>
+        ) : null}
 
-      {!data.viewerCanManage ? (
-        <section className="card" role="status">
-          <p className="muted">
-            Only an owner or admin can change newsletter settings, import
-            subscribers, or send issues.
-          </p>
-        </section>
-      ) : null}
+        <SettingsSection
+          data={data}
+          canEdit={canEdit}
+          saveSettings={actions.saveSettings}
+          onUpdate={onUpdate}
+        />
 
-      <SettingsSection
-        data={data}
-        canEdit={canEdit}
-        saveSettings={actions.saveSettings}
-        onUpdate={onUpdate}
-      />
+        {data.newsletter ? (
+          <>
+            <SendingDomainSection
+              data={data}
+              canEdit={canEdit}
+              setSendingDomain={actions.setSendingDomain}
+              verifySendingDomain={actions.verifySendingDomain}
+              onUpdate={onUpdate}
+            />
 
-      {data.newsletter ? (
-        <>
-          <SendingDomainSection
-            data={data}
-            canEdit={canEdit}
-            setSendingDomain={actions.setSendingDomain}
-            verifySendingDomain={actions.verifySendingDomain}
-            onUpdate={onUpdate}
-          />
-
-          {data.analytics && data.analytics.sent > 0 ? (
-            <section
-              className="card stack-sm"
-              aria-label="Newsletter performance"
-            >
-              <h3>Last 30 days</h3>
-              <div className="tiles">
-                <div className="tile">
-                  <span className="label">Sent</span>
-                  <b className="num">
-                    {data.analytics.sent.toLocaleString("en-US")}
-                  </b>
+            {data.analytics && data.analytics.sent > 0 ? (
+              <section className="card" aria-label="Newsletter performance">
+                <h3>Last 30 days</h3>
+                <div className="grid4">
+                  <div className="kpi">
+                    <span className="label">Sent</span>
+                    <span className="v num">
+                      {data.analytics.sent.toLocaleString("en-US")}
+                    </span>
+                  </div>
+                  <div className="kpi">
+                    <span className="label">Open rate</span>
+                    <span className="v num">
+                      {formatNewsletterRate(data.analytics.openRate)}
+                    </span>
+                    <span className="note">
+                      {data.analytics.uniqueOpens.toLocaleString("en-US")} opens
+                    </span>
+                  </div>
+                  <div className="kpi">
+                    <span className="label">Click rate</span>
+                    <span className="v num">
+                      {formatNewsletterRate(data.analytics.clickRate)}
+                    </span>
+                    <span className="note">
+                      {data.analytics.uniqueClicks.toLocaleString("en-US")}{" "}
+                      clicks
+                    </span>
+                  </div>
+                  <div className="kpi">
+                    <span className="label">Unsubscribes</span>
+                    <span className="v num">
+                      {data.analytics.unsubscribes.toLocaleString("en-US")}
+                    </span>
+                  </div>
                 </div>
-                <div className="tile">
-                  <span className="label">Open rate</span>
-                  <b className="num">
-                    {formatNewsletterRate(data.analytics.openRate)}
-                  </b>
-                  <span className="note">
-                    {data.analytics.uniqueOpens.toLocaleString("en-US")} opens
-                  </span>
-                </div>
-                <div className="tile">
-                  <span className="label">Click rate</span>
-                  <b className="num">
-                    {formatNewsletterRate(data.analytics.clickRate)}
-                  </b>
-                  <span className="note">
-                    {data.analytics.uniqueClicks.toLocaleString("en-US")} clicks
-                  </span>
-                </div>
-                <div className="tile">
-                  <span className="label">Unsubscribes</span>
-                  <b className="num">
-                    {data.analytics.unsubscribes.toLocaleString("en-US")}
-                  </b>
-                </div>
-              </div>
-            </section>
-          ) : null}
+              </section>
+            ) : null}
 
-          <IssuesSection
-            data={data}
-            canEdit={canEdit}
-            senderReady={senderReady}
-            actions={actions}
-            onUpdate={onUpdate}
-          />
+            <IssuesSection
+              data={data}
+              canEdit={canEdit}
+              senderReady={senderReady}
+              actions={actions}
+              onUpdate={onUpdate}
+            />
 
-          <SubscribersSection
-            data={data}
-            canEdit={canEdit}
-            actions={actions}
-            onUpdate={onUpdate}
-          />
-        </>
-      ) : null}
-    </div>
+            <SubscribersSection
+              data={data}
+              canEdit={canEdit}
+              actions={actions}
+              onUpdate={onUpdate}
+            />
+          </>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -585,6 +582,10 @@ function IssuesSection({
   const [scheduleInput, setScheduleInput] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [testSent, setTestSent] = useState<{
+    issueId: string;
+    sentTo: string;
+  } | null>(null);
 
   const canSend = canEdit && senderReady && data.subscriberCounts.ACTIVE > 0;
   const senderAddress =
@@ -828,6 +829,44 @@ function IssuesSection({
                     >
                       Schedule
                     </button>
+                    {actions.sendTestIssue ? (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={!senderReady || busyKey !== null}
+                        onClick={async () => {
+                          setBusyKey(`test:${issue.id}`);
+                          setError(null);
+                          setTestSent(null);
+                          try {
+                            const res = await actions.sendTestIssue?.(issue.id);
+                            if (!res || res.error || !res.sentTo) {
+                              setError(
+                                res?.error ?? "Could not send a test email.",
+                              );
+                              return;
+                            }
+                            setTestSent({
+                              issueId: issue.id,
+                              sentTo: res.sentTo,
+                            });
+                          } catch {
+                            setError("Could not send a test email. Try again.");
+                          } finally {
+                            setBusyKey(null);
+                          }
+                        }}
+                      >
+                        {busyKey === `test:${issue.id}` ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        Send test to me
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="button button-ghost button-small"
@@ -845,6 +884,12 @@ function IssuesSection({
                       Edit
                     </button>
                   </div>
+                ) : null}
+
+                {testSent?.issueId === issue.id ? (
+                  <p className="note" role="status">
+                    Test email sent to {testSent.sentTo}.
+                  </p>
                 ) : null}
 
                 {isConfirmingSend && canSend ? (

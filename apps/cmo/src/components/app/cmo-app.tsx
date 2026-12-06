@@ -120,6 +120,7 @@ export interface CmoAppActions
   /** Queues a fresh picture or video for one unsent calendar piece. */
   regenerateVisual?: (
     entryId: string,
+    feedback?: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** The 28-day Results ROI summary (social stats + cached Search Console). */
   loadResults?: () => Promise<CmoResults | null>;
@@ -833,9 +834,11 @@ export function CmoApp({
                     }
                     onRegenerateVisual={
                       actions.regenerateVisual
-                        ? async (entryId) => {
-                            const result =
-                              await actions.regenerateVisual?.(entryId);
+                        ? async (entryId, feedback) => {
+                            const result = await actions.regenerateVisual?.(
+                              entryId,
+                              feedback,
+                            );
                             if (result?.overview) setOverview(result.overview);
                             return result?.error ?? null;
                           }

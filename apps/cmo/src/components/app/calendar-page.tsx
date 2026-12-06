@@ -157,7 +157,10 @@ export function CalendarPage({
   /** Saves edited words for a non-social piece kept in Files. */
   onEditPieceText?: (entryId: string, text: string) => Promise<string | null>;
   /** Queues a fresh picture or video for an unsent piece. */
-  onRegenerateVisual?: (entryId: string) => Promise<string | null>;
+  onRegenerateVisual?: (
+    entryId: string,
+    feedback?: string,
+  ) => Promise<string | null>;
   /** What the owner can do with a piece beyond reading it (launch an ad). */
   pieceExtra?: (entry: Entry) => ReactNode;
   /** The post to open first, picked on Today. */
@@ -517,7 +520,7 @@ export function CalendarPage({
               !openParked &&
               onRegenerateVisual &&
               visualRegenerable(open, mediaFor(open))
-                ? () => onRegenerateVisual(open.id)
+                ? (feedback) => onRegenerateVisual(open.id, feedback)
                 : undefined
             }
             onClose={() => setOpenId(null)}

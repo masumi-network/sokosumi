@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   subscriberFindMany: vi.fn(),
   subscriberCount: vi.fn(),
   countSubscribers: vi.fn(),
+  getNewsletter: vi.fn(),
   putNewsletter: vi.fn(),
   addSubscriber: vi.fn(),
   importSubscribers: vi.fn(),
@@ -40,10 +41,19 @@ const m = vi.hoisted(() => ({
   getSendingDomain: vi.fn(),
   putSendingDomain: vi.fn(),
   checkSendingDomain: vi.fn(),
+  resolveSendingContext: vi.fn(),
+  renderNewsletterEmail: vi.fn(),
+  sendEmails: vi.fn(),
   captureException: vi.fn(),
 }));
 
 vi.mock("@sentry/node", () => ({ captureException: m.captureException }));
+vi.mock("@sokosumi/email", () => ({
+  renderNewsletterEmail: m.renderNewsletterEmail,
+}));
+vi.mock("@/clients/email.client", () => ({
+  sendEmails: m.sendEmails,
+}));
 vi.mock("@/config/env", () => ({
   getEnv: () => ({ NEWSLETTER_FROM_DOMAIN: "mail.sokosumi.com" }),
 }));
@@ -92,6 +102,7 @@ vi.mock("@/services/project-test-copy", async (importOriginal) => {
   };
 });
 vi.mock("@/services/newsletter.service", () => ({
+  getNewsletter: m.getNewsletter,
   putNewsletter: m.putNewsletter,
   addNewsletterSubscriber: m.addSubscriber,
   importNewsletterSubscribers: m.importSubscribers,
@@ -117,6 +128,7 @@ vi.mock("@/services/newsletter-sending-domain.service", () => ({
   getNewsletterSendingDomain: m.getSendingDomain,
   putNewsletterSendingDomain: m.putSendingDomain,
   checkNewsletterSendingDomain: m.checkSendingDomain,
+  resolveNewsletterSendingContext: m.resolveSendingContext,
 }));
 
 import {
@@ -129,6 +141,7 @@ import {
   importCmoNewsletterSubscribers,
   markdownToNewsletterBlocks,
   sendCmoNewsletterIssue,
+  sendCmoNewsletterTestEmail,
 } from "./cmo-newsletter.service";
 
 const TARGET = { userId: "user_1", projectId: NEWSLETTER_PROJECT_ID };
@@ -164,6 +177,20 @@ beforeEach(() => {
   });
   m.botFindUnique.mockResolvedValue({ ingestTimezone: "Europe/Berlin" });
   m.getSendingDomain.mockResolvedValue(null);
+  m.getNewsletter.mockResolvedValue(NEWSLETTER);
+  m.resolveSendingContext.mockResolvedValue({
+    sender: {
+      from: "Acme <news@acme.example>",
+      replyTo: "founder@acme.example",
+    },
+    domain: { id: "dom_1" },
+  });
+  m.renderNewsletterEmail.mockResolvedValue({
+    subject: "[Test] Spring update",
+    html: "<p>Preview</p>",
+    text: "Preview",
+  });
+  m.sendEmails.mockResolvedValue([{ id: "msg_test_1" }]);
   m.countSubscribers.mockResolvedValue({
     PENDING: 1,
     ACTIVE: 42,
@@ -339,5 +366,56 @@ describe("cmo-newsletter.service", () => {
         content: [{ type: "text", text: "Hello subscribers." }],
       }),
     );
+  });
+
+  it("sends a test preview email strictly to the owner's email without mutating issue status", async () => {
+    m.getIssue.mockResolvedValue({
+      ...NEWSLETTER_ISSUE,
+      subject: "Spring update",
+      status: "DRAFT",
+      revision: 2,
+    });
+
+    const result = await sendCmoNewsletterTestEmail(
+      TARGET,
+      NEWSLETTER_ISSUE_ID,
+    );
+
+    expect(result).toEqual({ sentTo: "founder@acme.example" });
+    expect(m.renderNewsletterEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        issue: expect.objectContaining({ subject: "[Test] Spring update" }),
+        unsubscribeUrl: "#",
+      }),
+    );
+    expect(m.sendEmails).toHaveBeenCalledWith([
+      expect.objectContaining({
+        to: "founder@acme.example",
+        from: "Acme <news@acme.example>",
+        tag: "newsletter-test",
+      }),
+    ]);
+    expect(m.submitIssue).not.toHaveBeenCalled();
+    expect(m.approveIssue).not.toHaveBeenCalled();
+    expect(m.scheduleIssue).not.toHaveBeenCalled();
+    expect(m.sendIssue).not.toHaveBeenCalled();
+  });
+
+  it("refuses test email when sending domain is unverified or on test copies", async () => {
+    m.sendingDomainFindUnique.mockResolvedValue(null);
+    await expect(
+      sendCmoNewsletterTestEmail(TARGET, NEWSLETTER_ISSUE_ID),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(m.sendEmails).not.toHaveBeenCalled();
+
+    m.sendingDomainFindUnique.mockResolvedValue({
+      status: "VERIFIED",
+      fromAddress: "news@acme.example",
+    });
+    m.isTestCopy.mockResolvedValue(true);
+    await expect(
+      sendCmoNewsletterTestEmail(TARGET, NEWSLETTER_ISSUE_ID),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+    expect(m.sendEmails).not.toHaveBeenCalled();
   });
 });

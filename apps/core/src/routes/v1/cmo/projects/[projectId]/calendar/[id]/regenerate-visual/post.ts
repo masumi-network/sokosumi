@@ -6,6 +6,7 @@ import { requireUserAuthContext } from "@/middleware/auth";
 import { rethrow } from "@/routes/v1/cmo/helpers";
 import {
   cmoProjectParamsSchema,
+  cmoRegenerateMediaBodySchema,
   cmoRegenerateMediaResponseSchema,
   cmoUpdateIdParamsSchema,
 } from "@/schemas/cmo.schema";
@@ -17,9 +18,17 @@ const route = createRoute({
   operationId: "regenerateCmoCalendarEntryVisualForProject",
   tags: ["CMO"],
   description:
-    "Starts a fresh picture or video render for one unsent calendar piece (and any shared-video siblings). Refuses published posts, live jobs, and pieces past the remake cap.",
+    "Starts a fresh picture or video render for one unsent calendar piece (and any shared-video siblings), with optional owner direction. Refuses published posts, live jobs, and pieces past the remake cap.",
   request: {
     params: cmoProjectParamsSchema.extend(cmoUpdateIdParamsSchema.shape),
+    body: {
+      required: false,
+      content: {
+        "application/json": {
+          schema: cmoRegenerateMediaBodySchema,
+        },
+      },
+    },
   },
   responses: {
     200: jsonSuccessResponse(
@@ -39,10 +48,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId, id } = c.req.valid("param");
+    const contentType = c.req.header("content-type") ?? "";
+    const rawBody = contentType.includes("application/json")
+      ? await c.req.json().catch(() => ({}))
+      : {};
+    const parsedBody = cmoRegenerateMediaBodySchema.safeParse(rawBody);
+    const feedback = parsedBody.success ? parsedBody.data.feedback : undefined;
     const result = await regenerateCmoCalendarMedia({
       userId,
       projectId,
       entryId: id,
+      feedback,
     }).catch(rethrow);
     return ok(c, cmoRegenerateMediaResponseSchema.parse(result));
   });
