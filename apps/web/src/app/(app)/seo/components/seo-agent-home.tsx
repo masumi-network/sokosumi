@@ -550,15 +550,15 @@ function SeoAgentPanel({
         {stepsInCard ||
         ((setup || banner) && !steps.length) ? null : steps.length ? (
           message ? (
-            <div className="space-y-1.5 sm:pe-14 lg:pe-24">
+            <div className="space-y-2 pt-2 sm:pe-12 lg:pe-20">
               <h3
                 lang="en"
-                className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-11"
+                className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12"
               >
                 <SeoAgentOrb className="size-5 sm:hidden" />
                 <span>{report("agent.nextTitle")}</span>
               </h3>
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-3.5">
                 <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
                 <div className="bg-background border-border relative min-w-0 flex-1 rounded-3xl rounded-tl-xs border shadow-xs">
                   <span

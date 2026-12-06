@@ -16141,13 +16141,6 @@
           "tests": "{count, plural, one {# prueba} other {# pruebas}}",
           "competitors": "{count, plural, one {# competidor} other {# competidores}}"
         },
-        "demand": {
-          "title": "Dónde está la demanda de búsqueda",
-          "sample": "Principales búsquedas",
-          "volumePerMonth": "{volume}/mes",
-          "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
-          "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
-        },
         "posture": {
           "label": "Enfoque estratégico",
           "introActive": "{active, plural, one {# área activa} other {# áreas activas}} con {steps, plural, one {# paso prioritario} other {# pasos prioritarios}} · Haz clic en cualquier fila para ver el plan",

@@ -135,7 +135,7 @@ function SeoChatThread({
           className={cn(
             "relative min-h-0 space-y-6",
             inline
-              ? "space-y-4 pt-1 pb-2"
+              ? "pt-2 pb-3"
               : "app-scrollbar focus-visible:ring-ring flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset",
           )}
         >

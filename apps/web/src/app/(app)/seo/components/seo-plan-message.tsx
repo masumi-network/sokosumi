@@ -1,6 +1,12 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import {
+  ArrowRight,
+  Compass,
+  ListChecks,
+  PauseCircle,
+  RefreshCw,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -23,13 +29,11 @@ import {
   seoPlanIsMechanicalFallback,
   seoPlanLead,
 } from "./seo-plan-message-model";
-import { SeoPlanDemandSample, SeoPlanPosture } from "./seo-plan-posture";
+import { SeoPlanPosture } from "./seo-plan-posture";
 import { seoSiteUrl } from "./seo-shared";
-import { seoKeywordDemand, seoSummary } from "./seo-summary-model";
+import { seoSummary } from "./seo-summary-model";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
-
-const TOP_DEMAND_ROWS = 5;
 
 /**
  * Unified Strategy & Conversation thread on the Agent tab:
@@ -72,6 +76,7 @@ export function SeoPlanMessage({
         (action) => seoActionKey(action) === inspectedActionKey,
       )
     : undefined;
+  if (inspectedActionKey && !inspectedAction) setInspectedActionKey(null);
   const { options, report, setPicked } = selected;
   const numbers = seoSummary(model.data);
   const pageCount = report?.pageIds.length || model.data.scope.pageIds.length;
@@ -157,8 +162,6 @@ export function SeoPlanMessage({
       ? ui("planMessage.strategyOverviewKicker")
       : null;
 
-  const hasDemandSample =
-    seoKeywordDemand(model.data, TOP_DEMAND_ROWS).rows.length > 0;
   const totalActionCount = message.steps.length + message.remaining.length;
   const planChatContext =
     report && report.auditPlanChatAvailable !== false
@@ -229,7 +232,7 @@ export function SeoPlanMessage({
     <section
       aria-labelledby={regionTitleId}
       data-testid="seo-plan-message"
-      className="content-rise min-w-0 space-y-5"
+      className="content-rise min-w-0 space-y-6"
     >
       <h2 id={regionTitleId} className="sr-only">
         {ui("planMessage.title")}
@@ -238,17 +241,16 @@ export function SeoPlanMessage({
       {/* Sticky conversation header: stays visible while reading the brief and follow-up turns */}
       <div
         data-testid="seo-plan-chat-header"
-        className="bg-card-background border-border sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-t-lg border-b px-2 py-2.5"
+        className="bg-card-background border-border sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-t-lg border-b px-3 py-3"
       >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <SeoAgentOrb className="size-7" />
+        <div className="flex min-w-0 items-center gap-3">
+          <SeoAgentOrb className="size-8" />
           <div className="min-w-0 space-y-0.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="text-foreground text-sm font-semibold">
                 {ui("planMessage.authorName")}
               </span>
-              <span className="text-muted-foreground text-xs">
-                {"· "}
+              <span className="bg-background border-border text-muted-foreground inline-flex items-center rounded-full border px-2 py-0.5 text-2xs font-medium">
                 {ui("planMessage.briefLabel")}
               </span>
             </div>
@@ -284,8 +286,8 @@ export function SeoPlanMessage({
       </div>
 
       {/* Incoming agent report bubble ("other party" chat style: left-aligned with avatar rail, speech tail, and right gutter) */}
-      <div className="sm:pe-14 lg:pe-24">
-        <div className="flex items-start gap-3">
+      <div className="sm:pe-12 lg:pe-20">
+        <div className="flex items-start gap-3.5">
           <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
           <div
             className={cn(
@@ -297,18 +299,22 @@ export function SeoPlanMessage({
               aria-hidden
               className="bg-background border-border pointer-events-none absolute top-4 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
             />
-            <div className="min-w-0 space-y-6 overflow-hidden rounded-3xl rounded-tl-xs p-5 sm:p-6">
-              <div className="min-w-0 space-y-3">
+            <div className="min-w-0 space-y-8 overflow-hidden rounded-3xl rounded-tl-xs p-6 sm:p-8">
+              <div className="min-w-0 space-y-3.5">
                 {kickerText ? (
-                  <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-                    {kickerText}
+                  <p className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
+                    <Compass
+                      aria-hidden
+                      className="text-status-info size-4 shrink-0"
+                    />
+                    <span>{kickerText}</span>
                   </p>
                 ) : null}
                 <h3
                   lang={usesLocalizedFallbackHeadline ? undefined : "en"}
                   ref={titleRef}
                   tabIndex={-1}
-                  className="text-foreground focus-visible:outline-ring rounded-sm text-lg leading-snug font-semibold tracking-tight break-words focus-visible:outline-2 sm:text-xl"
+                  className="text-foreground focus-visible:outline-ring rounded-sm text-xl leading-snug font-semibold tracking-tight break-words focus-visible:outline-2 sm:text-2xl"
                 >
                   {headline}
                 </h3>
@@ -337,27 +343,41 @@ export function SeoPlanMessage({
                   </>
                 )}
                 {message.alternative || message.revisit ? (
-                  <div className="border-border text-muted-foreground space-y-1.5 border-t pt-3 text-xs leading-relaxed">
+                  <div className="border-border text-muted-foreground mt-4 space-y-2.5 border-t pt-4 text-xs leading-relaxed">
                     {message.alternative ? (
-                      <p>
-                        <span className="text-foreground font-medium">
-                          {ui("planMessage.skippedForNow")}
-                        </span>{" "}
-                        <span lang="en">{message.alternative.option}</span>
-                        {message.alternative.whyNot ? (
-                          <>
-                            {" — "}
-                            <span lang="en">{message.alternative.whyNot}</span>
-                          </>
-                        ) : null}
+                      <p className="flex items-start gap-2">
+                        <PauseCircle
+                          aria-hidden
+                          className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
+                        />
+                        <span className="min-w-0">
+                          <span className="text-foreground font-medium">
+                            {ui("planMessage.skippedForNow")}
+                          </span>{" "}
+                          <span lang="en">{message.alternative.option}</span>
+                          {message.alternative.whyNot ? (
+                            <>
+                              {" — "}
+                              <span lang="en">
+                                {message.alternative.whyNot}
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
                       </p>
                     ) : null}
                     {message.revisit ? (
-                      <p>
-                        <span className="text-foreground font-medium">
-                          {ui("planMessage.revisitWhen")}
-                        </span>{" "}
-                        <span lang="en">{message.revisit}</span>
+                      <p className="flex items-start gap-2">
+                        <RefreshCw
+                          aria-hidden
+                          className="text-status-info mt-0.5 size-3.5 shrink-0"
+                        />
+                        <span className="min-w-0">
+                          <span className="text-foreground font-medium">
+                            {ui("planMessage.revisitWhen")}
+                          </span>{" "}
+                          <span lang="en">{message.revisit}</span>
+                        </span>
                       </p>
                     ) : null}
                   </div>
@@ -365,8 +385,6 @@ export function SeoPlanMessage({
               </div>
 
               <SeoPlanInsights insights={message.insights} />
-
-              {hasDemandSample ? <SeoPlanDemandSample model={model} /> : null}
 
               <SeoPlanPosture
                 levers={message.levers}
@@ -387,24 +405,30 @@ export function SeoPlanMessage({
                       ? "seo-plan-remaining"
                       : "seo-plan-handoff"
                   }
-                  className="bg-senary border-border flex flex-wrap items-center justify-between gap-4 rounded-xl border px-4 py-3.5 sm:px-5"
+                  className="bg-chart-5-quinary border-border flex flex-wrap items-center justify-between gap-4 rounded-xl border px-5 py-4"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-foreground text-sm font-semibold">
-                      {message.remaining.length > 0
-                        ? ui("planMessage.handoff.titleWithMore", {
-                            firstWave: message.steps.length,
-                            more: message.remaining.length,
-                          })
-                        : ui("planMessage.handoff.title", {
-                            firstWave: message.steps.length,
-                          })}
-                    </p>
-                    {handoffDetails.length > 0 ? (
-                      <p className="text-muted-foreground text-xs">
-                        {handoffDetails.join(" · ")}
+                  <div className="flex min-w-0 items-start gap-3">
+                    <ListChecks
+                      aria-hidden
+                      className="text-status-success mt-0.5 size-4 shrink-0"
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-foreground text-sm font-semibold">
+                        {message.remaining.length > 0
+                          ? ui("planMessage.handoff.titleWithMore", {
+                              firstWave: message.steps.length,
+                              more: message.remaining.length,
+                            })
+                          : ui("planMessage.handoff.title", {
+                              firstWave: message.steps.length,
+                            })}
                       </p>
-                    ) : null}
+                      {handoffDetails.length > 0 ? (
+                        <p className="text-muted-foreground text-xs">
+                          {handoffDetails.join(" · ")}
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   <Button
                     size="sm"
@@ -421,7 +445,7 @@ export function SeoPlanMessage({
               ) : null}
 
               {status ? (
-                <div className="border-border border-t pt-4 empty:hidden">
+                <div className="border-border border-t pt-5 empty:hidden">
                   {status}
                 </div>
               ) : null}

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   ChevronRight,
   ClipboardPlus,
+  ListChecks,
   PencilLine,
   Play,
   Plus,
@@ -103,11 +104,31 @@ function memberInitials(name: string | null | undefined): string {
   return `${first}${last}`.toUpperCase();
 }
 
+/** Subtle Masumi palette tints so different org teammates stand apart naturally in group chat. */
+const TEAMMATE_TINTS = [
+  "bg-chart-4-quinary",
+  "bg-chart-2-quinary",
+  "bg-chart-3-quinary",
+  "bg-chart-1-quinary",
+] as const;
+
+function teammateTint(seed: string | null | undefined): string {
+  const key = (seed ?? "").trim();
+  if (!key) return TEAMMATE_TINTS[0];
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  }
+  return TEAMMATE_TINTS[hash % TEAMMATE_TINTS.length];
+}
+
 function MemberAvatar({
   name,
+  tint,
   className,
 }: {
   name: string | null | undefined;
+  tint: string;
   className?: string;
 }) {
   const initials = memberInitials(name);
@@ -115,7 +136,8 @@ function MemberAvatar({
     <span
       aria-hidden
       className={cn(
-        "bg-quinary border-border text-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold select-none",
+        "border-border text-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold select-none",
+        tint,
         className,
       )}
     >
@@ -178,6 +200,7 @@ function ChatActions({
         (action) => seoActionKey(action) === inspectedActionKey,
       )
     : undefined;
+  if (inspectedActionKey && !inspectedAction) setInspectedActionKey(null);
   const now = useSeasonalClock(
     turn.actions.some(
       (action) =>
@@ -214,7 +237,7 @@ function ChatActions({
       tasks.push(
         <li
           key={`${action.actionId}:${index}`}
-          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
+          className="hover:bg-senary flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3.5 py-2.5 transition-colors"
         >
           <button
             type="button"
@@ -223,8 +246,12 @@ function ChatActions({
               jumpingToActionsRef.current = false;
               setInspectedActionKey(seoActionKey(current));
             }}
-            className="focus-visible:ring-ring group flex min-w-48 flex-1 items-center gap-1.5 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
+            className="focus-visible:ring-ring group flex min-w-48 flex-1 items-center gap-2 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
           >
+            <ListChecks
+              aria-hidden
+              className="text-status-info size-3.5 shrink-0"
+            />
             <span className="min-w-0 flex-1">{current.title}</span>
             <ChevronRight
               aria-hidden
@@ -332,23 +359,33 @@ function ChatActions({
 export function SeoChatQuestion({
   text,
   mine = true,
+  tint = TEAMMATE_TINTS[0],
 }: {
   text: string;
   mine?: boolean;
+  tint?: string;
 }) {
   if (!mine) {
     return (
-      <div className="bg-quinary border-border text-foreground relative w-fit max-w-full rounded-3xl rounded-tl-xs border px-4 py-2.5 shadow-xs">
+      <div
+        className={cn(
+          "border-border text-foreground relative w-fit max-w-full rounded-3xl rounded-tl-xs border px-4 py-3 shadow-xs",
+          tint,
+        )}
+      >
         <span
           aria-hidden
-          className="bg-quinary border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
+          className={cn(
+            "border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block",
+            tint,
+          )}
         />
         <TurnQuestion text={text} mine={false} />
       </div>
     );
   }
   return (
-    <div className="bg-secondary text-secondary-foreground relative w-fit max-w-full rounded-3xl rounded-br-xs px-4 py-2.5 shadow-xs">
+    <div className="bg-secondary text-secondary-foreground relative w-fit max-w-full rounded-3xl rounded-br-xs px-4 py-3 shadow-xs">
       <span
         aria-hidden
         className="bg-secondary pointer-events-none absolute -right-1 bottom-2 size-2.5 rotate-45 rounded-xs"
@@ -362,9 +399,9 @@ export function SeoChatQuestion({
 export function SeoChatWorking() {
   const t = useTranslations("App.Seo");
   return (
-    <div className="flex items-start gap-3 sm:pe-14 lg:pe-24">
+    <div className="flex items-start gap-3.5 sm:pe-12 lg:pe-20">
       <SeoAgentOrb thinking className="mt-1 size-8" />
-      <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-4 py-2.5 shadow-xs">
+      <div className="bg-background border-border relative w-fit rounded-3xl rounded-tl-xs border px-5 py-3.5 shadow-xs">
         <span
           aria-hidden
           className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 size-3 rotate-45 border-b border-l"
@@ -389,6 +426,7 @@ export function SeoChatTurn({
   const t = useTranslations("App.Seo");
   const running = turn.status === "running";
   const authorName = turn.author?.name?.trim() || t("chat.member");
+  const authorTint = teammateTint(turn.author?.id ?? authorName);
   const questionMeta = (
     <>
       {/* No page count when the scope names none: "0 pages" explains nothing. */}
@@ -399,29 +437,35 @@ export function SeoChatTurn({
     </>
   );
   return (
-    <article className="content-rise space-y-4">
+    <article className="content-rise space-y-5">
       {mine ? (
-        <div className="flex flex-col items-end gap-1 ps-10 sm:ps-24">
+        <div className="flex flex-col items-end gap-1.5 ps-10 sm:ps-24">
           <p className="sr-only">{t("chat.you")}</p>
           <SeoChatQuestion text={turn.question} mine />
           <p className="text-muted-foreground px-1 text-xs">{questionMeta}</p>
         </div>
       ) : (
-        <div className="space-y-1 sm:pe-14 lg:pe-24">
-          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-11">
+        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <MemberAvatar
               name={turn.author?.name}
+              tint={authorTint}
               className="size-6 sm:hidden"
             />
             <span>{authorName}</span>
           </p>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3.5">
             <MemberAvatar
               name={turn.author?.name}
+              tint={authorTint}
               className="mt-1 hidden size-8 sm:flex"
             />
-            <div className="min-w-0 space-y-1">
-              <SeoChatQuestion text={turn.question} mine={false} />
+            <div className="min-w-0 space-y-1.5">
+              <SeoChatQuestion
+                text={turn.question}
+                mine={false}
+                tint={authorTint}
+              />
               <p className="text-muted-foreground px-1 text-xs">
                 {questionMeta}
               </p>
@@ -432,14 +476,14 @@ export function SeoChatTurn({
       {running ? (
         <SeoChatWorking />
       ) : (
-        <div className="space-y-1 sm:pe-14 lg:pe-24">
-          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-11">
+        <div className="space-y-1.5 sm:pe-12 lg:pe-20">
+          <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <SeoAgentOrb className="size-5 sm:hidden" />
             <span>{t("planMessage.authorName")}</span>
           </p>
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3.5">
             <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3 rounded-3xl rounded-tl-xs border px-4 py-3 shadow-xs">
+            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3.5 rounded-3xl rounded-tl-xs border px-5 py-4 shadow-xs">
               <span
                 aria-hidden
                 className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"

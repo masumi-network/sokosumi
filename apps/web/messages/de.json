@@ -16141,13 +16141,6 @@
           "tests": "{count, plural, one {# Test} other {# Tests}}",
           "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
         },
-        "demand": {
-          "title": "Wo die Suchnachfrage liegt",
-          "sample": "Top-Suchanfragen",
-          "volumePerMonth": "{volume}/Monat",
-          "contextRanked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · {ranked, plural, one {# rankt bereits} other {# ranken bereits}}",
-          "contextUnranked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · noch keines im Ranking"
-        },
         "posture": {
           "label": "Strategischer Fokus",
           "introActive": "{active, plural, one {# aktiver Fokusbereich} other {# aktive Fokusbereiche}} mit {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritten}} · Zeile anklicken für Details",

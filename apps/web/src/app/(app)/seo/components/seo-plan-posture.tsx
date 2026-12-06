@@ -2,105 +2,74 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  BarChart3,
   ChevronDown,
   ChevronRight,
+  FileText,
+  Globe,
+  HelpCircle,
+  Link2,
+  type LucideIcon,
   MessageSquare,
+  Minus,
+  Pause,
+  Target,
+  Wrench,
 } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { SeoPlanLeverSummary } from "./seo-plan-message-model";
+import type {
+  SeoPlanLeverSummary,
+  SeoPlanPriority,
+} from "./seo-plan-message-model";
 import { seoPageName } from "./seo-shared";
-import { seoKeywordDemand } from "./seo-summary-model";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-const TOP_DEMAND_ROWS = 5;
+const DEFAULT_LEVER_STYLE: { icon: LucideIcon; activeIconClass: string } = {
+  icon: Target,
+  activeIconClass: "text-muted-foreground",
+};
 
-/**
- * Full-width top-5 search demand bars displayed below Key signals inside the Strategy brief,
- * with a site-specific summary line of total search volume and current rankings.
- */
-export function SeoPlanDemandSample({ model }: { model: SeoWorkspaceModel }) {
-  const ui = useTranslations("App.Seo");
-  const format = useFormatter();
-  const demand = seoKeywordDemand(model.data, TOP_DEMAND_ROWS);
-  if (!demand.rows.length) return null;
+const LEVER_STYLE: Record<
+  SeoPlanLeverSummary["lever"],
+  { icon: LucideIcon; activeIconClass: string }
+> = {
+  foundations: { icon: Wrench, activeIconClass: "text-status-warning" },
+  content: { icon: FileText, activeIconClass: "text-status-info" },
+  internal_links: { icon: Link2, activeIconClass: "text-status-success" },
+  authority: { icon: Globe, activeIconClass: "text-status-info" },
+  measurement: { icon: BarChart3, activeIconClass: "text-status-success" },
+};
 
-  const totalVolume = demand.rows.reduce((sum, row) => sum + row.volume, 0);
-  const rankedCount = demand.rows.filter((row) => row.best !== null).length;
-
-  return (
-    <div
-      data-testid="seo-plan-demand-sample"
-      className="bg-senary border-border min-w-0 space-y-3 rounded-xl border p-4"
-    >
-      <div className="space-y-1">
-        <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="text-foreground font-semibold">
-            {ui("planMessage.demand.title")}
-          </span>
-          <span className="text-muted-foreground">
-            {ui("planMessage.demand.sample")}
-          </span>
-        </div>
-        <p className="text-muted-foreground text-xs leading-relaxed tabular-nums">
-          {rankedCount > 0
-            ? ui("planMessage.demand.contextRanked", {
-                volume: format.number(totalVolume),
-                count: demand.rows.length,
-                ranked: rankedCount,
-              })
-            : ui("planMessage.demand.contextUnranked", {
-                volume: format.number(totalVolume),
-                count: demand.rows.length,
-              })}
-        </p>
-      </div>
-      <ul role="list" className="space-y-2.5">
-        {demand.rows.map((row) => {
-          const ratio = Math.max(
-            4,
-            Math.min(100, Math.round((row.volume / demand.max) * 100)),
-          );
-          return (
-            <li
-              key={`${row.keyword}:${row.countryCode}:${row.languageCode}`}
-              className="space-y-1 tabular-nums"
-            >
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span
-                  lang="en"
-                  className="text-foreground min-w-0 truncate font-medium"
-                >
-                  {row.keyword}
-                </span>
-                <span className="text-muted-foreground shrink-0 whitespace-nowrap">
-                  {ui("planMessage.demand.volumePerMonth", {
-                    volume: format.number(row.volume),
-                  })}
-                  {" · "}
-                  {row.best !== null ? `#${row.best}` : "—"}
-                </span>
-              </div>
-              <div className="bg-border h-1.5 overflow-hidden rounded-full">
-                <div
-                  className="bg-foreground h-full rounded-full"
-                  style={{ width: `${ratio}%` }}
-                />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
+const PRIORITY_STYLE: Record<
+  SeoPlanPriority,
+  { icon: LucideIcon; className: string }
+> = {
+  high: {
+    icon: ArrowUp,
+    className: "bg-chart-2-quinary text-status-destructive",
+  },
+  medium: {
+    icon: Minus,
+    className: "bg-chart-3-quinary text-status-warning",
+  },
+  low: {
+    icon: ArrowDown,
+    className: "bg-senary text-muted-foreground",
+  },
+  uncertain: {
+    icon: HelpCircle,
+    className: "bg-senary text-muted-foreground",
+  },
+};
 
 /**
  * Clickable strategic focus areas: each row expands inline to reveal the full reasoning,
- * concrete priority steps under that pillar, and direct actions (Open in Actions or Ask).
+ * concrete priority steps under that pillar, and direct actions (View details popup or Ask).
  */
 export function SeoPlanPosture({
   levers,
@@ -126,15 +95,19 @@ export function SeoPlanPosture({
   const totalSteps = levers.reduce((sum, row) => sum + row.stepCount, 0);
 
   return (
-    <div data-testid="seo-plan-posture" className="min-w-0 space-y-3">
-      <div className="space-y-0.5">
+    <div
+      data-testid="seo-plan-posture"
+      className="border-border min-w-0 space-y-4 border-t pt-7"
+    >
+      <div className="space-y-1">
         <h4
           id={labelId}
-          className="text-foreground text-xs font-semibold tracking-wide uppercase"
+          className="text-foreground flex items-center gap-2 text-sm font-semibold tracking-tight"
         >
-          {ui("planMessage.posture.label")}
+          <Target aria-hidden className="text-status-success size-4 shrink-0" />
+          <span>{ui("planMessage.posture.label")}</span>
         </h4>
-        <p className="text-muted-foreground text-xs">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           {heldCount > 0
             ? ui("planMessage.posture.introMixed", {
                 active: activeCount,
@@ -154,35 +127,47 @@ export function SeoPlanPosture({
         {levers.map((row) => {
           const active = row.status === "in_plan";
           const leverName = ui(`planMessage.levers.${row.lever}`);
+          const leverStyle = Object.hasOwn(LEVER_STYLE, row.lever)
+            ? LEVER_STYLE[row.lever]
+            : DEFAULT_LEVER_STYLE;
+          const LeverIcon = leverStyle.icon;
           const hasActions = active || Boolean(onAskLever);
           const hasPanel = row.steps.length > 0 || hasActions;
           const isOpen = hasPanel && openLever === row.lever;
           const panelId = `${baseId}-${row.lever}`;
           const rowGridClass =
-            "grid w-full grid-cols-1 gap-x-4 gap-y-2 px-4 py-3.5 text-left text-sm sm:grid-cols-[9.5rem_minmax(5.5rem,max-content)_minmax(0,1fr)_auto] sm:items-center";
+            "grid w-full grid-cols-1 gap-x-5 gap-y-2.5 px-4 py-4 text-left text-sm sm:grid-cols-[10.5rem_minmax(6.5rem,max-content)_minmax(0,1fr)_auto] sm:items-start sm:px-5";
           const rowContent = (
             <>
-              <span className="flex min-w-0 items-center gap-2.5 font-semibold">
-                <span
+              <span className="flex min-w-0 items-center gap-2.5 pt-0.5 font-semibold">
+                <LeverIcon
                   aria-hidden
                   className={cn(
-                    "size-2 shrink-0 rounded-full",
+                    "size-4 shrink-0",
                     active
-                      ? "bg-foreground"
-                      : "border-muted-foreground border-2",
+                      ? leverStyle.activeIconClass
+                      : "text-muted-foreground",
                   )}
                 />
                 <span className="text-foreground truncate">{leverName}</span>
               </span>
-              <span>
+              <span className="pt-0.5">
                 <span
                   className={cn(
-                    "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
                     active
-                      ? "bg-quinary text-foreground"
-                      : "bg-senary text-muted-foreground border-border border",
+                      ? "bg-background border-control-border text-foreground"
+                      : "bg-senary border-border text-muted-foreground",
                   )}
                 >
+                  {active ? (
+                    <span
+                      aria-hidden
+                      className="bg-semantic-success size-1.5 shrink-0 rounded-full"
+                    />
+                  ) : (
+                    <Pause aria-hidden className="size-2.5 shrink-0" />
+                  )}
                   {active
                     ? ui("planMessage.posture.pushNow")
                     : ui("planMessage.posture.hold")}
@@ -191,14 +176,19 @@ export function SeoPlanPosture({
               <span
                 lang="en"
                 className={cn(
-                  "text-muted-foreground min-w-0 break-words",
+                  "text-muted-foreground min-w-0 leading-relaxed break-words",
                   hasPanel && !isOpen && "line-clamp-2",
                 )}
               >
                 {row.why}
               </span>
-              <span className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
-                <span className="text-foreground text-xs font-medium whitespace-nowrap tabular-nums">
+              <span className="flex shrink-0 items-center justify-between gap-2 pt-0.5 sm:justify-end">
+                <span
+                  className={cn(
+                    "text-xs font-medium whitespace-nowrap tabular-nums",
+                    active ? "text-foreground" : "text-muted-foreground",
+                  )}
+                >
                   {active && row.stepCount > 0
                     ? ui("planMessage.posture.stepCount", {
                         count: row.stepCount,
@@ -246,10 +236,10 @@ export function SeoPlanPosture({
                 <div
                   id={panelId}
                   data-testid={`seo-plan-lever-detail-${row.lever}`}
-                  className="bg-senary border-border space-y-3 border-t px-4 py-4 sm:px-5"
+                  className="bg-senary border-border space-y-4 border-t px-4 py-4 sm:px-5 sm:py-5"
                 >
                   {row.steps.length > 0 ? (
-                    <ol className="space-y-2.5">
+                    <ol className="space-y-3">
                       {row.steps.map((step) => {
                         const pageName = step.pageUrl
                           ? seoPageName(
@@ -259,18 +249,35 @@ export function SeoPlanPosture({
                             )
                           : null;
                         const linkedAction = step.actions[0];
+                        const priorityMeta =
+                          step.priority &&
+                          Object.hasOwn(PRIORITY_STYLE, step.priority)
+                            ? PRIORITY_STYLE[step.priority]
+                            : null;
+                        const PriorityIcon = priorityMeta?.icon;
                         const cardBody = (
                           <>
-                            <span className="flex flex-wrap items-start justify-between gap-2">
+                            <span className="flex flex-wrap items-start justify-between gap-2.5">
                               <span
                                 lang="en"
                                 className="text-foreground min-w-0 flex-1 text-sm leading-snug font-medium break-words"
                               >
                                 {step.action}
                               </span>
-                              <span className="flex shrink-0 items-center gap-1.5">
-                                {step.priority ? (
-                                  <span className="bg-senary text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium">
+                              <span className="flex shrink-0 items-center gap-2">
+                                {step.priority &&
+                                priorityMeta &&
+                                PriorityIcon ? (
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                                      priorityMeta.className,
+                                    )}
+                                  >
+                                    <PriorityIcon
+                                      aria-hidden
+                                      className="size-3 shrink-0"
+                                    />
                                     {ui(
                                       `planMessage.priority.${step.priority}`,
                                     )}
@@ -285,8 +292,12 @@ export function SeoPlanPosture({
                               </span>
                             </span>
                             {pageName ? (
-                              <span className="text-muted-foreground block text-xs break-all">
-                                {pageName}
+                              <span className="text-muted-foreground flex items-center gap-1.5 text-xs break-all">
+                                <FileText
+                                  aria-hidden
+                                  className="size-3 shrink-0"
+                                />
+                                <span>{pageName}</span>
                               </span>
                             ) : null}
                             {step.why ? (
@@ -313,14 +324,12 @@ export function SeoPlanPosture({
                                     event.currentTarget,
                                   )
                                 }
-                                className="hover:bg-senary focus-visible:ring-ring block w-full space-y-1.5 p-3.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
+                                className="hover:bg-senary focus-visible:ring-ring block w-full space-y-2 p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset"
                               >
                                 {cardBody}
                               </button>
                             ) : (
-                              <div className="space-y-1.5 p-3.5">
-                                {cardBody}
-                              </div>
+                              <div className="space-y-2 p-4">{cardBody}</div>
                             )}
                           </li>
                         );
@@ -328,7 +337,7 @@ export function SeoPlanPosture({
                     </ol>
                   ) : null}
                   {hasActions ? (
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       {active
                         ? (() => {
                             const firstLinkedAction = row.steps.find(
