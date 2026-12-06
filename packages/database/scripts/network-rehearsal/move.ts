@@ -36,6 +36,7 @@ import {
   taskPaymentClaimsGate,
   validatedKeysGate,
 } from "./checks.js";
+import { renameCounts, renameCursorKeys, restoreCursorKeys } from "./keys.js";
 
 import { checkOutcome } from "./outcome.js";
 import {
@@ -517,7 +518,7 @@ async function applyBodies(
   db: Client,
   time: Time,
   split: CatalogObject[],
-): Promise<MoveDelta> {
+): Promise<Omit<MoveDelta, "keys">> {
   const captured = captureDelta(split);
   const versions = await time("Drop legacy unique indexes", async () => {
     const { rows } = await db.query<{
@@ -718,6 +719,9 @@ export async function move(
       verifyInventory(
         originals.filter((row) => !isPlacementRecord(row)),
         true,
+      );
+      await time("Restore Network cursor keys", () =>
+        restoreCursorKeys(db, delta.keys),
       );
       await time("Remove placement record", () =>
         db.query(
@@ -980,7 +984,12 @@ export async function move(
           failures.map(({ name, detail }) => `${name}: ${detail}`).join(" "),
         );
       }
-      const delta = await applyBodies(db, time, split);
+      const bodies = await applyBodies(db, time, split);
+      const keys = await time("Rename Network cursor keys", () =>
+        renameCursorKeys(db),
+      );
+      const delta = { ...bodies, keys };
+      if (mode === "dry-run") log(renameCounts(keys.length));
       const final = await time("Read final split catalog", () =>
         readSplitCatalog(db),
       );

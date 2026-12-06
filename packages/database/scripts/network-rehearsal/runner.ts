@@ -50,6 +50,11 @@ import {
 } from "./checks.js";
 import { rehearsalDestination } from "./destination.js";
 import {
+  adjustedCursorSummary,
+  networkCursorKeys,
+  renameCounts,
+} from "./keys.js";
+import {
   CommitRolledBack,
   checkPendingMove,
   crossingKeys,
@@ -68,7 +73,7 @@ type Phase = "before" | "after" | "rollback";
 type CatalogEntry = ReturnType<typeof publicCatalog>[number];
 type Metrics = Awaited<ReturnType<typeof metrics>>;
 
-export { taskPaymentClaimsGate };
+export { networkCursorKeys, taskPaymentClaimsGate };
 
 export type HistoryGate = (db: Client) => Promise<Check[]>;
 export type Move = typeof move;
@@ -368,6 +373,7 @@ function compareMetrics(
   rows: CatalogEntry[],
   reverse: boolean,
   alreadyFailed = new Set<string>(),
+  keys?: MoveDelta["keys"],
 ): Check[] {
   const checks: Check[] = [];
   for (const row of rows) {
@@ -384,7 +390,10 @@ function compareMetrics(
       before.tables[source] &&
       !alreadyFailed.has(`Rows and checksum ${target}`)
     ) {
-      const expected = before.tables[source];
+      const expected =
+        keys && target === qualified("shared", "sync_metadata")
+          ? adjustedCursorSummary(before.tables[source], keys)
+          : before.tables[source];
       const actual = after.tables[target];
       const pass = equivalent(expected, actual);
       checks.push({
@@ -746,7 +755,7 @@ function renderReport(
     "- Schema-scoped default privileges of roles the mover is not a member of stay with public, are not copied, and are compared after COMMIT.",
     "- NOT CHECKED: Trigger semantics beyond firing, and application behavior beyond the selected login roles. Ticket 19 owns the replacement bodies. TRUNCATE is not probed.",
     "- NOT CHECKED: Ticket 54's crossing-key design and delete paths. The move retains native constraints.",
-    "- NOT CHECKED: Ticket 33 share cutover, cursor and lock key changes, and ticket 18 fresh baselines and Prisma drift.",
+    "- NOT CHECKED: Ticket 33 share cutover, lock key changes, and ticket 18 fresh baselines and Prisma drift.",
     "- NOT CHECKED: Ticket 45 restore and populated two-Network behavior, including Preprod reopening, money writes and integration flows.",
     "- NOT CHECKED: Extension-member ACLs, other database-wide objects, and production-sized lock contention.",
     ...(!foreignKeys.length
@@ -1156,7 +1165,7 @@ export async function rehearse(
     );
     const phase = reverse ? "rollback" : "after";
     let forwardCatalog: CatalogEntry[] = [];
-    await readOnly(db, async () => {
+    const capturedMetrics = await readOnly(db, async () => {
       stage = `Capture catalog ${phase}`;
       const after = await time(stage, () => catalog(db, phase));
       triggerCatalog = reverse
@@ -1215,17 +1224,18 @@ export async function rehearse(
         join(directory, `metrics.${phase}${attempt}.json`),
         afterMetrics,
       );
-      comparisons.push(
-        ...compareMetrics(
-          baselineMetrics,
-          afterMetrics,
-          baselineCatalog,
-          reverse,
-          new Set(comparisons.map(({ name }) => name)),
-        ),
-      );
-      if (reverse) verdictRead = true;
-      if (!reverse) {
+      if (reverse) {
+        comparisons.push(
+          ...compareMetrics(
+            baselineMetrics,
+            afterMetrics,
+            baselineCatalog,
+            true,
+            new Set(comparisons.map(({ name }) => name)),
+          ),
+        );
+        verdictRead = true;
+      } else {
         stage = "Compare role memberships";
         comparisons.push(
           membershipCheck(
@@ -1262,6 +1272,7 @@ export async function rehearse(
           );
         });
       }
+      return afterMetrics;
     });
     if (!reverse) {
       stage = "Check placement record";
@@ -1286,11 +1297,21 @@ export async function rehearse(
           catalogChecks.push({
             name: stage,
             pass: true,
-            detail: "Pending for this move.",
+            detail: `Pending for this move. ${renameCounts(checked.keys.length)}`,
           });
           return checked;
         });
       } finally {
+        comparisons.push(
+          ...compareMetrics(
+            baselineMetrics,
+            capturedMetrics,
+            baselineCatalog,
+            false,
+            undefined,
+            delta?.keys,
+          ),
+        );
         catalogChecks.push(
           ...compareInventory(
             baselineCatalog,
