@@ -29,7 +29,8 @@ afterAll(() => browser.close());
 
 /** The step's heading sits in the page's one main landmark. */
 async function expectStep(page: Page, path: RegExp, heading: string) {
-  await page.waitForURL(path);
+  // Path only: setup steps carry `?next=`.
+  await page.waitForURL((url) => path.test(url.pathname));
   const main = page.getByRole("main");
   await main.getByRole("heading", { name: heading }).waitFor();
   assert.equal(await main.count(), 1, `${page.url()} has one main landmark`);
