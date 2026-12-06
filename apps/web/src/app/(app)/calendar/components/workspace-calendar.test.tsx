@@ -1,11 +1,13 @@
 import type { WorkspaceCalendarEntry } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { useQueryState } from "nuqs";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
@@ -242,6 +244,14 @@ const ITEMS: WorkspaceCalendarEntry[] = [
   },
 ];
 
+/** Sets `entry` from inside the page, as a Search link does on an open Calendar. */
+let linkToEntry: (entry: string) => void = () => {};
+function LinkFromSearch() {
+  const [, setEntry] = useQueryState("entry");
+  linkToEntry = (entry) => void setEntry(entry);
+  return null;
+}
+
 function renderCalendar(
   search = "",
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
@@ -253,6 +263,7 @@ function renderCalendar(
       searchParams={search}
     >
       <CalendarSidebarSlot />
+      <LinkFromSearch />
       <WorkspaceCalendar
         activeOrganizationId="org"
         canViewAs
@@ -477,6 +488,15 @@ describe("WorkspaceCalendar", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("calendar-detail")).toBeNull();
     await waitFor(() => expect(urlUpdates.at(-1)?.has("entry")).toBe(false));
+  });
+
+  it("opens a linked entry's details when the Calendar is already open", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    expect(screen.queryByTestId("calendar-detail")).toBeNull();
+    act(() => linkToEntry("meeting:c0:e2"));
+    expect(await screen.findByTestId("calendar-detail")).toHaveTextContent(
+      "Board call",
+    );
   });
 
   it("shows an own meeting with Join, Edit and a menu with Delete", async () => {

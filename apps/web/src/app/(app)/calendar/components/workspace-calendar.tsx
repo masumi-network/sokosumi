@@ -306,10 +306,19 @@ function WorkspaceCalendarView({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  // A link from Search names an entry: its details open on arrival.
-  const [panel, setPanel] = useState<Panel | null>(() =>
-    state.entry ? { type: "entry", id: state.entry } : null,
-  );
+  const [chosenPanel, setChosenPanel] = useState<Panel | null>(null);
+  // A link from Search names an entry: its details show until the person
+  // picks or closes a panel, also when the Calendar is already open.
+  const linked: Panel | null =
+    chosenPanel === null && state.entry
+      ? { type: "entry", id: state.entry }
+      : null;
+  const panel = chosenPanel ?? linked;
+  /** Any panel the person picks or closes ends the link's entry. */
+  function setPanel(next: Panel | null) {
+    setChosenPanel(next);
+    if (state.entry) void setState({ entry: null });
+  }
   const [formBusy, setFormBusy] = useState(false);
   const [draft, setDraft] = useState<{
     date: string;
@@ -334,13 +343,11 @@ function WorkspaceCalendarView({
     end: number;
   } | null>(null);
   /** The entry the popover last described: where focus goes when it closes. */
-  const lastEntryId = useRef<string | null>(state.entry);
+  const lastEntryId = useRef<string | null>(null);
   /** A typed title survives a click on the grid; Esc or Cancel ends it. */
   const formDirty = useRef(false);
   // What the popover hangs from: a block, a slot, a button; the middle of the screen without one.
-  const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(
-    state.entry ? linkedEntryAnchor(state.entry) : null,
-  );
+  const anchor = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
   const anchorTo = (source: Element | DOMRect | null | undefined) => {
     anchor.current = source
       ? {
@@ -474,12 +481,6 @@ function WorkspaceCalendarView({
                 day: "numeric",
               },
             )}`;
-
-  /** Closes the panel; a link's entry leaves the URL so a reload does not reopen it. */
-  function closePanel() {
-    setPanel(null);
-    if (state.entry) void setState({ entry: null });
-  }
 
   function openSearch() {
     setSearchOpen(true);
@@ -1269,7 +1270,7 @@ function WorkspaceCalendarView({
         actions={detailActions}
         className="bg-transparent"
         entry={selected}
-        onClose={closePanel}
+        onClose={() => setPanel(null)}
         timeZone={timeZone}
       />
     ) : null;
@@ -1608,13 +1609,17 @@ function WorkspaceCalendarView({
       {panelNode && !isMobile ? (
         <Popover
           onOpenChange={(open) => {
-            if (!open) closePanel();
+            if (!open) setPanel(null);
           }}
           open
         >
           <PopoverAnchor
             virtualRef={
-              anchor as React.RefObject<{ getBoundingClientRect(): DOMRect }>
+              linked?.type === "entry"
+                ? { current: linkedEntryAnchor(linked.id) }
+                : (anchor as React.RefObject<{
+                    getBoundingClientRect(): DOMRect;
+                  }>)
             }
           />
           <PopoverContent
@@ -1650,7 +1655,7 @@ function WorkspaceCalendarView({
       ) : null}
       {isMobile ? (
         <Sheet
-          onOpenChange={(open) => (open ? undefined : closePanel())}
+          onOpenChange={(open) => (open ? undefined : setPanel(null))}
           open={panelNode !== null}
         >
           <SheetContent
