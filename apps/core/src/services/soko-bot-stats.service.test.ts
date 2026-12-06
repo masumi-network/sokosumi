@@ -96,7 +96,7 @@ describe("sokoBotAutomationChecks", () => {
         name: "Zebra report",
         systemKey: null,
         lastRunAt: null,
-        nextRunAt: new Date(Date.now() + 60_000),
+        nextRunAt: new Date("2026-12-07T09:00:00Z"),
       },
     ]);
     integrationFindManyMock.mockResolvedValue([

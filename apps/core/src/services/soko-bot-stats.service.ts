@@ -192,11 +192,13 @@ export async function sokoBotAutomationChecks(
   }));
 
   // The owner knows "Google Calendar", not the toolkit id.
-  const appName = (integration: (typeof integrations)[number]) =>
-    integration.name ??
-    getSokoBotIntegrationProvider(integration.provider)?.name ??
-    integration.provider;
-  // Apps read A to Z, like the owner scans for one.
+  function appName(integration: (typeof integrations)[number]): string {
+    return (
+      integration.name ??
+      getSokoBotIntegrationProvider(integration.provider)?.name ??
+      integration.provider
+    );
+  }
   const apps = [...integrations].sort((a, b) =>
     appName(a).localeCompare(appName(b)),
   );
