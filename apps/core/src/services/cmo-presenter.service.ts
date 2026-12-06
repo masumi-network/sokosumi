@@ -1,4 +1,9 @@
-import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
+import { FileSourceKind, FileSourceScope, Prisma } from "@sokosumi/database";
+import {
+  type CmoVideoSettings,
+  parseCmoVideoSettings,
+  SOKO_BOT_VOICEOVER_VOICES,
+} from "@sokosumi/soko-bot";
 
 import { unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -105,6 +110,68 @@ async function removePresenterPhoto(
     data: { presenterFileId: null, presenterConsentAt: null },
     select: { id: true },
   });
+}
+
+/** Reads the Project's CMO video settings, filling defaults when unset. */
+export async function getCmoVideoSettings(
+  projectId: string,
+): Promise<CmoVideoSettings> {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { cmoVideoSettings: true },
+  });
+  return parseCmoVideoSettings(project?.cmoVideoSettings);
+}
+
+/** Updates the Project's CMO talking/short video settings (music, B-roll, defaults). */
+export async function setCmoVideoSettings(input: {
+  userId: string;
+  projectId: string;
+  settings: Partial<CmoVideoSettings>;
+}): Promise<CmoVideoSettings> {
+  const cuso = await requireCuso(input);
+  const current = await getCmoVideoSettings(cuso.projectId);
+  const next: CmoVideoSettings = {
+    music: input.settings.music ?? current.music,
+    broll: input.settings.broll ?? current.broll,
+    defaultPresenter:
+      input.settings.defaultPresenter !== undefined
+        ? input.settings.defaultPresenter
+        : current.defaultPresenter,
+    defaultVoice:
+      input.settings.defaultVoice !== undefined
+        ? input.settings.defaultVoice
+        : current.defaultVoice,
+  };
+  if (
+    next.defaultPresenter !== null &&
+    next.defaultPresenter !== "owner" &&
+    !findTalkingVideoPresenter(next.defaultPresenter)
+  ) {
+    throw unprocessableEntity("Choose a listed presenter or automatic.");
+  }
+  if (
+    next.defaultVoice !== null &&
+    !(SOKO_BOT_VOICEOVER_VOICES as readonly string[]).includes(
+      next.defaultVoice,
+    )
+  ) {
+    throw unprocessableEntity("Choose a listed voice or automatic.");
+  }
+  const stored: Prisma.InputJsonObject = {
+    music: next.music,
+    broll: next.broll,
+    defaultPresenter: next.defaultPresenter,
+    defaultVoice: next.defaultVoice,
+  };
+  await prisma.project.update({
+    where: { id: cuso.projectId },
+    data: {
+      cmoVideoSettings: stored,
+    },
+    select: { id: true },
+  });
+  return next;
 }
 
 /** Whether the Project has a saved presenter photo with recorded owner consent. */

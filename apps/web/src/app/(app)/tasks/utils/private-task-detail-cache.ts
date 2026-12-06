@@ -13,6 +13,7 @@ import { getPrivateCachedSession } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
 import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
+import { agentService } from "@/lib/services/agent.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { projectService } from "@/lib/services/project.service";
 
@@ -102,6 +103,12 @@ async function getPrivateCachedViewerSokoBot(): Promise<ViewerSokoBotFace | null
   }
 }
 
+async function getPrivateCachedAvailableAgents() {
+  "use cache: private";
+  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
+  return agentService.getAvailableAgentsWithCreditsPrice();
+}
+
 async function getPrivateCachedMentionableMembers(
   organizationId: string | null,
 ): Promise<MentionableMembers> {
@@ -126,8 +133,18 @@ export function startPrivateTaskDetailReads(
 ) {
   const organizationId = task.workspace.organizationId ?? null;
   const sessionPromise = getPrivateCachedSession();
+  const agentsPromise = getPrivateCachedAvailableAgents().catch(
+    (error: unknown) => {
+      unstable_rethrow(error);
+      return [];
+    },
+  );
+  // Consumed inside `<Suspense>` children after shell awaits; mark handled so
+  // a sign-in redirect never triggers unhandledRejection before consumption.
+  agentsPromise.catch(() => undefined);
   return {
     sessionPromise,
+    agentsPromise,
     // Admin read-only: plan is unavailable for the viewer (not "free"). Skip the
     // org subscription call that used to 403 → auth-redirect bounce.
     currentPlanPromise: sessionPromise

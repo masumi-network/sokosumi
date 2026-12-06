@@ -4,6 +4,7 @@ import {
   type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
   type CmoCalendarEntry,
+  type CmoVideoSettings,
   cmoCompactProduction,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
@@ -85,6 +86,7 @@ import {
 } from "@/services/cmo-month-review.service";
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
+import { getCmoVideoSettings } from "@/services/cmo-presenter.service";
 import {
   readCmoSitePages,
   scheduleCmoSitePages,
@@ -147,7 +149,10 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 ]);
 
 /** A Social post of the approved version: its entry and its media files. */
-export type CmoPiece = CmoCalendarEntry & { media: readonly string[] };
+export type CmoPiece = CmoCalendarEntry & {
+  media: readonly string[];
+  videoSettings?: CmoVideoSettings;
+};
 
 /** Every picture a piece shows: its cover and, for a carousel, each slide. */
 function pieceFiles(piece: CmoPiece): string[] {
@@ -257,15 +262,18 @@ export function cmoProductionPieces(
   now: Date,
   calendar: CmoCalendarEntry[] = [],
   timeZone = "UTC",
+  videoSettings?: CmoVideoSettings,
 ): CmoPiece[] {
   const today = toLocalDateKey(now, timeZone);
   const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
     ...entry,
+    ...(videoSettings ? { videoSettings } : {}),
     media: entryMedia(entry),
   }));
   return [
     ...posts.map((post) => ({
       ...post.entry,
+      ...(videoSettings ? { videoSettings } : {}),
       media: post.media.map((file) => file.pathname),
     })),
     ...filePieces,
@@ -1220,12 +1228,15 @@ export async function readCmoProduction(
       ownerChatting,
     } as const;
   });
-  const [{ posts, files, timeZone }, runsRead, jobs, connected] =
+  const [{ posts, files, timeZone }, runsRead, jobs, connected, videoSettings] =
     await Promise.all([
       context.calendar?.contents ?? readCmoProductionCalendar(approved),
       productionRunsRead,
       listCmoMediaJobs(cuso.projectId, approved.id),
       context.connected,
+      typeof prisma.project?.findUnique === "function"
+        ? getCmoVideoSettings(cuso.projectId)
+        : Promise.resolve(undefined),
     ]);
   const { level } = runsRead;
   const pieceEntryIds = new Map<string, string>();
@@ -1275,6 +1286,7 @@ export async function readCmoProduction(
     now,
     strategy.calendar,
     timeZone,
+    videoSettings,
   ).filter((piece) => inPlan.made.has(piece.id));
   const forceActiveIds = context.onlyForEntryIds?.length
     ? new Set(

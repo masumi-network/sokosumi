@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import {
   CMO_BRAND_SECTION_KEYS,
   cmoReportUpdateInputSchema,
+  cmoVideoSettingsSchema,
   marketingStrategyPlanSchema,
   storedBrandBrainSchema,
 } from "@sokosumi/soko-bot";
@@ -15,6 +16,31 @@ import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import { CMO_ONBOARDING_STEPS } from "@/services/cmo-overview.service";
 
 /** An IANA time zone this server knows, such as "America/New_York". */
+export const cmoVideoSettingsResponseSchema =
+  cmoVideoSettingsSchema.openapi("CmoVideoSettings");
+
+export const cmoVideoSettingsUpdateSchema = z
+  .object({
+    music: z.boolean().optional(),
+    broll: z.boolean().optional(),
+    defaultPresenter: z.string().trim().min(1).max(40).nullable().optional(),
+    defaultVoice: z.string().trim().min(1).max(40).nullable().optional(),
+  })
+  .openapi("CmoVideoSettingsUpdate");
+
+export const cmoPieceTextUpdateSchema = z
+  .object({
+    text: z.string().trim().min(1).max(50_000),
+  })
+  .openapi("CmoPieceTextUpdate");
+
+export const cmoRegenerateMediaResponseSchema = z
+  .object({
+    regenVersion: z.number().int().min(1),
+    affectedEntryIds: z.array(z.string()),
+  })
+  .openapi("CmoRegenerateMediaResponse");
+
 export const cmoTimeZoneSchema = z
   .string()
   .trim()
@@ -833,6 +859,8 @@ export const cmoOverviewSchema = z
     projectLogo: z.union([z.string(), z.null()]),
     /** The owner gave their photo, with consent, to front talking videos. */
     presenterSet: z.boolean(),
+    /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
+    videoSettings: cmoVideoSettingsSchema.optional(),
     upgrade: z
       .union([
         z.object({

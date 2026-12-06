@@ -211,6 +211,7 @@ const CUSO_SELECT = {
       sitePlatform: true,
       presenterFileId: true,
       presenterConsentAt: true,
+      cmoVideoSettings: true,
       brandBrain: {
         select: { body: true, updatedAt: true, confirmedAt: true },
       },

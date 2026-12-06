@@ -183,4 +183,98 @@ describe("EntrySheet PostPreview", () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("triggers one-click Regenerate visual on an unsent social post with media", async () => {
+    const overview = cmoOverview();
+    const onRegenerateVisual = vi.fn(async () => null);
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={baseEntry}
+          media={{
+            entryId: "cal-1",
+            kind: "video",
+            url: "https://blob/v.mp4",
+          }}
+          overview={overview}
+          onClose={() => {}}
+          onRegenerateVisual={onRegenerateVisual}
+        />,
+      );
+    });
+
+    const regenButton = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Regenerate visual"),
+    );
+    expect(regenButton).toBeDefined();
+    await act(async () => {
+      regenButton?.click();
+    });
+    expect(onRegenerateVisual).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Making a fresh visual.",
+    );
+  });
+});
+
+describe("EntrySheet non-social file editing", () => {
+  it("edits a filed Markdown article inline and updates the displayed text immediately", async () => {
+    const overview = cmoOverview();
+    const onEdit = vi.fn(async () => null);
+    const articleEntry = {
+      id: "art-1",
+      date: "2026-10-28",
+      channel: "seo",
+      format: "article",
+      title: "Why founders automate marketing",
+      status: "draft" as const,
+      fileId: "file-art-1",
+    };
+
+    await act(async () => {
+      root.render(
+        <EntrySheet
+          entry={articleEntry}
+          overview={overview}
+          onClose={() => {}}
+          loadText={async () => "# Initial heading\n\nOriginal paragraph."}
+          onEdit={onEdit}
+        />,
+      );
+    });
+
+    expect(host.textContent).toContain("Original paragraph.");
+    const editButton = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Edit text",
+    );
+    expect(editButton).toBeDefined();
+    await act(async () => {
+      editButton?.click();
+    });
+
+    const textarea = host.querySelector("textarea");
+    expect(textarea?.value).toBe("# Initial heading\n\nOriginal paragraph.");
+    await act(async () => {
+      if (textarea) {
+        setNativeTextareaValue(
+          textarea,
+          "# Updated heading\n\nRevised paragraph.",
+        );
+      }
+    });
+
+    const saveButton = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save",
+    );
+    await act(async () => {
+      saveButton?.click();
+    });
+
+    expect(onEdit).toHaveBeenCalledWith(
+      "# Updated heading\n\nRevised paragraph.",
+    );
+    expect(host.textContent).toContain("Revised paragraph.");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Saved.");
+  });
 });

@@ -665,6 +665,12 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
       onboardingStep: "done",
       botStatus: "IDLE",
       timeZone: "UTC",
+      videoSettings: {
+        music: true,
+        broll: true,
+        defaultPresenter: null,
+        defaultVoice: null,
+      },
       learning: "done",
       activity: null,
       work: null,
