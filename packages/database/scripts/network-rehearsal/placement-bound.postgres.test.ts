@@ -1,7 +1,4 @@
-import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { Client } from "pg";
 import {
   afterAll,
@@ -12,6 +9,7 @@ import {
   expect,
   it,
 } from "vitest";
+import { buildAssetSplit } from "./__tests__/__fixtures__/trigger-delta.js";
 import {
   digest,
   mainnetCatalogPath,
@@ -989,28 +987,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     beforeEach(async () => {
       const url = new URL(databaseUrl!);
       url.pathname = "/" + migrated;
-      const script = fileURLToPath(
-        new URL("../split-network-layout.sh", import.meta.url),
-      );
-      await promisify(execFile)(
-        "bash",
-        [
-          "-c",
-          'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"',
-          "split",
-          script,
-        ],
-        {
-          env: {
-            ...process.env,
-            NETWORK_REHEARSAL_TEST_DATABASE_URL: url.href,
-            ...(process.env.GITHUB_ACTIONS === "true" && {
-              PSQL: "docker exec -i postgres psql",
-              PG_DUMP: "docker exec postgres pg_dump",
-            }),
-          },
-        },
-      );
+      await buildAssetSplit(url.href);
     }, hookTimeout);
     it("keeps script-built split databases unrecorded with or without side ledgers", async () => {
       const db = await connect(migrated);

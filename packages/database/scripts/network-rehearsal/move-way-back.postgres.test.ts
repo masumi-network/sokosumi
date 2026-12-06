@@ -164,6 +164,9 @@ describe.skipIf(!databaseUrl)(
         END $$;
         RESET search_path;
       `);
+          await db.query(
+            `GRANT MAINTAIN ON pg_catalog.pg_event_trigger TO ${quote(owner)}`,
+          );
           // The forward write probes exercise the migrated functions after the
           // move installs their bodies for the split schemas.
           // Everything the migrations created belongs to the owner, as on a
@@ -899,6 +902,28 @@ describe.skipIf(!databaseUrl)(
       expect(exit).toBe(0);
       return { database, source };
     }
+
+    it("rolls back the forward when the owner cannot lock the event-trigger catalog", async () => {
+      const database = await copy("without_catalog_maintain");
+      await within(
+        database,
+        (db) =>
+          db.query(
+            `REVOKE MAINTAIN ON pg_catalog.pg_event_trigger FROM ${quote(owner)}`,
+          ),
+        true,
+      );
+      const baseline = await attemptRecord(database, undefined, layouts.public);
+      expect(await execute("run", database)).toBe(1);
+      expect(await report(database, "report.md")).toContain(
+        "Check event triggers: operation failed [42501]",
+      );
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await recordRelations(database)).toEqual([]);
+      expect(await attemptRecord(database, undefined, layouts.public)).toEqual(
+        baseline,
+      );
+    });
 
     it.each([
       "partial delta",

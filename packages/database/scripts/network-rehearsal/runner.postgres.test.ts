@@ -17,6 +17,7 @@ import {
   vi,
 } from "vitest";
 import {
+  buildAssetSplit,
   legacyKeys,
   liveKeyNames,
   publicDefinitions,
@@ -1253,6 +1254,104 @@ describe.skipIf(!databaseUrl)(
           expect(await execute("rollback", database, directory)).toBe(0);
           expect(await userSchemas(db)).toEqual(["public"]);
           expect(await publicDefinitions(db)).toEqual(before);
+        });
+      }, 30_000);
+    });
+
+    describe("event-trigger catalog lock", () => {
+      it.each(["create", "enable"] as const)(
+        "holds the catalog against %s until the forward commits the asset definitions",
+        async (operation) => {
+          const database = await copy(`${prefix}_event_lock`);
+          const reference = await copy(
+            `${prefix}_asset_split`,
+            decodeURIComponent(base.pathname.slice(1)),
+          );
+          await buildAssetSplit(url(reference));
+          await withDatabase(database, async (other) => {
+            await other.query(`
+              CREATE FUNCTION information_schema.fixture_noop() RETURNS event_trigger
+                LANGUAGE plpgsql AS 'BEGIN RETURN; END';
+            `);
+            const create = `CREATE EVENT TRIGGER fixture_noop ON ddl_command_end
+              EXECUTE FUNCTION information_schema.fixture_noop()`;
+            if (operation === "enable") {
+              await other.query(create);
+              await other.query("ALTER EVENT TRIGGER fixture_noop DISABLE");
+            }
+            let outcome: string | undefined;
+            const inspect: Move = (db, time, ...rest) =>
+              move(
+                db,
+                (stage, run) =>
+                  time(stage, async () => {
+                    if (stage === "Drop legacy unique indexes") {
+                      await other.query(
+                        "BEGIN; SET LOCAL lock_timeout='300ms'",
+                      );
+                      try {
+                        await other.query(
+                          operation === "create"
+                            ? create
+                            : "ALTER EVENT TRIGGER fixture_noop ENABLE",
+                        );
+                        outcome = "applied";
+                      } catch (error) {
+                        outcome = (error as { code: string }).code;
+                      } finally {
+                        await other.query("ROLLBACK");
+                      }
+                    }
+                    return run();
+                  }),
+                ...rest,
+              );
+            expect(
+              await execute("run", database, join(output, operation), inspect),
+            ).toBe(0);
+            expect(outcome).toBe("55P03");
+            await withDatabase(reference, async (assetDb) => {
+              for (const schema of ["shared", "mainnet", "preprod"]) {
+                const expected = await splitFunctions(assetDb, schema);
+                const actual = await splitFunctions(other, schema);
+                const definitions = (rows: typeof actual) =>
+                  Object.fromEntries(
+                    rows.map((fn) => [fn.signature, fn.definition]),
+                  );
+                expect(definitions(actual)).toEqual(definitions(expected));
+              }
+            });
+          });
+        },
+        30_000,
+      );
+
+      it("rolls back the forward when the catalog is already locked", async () => {
+        const database = await copy(`${prefix}_event_busy`);
+        const directory = join(output, "event-busy");
+        await withDatabase(database, async (other) => {
+          const keys = await legacyKeys(other);
+          await other.query("BEGIN");
+          try {
+            await other.query(
+              "LOCK TABLE pg_catalog.pg_event_trigger IN ROW EXCLUSIVE MODE",
+            );
+            expect(await execute("run", database, directory)).toBe(1);
+          } finally {
+            await other.query("ROLLBACK");
+          }
+          expect(
+            await readFile(join(directory, "report.md"), "utf8"),
+          ).toContain("Check event triggers: operation failed [55P03]");
+          expect(await userSchemas(other)).toEqual(["public"]);
+          expect(
+            (
+              await other.query("SELECT FROM pg_class WHERE relname=$1", [
+                placementRecord.name,
+              ])
+            ).rows,
+          ).toEqual([]);
+          expect(await legacyKeys(other)).toEqual(keys);
         });
       }, 30_000);
     });

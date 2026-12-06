@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { Client } from "pg";
 import { qualified } from "../../catalog.js";
 import { type MoveDelta, placementRecord } from "../../record.js";
@@ -76,4 +79,24 @@ export async function splitFunctions(db: Client, schema: string) {
     [schema],
   );
   return rows;
+}
+
+export async function buildAssetSplit(url: string) {
+  const script = fileURLToPath(
+    new URL("../../../split-network-layout.sh", import.meta.url),
+  );
+  await promisify(execFile)(
+    "bash",
+    ["-c", 'exec "$1" "$NETWORK_REHEARSAL_TEST_DATABASE_URL"', "split", script],
+    {
+      env: {
+        ...process.env,
+        NETWORK_REHEARSAL_TEST_DATABASE_URL: url,
+        ...(process.env.GITHUB_ACTIONS === "true" && {
+          PSQL: "docker exec -i postgres psql",
+          PG_DUMP: "docker exec postgres pg_dump",
+        }),
+      },
+    },
+  );
 }

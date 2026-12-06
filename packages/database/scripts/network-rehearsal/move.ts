@@ -509,7 +509,13 @@ async function applyBodies(
   time: Time,
   split: CatalogObject[],
 ): Promise<MoveDelta> {
-  await time("Check event triggers", () => refuseEnabledEventTrigger(db));
+  await time("Check event triggers", async () => {
+    // The event-trigger catalog is locked for the rest of the transaction.
+    await db.query(
+      "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
+    );
+    await refuseEnabledEventTrigger(db);
+  });
   const captured = captureDelta(split);
   const versions = await time("Drop legacy unique indexes", async () => {
     const { rows } = await db.query<{
