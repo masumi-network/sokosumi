@@ -303,11 +303,41 @@ for (const { name, ...viewport } of PROJECTS) {
       const message = page.getByRole("textbox", { name: `Message ${BOT}` });
       await message.waitFor();
       // Screen readers hear the bot as what it is, a Soko Bot, not an Agent.
-      await page
+      const botSender = page.getByRole("button", {
+        name: `${BOT} (Soko Bot)`,
+        exact: true,
+      });
+      const welcome = page
         .getByRole("main")
-        .getByRole("button", { name: `${BOT} (Soko Bot)`, exact: true })
-        .first()
+        .getByRole("article")
+        .filter({ has: botSender })
+        .first();
+      // Wait inside the welcome itself, so the count below can never pass
+      // on a missing article.
+      await welcome
+        .getByRole("button", {
+          name: `${BOT} (Soko Bot)`,
+          exact: true,
+        })
         .waitFor();
+      // One sender control per message: the face beside the name is not a
+      // second button that says the bot's name again.
+      assert.equal(
+        await welcome.getByRole("button", { name: BOT, exact: true }).count(),
+        0,
+        "the message face is not a second sender button",
+      );
+      // The fixed welcome always clamps at 375px; Show more under it is a
+      // 24px target (WCAG 2.5.8), not the 16px line of text it was.
+      if (viewport.width < 768) {
+        const showMore = welcome.getByRole("button", { name: "Show more" });
+        await showMore.waitFor();
+        const box = await showMore.boundingBox();
+        assert.ok(
+          box && box.width >= 24 && box.height >= 24,
+          `Show more is a 24px target (${box?.width}x${box?.height})`,
+        );
+      }
       // The room header shows who the Direct is with at every width, as the
       // sidebar row does, not a generic chat icon.
       const face = page
