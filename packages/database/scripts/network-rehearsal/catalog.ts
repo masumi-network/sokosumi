@@ -310,9 +310,11 @@ export async function readCatalog(
   return (await db.query<CatalogObject>(CATALOG, [schemas])).rows;
 }
 
+export const mainnetCatalogPath = ["mainnet", "shared", "public"];
+
 export async function readSplitCatalog(db: Client) {
   return [
-    ...(await readCatalog(db, ["mainnet", "shared", "public"])),
+    ...(await readCatalog(db, mainnetCatalogPath)),
     ...(await readCatalog(db, ["preprod"], ["preprod", "shared", "public"])),
   ].sort((a, b) => {
     const left = objectKey(a);

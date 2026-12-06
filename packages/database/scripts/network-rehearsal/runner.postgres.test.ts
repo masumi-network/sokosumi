@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { Client } from "pg";
+import { v7 as uuidv7 } from "uuid";
 import {
   afterAll,
   afterEach,
@@ -12,10 +13,19 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
+  legacyKeys,
+  liveKeyNames,
+  publicDefinitions,
+  savedDelta,
+  splitFunctions,
+} from "./__tests__/__fixtures__/trigger-delta.js";
+import {
   type CatalogObject,
+  destination,
   digest,
   networkTables,
   qualified,
@@ -41,7 +51,7 @@ import {
   lockSchemas,
   placementSchemas,
 } from "./placement.js";
-import { placementRecord, readPlacement } from "./record.js";
+import { type MoveDelta, placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse } from "./runner.js";
 import { type ProbeSet, writeProbes } from "./write-probes.js";
 
@@ -96,6 +106,45 @@ describe.skipIf(!databaseUrl)(
       } finally {
         await db.end();
       }
+    }
+
+    async function expectDeltaFunctions(db: Client, delta: MoveDelta) {
+      for (const schema of ["shared", "mainnet", "preprod"]) {
+        await db.query("SAVEPOINT identities");
+        await db.query(
+          `SET LOCAL search_path TO ${schema === "preprod" ? "preprod" : "mainnet"}, shared, public`,
+        );
+        const entries = delta.functions.filter((fn) => fn.schema === schema);
+        const live = await splitFunctions(db, schema);
+        expect(entries.map((fn) => fn.signature).sort()).toEqual(
+          live.map((fn) => fn.signature).sort(),
+        );
+        const resolved = await db.query(
+          `SELECT format('%I.%s',$1::text,s)::regprocedure::oid AS oid
+          FROM unnest($2::text[]) s ORDER BY oid`,
+          [schema, entries.map((fn) => fn.signature)],
+        );
+        expect(resolved.rows).toEqual(
+          (
+            await db.query(
+              "SELECT oid FROM pg_proc WHERE pronamespace=$1::regnamespace ORDER BY oid",
+              [schema],
+            )
+          ).rows,
+        );
+        for (const entry of entries)
+          expect(entry.previous === null).toBe(schema === "preprod");
+        await db.query("ROLLBACK TO identities; RELEASE identities");
+      }
+    }
+
+    function expectDeltaIndexes(
+      delta: MoveDelta,
+      keys: Awaited<ReturnType<typeof legacyKeys>>,
+    ) {
+      const entries = delta.indexes.map(({ name, table }) => ({ name, table }));
+      expect(entries).toHaveLength(keys.length);
+      expect(entries).toEqual(expect.arrayContaining(keys));
     }
 
     async function expectPending(database: string, directory: string) {
@@ -156,6 +205,11 @@ describe.skipIf(!databaseUrl)(
             }),
           },
         ]);
+        await expectDeltaFunctions(db, rows[0].payload.delta);
+        expectDeltaIndexes(
+          rows[0].payload.delta,
+          await withDatabase(template, legacyKeys),
+        );
         expect(await readPlacement(db, { endpointDigest })).toMatchObject({
           state: "pending",
           record: { runId },
@@ -302,28 +356,19 @@ describe.skipIf(!databaseUrl)(
       }
     }
 
-    // The positive control: every trigger function keeps the write's effect
-    // (RETURN OLD for DELETE, RETURN NEW otherwise; AFTER and statement
-    // triggers ignore the value). Found by OID in pg_trigger, applied before
-    // the move so the catalog comparison still sees equal bodies. A function
-    // that refuses every write it fires on keeps its real body.
-    async function prepareSmokeFixture(
-      database: string,
-      keep = ["soko_bot_admin_action_append_only"],
-    ) {
-      await withDatabase(database, async (db) => {
-        const { rows } = await db.query<{ fn: string }>(
-          `SELECT DISTINCT t.tgfoid::regprocedure::text AS fn
-           FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-           WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
-             AND t.tgname <> ALL($1)`,
-          [keep],
-        );
-        for (const { fn } of rows) {
-          await db.query(`CREATE OR REPLACE FUNCTION ${fn} RETURNS trigger LANGUAGE plpgsql
-            AS $$ BEGIN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$`);
-        }
-      });
+    // The positive control exercises every migrated trigger after the move.
+    // Cases that exercise a different firing behavior install it on their
+    // own committed split database, immediately before the write probes run.
+    async function beforeSmoke(setup: (db: Client) => Promise<unknown>) {
+      const checks = await import("./checks.js");
+      const smoke = checks.writeSmoke;
+      const spy = vi
+        .spyOn(checks, "writeSmoke")
+        .mockImplementationOnce(async (db, ...args) => {
+          await setup(db);
+          return smoke(db, ...args);
+        });
+      onTestFinished(() => spy.mockRestore());
     }
 
     const probeKeys = (set: ProbeSet) =>
@@ -525,6 +570,7 @@ describe.skipIf(!databaseUrl)(
             await db.query(
               `DO $$ BEGIN RAISE SQLSTATE '${readerCode}'; END $$`,
             );
+            throw new Error("Expected PostgreSQL to raise the fixture error.");
           } finally {
             await db.end();
           }
@@ -539,6 +585,41 @@ describe.skipIf(!databaseUrl)(
       }
     }, 15_000);
 
+    it("accepts the recorded differences only after the record check transaction ends", async () => {
+      const database = await copy(`${prefix}_incomplete_check`);
+      const directory = join(output, "incomplete-check");
+      const keys = await withDatabase(database, legacyKeys);
+      const mover = await import("./move.js");
+      const read = mover.checkPendingMove;
+      const interrupted = vi
+        .spyOn(mover, "checkPendingMove")
+        .mockImplementationOnce(async (...args) => {
+          const record = await read(...args);
+          await args[0].end();
+          return record;
+        });
+      try {
+        expect(await execute("run", database, directory)).toBe(1);
+        expect(
+          await withDatabase(database, (db) =>
+            liveKeyNames(
+              db,
+              keys.map((k) => k.name),
+            ),
+          ),
+        ).toEqual([]);
+        const lines = (
+          await readFile(join(directory, "report.md"), "utf8")
+        ).split("\n");
+        for (const { name } of keys)
+          expect(
+            lines.some((line) => line.includes(name) && line.includes("FAIL")),
+          ).toBe(true);
+      } finally {
+        interrupted.mockRestore();
+      }
+    }, 15_000);
+
     // The four reply cases each completed in under 3 seconds on the local clusters.
     describe("forward COMMIT reply", { timeout: 30_000 }, () => {
       let database: string;
@@ -547,7 +628,6 @@ describe.skipIf(!databaseUrl)(
       beforeEach(async () => {
         database = await copy(`${prefix}_reply`);
         directory = join(output, randomUUID());
-        await prepareSmokeFixture(database);
       });
 
       async function publicState() {
@@ -920,7 +1000,6 @@ describe.skipIf(!databaseUrl)(
 
     it("uses the rehearsal session settings on the forward and return paths", async () => {
       const database = await copy(`${prefix}_settings`);
-      await prepareSmokeFixture(database);
       const directory = join(output, "settings");
       const scoped = `ALTER ROLE CURRENT_USER IN DATABASE ${quote(database)}`;
       const defaults = {
@@ -985,7 +1064,6 @@ describe.skipIf(!databaseUrl)(
       "retains the first transaction error during %s cleanup",
       async (cleanup) => {
         const database = await copy(`${prefix}_cleanup`);
-        await prepareSmokeFixture(database);
         const directory = join(output, cleanup);
         expect(await execute("run", database, directory)).toBe(0);
         const target = "Restore public objects";
@@ -1045,7 +1123,6 @@ describe.skipIf(!databaseUrl)(
     it("makes the pending record and the split visible together at commit", async () => {
       const database = await copy(`${prefix}_visibility`);
       const directory = join(output, "visibility");
-      await prepareSmokeFixture(database);
       await withDatabase(database, async (observer) => {
         await observer.query("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY");
         const visible = async () =>
@@ -1056,6 +1133,10 @@ describe.skipIf(!databaseUrl)(
               [placementRecord.name],
             )
           ).rows[0];
+        const keys = await legacyKeys(observer);
+        const names = keys.map((row) => row.name);
+        let beforeKeys;
+        let insideDelta;
         let beforeCommit;
         let inside;
         const inspect: Move = (
@@ -1071,9 +1152,18 @@ describe.skipIf(!databaseUrl)(
             await gate!(...args);
             const state = await readPlacement(db, { endpointDigest });
             inside = state.state === "pending" && state.record.runId === runId;
+            insideDelta = await savedDelta(db);
+            await expectDeltaFunctions(db, insideDelta);
+            expectDeltaIndexes(insideDelta, keys);
+            beforeKeys = await liveKeyNames(observer, names);
             beforeCommit = await visible();
           });
         const exit = await execute("run", database, directory, inspect);
+        expect(beforeKeys).toEqual(
+          names.map((name) => ({ name, schema: "public" })),
+        );
+        expect(await liveKeyNames(observer, names)).toEqual([]);
+        expect(await savedDelta(observer)).toEqual(insideDelta);
         expect({
           inside,
           beforeCommit,
@@ -1089,12 +1179,153 @@ describe.skipIf(!databaseUrl)(
       });
     }, 30_000);
 
+    it("records the committed index replacement under the relocation locks", async () => {
+      const database = await copy(`${prefix}_capture`);
+      const directory = join(output, "capture");
+      const keys = await withDatabase(database, legacyKeys);
+      const legacy = keys.find((k) => k.table === "history")!;
+      let replacement;
+      const inspect: Move = (db, time, ...rest) =>
+        move(
+          db,
+          (stage, run) =>
+            time(stage, async () => {
+              if (stage === "Create schemas")
+                await withDatabase(database, async (other) => {
+                  await other.query(
+                    "BEGIN; SET LOCAL lock_timeout='2s'; SET LOCAL search_path TO public",
+                  );
+                  await other.query(
+                    `DROP INDEX ${qualified("public", legacy.name)}`,
+                  );
+                  await other.query(
+                    `CREATE UNIQUE INDEX ${quote(legacy.name)} ON public.history ("entityId", kind)`,
+                  );
+                  replacement = (
+                    await other.query(
+                      "SELECT pg_get_indexdef($1::regclass,0,true) AS definition",
+                      [qualified("public", legacy.name)],
+                    )
+                  ).rows[0].definition;
+                  await other.query("COMMIT");
+                });
+              return run();
+            }),
+          ...rest,
+        );
+      expect(await execute("run", database, directory, inspect)).toBe(1);
+      expect(typeof replacement).toBe("string");
+      const delta = await withDatabase(database, savedDelta);
+      expect(
+        delta.indexes.find((i) => i.name === legacy.name)?.definition,
+      ).toEqual(replacement);
+      const report = await readFile(join(directory, "report.md"), "utf8");
+      expect(
+        report
+          .split("\n")
+          .some((line) => line.includes(legacy.name) && line.includes("FAIL")),
+      ).toBe(true);
+    }, 30_000);
+
+    it.each(["untagged Job", "uncovered function", "dry run"])(
+      "preserves the original definitions after %s",
+      async (kind) => {
+        const database = await copy(`${prefix}_preserved`);
+        await withDatabase(database, async (db) => {
+          if (kind === "untagged Job")
+            await db.query(
+              "UPDATE public.history SET network=NULL WHERE kind='JOB'",
+            );
+          const baseline = await publicDefinitions(db);
+          const run = move(
+            db,
+            async (stage, act) => {
+              if (
+                stage === "Check trigger body coverage" &&
+                kind === "uncovered function"
+              )
+                await db.query(
+                  "CREATE FUNCTION shared.fixture_uncovered() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+                );
+              return act();
+            },
+            kind === "dry run" ? "dry-run" : "move",
+            () => {},
+            randomUUID(),
+            digest(database),
+          );
+          if (kind === "dry run") await run;
+          else
+            await expect(run).rejects.toThrow(
+              kind === "untagged Job"
+                ? /History JOB Network tags/
+                : /fixture_uncovered/,
+            );
+          expect(await userSchemas(db)).toEqual(["public"]);
+          expect(
+            (
+              await db.query("SELECT FROM pg_class WHERE relname=$1", [
+                placementRecord.name,
+              ])
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await db.query(
+                "SELECT FROM pg_proc WHERE proname='fixture_uncovered'",
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(await publicDefinitions(db)).toEqual(baseline);
+        });
+      },
+      30_000,
+    );
+
     it("passes the seeded move, exercises the writes, and reverses to the original catalog", async () => {
       const database = await copy(`${prefix}_clean`);
-      await prepareSmokeFixture(database);
       const directory = join(output, "clean");
+      const baseline = await withDatabase(database, publicDefinitions);
+      const keys = await withDatabase(database, legacyKeys);
       const exit = await execute("run", database, directory);
       const firstRun = await expectPending(database, directory);
+      await withDatabase(database, async (db) => {
+        expect(
+          await liveKeyNames(
+            db,
+            keys.map((k) => k.name),
+          ),
+        ).toEqual([]);
+        expectDeltaIndexes(await savedDelta(db), keys);
+        await db.query("BEGIN");
+        try {
+          const id = uuidv7();
+          for (const network of ["mainnet", "preprod"]) {
+            if (network === "preprod") {
+              await db.query(
+                `INSERT INTO preprod."AgentPricing"(id,"updatedAt","pricingType") SELECT id,now(),'FREE' FROM mainnet."AgentPricing"`,
+              );
+              // The two Network schemas have distinct enum types.
+              await db.query(`INSERT INTO preprod."Agent"(id,"updatedAt","blockchainIdentifier",name,"lastUptimeCheck","uptimeCount","uptimeCheckCount","pricingId","isShown")
+                SELECT id,"updatedAt","blockchainIdentifier",name,"lastUptimeCheck","uptimeCount","uptimeCheckCount","pricingId","isShown" FROM mainnet."Agent"`);
+            }
+            await db.query(
+              `INSERT INTO ${qualified(network, "Job")}(id,"updatedAt","agentId","agentJobId","jobType","workspaceId")
+              SELECT $1,now(),"agentId",$1,'FREE',"workspaceId" FROM mainnet."Job" WHERE id='fixture-job'`,
+              [id],
+            );
+            const tags = await db.query(
+              "SELECT network FROM shared.history WHERE kind='JOB' AND \"entityId\"=$1 ORDER BY network",
+              [id],
+            );
+            expect(tags.rows.map((r) => r.network)).toEqual(
+              network === "mainnet" ? ["mainnet"] : ["mainnet", "preprod"],
+            );
+          }
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
       expect(exit).toBe(0);
       const report = await readFile(join(directory, "report.md"), "utf8");
       // One probe transaction per role and search path.
@@ -1176,6 +1407,8 @@ describe.skipIf(!databaseUrl)(
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
       ).toEqual(await readFile(join(directory, "catalog.before.json"), "utf8"));
+      expect(await withDatabase(database, publicDefinitions)).toEqual(baseline);
+      expect(await withDatabase(database, userSchemas)).toEqual(["public"]);
       const next = join(output, "second-forward");
       expect(await execute("run", database, next)).toBe(0);
       expect(await expectPending(database, next)).not.toBe(firstRun);
@@ -1328,7 +1561,6 @@ describe.skipIf(!databaseUrl)(
     // the move before commit.
     it("refuses a Preprod-tagged schedule before the move", async () => {
       const database = await copy(`${prefix}_preprod_schedule`);
-      await prepareSmokeFixture(database);
       await withDatabase(database, (db) =>
         db.query(`UPDATE public.soko_bot_schedule SET network = 'preprod'`),
       );
@@ -1343,7 +1575,6 @@ describe.skipIf(!databaseUrl)(
 
     it("refuses a Preprod-tagged schedule in Mainnet's table before commit", async () => {
       const database = await copy(`${prefix}_preprod_schedule_commit`);
-      await prepareSmokeFixture(database);
       const directory = join(output, "preprod-schedule-commit");
       let injected = false;
       const corruptMove: Move = (db, time, ...rest) =>
@@ -1378,6 +1609,29 @@ describe.skipIf(!databaseUrl)(
 
     it("reports the legacy trigger failures and the skipped writes", async () => {
       const database = await copy(`${prefix}_legacy`);
+      const legacy = await withDatabase(database, async (db) => {
+        await db.query("BEGIN");
+        const catalog = await readCatalog(db, ["public"]);
+        await db.query("ROLLBACK");
+        return catalog.filter(
+          (row) => row.kind === "function" && row.definition,
+        );
+      });
+      await beforeSmoke(async (db) => {
+        await db.query("BEGIN; SET LOCAL check_function_bodies = off");
+        for (const row of legacy) {
+          const schema = destination(row);
+          for (const target of schema === "mainnet"
+            ? [schema, "preprod"]
+            : [schema]) {
+            await db.query(
+              `SET LOCAL search_path TO ${quote(target)}, shared, public`,
+            );
+            await db.query(row.definition!);
+          }
+        }
+        await db.query("COMMIT");
+      });
       const directory = join(output, "legacy");
       expect(await execute("run", database, directory)).toBe(1);
       const report = await readFile(join(directory, "report.md"), "utf8");
@@ -1393,10 +1647,9 @@ describe.skipIf(!databaseUrl)(
 
     it("fails when the Job input trigger cannot resolve the Job on the login path", async () => {
       const database = await copy(`${prefix}_job_input`);
-      await prepareSmokeFixture(database);
-      await withDatabase(database, (db) =>
+      await beforeSmoke((db) =>
         db.query(`
-        CREATE OR REPLACE FUNCTION public.sync_history_from_job_input() RETURNS trigger
+        CREATE OR REPLACE FUNCTION mainnet.sync_history_from_job_input() RETURNS trigger
           LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM "Job"; RETURN NULL; END $$;
       `),
       );
@@ -1421,7 +1674,6 @@ describe.skipIf(!databaseUrl)(
 
     it("has one probe for every user trigger of the moved database", async () => {
       const database = await copy(`${prefix}_inventory`);
-      await prepareSmokeFixture(database);
       expect(await execute("run", database, join(output, "inventory"))).toBe(0);
       expect(probeKeys(writeProbes())).toEqual(await triggerKeys(database));
     }, 15_000);
@@ -1429,10 +1681,8 @@ describe.skipIf(!databaseUrl)(
     it.each([
       [
         "a trigger without a probe",
-        `CREATE FUNCTION public.t_extra_fn() RETURNS trigger LANGUAGE plpgsql
-           AS $$ BEGIN RETURN NEW; END $$;
-         CREATE TRIGGER t_extra BEFORE INSERT ON task
-           FOR EACH ROW EXECUTE FUNCTION public.t_extra_fn()`,
+        `CREATE TRIGGER t_extra BEFORE INSERT ON task
+           FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.task_assign_number()`,
         /No probe for "shared"\."task"\."t_extra"/,
       ],
       [
@@ -1444,7 +1694,6 @@ describe.skipIf(!databaseUrl)(
       "fails the report with %s",
       async (kind, fault, failure) => {
         const database = await copy(`${prefix}_${kind.replaceAll(" ", "_")}`);
-        await prepareSmokeFixture(database);
         await withDatabase(database, (db) => db.query(fault));
         const directory = join(output, kind);
         expect(await execute("run", database, directory)).toBe(1);
@@ -1457,7 +1706,6 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger whose WHEN clause the probe values do not meet", async () => {
       const database = await copy(`${prefix}_when`);
-      await prepareSmokeFixture(database);
       const directory = join(output, "when");
       const probes = () => {
         const set = writeProbes();
@@ -1484,7 +1732,6 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger that is disabled", async () => {
       const database = await copy(`${prefix}_disabled`);
-      await prepareSmokeFixture(database);
       // Disabled before the move, so the catalog comparison stays equal.
       await withDatabase(database, (db) =>
         db.query(
@@ -1501,10 +1748,9 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger that fires more often than planned", async () => {
       const database = await copy(`${prefix}_twice`);
-      await prepareSmokeFixture(database);
       // The first call writes the row again, which fires the trigger a second time.
-      await withDatabase(database, (db) =>
-        db.query(`CREATE OR REPLACE FUNCTION public.invalidate_calendar_for_contact_change()
+      await beforeSmoke((db) =>
+        db.query(`CREATE OR REPLACE FUNCTION shared.invalidate_calendar_for_contact_change()
           RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
             IF pg_trigger_depth() = 1 AND TG_OP <> 'DELETE' THEN
               UPDATE shared.contact SET "updatedAt" = "updatedAt" WHERE id = NEW.id;
@@ -1525,26 +1771,25 @@ describe.skipIf(!databaseUrl)(
 
     it("fails a trigger that did not fire on one search path although extra firings on another make the sum right", async () => {
       const database = await copy(`${prefix}_offset`);
-      await prepareSmokeFixture(database);
       // Zero firings on the login path; on the schema path every write also
       // updates a side row, which fires the trigger a second time: 0 + 6 = 6.
-      await withDatabase(database, (db) =>
+      await beforeSmoke((db) =>
         db.query(`
-          INSERT INTO contact(id, "workspaceId", name, "updatedAt")
+          INSERT INTO shared.contact(id, "workspaceId", name, "updatedAt")
             VALUES ('00000000-0000-4000-8000-000000000042',
               '00000000-0000-4000-8000-000000000040', 'Side', now());
-          CREATE OR REPLACE FUNCTION public.invalidate_calendar_for_contact_change()
+          CREATE OR REPLACE FUNCTION shared.invalidate_calendar_for_contact_change()
             RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
               IF pg_trigger_depth() = 1 THEN
                 UPDATE shared.contact SET "updatedAt" = "updatedAt"
                   WHERE id = '00000000-0000-4000-8000-000000000042';
               END IF;
               RETURN NULL; END $$;
-          DROP TRIGGER calendar_contact_invalidation ON contact;
+          DROP TRIGGER calendar_contact_invalidation ON shared.contact;
           CREATE TRIGGER calendar_contact_invalidation
-            AFTER INSERT OR DELETE OR UPDATE ON contact FOR EACH ROW
+            AFTER INSERT OR DELETE OR UPDATE ON shared.contact FOR EACH ROW
             WHEN (current_setting('search_path') = '"shared"')
-            EXECUTE FUNCTION public.invalidate_calendar_for_contact_change()`),
+            EXECUTE FUNCTION shared.invalidate_calendar_for_contact_change()`),
       );
       const directory = join(output, "offset");
       expect(await execute("run", database, directory)).toBe(1);
@@ -1559,8 +1804,11 @@ describe.skipIf(!databaseUrl)(
 
     it("refuses the append-only write only with its trigger enabled", async () => {
       const database = await copy(`${prefix}_append_only`);
-      // Every function, the refusing one included, passes the write through.
-      await prepareSmokeFixture(database, []);
+      // The refusing function passes the write through for this smoke.
+      await beforeSmoke((db) =>
+        db.query(`CREATE OR REPLACE FUNCTION shared.reject_soko_bot_admin_action_mutation()
+        RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`),
+      );
       const directory = join(output, "append-only");
       expect(await execute("run", database, directory)).toBe(1);
       const report = await readFile(join(directory, "report.md"), "utf8");
@@ -1577,7 +1825,6 @@ describe.skipIf(!databaseUrl)(
 
     it("fails when the append-only write is refused with its trigger disabled too", async () => {
       const database = await copy(`${prefix}_refused_twice`);
-      await prepareSmokeFixture(database);
       // A constraint refuses the probe's write whatever the trigger does.
       await withDatabase(database, (db) =>
         db.query(
@@ -1593,7 +1840,6 @@ describe.skipIf(!databaseUrl)(
 
     it("marks every trigger NOT CHECKED when the role cannot count calls", async () => {
       const database = await copy(`${prefix}_plain`);
-      await prepareSmokeFixture(database);
       expect(await execute("run", database, join(output, "plain"))).toBe(0);
       const role = `${prefix}_plain`;
       const password = randomBytes(24).toString("hex");
@@ -1710,7 +1956,6 @@ describe.skipIf(!databaseUrl)(
 
     it("commits nothing", async () => {
       const database = await copy(`${prefix}_commit`);
-      await prepareSmokeFixture(database);
       expect(await execute("run", database, join(output, "commit"))).toBe(0);
       await withDatabase(database, async (db) => {
         const tables = async () => {
@@ -1726,9 +1971,25 @@ describe.skipIf(!databaseUrl)(
           }
           return summaries;
         };
+        const sequenceState = () =>
+          withDatabase(
+            database,
+            async (observer) =>
+              (
+                await observer.query(`SELECT last_value::text, is_called, seqcache::text FROM shared.calendar_invalidation_revision_seq,
+            pg_catalog.pg_sequence WHERE seqrelid = 'shared.calendar_invalidation_revision_seq'::regclass`)
+              ).rows,
+          );
         const before = await tables();
+        await db.query(
+          "ALTER SEQUENCE shared.calendar_invalidation_revision_seq CACHE 7",
+        );
+        const position = await sequenceState();
+        expect(position).toHaveLength(1);
+        expect(position[0].seqcache).toBe("7");
         const { checks } = await writeSmoke(db, await applicationRoles(db, []));
         expect(checks.every(({ pass }) => pass)).toBe(true);
+        expect(await sequenceState()).toEqual(position);
         expect(await tables()).toEqual(before);
       });
     }, 30_000);
@@ -1740,7 +2001,6 @@ describe.skipIf(!databaseUrl)(
       "refuses a reverse with %s catalog evidence",
       async (kind, fault) => {
         const database = await copy(`${prefix}_${kind}`);
-        await prepareSmokeFixture(database);
         const directory = join(output, kind);
         expect(await execute("run", database, directory)).toBe(0);
         if (kind === "foreign") {

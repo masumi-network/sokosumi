@@ -14,6 +14,7 @@ import {
 } from "vitest";
 import {
   digest,
+  mainnetCatalogPath,
   qualified,
   quote,
   RehearsalError,
@@ -34,6 +35,7 @@ import {
 import {
   advance,
   createRecord,
+  type MoveDelta,
   placementRecord,
   readPlacement,
 } from "./record.js";
@@ -831,6 +833,13 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   let base: string;
   let migrated: string;
 
+  const fixtureDelta = (): MoveDelta => ({
+    path: mainnetCatalogPath,
+    quoting: "off",
+    functions: [],
+    indexes: [],
+  });
+
   async function connect(database: string) {
     const db = new Client({ ...destination.pgConfig, database });
     await db.connect();
@@ -1017,7 +1026,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         expect(result).toEqual({ state: "unrecorded-split" });
         const before = await evidence(db);
         await expect(
-          createRecord(db, destination, result, randomUUID()),
+          createRecord(db, destination, result, randomUUID(), fixtureDelta()),
         ).rejects.toThrow(RehearsalError);
         expect(await evidence(db)).toEqual(before);
       }
@@ -1065,16 +1074,36 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     await lockSchemas(db);
     const before = await evidence(db);
     await expect(
-      createRecord(db, destination, stale, randomUUID()),
+      createRecord(db, destination, stale, randomUUID(), fixtureDelta()),
     ).rejects.toThrow(RehearsalError);
     expect(await evidence(db)).toEqual(before);
+    for (const delta of [
+      {},
+      { ...fixtureDelta(), extra: true },
+      { ...fixtureDelta(), indexes: "wrong" },
+      {
+        ...fixtureDelta(),
+        functions: [{ schema: "preprod", signature: "f()", previous: "f" }],
+      },
+    ]) {
+      await expect(
+        createRecord(
+          db,
+          destination,
+          current,
+          randomUUID(),
+          delta as MoveDelta,
+        ),
+      ).rejects.toThrow(RehearsalError);
+      expect(await evidence(db)).toEqual(before);
+    }
     await db.query("SAVEPOINT grants");
     await db.query(
       `ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO ${quote(reader)}`,
     );
     const withGrant = await evidence(db);
     await expect(
-      createRecord(db, destination, current, randomUUID()),
+      createRecord(db, destination, current, randomUUID(), fixtureDelta()),
     ).rejects.toMatchObject({
       constructor: RehearsalError,
       message: expect.stringMatching(/shape/i),
@@ -1084,7 +1113,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     await db.query(`CREATE TABLE ${table} (occupied boolean)`);
     const occupied = await evidence(db);
     await expect(
-      createRecord(db, destination, current, randomUUID()),
+      createRecord(db, destination, current, randomUUID(), fixtureDelta()),
     ).rejects.toThrow(RehearsalError);
     expect(await evidence(db)).toEqual(occupied);
   });
@@ -1105,7 +1134,11 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         revision: "0",
         runId,
         origin: "move",
-        delta: {},
+        delta: {
+          path: mainnetCatalogPath,
+          functions: expect.any(Array),
+          indexes: expect.any(Array),
+        },
       });
       expect(Object.values(record.receipts)).toEqual([
         "pending",
@@ -1155,7 +1188,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       }
       const before = await evidence(db);
       await expect(
-        createRecord(db, destination, pending, runId),
+        createRecord(db, destination, pending, runId, record.delta),
       ).rejects.toThrow(RehearsalError);
       expect(await evidence(db)).toEqual(before);
       expect(
@@ -1258,6 +1291,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           destination,
           { state: "unrecorded-split" },
           randomUUID(),
+          fixtureDelta(),
         ),
       ).rejects.toThrow(RehearsalError);
       expect(await evidence(db)).toEqual(before);
@@ -1283,6 +1317,12 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       for (const expr of [
         `payload || '{"format":2}'`,
         `payload - 'runId'`,
+        `payload - 'delta'`,
+        `jsonb_set(payload, '{delta}', '{}')`,
+        `payload #- '{delta,path}'`,
+        `jsonb_set(payload, '{delta,extra}', '1')`,
+        `jsonb_set(payload, '{delta,indexes}', 'null')`,
+        `jsonb_set(payload, '{delta,functions}', '[{"schema":"preprod","signature":"f()","previous":"f"}]')`,
         `payload || '{"extra":true}'`,
         `payload || '{"revision":1}'`,
         `payload || '{"revision":"8"}'`,

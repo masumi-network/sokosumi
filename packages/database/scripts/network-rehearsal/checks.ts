@@ -523,6 +523,9 @@ async function probeTransaction(
   await db.query("BEGIN");
   try {
     await db.query("SET LOCAL track_functions = 'pl'");
+    await db.query(
+      "ALTER SEQUENCE shared.calendar_invalidation_revision_seq CACHE 1",
+    );
     await db.query(`SET LOCAL ROLE ${quote(role.name)}`);
     const useSchema = (schema: string) =>
       db.query("SELECT pg_catalog.set_config('search_path', $1, true)", [
