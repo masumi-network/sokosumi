@@ -1,6 +1,7 @@
 import type { SessionUser } from "@sokosumi/utils";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "@/messages/en.json";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -159,6 +160,13 @@ describe("YouPageClient", () => {
       screen.getByTestId("you-studio").compareDocumentPosition(social) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("labels Calendar with a menu key the messages have", () => {
+    renderYouPage();
+
+    const label = screen.getByTestId("you-calendar").textContent?.trim() ?? "";
+    expect(messages.App.Sidebar.Content.MenuItems).toHaveProperty(label);
   });
 
   it("shows Social by default", () => {
