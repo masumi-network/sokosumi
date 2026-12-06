@@ -748,6 +748,7 @@ export function SocialPostStatistics(
             {!query.isPending &&
             !query.isError &&
             validRange &&
+            accounts.length > 0 &&
             posts.length === 0 ? (
               <EmptyState description={t("empty")} icon={BarChart2} />
             ) : null}
