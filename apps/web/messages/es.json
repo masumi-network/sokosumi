@@ -11388,6 +11388,9 @@
         "tool_heading": "Título",
         "tool_indent": "Sangría",
         "tool_quote": "Cita",
+        "tool_list": "Lista con viñetas",
+        "tool_task": "Lista de tareas",
+        "tool_image": "Imagen",
         "accessory": "Formato"
       },
       "breadcrumb": "Archivos",
