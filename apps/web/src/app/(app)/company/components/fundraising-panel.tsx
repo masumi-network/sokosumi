@@ -45,7 +45,7 @@ import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import { formatBytes } from "@/lib/utils/format-bytes";
-import { parseWholeNumber } from "../company-view";
+import { formatPriced, parseWholeNumber } from "../company-view";
 import {
   useCompany,
   useCompanyOrganization,
@@ -68,6 +68,21 @@ function usd(format: ReturnType<typeof useFormatter>, value: number | null) {
         currency: "USD",
         maximumFractionDigits: 0,
       });
+}
+
+function PricedLine({ round }: { round: CompanyRound }) {
+  const t = useTranslations("App.Company.fundraising");
+  const line = formatPriced(
+    useFormatter(),
+    round.targetUsd,
+    round.preMoneyUsd,
+    "compact",
+  );
+  return line ? (
+    <span className="text-muted-foreground w-full text-xs tabular-nums">
+      {t("pricedLine", line)}
+    </span>
+  ) : null;
 }
 
 function PanelHeading({
@@ -158,7 +173,10 @@ export function FundraisingPanel({
         ) : (
           <ul className="flex flex-col gap-2">
             {company.rounds.map((round) => (
-              <li key={round.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
+              <li
+                key={round.id}
+                className={cn(HOLDER_ITEM_CLASS, ROW, "flex-wrap gap-y-1")}
+              >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium">
                     {round.name}
@@ -209,6 +227,7 @@ export function FundraisingPanel({
                     <Trash2 aria-hidden className="size-4" />
                   </Button>
                 </span>
+                <PricedLine round={round} />
               </li>
             ))}
           </ul>
@@ -418,6 +437,12 @@ function RoundDialog({
       : String(round.preMoneyUsd),
   );
   const [instrument, setInstrument] = useState(round?.instrument ?? "");
+  const format = useFormatter();
+  const pricedRound = formatPriced(
+    format,
+    parseWholeNumber(target) ?? null,
+    parseWholeNumber(preMoney) ?? null,
+  );
   const [status, setStatus] = useState<CompanyRoundStatus>(
     round?.status ?? "PLANNED",
   );
@@ -466,6 +491,14 @@ function RoundDialog({
               value={preMoney}
               onChange={setPreMoney}
             />
+            <p
+              aria-live="polite"
+              className="text-muted-foreground text-xs sm:col-span-2"
+            >
+              {pricedRound
+                ? t("pricedHint", pricedRound)
+                : t("pricedHintEmpty")}
+            </p>
           </div>
           <Field
             label={t("fields.instrument")}
