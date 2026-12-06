@@ -519,17 +519,20 @@ for (const { name, ...viewport } of PROJECTS) {
         await newTask.waitFor();
         // The Chats list lists the bot once too: its Direct, with All Soko
         // Bots at its end, and no second row above the list.
-        await page
-          .getByRole("main")
-          .locator('[data-slot="room-row-main"]')
+        const botLink = page.getByRole("link", {
+          name: new RegExp(`^${BOT}\\b`),
+        });
+        const list = page.getByRole("main");
+        const botEntries = list.locator(botLink).filter({ visible: true });
+        // `has` matches inside each item, so its locator starts at the page.
+        await list
+          .getByRole("listitem")
+          .filter({ has: botLink })
           .getByRole("link", { name: "All Soko Bots", exact: true })
           .waitFor();
         assert.equal(
-          await page
-            .getByRole("main")
-            .locator('a[href$="/personal-assistant"]')
-            .count(),
-          0,
+          await botEntries.count(),
+          1,
           `${BOT} is listed once on the Chats list`,
         );
       }
