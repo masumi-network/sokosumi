@@ -8,6 +8,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import { buildAssetSplit } from "./__tests__/__fixtures__/trigger-delta.js";
 import {
@@ -17,6 +18,7 @@ import {
   quote,
   RehearsalError,
   readCatalog,
+  userSchemas,
 } from "./catalog.js";
 import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
@@ -30,6 +32,7 @@ import {
   placementSchemas,
   refuseOutsideReferences,
 } from "./placement.js";
+import { withPlacement } from "./placement-session.js";
 import {
   advance,
   createRecord,
@@ -969,6 +972,410 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     await lockSchemas(db);
     return { db, database, runId };
   }
+
+  describe("placement session", () => {
+    const target = (database = migrated) => ({
+      endpointDigest: destination.endpointDigest,
+      pgConfig: { ...destination.pgConfig, database },
+    });
+    const backendPid = async (db: Client) =>
+      (
+        await db.query<{ pid: number }>(
+          "SELECT pg_catalog.pg_backend_pid() AS pid",
+        )
+      ).rows[0].pid;
+
+    async function terminateBackend(db: Client) {
+      const pid = await backendPid(db);
+      const result = await admin.query(
+        "SELECT pg_catalog.pg_terminate_backend($1, 5000) AS ended",
+        [pid],
+      );
+      expect(result.rows).toEqual([{ ended: true }]);
+    }
+
+    async function sessionEnded() {
+      const remaining = () =>
+        admin
+          .query(
+            "SELECT FROM pg_catalog.pg_stat_activity WHERE datname=$1 AND application_name='network-rehearsal'",
+            [migrated],
+          )
+          .then(({ rowCount }) => rowCount);
+      await expect.poll(remaining, { timeout }).toBe(0);
+    }
+
+    async function released(observer: Client) {
+      await sessionEnded();
+      expect(
+        (
+          await observer.query(
+            "SELECT pg_catalog.pg_try_advisory_lock(40,45) AS held",
+          )
+        ).rows,
+      ).toEqual([{ held: true }]);
+      await observer.query("SELECT pg_catalog.pg_advisory_unlock(40,45)");
+    }
+
+    async function waitForAdvisory(pid: number, prisma = false) {
+      const key = prisma ? [0, 72707369, 1] : [40, 45, 2];
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                `SELECT FROM pg_catalog.pg_locks WHERE pid=$1 AND locktype='advisory'
+         AND (classid,objid,objsubid)=($2,$3,$4) AND NOT granted`,
+                [pid, ...key],
+              )
+            ).rowCount,
+          { timeout },
+        )
+        .toBe(1);
+    }
+
+    it("is busy during a move and reads its pending record after commit", async () => {
+      const mover = await connect(migrated);
+      const runId = randomUUID();
+      let entered!: () => void;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const resume = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const moving = move(
+        mover,
+        (_stage, run) => run(),
+        "move",
+        () => {},
+        runId,
+        destination.endpointDigest,
+        () => {
+          entered();
+          return resume;
+        },
+      );
+      const use = vi.fn(async () => {
+        throw new Error("Placement callback ran during the move.");
+      });
+      try {
+        await Promise.race([
+          gate,
+          moving.then(() => {
+            throw new Error("Move ended before its gate.");
+          }),
+        ]);
+        expect(await withPlacement(target(), use)).toEqual({ outcome: "busy" });
+        expect(use).not.toHaveBeenCalled();
+        await sessionEnded();
+      } finally {
+        release();
+        await moving;
+      }
+      await released(mover);
+      expect(
+        await withPlacement(target(), async ({ state }) => state),
+      ).toMatchObject({
+        outcome: "done",
+        value: { state: "pending", record: { runId } },
+      });
+    });
+
+    it("holds the move until its lock timeout and preserves the public layout", async () => {
+      const mover = await connect(migrated);
+      const pid = await backendPid(mover);
+      const before = await userSchemas(mover);
+      expect(before).toEqual(["public"]);
+      expect(
+        await withPlacement(target(), async () => {
+          const moving = move(
+            mover,
+            (_stage, run) => run(),
+            "move",
+            () => {},
+            randomUUID(),
+            destination.endpointDigest,
+          );
+          const result = moving.then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          await Promise.race([
+            waitForAdvisory(pid),
+            result.then(async (error) => {
+              if (error) throw error;
+              const schemas = await userSchemas(mover);
+              throw new Error(
+                `Move committed before waiting. Schemas: ${schemas.join(", ")}.`,
+              );
+            }),
+          ]);
+          const error = await result;
+          expect(error).toBeInstanceOf(RehearsalError);
+          expect(error).toHaveProperty(
+            "message",
+            expect.stringContaining("55P03"),
+          );
+          expect(await userSchemas(mover)).toEqual(before);
+          return "observed";
+        }),
+      ).toEqual({ outcome: "done", value: "observed" });
+    });
+
+    it("ends the session on return, callback error and backend termination", async () => {
+      const observer = await connect(migrated);
+      const result = await withPlacement(target(), async ({ db }) => db);
+      expect(result.outcome).toBe("done");
+      if (result.outcome !== "done") throw new Error("Expected a client.");
+      await released(observer);
+      await expect(result.value.query("SELECT 1")).rejects.toThrow();
+
+      const failure = new Error("Callback failed.");
+      await expect(
+        withPlacement(target(), async () => {
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+      await released(observer);
+
+      let rejected: unknown;
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await terminateBackend(db);
+          try {
+            await db.query("SELECT 1");
+          } catch (error) {
+            rejected = error;
+            throw error;
+          }
+        }),
+      ).rejects.toSatisfy(
+        (error: unknown) => rejected instanceof Error && error === rejected,
+      );
+      await released(observer);
+    });
+
+    it("refuses a missing public schema or database before calling the callback", async () => {
+      const observer = await connect(migrated);
+      await observer.query("DROP SCHEMA public CASCADE");
+      const use = vi.fn(async () => {});
+      expect(await withPlacement(target(), use)).toMatchObject({
+        outcome: "refused",
+        reason: expect.stringMatching(
+          /^Schema public cannot be bound: operation failed \[.*\]\.$/,
+        ),
+      });
+      expect(use).not.toHaveBeenCalled();
+      await released(observer);
+      expect(await withPlacement(target(`${migrated}_absent`), use)).toEqual({
+        outcome: "refused",
+        reason: "operation failed [3D000]",
+      });
+      expect(use).not.toHaveBeenCalled();
+    });
+
+    it("passes the public state outside a transaction", async () => {
+      expect(
+        await withPlacement(target(), async ({ db, state }) => {
+          expect(db.getTransactionStatus()).toBe("I");
+          return state;
+        }),
+      ).toEqual({ outcome: "done", value: { state: "old-public" } });
+    });
+
+    it("rolls back a transaction left open by the callback", async () => {
+      const observer = await connect(migrated);
+      await observer.query("CREATE TABLE public.callback_work (id int)");
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await db.query("BEGIN");
+          await db.query("INSERT INTO public.callback_work VALUES (1)");
+        }),
+      ).rejects.toThrow("Placement callback left a transaction open.");
+      await released(observer);
+      expect(
+        (await observer.query("SELECT id FROM public.callback_work")).rows,
+      ).toEqual([]);
+    });
+
+    it("refuses a live aborted transaction at callback return", async () => {
+      const observer = await connect(migrated);
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await db.query("BEGIN");
+          await expect(db.query("SELECT 1 / 0")).rejects.toMatchObject({
+            code: "22012",
+          });
+          await expect(db.query("SELECT 1")).rejects.toMatchObject({
+            code: "25P02",
+          });
+        }),
+      ).rejects.toThrow("Placement callback left a transaction open.");
+      await released(observer);
+    });
+
+    it("reports a missing lock after a terminated transaction", async () => {
+      const observer = await connect(migrated);
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await db.query("BEGIN");
+          await terminateBackend(db);
+          await expect(db.query("SELECT 1")).rejects.toThrow();
+        }),
+      ).rejects.toThrow("Placement lock was not held through the callback.");
+      await released(observer);
+    });
+
+    it("requires the lock at callback return", async () => {
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          expect(
+            (
+              await db.query(
+                "SELECT pg_catalog.pg_advisory_unlock(40,45) AS released",
+              )
+            ).rows,
+          ).toEqual([{ released: true }]);
+        }),
+      ).rejects.toThrow("Placement lock was not held through the callback.");
+    });
+
+    it("excludes its own lock on a quiet database", async () => {
+      expect(
+        await withPlacement(target(), async ({ quiescence }) => quiescence),
+      ).toEqual({
+        outcome: "done",
+        value: { placementLocks: 0, prismaLocks: 0, sokosumiBackends: 0 },
+      });
+    });
+
+    it("counts a placement waiter after reading the record", async () => {
+      const { db: holder } = await recorded();
+      await holder.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+      const holderPid = await backendPid(holder);
+      const waiter = await connect(migrated);
+      const waiterPid = await backendPid(waiter);
+      const reading = withPlacement(
+        target(),
+        async ({ state, quiescence }) => ({
+          state: state.state,
+          placementLocks: quiescence.placementLocks,
+        }),
+      );
+      let waiting: Promise<unknown> | undefined;
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await admin.query(
+                  `SELECT FROM pg_catalog.pg_stat_activity a JOIN pg_catalog.pg_locks l ON a.pid=l.pid
+           WHERE a.datname=$1 AND a.application_name='network-rehearsal' AND l.locktype='relation'
+             AND NOT l.granted AND $2=ANY(pg_catalog.pg_blocking_pids(a.pid))`,
+                  [migrated, holderPid],
+                )
+              ).rowCount,
+            { timeout },
+          )
+          .toBe(1);
+        waiting = waiter.query("SELECT pg_catalog.pg_advisory_lock(40,45)");
+        await waitForAdvisory(waiterPid);
+      } finally {
+        await holder.query("COMMIT");
+        await reading;
+        await waiting;
+      }
+      expect(await reading).toEqual({
+        outcome: "done",
+        value: { state: "pending", placementLocks: 1 },
+      });
+    });
+
+    it("counts the local Prisma holder and waiter", async () => {
+      const local = await connect(migrated);
+      const waiter = await connect(migrated);
+      const other = await connect("postgres");
+      const pid = await backendPid(waiter);
+      const lock = "SELECT pg_catalog.pg_advisory_lock(72707369)";
+      await local.query(lock);
+      await other.query(lock);
+      const waiting = waiter.query(lock);
+      try {
+        await waitForAdvisory(pid, true);
+        expect(
+          await withPlacement(
+            target(),
+            async ({ quiescence }) => quiescence.prismaLocks,
+          ),
+        ).toEqual({ outcome: "done", value: 2 });
+      } finally {
+        await local.query("SELECT pg_catalog.pg_advisory_unlock(72707369)");
+        await waiting;
+      }
+    });
+
+    it("counts idle tagged backends belonging to another role on this database", async () => {
+      const peer = `peer_${randomBytes(6).toString("hex")}`;
+      const password = randomBytes(18).toString("hex");
+      await admin.query(
+        `ALTER ROLE ${quote(reader)} LOGIN PASSWORD '${password}'`,
+      );
+      await admin.query(
+        `CREATE ROLE ${quote(peer)} LOGIN PASSWORD '${password}'`,
+      );
+      const tagged: Client[] = [];
+      try {
+        await admin.query(
+          `ALTER DATABASE ${quote(migrated)} OWNER TO ${quote(reader)}`,
+        );
+        for (const [database, application_name] of [
+          [migrated, "sokosumi-deploy:test"],
+          ["postgres", "sokosumi-deploy:test"],
+          [migrated, "x-sokosumi-y"],
+        ]) {
+          const db = new Client({
+            ...destination.pgConfig,
+            database,
+            application_name,
+            user: peer,
+            password,
+          });
+          await db.connect();
+          tagged.push(db);
+        }
+        const owner = target();
+        owner.pgConfig.user = reader;
+        owner.pgConfig.password = password;
+        expect(
+          await withPlacement(
+            owner,
+            async ({ quiescence }) => quiescence.sokosumiBackends,
+          ),
+        ).toEqual({ outcome: "done", value: 1 });
+      } finally {
+        await admin.query(`ALTER ROLE ${quote(reader)} NOLOGIN PASSWORD NULL`);
+        for (const db of tagged) await db.end();
+        await admin.query(`DROP ROLE ${quote(peer)}`);
+      }
+    });
+
+    it("sets the session path when the role inherits public", async () => {
+      await admin.query(
+        `ALTER ROLE ${quote(destination.pgConfig.user)} IN DATABASE ${quote(migrated)} SET search_path = public`,
+      );
+      const observer = await connect(migrated);
+      const path = "SELECT pg_catalog.current_setting('search_path') AS path";
+      expect((await observer.query(path)).rows).toEqual([{ path: "public" }]);
+      expect(
+        await withPlacement(
+          target(),
+          async ({ db }) => (await db.query(path)).rows,
+        ),
+      ).toEqual({ outcome: "done", value: [{ path: "pg_catalog" }] });
+    });
+  });
 
   it("classifies the public and incomplete layouts from their namespaces", async () => {
     const db = await connect(migrated);

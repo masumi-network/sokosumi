@@ -87,7 +87,11 @@ export function guardedUrl(input: string | undefined, hosts: string[]) {
   return rehearsalDestination(input, hosts).url.href;
 }
 
-function connection(config: ClientConfig, readOnly = false, bounded = false) {
+export function connection(
+  config: ClientConfig,
+  readOnly = false,
+  bounded = false,
+) {
   const timeouts = bounded
     ? "idle_session_timeout=360000 -c transaction_timeout=900000"
     : "idle_session_timeout=0 -c transaction_timeout=0";
@@ -108,7 +112,7 @@ function connection(config: ClientConfig, readOnly = false, bounded = false) {
   return client;
 }
 
-async function disconnect(db: Client) {
+export async function disconnect(db: Client) {
   const deadline = globalThis.setTimeout(
     () => db.connection.stream.destroy(),
     5_000,
