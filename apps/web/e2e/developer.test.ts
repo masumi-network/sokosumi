@@ -201,6 +201,15 @@ for (const { name: size, ...viewport } of PROJECTS) {
       );
       await shot("3-oauth-clients");
 
+      // A filter that hides every client says so in the list, not a blank card.
+      await page
+        .getByRole("searchbox", { name: "Filter this list" })
+        .fill("zebra");
+      await page
+        .getByText("No OAuth clients match your search.", { exact: true })
+        .waitFor();
+      await shot("4-oauth-no-match");
+
       assert.deepEqual(errors, [], "page errors");
       await context.close();
     });
