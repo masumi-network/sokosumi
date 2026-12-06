@@ -8,7 +8,7 @@ import {
   MousePointerClick,
   Percent,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
@@ -26,14 +26,11 @@ export const auditMetrics = [
 
 export type AuditMetricKey = (typeof auditMetrics)[number][0];
 
-const METRIC_ICON: Record<
-  AuditMetricKey,
-  { icon: LucideIcon; activeClass: string }
-> = {
-  clicks: { icon: MousePointerClick, activeClass: "text-status-info" },
-  impressions: { icon: Eye, activeClass: "text-status-info" },
-  ctr: { icon: Percent, activeClass: "text-status-success" },
-  averagePosition: { icon: ArrowUpDown, activeClass: "text-status-warning" },
+const METRIC_ICON: Record<AuditMetricKey, LucideIcon> = {
+  clicks: MousePointerClick,
+  impressions: Eye,
+  ctr: Percent,
+  averagePosition: ArrowUpDown,
 };
 
 export function useAuditMetricFormat() {
@@ -87,6 +84,7 @@ export function SeoPropertyPerformance({
 }) {
   const report = useSeoResultTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
+  const headingId = useId();
   const { propertyTotals } = evidence;
   if (!propertyTotals) return null;
   if (tray) {
@@ -94,10 +92,28 @@ export function SeoPropertyPerformance({
     const canSwitch = Boolean(
       onSelectKey && selectableKeys && selectableKeys.size > 1,
     );
+    // When multiple metrics are clickable tabs, keep non-plottable summary totals out of the tab bar
+    // so every tab in the strip is genuinely interactive.
+    const tabMetrics = canSwitch
+      ? auditMetrics.filter(([key]) => selectableKeys?.has(key))
+      : auditMetrics;
+    const summaryOnlyMetrics = canSwitch
+      ? auditMetrics.filter(([key]) => !selectableKeys?.has(key))
+      : [];
+    const tabGridCols =
+      tabMetrics.length === 2
+        ? "sm:grid-cols-2"
+        : tabMetrics.length === 3
+          ? "md:grid-cols-3"
+          : "md:grid-cols-4";
     return (
-      <section className="min-w-0 space-y-2.5">
+      <section aria-labelledby={headingId} className="min-w-0 space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <h4 lang="en" className="text-muted-foreground text-xs font-medium">
+          <h4
+            id={headingId}
+            lang="en"
+            className="text-muted-foreground text-xs font-medium"
+          >
             {report("reportFiles.propertyPerformance")}
           </h4>
           {canSwitch && selectHint ? (
@@ -109,21 +125,26 @@ export function SeoPropertyPerformance({
             lang="en"
             className={cn(
               "bg-card-background p-1.5",
-              children && "border-border border-b",
+              (summaryOnlyMetrics.length > 0 || children) &&
+                "border-border border-b",
             )}
           >
-            <div className="grid min-w-0 grid-cols-1 gap-1.5 min-[360px]:grid-cols-2 sm:grid-cols-4">
-              {auditMetrics.map(([key, label]) => {
+            <div
+              className={cn(
+                "grid min-w-0 grid-cols-1 gap-1.5 min-[360px]:grid-cols-2",
+                tabGridCols,
+              )}
+            >
+              {tabMetrics.map(([key, label]) => {
                 const active = activeKey === key;
                 const interactive = Boolean(
                   onSelectKey &&
                     selectableKeys?.has(key) &&
                     (canSwitch || !active),
                 );
-                const metricMeta = METRIC_ICON[key];
-                const MetricIcon = metricMeta.icon;
+                const MetricIcon = METRIC_ICON[key];
                 const tileClass = cn(
-                  "group relative min-w-0 overflow-hidden rounded-lg border px-3.5 py-3 text-left transition-colors",
+                  "group relative min-w-0 overflow-hidden rounded-lg border px-3.5 py-2.5 text-left transition-colors",
                   active
                     ? "bg-background border-control-border shadow-xs"
                     : interactive
@@ -142,42 +163,34 @@ export function SeoPropertyPerformance({
                         className="bg-foreground absolute inset-x-0 top-0 h-0.5"
                       />
                     ) : null}
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <MetricIcon
-                          aria-hidden
-                          className={cn(
-                            "size-3.5 shrink-0 transition-colors",
-                            active
-                              ? metricMeta.activeClass
-                              : interactive
-                                ? "text-muted-foreground group-hover:text-foreground"
-                                : "text-muted-foreground",
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            "min-w-0 text-xs leading-tight break-words transition-colors",
-                            active
-                              ? "text-foreground font-semibold"
-                              : interactive
-                                ? "text-muted-foreground group-hover:text-foreground font-medium"
-                                : "text-muted-foreground",
-                          )}
-                        >
-                          {report(`metrics.${label}`)}
-                        </span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <MetricIcon
+                        aria-hidden
+                        className={cn(
+                          "size-3.5 shrink-0 transition-colors",
+                          active
+                            ? "text-foreground"
+                            : interactive
+                              ? "text-muted-foreground group-hover:text-foreground"
+                              : "text-muted-foreground",
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "min-w-0 text-xs leading-tight break-words transition-colors",
+                          active
+                            ? "text-foreground font-semibold"
+                            : interactive
+                              ? "text-muted-foreground group-hover:text-foreground font-medium"
+                              : "text-muted-foreground",
+                        )}
+                      >
+                        {report(`metrics.${label}`)}
                       </span>
-                      {active ? (
-                        <span
-                          aria-hidden
-                          className="bg-semantic-success size-1.5 shrink-0 rounded-full"
-                        />
-                      ) : null}
                     </span>
                     <span
                       className={cn(
-                        "mt-1.5 block text-lg font-semibold tracking-tight tabular-nums sm:text-xl",
+                        "mt-1 block text-lg font-semibold tracking-tight tabular-nums sm:text-xl",
                         active || interactive || !hasSelectable
                           ? "text-foreground"
                           : "text-muted-foreground",
@@ -212,6 +225,37 @@ export function SeoPropertyPerformance({
               })}
             </div>
           </div>
+          {summaryOnlyMetrics.length > 0 ? (
+            <div
+              lang="en"
+              className={cn(
+                "bg-senary flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-xs",
+                children && "border-border border-b",
+              )}
+            >
+              {summaryOnlyMetrics.map(([key, label]) => {
+                const MetricIcon = METRIC_ICON[key];
+                return (
+                  <div
+                    key={key}
+                    data-testid={`seo-kpi-tile-${key}`}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <MetricIcon
+                      aria-hidden
+                      className="text-muted-foreground size-3.5 shrink-0"
+                    />
+                    <span className="text-muted-foreground">
+                      {report(`metrics.${label}`)}:
+                    </span>
+                    <span className="text-foreground font-semibold tabular-nums">
+                      {number(propertyTotals[key], key)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
           {children ? (
             <div className="min-w-0 p-4 sm:p-5">{children}</div>
           ) : null}
@@ -220,8 +264,13 @@ export function SeoPropertyPerformance({
     );
   }
   return (
-    <section lang="en" className={dense ? "space-y-1.5" : "space-y-2"}>
+    <section
+      aria-labelledby={headingId}
+      lang="en"
+      className={dense ? "space-y-1.5" : "space-y-2"}
+    >
       <h4
+        id={headingId}
         className={
           dense ? "text-muted-foreground text-xs font-medium" : "font-medium"
         }

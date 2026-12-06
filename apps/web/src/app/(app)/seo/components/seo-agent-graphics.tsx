@@ -62,18 +62,15 @@ export function useSeoAgentChartState(
   return { clicks, demand, both, shown, setPicked };
 }
 
-/** Switch between Keyword searches and the active Search Console metric; wraps cleanly on narrow viewports. */
+/** Switch between Keyword searches and Search clicks; wraps cleanly on narrow viewports. */
 export function SeoAgentChartSwitch({
   shown,
   onChange,
   compact = false,
-  trendLabel,
 }: {
   shown: SeoAgentChart;
   onChange: (value: SeoAgentChart) => void;
   compact?: boolean;
-  /** Label for the Search Console trend side of the switch (defaults to Search clicks). */
-  trendLabel?: string;
 }) {
   const t = useTranslations("App.Seo");
   const switchItemClass = compact
@@ -97,7 +94,7 @@ export function SeoAgentChartSwitch({
       </ToggleGroupItem>
       <ToggleGroupItem value="clicks" className={switchItemClass}>
         <SEO_FIGURE_ICON.clicks aria-hidden className="text-chart-5" />
-        {trendLabel ?? t("metrics.clicks")}
+        {t("metrics.clicks")}
       </ToggleGroupItem>
     </ToggleGroup>
   );

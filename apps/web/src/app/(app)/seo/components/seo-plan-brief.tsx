@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  ArrowRight,
   BarChart3,
   Link2,
   type LucideIcon,
@@ -12,67 +13,68 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { cn } from "@/lib/utils";
-import type { SeoPlanMessageModel } from "./seo-plan-message-model";
+import type {
+  SeoPlanLeverSummary,
+  SeoPlanMessageModel,
+} from "./seo-plan-message-model";
 
 type InsightSource = SeoPlanMessageModel["insights"][number]["source"];
+type LeverKey = SeoPlanLeverSummary["lever"];
 
-const DEFAULT_SOURCE_STYLE: {
-  icon: LucideIcon;
-  iconClass: string;
-  surfaceClass: string;
-} = {
-  icon: Activity,
-  iconClass: "text-muted-foreground",
-  surfaceClass: "bg-senary",
+const SOURCE_ICON: Record<InsightSource, LucideIcon> = {
+  search_console: MousePointerClick,
+  analytics: BarChart3,
+  crawl: ScanSearch,
+  keywords: TrendingUp,
+  competitors: Users,
+  backlinks: Link2,
 };
 
-const SOURCE_STYLE: Record<
-  InsightSource,
-  { icon: LucideIcon; iconClass: string; surfaceClass: string }
-> = {
-  search_console: {
-    icon: MousePointerClick,
-    iconClass: "text-status-info",
-    surfaceClass: "bg-chart-5-quinary",
-  },
-  analytics: {
-    icon: BarChart3,
-    iconClass: "text-status-success",
-    surfaceClass: "bg-senary",
-  },
-  crawl: {
-    icon: ScanSearch,
-    iconClass: "text-status-warning",
-    surfaceClass: "bg-chart-2-quinary",
-  },
-  keywords: {
-    icon: TrendingUp,
-    iconClass: "text-status-warning",
-    surfaceClass: "bg-chart-4-quinary",
-  },
-  competitors: {
-    icon: Users,
-    iconClass: "text-status-info",
-    surfaceClass: "bg-chart-1-quinary",
-  },
-  backlinks: {
-    icon: Link2,
-    iconClass: "text-status-success",
-    surfaceClass: "bg-chart-3-quinary",
-  },
+/** Ordered strategic levers each audit evidence source primarily informs. */
+const SOURCE_TO_LEVERS: Record<InsightSource, readonly LeverKey[]> = {
+  crawl: ["foundations", "internal_links"],
+  keywords: ["content", "internal_links"],
+  competitors: ["content", "authority"],
+  backlinks: ["authority", "internal_links"],
+  search_console: ["content", "foundations", "measurement"],
+  analytics: ["measurement", "foundations"],
 };
 
 /**
- * The strongest audit signals behind the plan, arranged as a wide scannable list
- * with source-specific icons and subtle semantic tints. Nothing renders when empty.
+ * Maps an audit signal source to its primary active strategic focus lever, if any.
+ */
+function resolveSignalLever(
+  source: InsightSource,
+  levers: readonly SeoPlanLeverSummary[],
+): LeverKey | null {
+  const activeKeys = new Set(
+    levers
+      .filter((lever) => lever.status === "in_plan" && !lever.allStepsDismissed)
+      .map((lever) => lever.lever),
+  );
+  if (!activeKeys.size) return null;
+  const candidates = Object.hasOwn(SOURCE_TO_LEVERS, source)
+    ? SOURCE_TO_LEVERS[source]
+    : [];
+  return candidates.find((key) => activeKeys.has(key)) ?? null;
+}
+
+/**
+ * The strongest audit signals behind the plan, each linked to the strategic focus area it informs.
+ * Nothing renders when empty.
  */
 export function SeoPlanInsights({
   insights,
-}: Pick<SeoPlanMessageModel, "insights">) {
+  levers = [],
+  onSelectLever,
+}: Pick<SeoPlanMessageModel, "insights"> & {
+  levers?: readonly SeoPlanLeverSummary[];
+  onSelectLever?: (lever: LeverKey) => void;
+}) {
   const ui = useTranslations("App.Seo");
   const headingId = useId();
   if (!insights.length) return null;
+
   return (
     <section
       className="border-border space-y-4 border-t pt-7"
@@ -85,7 +87,7 @@ export function SeoPlanInsights({
         >
           <Activity
             aria-hidden
-            className="text-status-warning size-4 shrink-0"
+            className="text-muted-foreground size-4 shrink-0"
           />
           <span>{ui("planMessage.insights")}</span>
         </h4>
@@ -99,31 +101,56 @@ export function SeoPlanInsights({
         className="space-y-3"
       >
         {insights.map((insight) => {
-          const style = Object.hasOwn(SOURCE_STYLE, insight.source)
-            ? SOURCE_STYLE[insight.source]
-            : DEFAULT_SOURCE_STYLE;
-          const SourceIcon = style.icon;
+          const SourceIcon = Object.hasOwn(SOURCE_ICON, insight.source)
+            ? SOURCE_ICON[insight.source]
+            : Activity;
+          const lever = resolveSignalLever(insight.source, levers);
+          const leverLabel = lever
+            ? ui("planMessage.signalFocusLink", {
+                lever: ui(`planMessage.levers.${lever}`),
+              })
+            : null;
           return (
             <li
               key={insight.fact}
-              className={cn(
-                "border-border min-w-0 space-y-2 rounded-xl border px-4 py-3.5 sm:px-5 sm:py-4",
-                style.surfaceClass,
-              )}
+              className="bg-senary border-border min-w-0 space-y-2 rounded-xl border px-4 py-3.5 sm:px-5 sm:py-4"
             >
-              <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-                <SourceIcon
-                  aria-hidden
-                  className={cn("size-3.5 shrink-0", style.iconClass)}
-                />
-                <span>{ui(`planMessage.sources.${insight.source}`)}</span>
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+                  <SourceIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span>{ui(`planMessage.sources.${insight.source}`)}</span>
+                </p>
+                {lever && leverLabel ? (
+                  onSelectLever ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectLever(lever)}
+                      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area inline-flex items-center gap-1 rounded-sm text-xs font-medium underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2"
+                    >
+                      <span>{leverLabel}</span>
+                      <ArrowRight aria-hidden className="size-3 shrink-0" />
+                    </button>
+                  ) : (
+                    <span className="text-muted-foreground text-xs font-medium">
+                      {leverLabel}
+                    </span>
+                  )
+                ) : null}
+              </div>
               <p
                 lang="en"
                 className="text-foreground max-w-prose text-sm leading-relaxed break-words"
               >
                 {insight.fact}
               </p>
+              {insight.implication ? (
+                <p
+                  lang="en"
+                  className="text-muted-foreground max-w-prose text-xs leading-relaxed break-words"
+                >
+                  {insight.implication}
+                </p>
+              ) : null}
             </li>
           );
         })}

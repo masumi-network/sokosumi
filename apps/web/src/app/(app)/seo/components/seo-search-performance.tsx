@@ -10,10 +10,6 @@ import { type ReactNode, useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
-import {
-  SeoAgentChartSwitch,
-  useSeoAgentChartState,
-} from "./seo-agent-graphics";
 import { SeoDemandChart } from "./seo-demand-chart";
 import {
   type AuditMetricKey,
@@ -26,15 +22,28 @@ import {
   seoReportedPeriod,
   type seoSearchTraffic,
 } from "./seo-statistics-model";
+import { seoKeywordDemand } from "./seo-summary-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+const DEMAND_ROWS = 5;
+/** Sparse count series (e.g. a handful of click days over 90 days) render cleaner as discrete bars than triangle spikes. */
+const SPARSE_COUNT_MAX_ACTIVE_DAYS = 10;
+
+const AUDIT_TO_METRIC_KEYS: Record<AuditMetricKey, readonly string[]> = {
+  clicks: ["clicks"],
+  impressions: ["impressions"],
+  ctr: ["ctr"],
+  // Core stores daily Search Console average position under key "position".
+  averagePosition: ["position", "average_position"],
+};
 
 type AuditSearchConsoleEvidence = NonNullable<
   ProjectSeoWorkspace["auditSearchConsole"]
 >[number];
 
 /** Synced Search Console series that have >1 measured day, keyed by audit propertyTotals metric key. */
-function seoSyncedSearchSeries(
+export function seoSyncedSearchSeries(
   model: Pick<SeoWorkspaceModel, "data">,
 ): Partial<Record<AuditMetricKey, ProjectSeoMetric>> {
   const latest = latestSeoMeasurements(model.data.metrics).filter(
@@ -44,8 +53,9 @@ function seoSyncedSearchSeries(
       metric.points.filter((point) => point.value !== null).length > 1,
   );
   const byKey: Partial<Record<AuditMetricKey, ProjectSeoMetric>> = {};
-  for (const [auditKey, metricKey] of auditMetrics) {
-    const found = latest.find((metric) => metric.key === metricKey);
+  for (const [auditKey] of auditMetrics) {
+    const candidates = AUDIT_TO_METRIC_KEYS[auditKey];
+    const found = latest.find((metric) => candidates.includes(metric.key));
     if (found) byKey[auditKey] = found;
   }
   return byKey;
@@ -85,14 +95,11 @@ export function SeoSearchPerformance({
   const activeSeries = activeMetricKey
     ? syncedSeries[activeMetricKey]
     : undefined;
-  const { demand, both, shown, setPicked } = useSeoAgentChartState(
-    model,
-    activeSeries,
-  );
+  const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
   const activeMetricLabelKey =
     auditMetrics.find(([key]) => key === activeMetricKey)?.[1] ?? "clicks";
   const hasGraphic = Boolean(activeSeries || demand.rows.length);
-  const showingTrend = Boolean(activeSeries && shown === "clicks");
+  const showingTrend = Boolean(activeSeries);
 
   const isoDay = (value: Date | string) =>
     new Date(value).toISOString().slice(0, 10);
@@ -149,8 +156,24 @@ export function SeoSearchPerformance({
 
   const activeSeriesLabel = t(`metrics.${activeMetricLabelKey}`);
   const showSeriesHeading = Boolean(
-    showingTrend && activeSeries && !both && !auditReport?.propertyTotals,
+    showingTrend && activeSeries && !auditReport?.propertyTotals,
   );
+  // Highlight site changes and completed/verified actions on the hero chart rather than raw audit runs,
+  // which already have their own Checks timeline directly above.
+  const actionChartMarkers = activeSeries
+    ? seoChartMarkers(model.data, activeSeries.timeZone).filter(
+        (marker) => marker.kind !== "audit",
+      )
+    : [];
+  const activeCountDays =
+    activeSeries?.unit === "count"
+      ? activeSeries.points.filter((point) => (point.value ?? 0) > 0).length
+      : 0;
+  const chartVariant =
+    activeSeries?.unit === "count" &&
+    activeCountDays <= SPARSE_COUNT_MAX_ACTIVE_DAYS
+      ? "default"
+      : "area";
 
   const plotContent = hasGraphic ? (
     <div className="min-w-0 space-y-2.5">
@@ -167,7 +190,7 @@ export function SeoSearchPerformance({
         </div>
       ) : null}
       <div
-        key={`${shown}:${activeMetricKey ?? "none"}`}
+        key={`${showingTrend ? "trend" : "demand"}:${activeMetricKey ?? "none"}`}
         className="content-in min-w-0"
       >
         {showingTrend && activeSeries ? (
@@ -179,9 +202,9 @@ export function SeoSearchPerformance({
             unit={activeSeries.unit}
             unavailable={t("none")}
             formatValue={(value) => formatMetricValue(value, activeSeries.unit)}
-            markers={seoChartMarkers(model.data, activeSeries.timeZone)}
+            markers={actionChartMarkers}
             compact
-            variant="area"
+            variant={chartVariant}
             groupPendingMarkers
             interactiveUpdates
             hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
@@ -210,7 +233,7 @@ export function SeoSearchPerformance({
         data-testid={hasGraphic ? "seo-agent-graphics" : undefined}
         className="min-w-0 space-y-4"
       >
-        {/* Row 1: Title + concise period subtitle on the left, chart switch on the right. */}
+        {/* Row 1: Title + period subtitle on the left, keyword summary chips on the right. */}
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
           <div className="min-w-0 space-y-0.5">
             <h3
@@ -237,27 +260,15 @@ export function SeoSearchPerformance({
               </p>
             ) : null}
           </div>
-          {both ? (
-            <div className="min-w-0 max-w-full">
-              <SeoAgentChartSwitch
-                shown={shown}
-                onChange={setPicked}
-                trendLabel={activeSeriesLabel}
-                compact
-              />
-            </div>
-          ) : null}
+          <SeoAgentFigures
+            model={model}
+            traffic={traffic}
+            periodId={periodId}
+            trafficLead={false}
+          />
         </div>
 
-        {/* Row 2: Keyword summary chips (separate from the KPI-tabbed chart frame below). */}
-        <SeoAgentFigures
-          model={model}
-          traffic={traffic}
-          periodId={periodId}
-          trafficLead={false}
-        />
-
-        {/* Row 3: Unified KPI tab bar directly attached to the active chart plot. */}
+        {/* Row 2: Unified Search Console KPI tab bar directly attached to the active chart plot. */}
         {auditReport?.propertyTotals ? (
           <SeoPropertyPerformance
             evidence={auditReport}
@@ -265,10 +276,7 @@ export function SeoSearchPerformance({
             activeKey={showingTrend ? activeMetricKey : null}
             selectableKeys={selectableKeys}
             selectHint={t("agent.selectMetricHint")}
-            onSelectKey={(key) => {
-              setPickedMetric(key);
-              if (both && shown !== "clicks") setPicked("clicks");
-            }}
+            onSelectKey={setPickedMetric}
           >
             {plotContent}
           </SeoPropertyPerformance>
@@ -278,7 +286,7 @@ export function SeoSearchPerformance({
           </div>
         ) : null}
 
-        {/* Row 4: Optional comparison with the prior check. */}
+        {/* Row 3: Optional comparison with the prior check. */}
         {planDiff ? (
           <div className="border-border min-w-0 border-t pt-3">{planDiff}</div>
         ) : null}

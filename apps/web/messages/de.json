@@ -15255,6 +15255,7 @@
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
         "dismiss": "Ausblenden",
+        "dismissHint": "Vorerst ausblenden — jederzeit unter Ausgeblendet wiederherstellbar",
         "dismissed": {
           "title": "Ausgeblendet ({count})",
           "chip": "Ausgeblendet",
@@ -15327,6 +15328,13 @@
           "title": "Erste Welle",
           "subtitle": "Wichtigste Schritte aus dem Strategiebriefing",
           "progress": "{done} von {total} erledigt"
+        },
+        "focusFilter": {
+          "active": "Gefiltert nach {lever}",
+          "clear": "Filter zurücksetzen",
+          "emptyTitle": "Keine offenen Aktionen für {lever}",
+          "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
+          "showAll": "Alle Aktionen anzeigen"
         }
       },
       "pages": {
@@ -16141,24 +16149,66 @@
           "tests": "{count, plural, one {# Test} other {# Tests}}",
           "competitors": "{count, plural, one {# Wettbewerber} other {# Wettbewerber}}"
         },
+        "demand": {
+          "title": "Wo die Suchnachfrage liegt",
+          "sample": "Top-Suchanfragen",
+          "volumePerMonth": "{volume}/Monat",
+          "contextRanked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · {ranked, plural, one {# rankt bereits} other {# ranken bereits}}",
+          "contextUnranked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · noch keines im Ranking"
+        },
         "posture": {
           "label": "Strategischer Fokus",
-          "introActive": "{active, plural, one {# aktiver Fokusbereich} other {# aktive Fokusbereiche}} mit {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritten}} · Zeile anklicken für Details",
-          "introMixed": "{active, plural, one {# aktiver Fokusbereich} other {# aktive Fokusbereiche}} · {held, plural, one {# zurückgestellt} other {# zurückgestellt}} · Zeile anklicken für Details",
+          "introActive": "Was zuerst in {active, plural, one {# Fokusbereich} other {# Fokusbereichen}} ansteht ({steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}}). Zeile öffnen für die wichtigsten Schritte und weitere Aktionen.",
+          "introMixed": "Was zuerst in {active, plural, one {# Fokusbereich} other {# Fokusbereichen}} ansteht ({held, plural, one {# zurückgestellt} other {# zurückgestellt}}). Zeile öffnen für die wichtigsten Schritte und weitere Aktionen.",
           "pushNow": "Jetzt im Fokus",
           "hold": "Zurückgestellt",
           "holdShort": "Für später",
-          "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
+          "stepCount": "{count, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}}",
+          "moreCount": "+{count} weitere",
+          "compareToggle": "Mit {date} vergleichen",
+          "compareActive": "Vergleich mit {date}",
+          "compareSummary": "{added} neu · {carried} übernommen · {resolved} erledigt seit {date}",
+          "stepStatusNew": "Neu",
+          "stepStatusCarried": "Übernommen",
+          "moreInCategory": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}} in {lever} ansehen",
+          "openCategory": "{lever} in Aktionen öffnen",
           "openInActions": "In Aktionen öffnen",
           "viewDetails": "Details ansehen",
           "showInActions": "In Aktionen anzeigen",
           "askAbout": "Zu {lever} fragen",
           "askHold": "Fragen, warum {lever} zurückgestellt ist",
           "ask": "Fragen",
+          "askStepOnPage": "Wie setzen wir „{step}“ auf {page} um?",
+          "askStepGeneral": "Wie gehen wir „{step}“ am besten an?",
+          "askStepQuery": "Wie viel Traffic kann „{query}“ bringen, wenn wir das umsetzen?",
+          "askStepOrder": "Warum kommt „{step}“ hier zuerst?",
           "askActiveLeverAria": "Zu {lever} fragen",
           "askActiveLeverDraft": "Erkläre mir die Prioritäten für {lever} und womit ich anfangen sollte.",
           "askLeverAria": "Fragen, warum {lever} zurückgestellt ist",
-          "askLeverDraft": "Warum stellen wir {lever} vorerst zurück?"
+          "askLeverDraft": "Warum stellen wir {lever} vorerst zurück?",
+          "questions": {
+            "foundationsFastestPage": "Wie beheben wir {page} am schnellsten?",
+            "foundationsFastest": "Welcher technische Fix geht am schnellsten?",
+            "foundationsDraftPage": "Entwirf den genauen Fix für {page}",
+            "foundationsDraft": "Entwirf die genauen technischen Fixes",
+            "foundationsOrder": "Welcher dieser {count} Fixes kommt zuerst?",
+            "foundationsVerify": "Wie prüfen wir, ob diese Fixes wirken?",
+            "contentQuery": "Wie ranken wir für „{query}“?",
+            "contentDraftPage": "Entwirf das Text-Update für {page}",
+            "contentDraft": "Entwirf das wichtigste Content-Update",
+            "contentCompetitors": "Was decken Top-Wettbewerber hier ab?",
+            "contentUpside": "Welche Seite hat das größte Suchpotenzial?",
+            "linksFromPage": "Wohin sollten wir von {page} verlinken?",
+            "linksGeneral": "Welche internen Links sind am wichtigsten?",
+            "linksAnchor": "Welchen Ankertext sollten wir nutzen?",
+            "linksOffer": "Welche Seiten sollten aufs Angebot verlinken?",
+            "authorityDirectories": "Welche Verzeichnisse zuerst anfragen?",
+            "authorityPitch": "Entwirf eine kurze Outreach-Nachricht",
+            "authorityCompare": "Wie stehen unsere Backlinks im Vergleich?",
+            "measurementTrack": "Wie sollten wir diese Änderungen messen?",
+            "measurementMetrics": "Welche Kennzahlen zeigen den Erfolg?",
+            "measurementTimeline": "Wie lange dauert es, bis Rankings steigen?"
+          }
         },
         "handoff": {
           "title": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}}",
@@ -16174,7 +16224,8 @@
         "fallbackHeadlineSteps": "Zuerst {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}} umsetzen",
         "fallbackSummary": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}}, um zuerst die stärksten Audit-Signale zu lösen und bestehende Suchnachfrage in messbare Ergebnisse zu verwandeln.",
         "fallbackSummaryWithMore": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}} vor {more, plural, one {# weiteren Empfehlung} other {# weiteren Empfehlungen}} — damit die wirkungsvollsten Probleme zuerst gelöst werden und Sichtbarkeit zu Ergebnissen führt.",
-        "insightsIntro": "{count, plural, one {Das wichtigste Audit-Signal hinter dieser Strategie.} other {Die # wichtigsten Audit-Signale hinter dieser Strategie.}}"
+        "insightsIntro": "{count, plural, one {Das wichtigste Audit-Signal hinter dieser Strategie.} other {Die # wichtigsten Audit-Signale hinter dieser Strategie.}}",
+        "signalFocusLink": "Fokus: {lever}"
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",
@@ -16289,7 +16340,8 @@
           "moreClicks": "Welche dieser Suchen könnten mehr Klicks bringen?",
           "whyKeywords": "Warum diese Keywords?",
           "theyDo": "Was machen sie, was meine Seiten nicht machen?",
-          "simpler": "Erkläre das in einfacheren Worten"
+          "simpler": "Erkläre das in einfacheren Worten",
+          "quickWin": "Welchen schnellen Erfolg können wir heute umsetzen?"
         },
         "researchCompetitors": "Wettbewerber recherchieren",
         "verdict": {
@@ -16360,6 +16412,8 @@
         "next": "Nächste Prüfung",
         "actionsToFix": "{count, plural, one {# zu beheben} other {# zu beheben}}",
         "actionsToFixLong": "{count, plural, one {# Maßnahme zu beheben} other {# Maßnahmen zu beheben}}",
+        "deltaNew": "{count, plural, one {# neu} other {# neu}}",
+        "deltaFixed": "{count, plural, one {# behoben} other {# behoben}}",
         "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
         "pageCheckClean": "Seitencheck · 0 Regelprobleme",
         "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",

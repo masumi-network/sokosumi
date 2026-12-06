@@ -7,8 +7,10 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoHighlightedScroll } from "@/hooks/effects/use-seo-highlighted-scroll";
 import { cn } from "@/lib/utils";
 import {
+  type SeoPlanLeverKey,
   type SeoPlanMessageModel,
   seoPlanLead,
+  seoPlanStepLever,
 } from "./seo-plan-message-model";
 import { SeoPlanStep } from "./seo-plan-step";
 import { SeoFoldSummary } from "./seo-shared";
@@ -25,11 +27,14 @@ export function SeoPlanFirstWave({
   model,
   message,
   reportId,
+  focusLever,
   actions,
 }: {
   model: SeoWorkspaceModel;
   message: SeoPlanMessageModel;
   reportId?: string;
+  /** Optional strategic focus filter from the Actions tab; hides steps outside this category. */
+  focusLever?: SeoPlanLeverKey | null;
   /** Optional header action (e.g. CSV export) when no secondary worklist section renders below. */
   actions?: ReactNode;
 }) {
@@ -38,6 +43,17 @@ export function SeoPlanFirstWave({
   const rootRef = useRef<HTMLElement>(null);
   const { canEdit } = model.data.availableActions;
   const highlightedKey = model.highlightedAction;
+  const visibleSteps = focusLever
+    ? message.steps.filter((step) => seoPlanStepLever(step.kind) === focusLever)
+    : message.steps;
+  const visibleDismissed = focusLever
+    ? message.dismissedSteps.filter(
+        (step) => seoPlanStepLever(step.kind) === focusLever,
+      )
+    : message.dismissedSteps;
+  const visibleDoneCount = visibleSteps.filter(
+    (step) => step.state === "done",
+  ).length;
   const stepMatchesHighlight = (step: SeoPlanMessageModel["steps"][number]) =>
     Boolean(
       highlightedKey &&
@@ -47,8 +63,7 @@ export function SeoPlanFirstWave({
           (step.review.kind === "action" &&
             seoActionKey(step.review.action) === highlightedKey)),
     );
-  const hasHighlightedDismissed =
-    message.dismissedSteps.some(stepMatchesHighlight);
+  const hasHighlightedDismissed = visibleDismissed.some(stepMatchesHighlight);
   useSeoHighlightedScroll(rootRef, highlightedKey);
   const { lead } = seoPlanLead(
     message.summary,
@@ -57,7 +72,7 @@ export function SeoPlanFirstWave({
   );
   const effectiveLead = lead || message.steps[0]?.action || "";
 
-  if (!message.steps.length && !(canEdit && message.dismissedSteps.length)) {
+  if (!visibleSteps.length && !(canEdit && visibleDismissed.length)) {
     return null;
   }
 
@@ -78,11 +93,11 @@ export function SeoPlanFirstWave({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {message.steps.length > 0 ? (
+          {visibleSteps.length > 0 ? (
             <p className="text-muted-foreground text-xs font-medium tabular-nums">
               {ui("actions.firstWave.progress", {
-                done: message.doneStepCount,
-                total: message.steps.length,
+                done: visibleDoneCount,
+                total: visibleSteps.length,
               })}
             </p>
           ) : null}
@@ -90,16 +105,16 @@ export function SeoPlanFirstWave({
         </div>
       </div>
       <div
-        key={reportId ?? "first-wave"}
+        key={`${reportId ?? "first-wave"}:${focusLever ?? "all"}`}
         className="min-w-0 text-sm leading-relaxed break-words"
       >
-        {message.steps.length > 0 ? (
+        {visibleSteps.length > 0 ? (
           <ol
             role="list"
             aria-label={ui("planMessage.steps")}
             className="border-border border-t"
           >
-            {message.steps.map((step, index) => {
+            {visibleSteps.map((step, index) => {
               const highlighted = stepMatchesHighlight(step);
               return (
                 <SeoPlanStep
@@ -115,7 +130,7 @@ export function SeoPlanFirstWave({
             })}
           </ol>
         ) : null}
-        {canEdit && message.dismissedSteps.length > 0 ? (
+        {canEdit && visibleDismissed.length > 0 ? (
           <details
             className="border-border border-b"
             data-testid="seo-plan-dismissed"
@@ -128,17 +143,17 @@ export function SeoPlanFirstWave({
           >
             <SeoFoldSummary className={DISMISSED_FOLD_CLASS}>
               {ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
+                count: visibleDismissed.length,
               })}
             </SeoFoldSummary>
             <ul
               role="list"
               aria-label={ui("actions.dismissed.title", {
-                count: message.dismissedSteps.length,
+                count: visibleDismissed.length,
               })}
               className="space-y-2 py-3"
             >
-              {message.dismissedSteps.map((step) => {
+              {visibleDismissed.map((step) => {
                 const highlighted = stepMatchesHighlight(step);
                 return (
                   <li

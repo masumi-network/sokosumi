@@ -36,7 +36,9 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   // The section lives in the URL, so a shared link to sorted ideas opens on the ideas.
   const [linked, setSection] = useQueryState(
     "rankings",
-    parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+    parseAsStringLiteral(SEO_RANKINGS_SECTIONS).withOptions({
+      history: "push",
+    }),
   );
   // Without a link, a list of ideas and no checked keyword opens on the ideas: the Keywords list is empty. The
   // choice is made once, so tracking the first idea does not move the reader to Keywords.

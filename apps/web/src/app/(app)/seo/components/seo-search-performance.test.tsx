@@ -189,17 +189,15 @@ describe("SeoSearchPerformance KPI metric switching", () => {
       screen.getByRole("group", { name: "Search impressions" }),
     ).toBeInTheDocument();
 
-    // Switching to Keyword searches clears active KPI state, and clicking a KPI tile returns to the trend chart.
-    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "false");
+    // Top chart stays focused on Search Console metrics (Keyword searches lives below in Strategy brief).
     expect(
-      screen.queryByRole("group", { name: "Search impressions" }),
+      screen.queryByRole("radio", { name: "Keyword searches" }),
     ).toBeNull();
 
-    fireEvent.click(impressionsTile);
-    expect(impressionsTile).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(clicksTile);
+    expect(clicksTile).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.getByRole("group", { name: "Search impressions" }),
+      screen.getByRole("group", { name: "Search clicks" }),
     ).toBeInTheDocument();
   });
 
@@ -220,7 +218,8 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     expect(clicksTile.querySelector(".text-foreground")).not.toBeNull();
     first.unmount();
 
-    // When zero daily series are synced, all 4 KPI totals remain readable instead of dimmed.
+    // When zero daily series are synced, all 4 KPI totals remain readable instead of dimmed,
+    // and the keyword demand chart renders as fallback when keyword demand rows exist.
     renderSearchPerformance([], true);
     for (const key of ["clicks", "impressions", "ctr", "averagePosition"]) {
       const tile = screen.getByTestId(`seo-kpi-tile-${key}`);
@@ -228,6 +227,9 @@ describe("SeoSearchPerformance KPI metric switching", () => {
       expect(tile).toHaveClass("bg-background");
       expect(tile.querySelector(".text-foreground")).not.toBeNull();
     }
+    expect(
+      screen.getByRole("button", { name: /ai agent marketplace/i }),
+    ).toBeInTheDocument();
   });
 
   it("plots and switches non-clicks Search Console series even when clicks is unsynced (with or without keywords)", () => {
@@ -250,9 +252,8 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     expect(
       screen.getByRole("group", { name: "Click-through rate" }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Keyword searches" }));
     expect(
-      screen.queryByRole("group", { name: "Click-through rate" }),
+      screen.queryByRole("radio", { name: "Keyword searches" }),
     ).toBeNull();
     fireEvent.click(screen.getByTestId("seo-kpi-tile-impressions"));
     expect(
@@ -264,6 +265,35 @@ describe("SeoSearchPerformance KPI metric switching", () => {
     renderSearchPerformance(series, false);
     expect(
       screen.getByRole("group", { name: "Search impressions" }),
+    ).toBeInTheDocument();
+  });
+
+  it("maps Core's daily position metric to the Average position KPI tab so all 4 tabs switch cleanly", () => {
+    renderSearchPerformance([
+      metricSeries("clicks", "count", [
+        ["2026-11-30", 1],
+        ["2026-12-01", 2],
+      ]),
+      metricSeries("impressions", "count", [
+        ["2026-11-30", 42],
+        ["2026-12-01", 65],
+      ]),
+      metricSeries("ctr", "ratio", [
+        ["2026-11-30", 0.02],
+        ["2026-12-01", 0.04],
+      ]),
+      metricSeries("position", "position", [
+        ["2026-11-30", 9.4],
+        ["2026-12-01", 8.2],
+      ]),
+    ]);
+
+    const positionTile = screen.getByTestId("seo-kpi-tile-averagePosition");
+    expect(positionTile.tagName).toBe("BUTTON");
+    fireEvent.click(positionTile);
+    expect(positionTile).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("group", { name: "Average position" }),
     ).toBeInTheDocument();
   });
 });

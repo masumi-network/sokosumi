@@ -499,6 +499,25 @@ export function SeoTrendChart({
                     ),
                   )
                 : null}
+              {!drawBars && variant === "area"
+                ? model.gapBridges.map(([fromIdx, toIdx]) => {
+                    const start = model.points[fromIdx];
+                    const end = model.points[toIdx];
+                    return (
+                      <line
+                        key={`gap:${start.date}:${end.date}`}
+                        className="stroke-border"
+                        strokeDasharray="2 3"
+                        strokeWidth={1.5}
+                        vectorEffect="non-scaling-stroke"
+                        x1={start.x}
+                        y1={start.y ?? 0}
+                        x2={end.x}
+                        y2={end.y ?? 0}
+                      />
+                    );
+                  })
+                : null}
               {(drawBars ? [] : model.lines).map((run) => (
                 <polyline
                   key={`line:${run[0]}`}
@@ -518,9 +537,9 @@ export function SeoTrendChart({
                   <line
                     key={`change:${change.date}`}
                     data-testid="seo-trend-change"
-                    className="stroke-muted-foreground"
+                    className="stroke-border"
                     vectorEffect="non-scaling-stroke"
-                    strokeDasharray="3 3"
+                    strokeDasharray="2 3"
                     x1={change.x}
                     x2={change.x}
                     y1={0}

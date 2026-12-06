@@ -136,7 +136,9 @@ export function SeoKeywordIdeas({
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<IdeaFilter>("all");
   // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
-  const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY);
+  const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY, {
+    history: "push",
+  });
   const sort =
     SEO_IDEA_SORT_OPTIONS.find(({ value }) => value === ideaSort)?.sort ?? null;
   const setSort = (next: SeoIdeaSort | null) =>

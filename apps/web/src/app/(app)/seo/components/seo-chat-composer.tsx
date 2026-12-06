@@ -22,6 +22,7 @@ function SeoPromptChips({
   onPick,
   hidden,
   outside = false,
+  scrollable = false,
 }: {
   prompts: readonly SeoChatPrompt[];
   onPick: (question: string) => void;
@@ -29,6 +30,8 @@ function SeoPromptChips({
   hidden: boolean;
   /** Placed above a compact inline composer card instead of inflating the input box itself. */
   outside?: boolean;
+  /** Keep chips on a single horizontally scrollable row in narrow sheet panels. */
+  scrollable?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   if (!prompts.length) return null;
@@ -51,8 +54,11 @@ function SeoPromptChips({
           role="group"
           aria-label={t("chat.suggestions")}
           className={cn(
-            "content-rise flex flex-wrap gap-2",
-            outside ? "pb-2" : "px-4 pt-3 pb-1",
+            "content-rise flex gap-2",
+            scrollable
+              ? "app-scrollbar flex-nowrap overflow-x-auto pb-2 [scrollbar-width:none]"
+              : "flex-wrap",
+            !scrollable && (outside ? "pb-2" : "px-4 pt-3 pb-1"),
           )}
         >
           {prompts.map((prompt) => (
@@ -60,7 +66,10 @@ function SeoPromptChips({
               key={prompt}
               type="button"
               // A quiet pill. On a phone an invisible band widens the hit area to 40px.
-              className="border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 max-w-full items-center rounded-full border px-3 py-0.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']"
+              className={cn(
+                "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press relative inline-flex min-h-7 items-center rounded-full border px-3 py-0.5 text-start text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-8 max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-1 max-sm:before:content-['']",
+                scrollable ? "shrink-0 whitespace-nowrap" : "max-w-full",
+              )}
               onClick={() => onPick(t(`agent.prompts.${prompt}`))}
             >
               {t(`agent.prompts.${prompt}`)}
@@ -82,6 +91,7 @@ export function SeoChatComposer({
   sharing,
   prompts = [],
   compact = false,
+  scrollableChips = false,
 }: {
   inputId: string;
   value: string;
@@ -91,8 +101,10 @@ export function SeoChatComposer({
   sharing: "organization" | "personal";
   /** Shown in the card while the field is empty. */
   prompts?: readonly SeoChatPrompt[];
-  /** Compact inline layout: keeps suggested questions outside the input card and tightens editor height. */
+  /** Compact layout: keeps suggested questions outside the input card and tightens editor height. */
   compact?: boolean;
+  /** Keep suggested prompt chips on one horizontally scrollable row (used in the floating sheet). */
+  scrollableChips?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const Sharing = sharing === "organization" ? Users : Lock;
@@ -113,6 +125,7 @@ export function SeoChatComposer({
       prompts={prompts}
       onPick={pickPrompt}
       outside={compact}
+      scrollable={scrollableChips}
     />
   );
   return (

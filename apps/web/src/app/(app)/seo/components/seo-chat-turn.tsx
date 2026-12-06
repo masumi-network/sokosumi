@@ -104,31 +104,14 @@ function memberInitials(name: string | null | undefined): string {
   return `${first}${last}`.toUpperCase();
 }
 
-/** Subtle Masumi palette tints so different org teammates stand apart naturally in group chat. */
-const TEAMMATE_TINTS = [
-  "bg-chart-4-quinary",
-  "bg-chart-2-quinary",
-  "bg-chart-3-quinary",
-  "bg-chart-1-quinary",
-] as const;
-
-function teammateTint(seed: string | null | undefined): string {
-  const key = (seed ?? "").trim();
-  if (!key) return TEAMMATE_TINTS[0];
-  let hash = 0;
-  for (let index = 0; index < key.length; index += 1) {
-    hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
-  }
-  return TEAMMATE_TINTS[hash % TEAMMATE_TINTS.length];
-}
+/** Calm neutral surface for teammate bubbles so multi-member org threads stay quiet and legible. */
+const TEAMMATE_BUBBLE_SURFACE = "bg-quinary";
 
 function MemberAvatar({
   name,
-  tint,
   className,
 }: {
   name: string | null | undefined;
-  tint: string;
   className?: string;
 }) {
   const initials = memberInitials(name);
@@ -136,8 +119,7 @@ function MemberAvatar({
     <span
       aria-hidden
       className={cn(
-        "border-border text-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold select-none",
-        tint,
+        "bg-quinary border-border text-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold select-none",
         className,
       )}
     >
@@ -246,11 +228,11 @@ function ChatActions({
               jumpingToActionsRef.current = false;
               setInspectedActionKey(seoActionKey(current));
             }}
-            className="focus-visible:ring-ring group flex min-w-48 flex-1 items-center gap-2 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
+            className="focus-visible:ring-ring group flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-sm break-words outline-none hover:underline focus-visible:ring-2"
           >
             <ListChecks
               aria-hidden
-              className="text-status-info size-3.5 shrink-0"
+              className="text-muted-foreground size-3.5 shrink-0"
             />
             <span className="min-w-0 flex-1">{current.title}</span>
             <ChevronRight
@@ -355,29 +337,27 @@ function ChatActions({
   );
 }
 
-/** A question bubble: trailing high-contrast for your own question, incoming tinted for a teammate's. */
+/** A question bubble: trailing high-contrast for your own question, calm neutral for a teammate's. */
 export function SeoChatQuestion({
   text,
   mine = true,
-  tint = TEAMMATE_TINTS[0],
 }: {
   text: string;
   mine?: boolean;
-  tint?: string;
 }) {
   if (!mine) {
     return (
       <div
         className={cn(
-          "border-border text-foreground relative w-fit max-w-full rounded-3xl rounded-tl-xs border px-4 py-3 shadow-xs",
-          tint,
+          "border-border text-foreground relative w-fit max-w-full rounded-3xl border px-4 py-3 shadow-xs sm:rounded-tl-xs",
+          TEAMMATE_BUBBLE_SURFACE,
         )}
       >
         <span
           aria-hidden
           className={cn(
             "border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block",
-            tint,
+            TEAMMATE_BUBBLE_SURFACE,
           )}
         />
         <TurnQuestion text={text} mine={false} />
@@ -426,7 +406,6 @@ export function SeoChatTurn({
   const t = useTranslations("App.Seo");
   const running = turn.status === "running";
   const authorName = turn.author?.name?.trim() || t("chat.member");
-  const authorTint = teammateTint(turn.author?.id ?? authorName);
   const questionMeta = (
     <>
       {/* No page count when the scope names none: "0 pages" explains nothing. */}
@@ -449,7 +428,6 @@ export function SeoChatTurn({
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
             <MemberAvatar
               name={turn.author?.name}
-              tint={authorTint}
               className="size-6 sm:hidden"
             />
             <span>{authorName}</span>
@@ -457,15 +435,10 @@ export function SeoChatTurn({
           <div className="flex items-start gap-3.5">
             <MemberAvatar
               name={turn.author?.name}
-              tint={authorTint}
               className="mt-1 hidden size-8 sm:flex"
             />
             <div className="min-w-0 space-y-1.5">
-              <SeoChatQuestion
-                text={turn.question}
-                mine={false}
-                tint={authorTint}
-              />
+              <SeoChatQuestion text={turn.question} mine={false} />
               <p className="text-muted-foreground px-1 text-xs">
                 {questionMeta}
               </p>
@@ -483,7 +456,7 @@ export function SeoChatTurn({
           </p>
           <div className="flex items-start gap-3.5">
             <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3.5 rounded-3xl rounded-tl-xs border px-5 py-4 shadow-xs">
+            <div className="bg-background border-border relative min-w-0 w-fit max-w-full space-y-3.5 rounded-3xl border px-5 py-4 shadow-xs sm:rounded-tl-xs">
               <span
                 aria-hidden
                 className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"

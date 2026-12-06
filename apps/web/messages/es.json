@@ -15255,6 +15255,7 @@
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
         "dismiss": "Descartar",
+        "dismissHint": "Ocultar por ahora — puedes restaurarla en cualquier momento en Descartadas",
         "dismissed": {
           "title": "Descartadas ({count})",
           "chip": "Descartada",
@@ -15327,6 +15328,13 @@
           "title": "Primera ola",
           "subtitle": "Pasos prioritarios del resumen de estrategia",
           "progress": "{done} de {total} completados"
+        },
+        "focusFilter": {
+          "active": "Filtrado por {lever}",
+          "clear": "Quitar filtro",
+          "emptyTitle": "No hay acciones abiertas en {lever}",
+          "emptyBody": "Todas las recomendaciones de esta categoría ya están resueltas o descartadas.",
+          "showAll": "Ver todas las acciones"
         }
       },
       "pages": {
@@ -16141,24 +16149,66 @@
           "tests": "{count, plural, one {# prueba} other {# pruebas}}",
           "competitors": "{count, plural, one {# competidor} other {# competidores}}"
         },
+        "demand": {
+          "title": "Dónde está la demanda de búsqueda",
+          "sample": "Principales búsquedas",
+          "volumePerMonth": "{volume}/mes",
+          "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
+          "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
+        },
         "posture": {
           "label": "Enfoque estratégico",
-          "introActive": "{active, plural, one {# área activa} other {# áreas activas}} con {steps, plural, one {# paso prioritario} other {# pasos prioritarios}} · Haz clic en cualquier fila para ver el plan",
-          "introMixed": "{active, plural, one {# área activa} other {# áreas activas}} · {held, plural, one {# en espera} other {# en espera}} · Haz clic en cualquier fila para ver detalles",
+          "introActive": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({steps, plural, one {# paso prioritario} other {# pasos prioritarios}}). Abre cualquier fila para ver los pasos principales y más acciones.",
+          "introMixed": "Qué abordar primero en {active, plural, one {# área clave} other {# áreas clave}} ({held, plural, one {# en espera} other {# en espera}}). Abre cualquier fila para ver los pasos principales y más acciones.",
           "pushNow": "Prioritario",
           "hold": "En espera",
           "holdShort": "Para después",
-          "stepCount": "{count, plural, one {# paso} other {# pasos}}",
+          "stepCount": "{count, plural, one {# paso prioritario} other {# pasos prioritarios}}",
+          "moreCount": "+{count} más",
+          "compareToggle": "Comparar con {date}",
+          "compareActive": "Comparando con {date}",
+          "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} resueltas desde {date}",
+          "stepStatusNew": "Nueva",
+          "stepStatusCarried": "Pendiente",
+          "moreInCategory": "Ver {count, plural, one {# acción más} other {# acciones más}} de {lever}",
+          "openCategory": "Abrir {lever} en acciones",
           "openInActions": "Abrir en acciones",
           "viewDetails": "Ver detalles",
           "showInActions": "Mostrar en acciones",
           "askAbout": "Preguntar sobre {lever}",
           "askHold": "Preguntar por qué {lever} está en espera",
           "ask": "Preguntar",
+          "askStepOnPage": "¿Cómo aplicamos «{step}» en {page}?",
+          "askStepGeneral": "¿Cómo deberíamos abordar «{step}»?",
+          "askStepQuery": "¿Cuánto tráfico podría traer «{query}» si arreglamos esto?",
+          "askStepOrder": "¿Por qué va primero «{step}» aquí?",
           "askActiveLeverAria": "Preguntar sobre {lever}",
           "askActiveLeverDraft": "Explícame las prioridades de {lever} y por dónde empezar.",
           "askLeverAria": "Preguntar por qué {lever} está en espera",
-          "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?"
+          "askLeverDraft": "¿Por qué dejamos {lever} en espera por ahora?",
+          "questions": {
+            "foundationsFastestPage": "¿Cómo arreglamos {page} más rápido?",
+            "foundationsFastest": "¿Qué arreglo técnico es más rápido?",
+            "foundationsDraftPage": "Redacta el arreglo exacto para {page}",
+            "foundationsDraft": "Redacta los arreglos técnicos exactos",
+            "foundationsOrder": "¿Cuál de estos {count} arreglos va primero?",
+            "foundationsVerify": "¿Cómo comprobamos que estos arreglos funcionaron?",
+            "contentQuery": "¿Cómo posicionamos para «{query}»?",
+            "contentDraftPage": "Redacta la mejora de contenido para {page}",
+            "contentDraft": "Redacta la actualización principal de contenido",
+            "contentCompetitors": "¿Qué cubren los principales competidores aquí?",
+            "contentUpside": "¿Qué página tiene mayor potencial de búsqueda?",
+            "linksFromPage": "¿Desde dónde debemos enlazar en {page}?",
+            "linksGeneral": "¿Qué enlaces internos importan más?",
+            "linksAnchor": "¿Qué texto ancla deberíamos usar?",
+            "linksOffer": "¿Qué páginas deberían enlazar a nuestra oferta?",
+            "authorityDirectories": "¿Qué directorios o listas contactar primero?",
+            "authorityPitch": "Redacta un breve mensaje de contacto",
+            "authorityCompare": "¿Cómo se comparan nuestros backlinks?",
+            "measurementTrack": "¿Cómo deberíamos medir estos cambios?",
+            "measurementMetrics": "¿Qué métricas demuestran que funcionó?",
+            "measurementTimeline": "¿Cuánto tardarán en moverse los rankings?"
+          }
         },
         "handoff": {
           "title": "{firstWave, plural, one {# paso prioritario listo} other {# pasos prioritarios listos}}",
@@ -16174,7 +16224,8 @@
         "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
         "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
         "fallbackSummaryWithMore": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} antes de {more, plural, one {# recomendación adicional} other {# recomendaciones adicionales}}, resolviendo primero los puntos de mayor impacto para que la visibilidad se traduzca en resultados.",
-        "insightsIntro": "{count, plural, one {La señal de auditoría más fuerte detrás de esta estrategia.} other {Las # señales de auditoría más fuertes detrás de esta estrategia.}}"
+        "insightsIntro": "{count, plural, one {La señal de auditoría más fuerte detrás de esta estrategia.} other {Las # señales de auditoría más fuertes detrás de esta estrategia.}}",
+        "signalFocusLink": "Foco: {lever}"
       },
       "reportPlan": {
         "changedShort": "El primer paso ha cambiado desde el informe anterior.",
@@ -16289,7 +16340,8 @@
           "moreClicks": "¿Cuáles de estas búsquedas podrían traer más clics?",
           "whyKeywords": "¿Por qué estas palabras clave?",
           "theyDo": "¿Qué hacen ellos que mis páginas no hacen?",
-          "simpler": "Explícalo con palabras más sencillas"
+          "simpler": "Explícalo con palabras más sencillas",
+          "quickWin": "¿Qué mejora rápida podemos aplicar hoy?"
         },
         "researchCompetitors": "Investigar competidores",
         "verdict": {
@@ -16360,6 +16412,8 @@
         "next": "Próxima comprobación",
         "actionsToFix": "{count, plural, one {# por corregir} other {# por corregir}}",
         "actionsToFixLong": "{count, plural, one {# acción por corregir} other {# acciones por corregir}}",
+        "deltaNew": "{count, plural, one {# nuevo} other {# nuevos}}",
+        "deltaFixed": "{count, plural, one {# resuelto} other {# resueltos}}",
         "ruleIssues": "{count, plural, one {# problema de regla} other {# problemas de regla}}",
         "pageCheckClean": "Revisión de páginas · 0 problemas",
         "pageCheckIssues": "{count, plural, one {Revisión de páginas · # problema} other {Revisión de páginas · # problemas}}",

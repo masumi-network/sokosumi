@@ -48,7 +48,10 @@ import { SeoReportPlan } from "./seo-report-plan";
 import { SeoRunDiffBaseline, SeoRunDiffCard } from "./seo-run-diff-card";
 import { seoLinkBaseline, seoRunDiffOf } from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
-import { SeoSearchPerformance } from "./seo-search-performance";
+import {
+  SeoSearchPerformance,
+  seoSyncedSearchSeries,
+} from "./seo-search-performance";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
   seoCheckRunning,
@@ -111,19 +114,22 @@ function SeoAgentPanel({
     return links ? <SeoRunDiffBaseline links={links} /> : null;
   };
   const check = lastRuleCheck(model.data);
+  const selectedPlan = useSelectedSeoPlan(model);
   const runsShown = seoRunsDateCheck(
     model.data,
     model.filters,
     check?.id ?? null,
   );
-  // How the pages do in search sits next to whether they are healthy.
+  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
+  const auditSourceTaskId =
+    selectedPlan.report?.sourceTaskId ?? check?.sourceTaskId;
   const auditReport =
     !model.filters.pageId &&
     !model.filters.scopeId &&
     !model.filters.from &&
-    check?.sourceTaskId
+    auditSourceTaskId
       ? model.data.auditSearchConsole?.find(
-          (row) => row.taskId === check.sourceTaskId && row.propertyTotals,
+          (row) => row.taskId === auditSourceTaskId && row.propertyTotals,
         )
       : undefined;
   const traffic = auditReport ? null : seoSearchTraffic(model.data.metrics);
@@ -168,14 +174,12 @@ function SeoAgentPanel({
   );
   // Until the first check has a result, the setup card is the one thing to do: no step shows with it. A failed
   // sync has its alert and Retry in the verdict card, so the refresh step would say it twice.
-  const selectedPlan = useSelectedSeoPlan(model);
   const { actionSeverity, actions } = seoOverviewModel(model.data);
   // The plan the SEO worker wrote for the report in view (including historical reports that carry a written
   // auditPlan). Only reports without a written auditPlan fall back to the legacy plan block and verdict card.
   const message = setup
     ? null
     : seoPlanMessage(model.data, selectedPlan.report, actionSeverity);
-  // Match Search Console property totals to the selected report's own source Task so historical reports never show newer totals.
   const { days: runTimelineDays } = seoRunDays(model.data, model.filters);
   const timelineShowsRunning = seoRunsRow(runTimelineDays, checkRunning);
   const steps = setup
@@ -362,6 +366,10 @@ function SeoAgentPanel({
       traffic,
   );
   const hasPlanFigures = Boolean(hasSearchSummary || graphic);
+  const searchTrendShown = Object.keys(seoSyncedSearchSeries(model)).length > 0;
+  // When the Search performance card directly above already falls back to the keyword demand chart,
+  // avoid repeating the same demand bar list inside the Strategy brief right beneath it.
+  const showPlanDemand = !hasPlanFigures || searchTrendShown;
   // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
   // holder, on the page background, with a gap of its own. The line is one mounted instance in one place: a
   // state change re-skins it, it never moves, so its status node, its focus handoff and an approval in flight
@@ -409,6 +417,7 @@ function SeoAgentPanel({
             model={model}
             message={message}
             titleRef={verdict}
+            showDemand={showPlanDemand}
             pdf={
               selectedPlan.report?.sourceTaskId ? (
                 <SeoPlanPdfLink
@@ -560,7 +569,7 @@ function SeoAgentPanel({
               </h3>
               <div className="flex items-start gap-3.5">
                 <SeoAgentOrb className="mt-1 hidden size-8 sm:block" />
-                <div className="bg-background border-border relative min-w-0 flex-1 rounded-3xl rounded-tl-xs border shadow-xs">
+                <div className="bg-background border-border relative min-w-0 flex-1 rounded-3xl border shadow-xs sm:rounded-tl-xs">
                   <span
                     aria-hidden
                     className="bg-background border-border pointer-events-none absolute top-3.5 -left-1.5 hidden size-3 rotate-45 border-b border-l sm:block"
@@ -568,7 +577,7 @@ function SeoAgentPanel({
                   <ul
                     role="list"
                     aria-label={report("agent.nextTitle")}
-                    className="divide-border overflow-hidden rounded-3xl rounded-tl-xs divide-y [&>li]:border-0 [&>li]:rounded-none [&>li]:bg-transparent [&>li]:shadow-none"
+                    className="divide-border divide-y overflow-hidden rounded-3xl sm:rounded-tl-xs [&>li]:rounded-none [&>li]:border-0 [&>li]:bg-transparent [&>li]:shadow-none"
                   >
                     {steps.map((step, index) => stepItem(step, index))}
                   </ul>

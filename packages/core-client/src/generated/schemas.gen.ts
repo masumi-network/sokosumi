@@ -56959,6 +56959,11 @@ export const SeoAuditPlanSchema = {
                             'competitors',
                             'backlinks'
                         ]
+                    },
+                    implication: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200
                     }
                 },
                 required: [
@@ -56966,7 +56971,7 @@ export const SeoAuditPlanSchema = {
                     'source'
                 ]
             },
-            maxItems: 3
+            maxItems: 4
         },
         levers: {
             type: 'array',
