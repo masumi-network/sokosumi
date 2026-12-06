@@ -89,7 +89,7 @@ describe("DriveFileViewer", () => {
       ) ?? "[]",
     );
     expect(log).toEqual([
-      expect.objectContaining({ kind: "file", id: "res-1", name: "logo.png" }),
+      expect.objectContaining({ kind: "file", id: "res-1" }),
     ]);
   });
 

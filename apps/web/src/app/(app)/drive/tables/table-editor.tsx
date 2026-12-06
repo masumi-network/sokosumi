@@ -163,7 +163,6 @@ export function TableEditor({ id }: { id: string }) {
       <RecordOpen
         kind="table"
         id={id}
-        name={table.data.title}
         userId={session.user.id}
         organizationId={workspaceId}
       />

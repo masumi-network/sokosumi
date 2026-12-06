@@ -39,7 +39,6 @@ async function FileDetailContent({ params }: FileDetailPageProps) {
         <RecordOpen
           kind="file"
           id={resourceId}
-          name={meta.data.data.displayName}
           userId={session?.user.id}
           organizationId={organizationId}
         />

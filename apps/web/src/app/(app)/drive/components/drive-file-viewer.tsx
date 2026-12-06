@@ -78,7 +78,6 @@ export function DriveFileViewer({ file, ...props }: DriveFileViewerProps) {
       <RecordOpen
         kind="file"
         id={file.id}
-        name={file.displayName}
         userId={session?.user.id}
         organizationId={session?.session.activeOrganizationId ?? null}
       />

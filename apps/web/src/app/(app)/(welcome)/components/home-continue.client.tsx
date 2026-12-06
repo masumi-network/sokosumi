@@ -11,11 +11,12 @@ import {
   recentOpenHref,
   useRecentOpens,
 } from "@/hooks/use-recent-opens";
+import { useScopedQuery } from "@/queries/scoped-queries";
 
+import { titleRecentOpens } from "./home-continue-titles";
 import { HomeRow } from "./home-row";
 
 const KIND_ICON = { document: FileText, table: Table2 } as const;
-
 /**
  * The Documents, Tables and files the reader opened last on this device, so
  * Home is one click from yesterday's work. Hidden until they open one.
@@ -31,7 +32,17 @@ export function HomeContinue({
 }) {
   const t = useTranslations("App.Chat.Landing.SokoBotHome");
   const format = useFormatter();
-  const opens = useRecentOpens({ userId, organizationId });
+  const stored = useRecentOpens({ userId, organizationId });
+  const titled = useScopedQuery({
+    scope: { userId, organizationId },
+    queryKey: [
+      "home-recent-opens",
+      stored.map((open) => `${open.kind}:${open.id}`),
+    ],
+    queryFn: ({ signal }) => titleRecentOpens(stored, organizationId, signal),
+    enabled: stored.length > 0,
+  });
+  const opens = titled.data ?? [];
   if (opens.length === 0) return null;
   const kindLabel = (kind: RecentOpenKind) => t(`continueKind.${kind}`);
 

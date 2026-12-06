@@ -9,12 +9,12 @@ import { type RecentOpen, recordOpen } from "@/hooks/use-recent-opens";
  * open log in `localStorage` once the session user is known.
  */
 export function useRecordOpen(
-  { kind, id, name }: Omit<RecentOpen, "openedAt">,
+  { kind, id }: Omit<RecentOpen, "openedAt">,
   userId: string | undefined,
   organizationId: string | null,
 ): void {
   useEffect(() => {
     if (!userId) return;
-    recordOpen({ kind, id, name }, { userId, organizationId });
-  }, [kind, id, name, userId, organizationId]);
+    recordOpen({ kind, id }, { userId, organizationId });
+  }, [kind, id, userId, organizationId]);
 }

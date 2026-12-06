@@ -190,7 +190,7 @@ export function DriveFilePreview({
     )?.[1];
     if (resourceId && session && !isDocumentFile({ displayName: name })) {
       recordOpen(
-        { kind: "file", id: decodeURIComponent(resourceId), name },
+        { kind: "file", id: decodeURIComponent(resourceId) },
         {
           userId: session.user.id,
           organizationId: session.session.activeOrganizationId ?? null,

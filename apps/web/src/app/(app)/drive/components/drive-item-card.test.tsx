@@ -88,11 +88,7 @@ describe("DriveFilePreview and Home's list of opened files", () => {
   function logged() {
     return JSON.parse(
       localStorage.getItem(recentOpensStorageKey(scope)) ?? "[]",
-    ).map((open: { kind: string; id: string; name: string }) => [
-      open.kind,
-      open.id,
-      open.name,
-    ]);
+    ).map((open: { kind: string; id: string }) => [open.kind, open.id]);
   }
   beforeEach(() => {
     useSession.mockReturnValue({
@@ -105,7 +101,7 @@ describe("DriveFilePreview and Home's list of opened files", () => {
 
   it("lists a file opened in its preview", () => {
     openFile("photo.png");
-    expect(logged()).toEqual([["file", "res-1", "photo.png"]]);
+    expect(logged()).toEqual([["file", "res-1"]]);
   });
 
   it("leaves a Markdown file to its Document page", () => {

@@ -5,28 +5,30 @@ import { createVisitLog, type VisitLogScope } from "./visit-log";
 export const RECENT_OPEN_KINDS = ["document", "table", "file"] as const;
 export type RecentOpenKind = (typeof RECENT_OPEN_KINDS)[number];
 
+/**
+ * No title: Home reads it from Core with the reader's access each time, so a
+ * renamed, deleted or no longer shared item never shows a stale name.
+ */
 export interface RecentOpen {
   kind: RecentOpenKind;
   id: string;
-  /** The name when it was last opened; a rename shows on the next open. */
-  name: string;
   /** ISO time of the last open. */
   openedAt: string;
 }
 
 function parseRecentOpen(item: unknown): RecentOpen | null {
   if (typeof item !== "object" || item === null) return null;
-  const { kind, id, name, openedAt } = item as Record<string, unknown>;
+  const { kind, id, openedAt } = item as Record<string, unknown>;
   const knownKind = RECENT_OPEN_KINDS.find((known) => known === kind);
   if (
     !knownKind ||
     typeof id !== "string" ||
-    typeof name !== "string" ||
-    typeof openedAt !== "string"
+    typeof openedAt !== "string" ||
+    Number.isNaN(Date.parse(openedAt))
   ) {
     return null;
   }
-  return { kind: knownKind, id, name, openedAt };
+  return { kind: knownKind, id, openedAt };
 }
 
 /**
@@ -36,7 +38,8 @@ function parseRecentOpen(item: unknown): RecentOpen | null {
  */
 const recentOpens = createVisitLog<RecentOpen>({
   prefix: "sokosumi.home.recent-opens.v1",
-  cap: 5,
+  /** Home shows five; a few more stand in for ones the reader lost. */
+  cap: 8,
   parseItem: parseRecentOpen,
   keyOf: (open) => `${open.kind}:${open.id}`,
 });
