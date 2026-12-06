@@ -206,6 +206,24 @@ describe("newsletter subscribers", () => {
       screen.getByRole("button", { name: COPY.clearFilters }),
     ).toBeEnabled();
   });
+  it("says no match once: no empty table, no idle pager", () => {
+    renderSubscribers({
+      data: { ...DATA, subscribers: [] },
+      pagination: { ...PAGINATION, nextCursor: null, total: 0 },
+      searchParams: "?search=missing",
+    });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: COPY.firstPage }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: COPY.nextPage }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveClass("sr-only");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "No matching subscribers",
+    );
+  });
   it.each([
     NewsletterSubscriberStatus.UNSUBSCRIBED,
     NewsletterSubscriberStatus.BOUNCED,

@@ -76,6 +76,7 @@ export function Subscribers({
     setPendingAction("search");
     void setQuery({ search, cursor: null });
   }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+  const hasRows = data.subscribers.length > 0;
   const navKey = `${projectId}\0${query.search}\0${query.status ?? ""}\0${query.cursor ?? ""}`;
   const [prevNavKey, setPrevNavKey] = useState(navKey);
   const [searchValue, setSearchValue] = useState(query.search);
@@ -307,7 +308,10 @@ export function Subscribers({
           <div aria-busy={pending} className={cn(HOLDER_CLASS, "min-w-0")}>
             <ul
               aria-label={t("title")}
-              className="grid min-w-0 gap-2 lg:grid-cols-2 xl:hidden"
+              className={cn(
+                "grid min-w-0 gap-2 lg:grid-cols-2",
+                hasRows && "xl:hidden",
+              )}
             >
               {data.subscribers.map((subscriber) => (
                 <li
@@ -358,31 +362,43 @@ export function Subscribers({
                   </dl>
                 </li>
               ))}
-              {!data.subscribers.length ? (
-                <li className={cn(HOLDER_ITEM_CLASS, "p-4 text-sm")}>
+              {hasRows ? null : (
+                <li
+                  className={cn(HOLDER_ITEM_CLASS, "p-4 text-sm lg:col-span-2")}
+                >
                   {t("results", { count: 0 })}
                 </li>
-              ) : null}
+              )}
             </ul>
-            <div className="hidden xl:block">
-              <DataTable
-                columns={columns}
-                data={data.subscribers}
-                enableRowSelection={false}
-                showPagination={false}
-                manualSorting
-                tableClassName={HOLDER_ITEM_CLASS}
-              />
-            </div>
+            {/* An empty table would say "No results." beside the card. */}
+            {hasRows ? (
+              <div className="hidden xl:block">
+                <DataTable
+                  columns={columns}
+                  data={data.subscribers}
+                  enableRowSelection={false}
+                  showPagination={false}
+                  manualSorting
+                  tableClassName={HOLDER_ITEM_CLASS}
+                />
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* With no rows the card above says it; keep the announcement. */}
             <p
               role="status"
-              className="text-muted-foreground text-sm tabular-nums"
+              className={cn(
+                "text-muted-foreground text-sm tabular-nums",
+                !hasRows && "sr-only",
+              )}
             >
               {t("results", { count: pagination.total })}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div
+              hidden={!hasRows && !pagination.cursor}
+              className="flex flex-wrap gap-2"
+            >
               <Button
                 variant="outline"
                 disabled={!pagination.cursor || pending}
