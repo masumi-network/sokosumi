@@ -338,7 +338,8 @@ function Row({
  * The phone's main mode switch keeps its 28px pill but takes a 44px tap target
  * below `md`: a transparent `::after` centred like `hit-area`, which stops at
  * 40px. The composer toolbar scrolls sideways, so it clips anything outside
- * its rows; the group's `py-2` makes its row tall enough to hold the target.
+ * its rows; the segmented track's `p-1` plus the group's `max-md:my-2` make
+ * its row tall enough (52px) to hold the target.
  * Desktop is untouched.
  */
 const MODE_TAP_TARGET_CLASS =
