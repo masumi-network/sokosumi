@@ -15935,6 +15935,8 @@
         "nameHelp": "Por defecto, el dominio de la página.",
         "urlPlaceholder": "https://example.com/pagina",
         "disclosure": "Al crear la auditoría se solicita una comprobación gratuita de la página. Las comprobaciones de pago solo se ejecutan cuando tú las inicias.",
+        "crawler": "¿Sitio con protección contra bots? <link>Deja pasar a nuestro rastreador</link>",
+        "opensInNewTab": "(se abre en una pestaña nueva)",
         "onboarding": {
           "title": "Empieza tu primera auditoría SEO",
           "titleProject": "Empieza la primera auditoría SEO de este proyecto",

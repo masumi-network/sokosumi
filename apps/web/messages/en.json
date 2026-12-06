@@ -15935,6 +15935,8 @@
         "nameHelp": "Defaults to the page’s domain.",
         "urlPlaceholder": "https://example.com/page",
         "disclosure": "Creating the audit requests a free page check. Paid checks only run when you start them.",
+        "crawler": "Site behind bot protection? <link>Let our crawler in</link>",
+        "opensInNewTab": "(opens in a new tab)",
         "onboarding": {
           "title": "Start your first SEO audit",
           "titleProject": "Start this project's first SEO audit",
