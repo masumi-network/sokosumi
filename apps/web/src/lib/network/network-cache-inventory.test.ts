@@ -641,6 +641,7 @@ src/app/(app)/drive/components/drive-folder-readme.tsx#DriveFolderReadme|query-w
 src/app/(app)/drive/components/drive-make-transcript.tsx#DriveMakeTranscript|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-list.utils.ts#buildDriveRecentsDayGroups|map|Map|1
 src/app/(app)/drive/components/drive-recents-panel.tsx#DriveRecentsPanel|query-wrapper|useScopedInfiniteQuery|1
+src/app/(app)/(welcome)/components/home-continue.client.tsx#HomeContinue|query-wrapper|useScopedQuery|1
 src/app/(app)/drive/components/drive-recents-tag-filter.tsx#DriveRecentsTagFilter|query-wrapper|useWorkspaceTags|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|1
 src/app/(app)/drive/components/drive-tasks-filters.tsx#DriveTasksFilters|query-wrapper|useScopedInfiniteQuery|2
@@ -1131,8 +1132,8 @@ src/hooks/effects/use-unread-thread-reply-counts.ts#useUnreadThreadReplyCounts/<
 src/hooks/use-frequently-used-emojis.ts#readRaw|storage|getItem|1
 src/hooks/use-frequently-used-emojis.ts#recordEmojiUse|storage|setItem|1
 src/hooks/use-pinned-projects.ts#usePinnedProjects|query|useQuery|1
-src/hooks/use-recent-projects.ts#readRaw|storage|getItem|1
-src/hooks/use-recent-projects.ts#recordProjectVisit|storage|setItem|1
+src/hooks/visit-log.ts#createVisitLog/readRaw|storage|getItem|1
+src/hooks/visit-log.ts#createVisitLog/record|storage|setItem|1
 src/hooks/use-remembered-image-size.ts#<module>|map|Map|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|getItem|1
 src/lib/ably/ably-client-instance-id.ts#getOrCreateAblyClientInstanceId|storage|setItem|1
