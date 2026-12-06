@@ -51,8 +51,7 @@ export function HomeContinue({
               href={recentOpenHref(open)}
               icon={
                 <Icon
-                  role="img"
-                  aria-label={kindLabel(open.kind)}
+                  aria-hidden
                   className="text-muted-foreground size-4 shrink-0"
                 />
               }

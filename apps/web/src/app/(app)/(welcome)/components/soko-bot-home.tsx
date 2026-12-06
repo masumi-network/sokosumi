@@ -47,8 +47,6 @@ interface SokoBotHomeProps {
   needsYouCount?: number | null;
   /** The reader's Tasks due today or overdue, first; nothing when none are. */
   myDay?: ReactNode;
-  /** What the reader opened last; between their day and the team's. */
-  continueList?: ReactNode;
   /** {@link SokoBotHomeFeed}, below My day. It streams in after the
    * greeting and composer paint. */
   feed?: ReactNode;
@@ -72,6 +70,8 @@ interface SokoBotHomeFeedProps {
   /** What waits on the reader, above the team's day; one line when nothing
    * does. */
   needsYou?: ReactNode;
+  /** What the reader opened last, under Needs you and above the team's day. */
+  continueList?: ReactNode;
 }
 
 /**
@@ -91,7 +91,6 @@ export async function SokoBotHome({
   inOrganization = false,
   needsYouCount = null,
   myDay,
-  continueList,
   feed,
 }: SokoBotHomeProps) {
   const [t, tStats] = await Promise.all([
@@ -163,7 +162,6 @@ export async function SokoBotHome({
     >
       <div className="flex flex-col gap-10">
         {myDay}
-        {continueList}
         {feed}
       </div>
     </SokoBotHomeComposer>
@@ -182,6 +180,7 @@ export async function SokoBotHomeFeed({
   chats = [],
   schedules = [],
   needsYou,
+  continueList,
   now,
 }: SokoBotHomeFeedProps) {
   const [t, tStats, tStatus, format] = await Promise.all([
@@ -240,6 +239,7 @@ export async function SokoBotHomeFeed({
       <div id="soko-bot-home-needs-you" className="scroll-mt-4">
         {needsYou}
       </div>
+      {continueList}
       <section aria-labelledby="soko-bot-home-day">
         <h2
           id="soko-bot-home-day"

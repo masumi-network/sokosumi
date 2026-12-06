@@ -208,13 +208,6 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
           // holds Job, grant and access asks, and asks from other workspaces.
           needsYouCount={needsYou?.total ?? null}
           myDay={myDay}
-          continueList={
-            <HomeContinue
-              userId={userId}
-              organizationId={activeOrganizationId}
-              now={now}
-            />
-          }
           // Below the fold: it streams in after the greeting and composer.
           // Its own boundary: a failed day leaves the greeting and composer.
           feed={
@@ -243,6 +236,13 @@ export default async function WelcomePage({ searchParams }: WelcomePageProps) {
                         now,
                       )}
                       schedules={toNewSchedules(sokoBot.schedules ?? [], now)}
+                      continueList={
+                        <HomeContinue
+                          userId={userId}
+                          organizationId={activeOrganizationId}
+                          now={now}
+                        />
+                      }
                       needsYou={needsYouPanel(
                         [welcomeLead, failedLead].filter(
                           (lead) => lead !== undefined,
