@@ -48,5 +48,15 @@ export function hydrateChatRoomMessageFromRealtime(
     ...(Array.isArray(message.skills)
       ? { skills: message.skills as ChatRoomMessage["skills"] }
       : {}),
+    // Left out when absent; the merge then keeps the row's current tags.
+    ...(message.signal === undefined
+      ? {}
+      : {
+          signal: message.signal && {
+            ...message.signal,
+            commitmentDueAt: toNullableDate(message.signal.commitmentDueAt),
+            loopClosedAt: toNullableDate(message.signal.loopClosedAt),
+          },
+        }),
   };
 }
