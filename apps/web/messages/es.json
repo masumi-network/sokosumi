@@ -11848,6 +11848,42 @@
           "uploaded": "{count, plural, one {# archivo subido} other {# archivos subidos}}",
           "uploadFailed": "{count, plural, one {# archivo no se pudo subir} other {# archivos no se pudieron subir}}"
         },
+        "Checklist": {
+          "title": "Lo que piden los inversores",
+          "progress": "{done} de {total} en la sala",
+          "hint": "Sube un archivo a un punto para marcarlo, o ponle su nombre.",
+          "present": "En la sala",
+          "missing": "Falta",
+          "upload": "Subir {item}",
+          "uploadShort": "Subir",
+          "uploading": "Subiendo…",
+          "items": {
+            "pitchDeck": {
+              "title": "Presentación para inversores",
+              "hint": "La presentación o el resumen que envías primero."
+            },
+            "capTable": {
+              "title": "Tabla de capitalización",
+              "hint": "Quién posee qué, antes y después de la ronda."
+            },
+            "incorporation": {
+              "title": "Documentos de constitución",
+              "hint": "Estatutos, extracto del registro y pactos."
+            },
+            "financials": {
+              "title": "Finanzas",
+              "hint": "Cuentas, cifras actuales y la previsión."
+            },
+            "contracts": {
+              "title": "Contratos clave",
+              "hint": "Clientes, socios, propiedad intelectual y préstamos."
+            },
+            "team": {
+              "title": "Equipo",
+              "hint": "Quién hace qué: CV u organigrama."
+            }
+          }
+        },
         "Company": {
           "intro": "Los datos legales de la empresa, en la página Empresa de la sala. Los visitantes pueden leerlos, pero no cambiarlos. Deja vacía la razón social para ocultar la página.",
           "fromProfile": "Estos datos vienen de la pestaña Empresa y todas las salas los muestran. Cámbialos allí.",

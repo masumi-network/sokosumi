@@ -66,7 +66,8 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
     copyErrorMessage: t("linkCopyFailed"),
   });
 
-  if (query.isError)
+  // A failed refetch (an upload while offline) keeps the room on screen.
+  if (query.isError && !query.data)
     return (
       <EmptyState
         messageRole="alert"
@@ -220,7 +221,8 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
               focusQuestionId={focusQuestionId}
             />
           </TabsContent>
-          <TabsContent value="contents">
+          {/* min-w-0 down to the file list: a long file name truncates instead of widening the tab on a phone. */}
+          <TabsContent value="contents" className="min-w-0">
             <DataRoomContents
               store={store}
               roomId={room.id}
