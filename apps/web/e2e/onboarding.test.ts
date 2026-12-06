@@ -517,6 +517,21 @@ for (const { name, ...viewport } of PROJECTS) {
         await page.waitForURL(/\/chat\/rooms$/);
         await globalSearch.waitFor();
         await newTask.waitFor();
+        // The Chats list lists the bot once too: its Direct, with All Soko
+        // Bots at its end, and no second row above the list.
+        await page
+          .getByRole("main")
+          .locator('[data-slot="room-row-main"]')
+          .getByRole("link", { name: "All Soko Bots", exact: true })
+          .waitFor();
+        assert.equal(
+          await page
+            .getByRole("main")
+            .locator('a[href$="/personal-assistant"]')
+            .count(),
+          0,
+          `${BOT} is listed once on the Chats list`,
+        );
       }
       await context.close();
       assert.deepEqual(errors, []);

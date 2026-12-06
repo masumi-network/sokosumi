@@ -4,7 +4,6 @@ import { loadSidebarChatList } from "@/app/components/private-sidebar-cache";
 import PersonalAssistantNav from "@/app/components/sidebar/components/personal-assistant-nav";
 import { SidebarChatList } from "@/app/components/sidebar-chat-list.client";
 import { Sheet } from "@/components/ui/sheet";
-import { SidebarSeparator } from "@/components/ui/sidebar";
 import { getSession } from "@/lib/auth/auth.server";
 import { CHAT_CHATS_MOBILE_LIST_SHELL_CLASS } from "../chat-chats-list-shell";
 import {
@@ -20,8 +19,9 @@ interface ChatPageProps {
 }
 
 /**
- * Mobile Chats tab at `/chat/rooms`: Personal Assistant (beta-gated) above
- * Channels + DMs (`md:hidden`).
+ * Mobile Chats tab at `/chat/rooms`: Channels + DMs (`md:hidden`). Your Soko
+ * Bot (beta-gated) sits in Direct messages, as in the sidebar: its Direct is
+ * its one row, so the bot is not listed twice.
  * Notice query → Welcome `/chat?…` (server).
  *
  * Instant Nav uses `chat/rooms/loading.tsx` while this page streams after
@@ -62,8 +62,6 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
           the last row in main's scroll (no nested overflow height-lock).
         */}
         <div className={CHAT_CHATS_MOBILE_LIST_SHELL_CLASS}>
-          <PersonalAssistantNav />
-          <SidebarSeparator className="-mt-px" />
           <SidebarChatList
             // Same key as the sidebar's: one viewer's list never stays on
             // screen while the next viewer's read is pending.
@@ -74,6 +72,7 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
             currentUserId={currentUserId}
             organizationId={activeOrganizationId}
             variant="page"
+            directFooter={<PersonalAssistantNav nested />}
           />
         </div>
       </Sheet>
