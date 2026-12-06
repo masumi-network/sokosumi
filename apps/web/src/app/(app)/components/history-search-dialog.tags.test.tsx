@@ -82,6 +82,7 @@ const labels = {
   teammatesGroup: "Teammates",
   message: "Message",
   messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function tag(id: string, displayName: string, archived = false) {
@@ -111,6 +112,7 @@ function renderDialog(
         open
         onOpenChange={vi.fn()}
         activeOrganizationId={activeOrganizationId}
+        currentUserId="user-me"
         labels={labels}
       />
       {ui}

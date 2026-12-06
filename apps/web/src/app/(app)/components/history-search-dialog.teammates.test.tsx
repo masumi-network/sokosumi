@@ -96,6 +96,7 @@ const labels = {
   teammatesGroup: "Teammates",
   message: "Message",
   messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 const ada = {
@@ -111,18 +112,30 @@ const bob = {
   image: null,
 };
 
+function deferred() {
+  let resolve!: (value: unknown) => void;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+let lastClient: QueryClient;
+
 function renderDialog(onOpenChange = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
     },
   });
+  lastClient = client;
   render(
     <QueryClientProvider client={client}>
       <HistorySearchDialog
         open
         onOpenChange={onOpenChange}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,
@@ -219,5 +232,109 @@ describe("HistorySearchDialog Teammates group", () => {
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Failed"),
     );
+  });
+
+  it("opens the Direct message with Enter on the highlighted teammate", async () => {
+    createDirectRoomMock.mockResolvedValue({ ok: true, value: { id: "r-9" } });
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByPlaceholderText("Search..."), "ada");
+    await screen.findByRole("option", { name: /Ada Lovelace/ });
+    await user.keyboard("{Enter}");
+
+    expect(createDirectRoomMock).toHaveBeenCalledWith({ memberUserId: "u-1" });
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith("/chat/rooms/r-9"),
+    );
+  });
+
+  it("says the chat is opening and holds the teammate rows until Core answers", async () => {
+    const answer = deferred();
+    createDirectRoomMock.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByPlaceholderText("Search..."), "a");
+    await user.click(
+      await screen.findByRole("option", { name: /Ada Lovelace/ }),
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Opening a chat with Ada Lovelace…",
+    );
+    expect(
+      screen.getByRole("option", { name: /Ada Lovelace/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: /Bob Stone/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("option", { name: /Bob Stone/ }));
+    expect(createDirectRoomMock).toHaveBeenCalledTimes(1);
+
+    answer.resolve({ ok: true, value: { id: "r-9" } });
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith("/chat/rooms/r-9"),
+    );
+  });
+
+  it("never sends the reader to the chat after they dismissed Search", async () => {
+    const answer = deferred();
+    createDirectRoomMock.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    const onOpenChange = renderDialog();
+
+    await user.type(screen.getByPlaceholderText("Search..."), "ada");
+    await user.click(
+      await screen.findByRole("option", { name: /Ada Lovelace/ }),
+    );
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    answer.resolve({ ok: true, value: { id: "r-9" } });
+    await answer.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer pick when the chat answers late", async () => {
+    const answer = deferred();
+    createDirectRoomMock.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByPlaceholderText("Search..."), "ada");
+    await user.click(
+      await screen.findByRole("option", { name: /Ada Lovelace/ }),
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: /Search tasks and results for ada/,
+      }),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/tasks?q=ada");
+
+    answer.resolve({ ok: true, value: { id: "r-9" } });
+    await answer.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pushMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keys the people read by the signed-in reader", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const client = () => lastClient;
+    await user.type(screen.getByPlaceholderText("Search..."), "ada");
+    await screen.findByRole("option", { name: /Ada Lovelace/ });
+
+    const keys = client()
+      .getQueryCache()
+      .getAll()
+      .map((query) => JSON.stringify(query.queryKey));
+    expect(
+      keys.some((key) => key.includes("people") && key.includes("user-me")),
+    ).toBe(true);
   });
 });

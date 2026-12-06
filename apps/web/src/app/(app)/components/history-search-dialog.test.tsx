@@ -92,6 +92,7 @@ const labels = {
   teammatesGroup: "Teammates",
   message: "Message",
   messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function createTaskItem(id: string, title: string): HistoryItem {
@@ -192,6 +193,7 @@ describe("HistorySearchDialog", () => {
           open
           onOpenChange={vi.fn()}
           activeOrganizationId={null}
+          currentUserId="user-me"
           labels={labels}
         />,
       );
@@ -250,6 +252,7 @@ describe("HistorySearchDialog", () => {
           onOpenChange={setOpen}
           onCloseAutoFocus={onCloseAutoFocus}
           activeOrganizationId={null}
+          currentUserId="user-me"
           labels={labels}
         />
       );
@@ -291,6 +294,7 @@ describe("HistorySearchDialog", () => {
           open
           onOpenChange={vi.fn()}
           activeOrganizationId="org-1"
+          currentUserId="user-me"
           labels={labels}
         />,
       ),
@@ -313,6 +317,7 @@ describe("HistorySearchDialog", () => {
           open
           onOpenChange={vi.fn()}
           activeOrganizationId={null}
+          currentUserId="user-me"
           labels={labels}
         />,
       ),
@@ -351,6 +356,7 @@ describe("HistorySearchDialog", () => {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId={null}
+        currentUserId="user-me"
         labels={labels}
       />,
     );
@@ -390,6 +396,7 @@ describe("HistorySearchDialog", () => {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId={null}
+        currentUserId="user-me"
         labels={labels}
       />,
     );
@@ -418,6 +425,7 @@ describe("HistorySearchDialog", () => {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />,
     );
@@ -455,6 +463,7 @@ describe("HistorySearchDialog", () => {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId={null}
+        currentUserId="user-me"
         labels={labels}
       />,
     );
@@ -485,6 +494,7 @@ describe("HistorySearchDialog", () => {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId={null}
+        currentUserId="user-me"
         labels={labels}
       />,
     );
@@ -510,6 +520,7 @@ describe("HistorySearchDialog", () => {
         onOpenChange={() => {}}
         labels={labels}
         activeOrganizationId={null}
+        currentUserId="user-me"
       />,
     );
 
@@ -530,6 +541,7 @@ describe("HistorySearchDialog", () => {
         onOpenChange={() => {}}
         labels={labels}
         activeOrganizationId={null}
+        currentUserId="user-me"
       />,
     );
 

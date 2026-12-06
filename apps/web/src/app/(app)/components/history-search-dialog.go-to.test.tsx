@@ -89,6 +89,7 @@ const labels = {
   teammatesGroup: "Teammates",
   message: "Message",
   messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function room(id: string, name: string, kind = "channel") {
@@ -108,6 +109,7 @@ function renderDialog() {
         open
         onOpenChange={vi.fn()}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,
@@ -251,6 +253,7 @@ describe("HistorySearchDialog Projects and Channels groups", () => {
           open={false}
           onOpenChange={vi.fn()}
           activeOrganizationId="org-1"
+          currentUserId="user-me"
           labels={labels}
         />
       </QueryClientProvider>,

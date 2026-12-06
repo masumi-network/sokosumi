@@ -72,11 +72,13 @@ export function useOptionalHistorySearch(): HistorySearchContextValue | null {
 
 interface HistorySearchDialogProviderProps {
   activeOrganizationId: string | null;
+  currentUserId: string;
   children: ReactNode;
 }
 
 export function HistorySearchDialogProvider({
   activeOrganizationId,
+  currentUserId,
   children,
 }: HistorySearchDialogProviderProps) {
   const network = useCoreNetwork();
@@ -160,6 +162,7 @@ export function HistorySearchDialogProvider({
             onOpenChange={setOpen}
             onCloseAutoFocus={restoreOpenerFocus}
             activeOrganizationId={activeOrganizationId}
+            currentUserId={currentUserId}
             labels={{
               dialogTitle: tSearch("title"),
               dialogDescription: tSearch("description"),
@@ -189,6 +192,7 @@ export function HistorySearchDialogProvider({
               teammatesGroup: tSearch("teammatesGroup"),
               message: tSearch("message"),
               messageFailed: (name) => tSearch("messageFailed", { name }),
+              messageOpening: (name) => tSearch("messageOpening", { name }),
             }}
           />
         </ChunkBoundary>

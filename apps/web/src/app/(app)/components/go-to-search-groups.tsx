@@ -118,10 +118,10 @@ function goToState(
  * Everyone the reader may start a Direct with (Core's list, any workspace),
  * read once the reader types and matched here by name or email.
  */
-function useTeammateSearch(query: string) {
+function useTeammateSearch(query: string, currentUserId: string) {
   const needle = query.trim().toLowerCase();
   const read = useQuery({
-    queryKey: chatQueryKeys.people(),
+    queryKey: chatQueryKeys.people(currentUserId),
     queryFn: () => listAllChatPeople(coreClient),
     enabled: needle.length > 0,
   });
@@ -157,6 +157,8 @@ export function GoToSearchList({
   onSelect,
   onNewTaskWith,
   onMessage,
+  currentUserId,
+  openingTeammateId,
   renderStatus,
   listRef,
   listStyle,
@@ -178,6 +180,10 @@ export function GoToSearchList({
   onNewTaskWith?: (coworkerId: string) => void;
   /** Opens a Direct with this person. */
   onMessage: (person: ChatPerson) => void;
+  /** The signed-in reader, whose people read this is. */
+  currentUserId: string;
+  /** A Direct is opening with this person: teammate rows wait. */
+  openingTeammateId: string | null;
   /** The dialog's status line, told whether these reads are still out. */
   renderStatus: (state: GoToSearchState) => ReactNode;
   listRef: (list: HTMLDivElement | null) => void;
@@ -206,7 +212,7 @@ export function GoToSearchList({
     withCoworkers: Boolean(onNewTaskWith),
   });
   const { schedules, schedulesStale, coworkers } = scheduleRead;
-  const teammateRead = useTeammateSearch(query);
+  const teammateRead = useTeammateSearch(query, currentUserId);
   const teammates = teammateRead.teammates;
 
   return (
@@ -265,6 +271,7 @@ export function GoToSearchList({
           teammates={teammates}
           labels={labels}
           onMessage={onMessage}
+          disabled={openingTeammateId !== null}
         />
         {channels.length > 0 ? (
           <CommandGroup heading={labels.channelsGroup}>
@@ -383,10 +390,12 @@ function TeammateResults({
   teammates,
   labels,
   onMessage,
+  disabled,
 }: {
   teammates: ChatPerson[];
   labels: { teammatesGroup: string; message: string };
   onMessage: (person: ChatPerson) => void;
+  disabled: boolean;
 }) {
   if (teammates.length === 0) return null;
   return (
@@ -395,6 +404,7 @@ function TeammateResults({
         <CommandItem
           key={person.id}
           value={`teammate:${person.id}`}
+          disabled={disabled}
           onSelect={() => onMessage(person)}
         >
           {/* As the Coworkers row: a ring edge keeps the circle on the

@@ -6240,7 +6240,8 @@
       "newTask": "Nueva tarea",
       "teammatesGroup": "Compañeros de equipo",
       "message": "Mensaje",
-      "messageFailed": "No se pudo abrir un chat con {name}"
+      "messageFailed": "No se pudo abrir un chat con {name}",
+      "messageOpening": "Abriendo un chat con {name}…"
     },
     "NoticeDialog": {
       "defaultTitle": "Aviso",

@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  ChatPerson,
   Contact,
   FileResource,
   HistoryItem,
@@ -17,8 +16,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { toast } from "sonner";
-import { openDirectWithParticipant } from "@/app/chat/components/open-direct-with-participant";
 import {
   GoToSearchList,
   type GoToSearchState,
@@ -34,6 +31,7 @@ import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provi
 import { useContactSearchGroup } from "@/app/components/use-contact-search-group";
 import { useFileSearchGroup } from "@/app/components/use-file-search-group";
 import { useHistorySearchCorpus } from "@/app/components/use-history-search-corpus";
+import { useOpenTeammateDirect } from "@/app/components/use-open-teammate-direct";
 import { useTagSearchGroup } from "@/app/components/use-tag-search-group";
 import { ContactAvatar } from "@/app/contacts/components/contact-visuals";
 import { primaryEmail } from "@/app/contacts/contacts-view";
@@ -83,6 +81,7 @@ interface HistorySearchDialogLabels {
   teammatesGroup: string;
   message: string;
   messageFailed: (name: string) => string;
+  messageOpening: (name: string) => string;
 }
 
 interface HistorySearchDialogProps {
@@ -91,6 +90,8 @@ interface HistorySearchDialogProps {
   onCloseAutoFocus?: (event: Event) => void;
   labels: HistorySearchDialogLabels;
   activeOrganizationId: string | null;
+  /** The signed-in reader; the people read is theirs alone. */
+  currentUserId: string;
 }
 
 export function HistorySearchDialog({
@@ -99,6 +100,7 @@ export function HistorySearchDialog({
   onCloseAutoFocus,
   labels,
   activeOrganizationId,
+  currentUserId,
 }: HistorySearchDialogProps) {
   const router = useRouter();
   const { formatDateWithYear } = useLocalizedDateTime();
@@ -143,8 +145,11 @@ export function HistorySearchDialog({
 
   const { listRef, listMaxHeight } = useListFitsVisibleViewport(open);
 
+  const teammateDirect = useOpenTeammateDirect(labels.messageFailed);
+
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
+      teammateDirect.cancel();
       reset();
     }
 
@@ -220,26 +225,6 @@ export function HistorySearchDialog({
     wizard.openNewTaskWizard({ assigneeId: coworkerId });
   }
 
-  // One Direct at a time: a second pick while Core answers is ignored.
-  const openingDirectRef = useRef(false);
-
-  async function handleMessage(person: ChatPerson) {
-    if (openingDirectRef.current) return;
-    openingDirectRef.current = true;
-    try {
-      await openDirectWithParticipant({
-        profile: { kind: "human", id: person.id },
-        selectedRoomId: null,
-        router: { push: closeAndGo },
-        onError: () => toast.error(labels.messageFailed(person.name)),
-      });
-    } catch {
-      toast.error(labels.messageFailed(person.name));
-    } finally {
-      openingDirectRef.current = false;
-    }
-  }
-
   function handleSelectTag(tag: WorkspaceLabel) {
     closeAndGo(`/tasks?tag=${encodeURIComponent(tag.id)}`);
   }
@@ -278,7 +263,9 @@ export function HistorySearchDialog({
         labels={labels}
         onSelect={closeAndGo}
         onNewTaskWith={wizard ? handleNewTaskWith : undefined}
-        onMessage={handleMessage}
+        onMessage={(person) => teammateDirect.open(person, closeAndGo)}
+        currentUserId={currentUserId}
+        openingTeammateId={teammateDirect.opening?.id ?? null}
         listRef={listRef}
         listStyle={{ maxHeight: listMaxHeight }}
         renderStatus={(goTo) => (
@@ -288,6 +275,11 @@ export function HistorySearchDialog({
             offersTasksSearch={offerTasksSearch}
             hasHistory={history.length > 0}
             error={error}
+            opening={
+              teammateDirect.opening
+                ? labels.messageOpening(teammateDirect.opening.name)
+                : null
+            }
             goTo={goTo}
             labels={labels}
           />
@@ -403,6 +395,7 @@ function SearchStatus({
   offersTasksSearch,
   hasHistory,
   error,
+  opening,
   goTo,
   labels,
 }: {
@@ -412,11 +405,15 @@ function SearchStatus({
   offersTasksSearch: boolean;
   hasHistory: boolean;
   error: string | null;
+  /** A Direct is opening: said first, so the wait is never silent. */
+  opening: string | null;
   goTo: GoToSearchState;
   labels: Pick<HistorySearchDialogLabels, "loading" | "empty" | "error">;
 }) {
   let message: string | null = null;
-  if ((searching || goTo.pending) && !hasHistory && goTo.count === 0) {
+  if (opening) {
+    message = opening;
+  } else if ((searching || goTo.pending) && !hasHistory && goTo.count === 0) {
     message = labels.loading;
   } else if (nothingFound && goTo.count === 0) {
     message =

@@ -97,6 +97,7 @@ const labels = {
   teammatesGroup: "Teammates",
   message: "Message",
   messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
+  messageOpening: (name: string) => `Opening a chat with ${name}…`,
 };
 
 function coworker(id: string, name: string) {
@@ -116,6 +117,7 @@ function renderDialog(onOpenChange = vi.fn()) {
         open
         onOpenChange={onOpenChange}
         activeOrganizationId="org-1"
+        currentUserId="user-me"
         labels={labels}
       />
     </QueryClientProvider>,
