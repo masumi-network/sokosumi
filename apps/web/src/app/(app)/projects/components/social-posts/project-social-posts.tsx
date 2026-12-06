@@ -710,7 +710,9 @@ export function ProjectSocialPosts({
       t(
         RETRY_STATUSES.includes(target.status)
           ? "toasts.dismissed"
-          : "toasts.canceled",
+          : target.status === "DRAFT"
+            ? "toasts.draftDiscarded"
+            : "toasts.canceled",
       ),
     );
   }
@@ -1208,7 +1210,11 @@ export function ProjectSocialPosts({
                     setCancelTarget(post);
                   }}
                 >
-                  {isRetry ? t("actions.dismiss") : t("composer.cancel")}
+                  {isRetry
+                    ? t("actions.dismiss")
+                    : post.status === "DRAFT"
+                      ? t("actions.discardDraft")
+                      : t("composer.cancel")}
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>
@@ -1227,7 +1233,9 @@ export function ProjectSocialPosts({
   const cancelCopy =
     cancelTarget && RETRY_STATUSES.includes(cancelTarget.status)
       ? "dismissDialog"
-      : "cancelDialog";
+      : cancelTarget?.status === "DRAFT"
+        ? "discardDraftDialog"
+        : "cancelDialog";
 
   function renderReconnectWarning(post: SocialPost) {
     if (!post.connectionNeedsReconnect) return null;

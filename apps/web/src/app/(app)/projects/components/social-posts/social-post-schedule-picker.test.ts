@@ -68,13 +68,19 @@ describe("scheduleQuickPicks", () => {
   });
 
   it("offers tomorrow and next Monday at 09:00 local", () => {
+    const friday = new Date(2026, 5, 12, 22, 15);
+    const picks = scheduleQuickPicks(friday);
+
+    expect(picks.tomorrowMorning).toEqual(new Date(2026, 5, 13, 9, 0));
+    expect(picks.nextMonday).toEqual(new Date(2026, 5, 15, 9, 0));
+  });
+
+  it("drops Monday on a Sunday, when it is the same slot as tomorrow", () => {
     const sunday = new Date(2026, 5, 14, 22, 15);
     const picks = scheduleQuickPicks(sunday);
 
     expect(picks.tomorrowMorning).toEqual(new Date(2026, 5, 15, 9, 0));
-    expect(picks.nextMonday).toEqual(new Date(2026, 5, 15, 9, 0));
-    expect(picks.tomorrowMorning.getHours()).toBe(9);
-    expect(picks.nextMonday.getDay()).toBe(1);
+    expect(Object.keys(picks)).toEqual(["inAnHour", "tomorrowMorning"]);
   });
 
   it("does not pick this Monday when today is already Monday", () => {

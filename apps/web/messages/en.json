@@ -3259,6 +3259,11 @@
           "description": "The post will not be published. This cannot be undone.",
           "confirm": "Cancel post"
         },
+        "discardDraftDialog": {
+          "title": "Discard this draft?",
+          "description": "It won't be posted. This cannot be undone.",
+          "confirm": "Discard draft"
+        },
         "dismissDialog": {
           "title": "Dismiss this post?",
           "description": "It leaves Needs attention.",
@@ -3270,6 +3275,7 @@
           "scheduled": "{count, plural, one {Post scheduled.} other {# posts scheduled.}}",
           "updated": "Post updated.",
           "canceled": "Post canceled.",
+          "draftDiscarded": "Draft discarded.",
           "dismissed": "Post dismissed.",
           "conflict": "This post was changed elsewhere. Reloading the latest version.",
           "failed": "Something went wrong. Try again.",
@@ -3297,6 +3303,7 @@
           "publishNow": "Post now",
           "retry": "Retry",
           "dismiss": "Dismiss",
+          "discardDraft": "Discard draft",
           "duplicate": "Duplicate as draft",
           "approve": "Approve"
         },
