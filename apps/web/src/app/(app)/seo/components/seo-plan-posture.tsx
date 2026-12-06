@@ -186,7 +186,7 @@ export function SeoPlanDemandSample({
                     {row.best !== null ? `#${row.best}` : "—"}
                   </span>
                 </div>
-                <div className="bg-background border-border/60 h-1.5 overflow-hidden rounded-full border">
+                <div className="bg-background border-border h-1.5 overflow-hidden rounded-full border">
                   <div
                     className="bg-chart-4 h-full rounded-full"
                     style={{ width: `${ratio}%` }}
@@ -617,7 +617,7 @@ export function SeoPlanPosture({
                                   }
                                 }}
                                 className={cn(
-                                  "hover:bg-accent/60 focus-visible:ring-ring block w-full space-y-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                                  "hover:bg-accent focus-visible:ring-ring block w-full space-y-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
                                   compact ? "p-3" : "p-4",
                                 )}
                               >
