@@ -14862,6 +14862,8 @@
         "googleUpdateOpen": "{name}: desde el {from}",
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Actualizaciones de Google conocidas hasta el {day}",
+        "legendSingleDay": "Un solo día",
+        "legendNoData": "Sin datos (brecha)",
         "markerKind": "{kind, select, change {Cambio de página} audit {Auditoría} task {Tarea hecha} verified {Corrección confirmada} other {Evento}}",
         "markerCount": "Número de días con eventos muy próximos",
         "markerEvent": "{kind}: {label}",
@@ -15773,6 +15775,8 @@
         "impressions": "Impresiones de búsqueda",
         "ctr": "Porcentaje de clics",
         "average_position": "Posición media",
+        "average_position_hint": "Puesto en Google · #1 es el primero",
+        "average_position_tooltip": "Posición media en Google Search para tus consultas. El puesto #1 es el primer resultado, así que cuanto más bajo, mejor.",
         "position": "Posición media"
       },
       "severity": {
@@ -15979,7 +15983,14 @@
         "privateShort": "Solo tú puedes leer este chat",
         "sharedShort": "Compartido en tu organización",
         "asked": "Pregunta enviada. El agente SEO está trabajando.",
-        "tooLong": "Tu pregunta supera los {limit, number} caracteres. Acórtala y envíala de nuevo."
+        "tooLong": "Tu pregunta supera los {limit, number} caracteres. Acórtala y envíala de nuevo.",
+        "orbAria": "Saludar al agente SEO",
+        "orbQuips": {
+          "quip0": "Rumbo al #1",
+          "quip1": "Mejora rápida detectada",
+          "quip2": "Rastreando pistas",
+          "quip3": "Listo para posicionar"
+        }
       },
       "connections": {
         "connect": "Conectar {provider}",
@@ -16153,6 +16164,8 @@
           "title": "Dónde está la demanda de búsqueda",
           "sample": "Principales búsquedas",
           "volumePerMonth": "{volume}/mes",
+          "rank": "Puesto #{rank}",
+          "notRanked": "Sin posición",
           "contextRanked": "{volume} búsquedas mensuales en tus {count} consultas principales · {ranked, plural, one {# ya posiciona} other {# ya posicionan}}",
           "contextUnranked": "{volume} búsquedas mensuales en tus {count} consultas principales · ninguna posiciona todavía"
         },
@@ -16164,7 +16177,7 @@
           "hold": "En espera",
           "holdShort": "Para después",
           "stepCount": "{count, plural, one {# paso prioritario} other {# pasos prioritarios}}",
-          "moreCount": "+{count} más",
+          "moreCount": "{count, number} más",
           "compareToggle": "Comparar con {date}",
           "compareActive": "Comparando con {date}",
           "compareSummary": "{added} nuevas · {carried} pendientes · {resolved} resueltas desde {date}",
@@ -16474,6 +16487,7 @@
           "rulebook": "Las pruebas cambiaron entre las dos comprobaciones, así que sus problemas no se comparan.",
           "pages": "Una de las dos comprobaciones no leyó todas las páginas seleccionadas, así que sus problemas no se comparan."
         },
+        "notComparableBadge": "No comparable",
         "all": "Detalles de la comparación",
         "count": {
           "new": "Nuevos",

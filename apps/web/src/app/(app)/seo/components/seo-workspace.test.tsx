@@ -11644,9 +11644,11 @@ describe("SEO strategy brief follow-up interactions", () => {
       card.getByText("Build authority via editorial mentions on inner guides."),
     ).toBeVisible();
 
-    // 2) Inline extra action count shows on the Foundations row without expanding it.
+    // 2) Inline extra action count shows as a clean pill on the Foundations row without expanding it,
+    // and redundant "Focus now" pills are hidden when all levers are active.
     const posture = within(card.getByTestId("seo-plan-posture"));
-    expect(posture.getByText(/\+2 more/)).toBeVisible();
+    expect(posture.getByText("2 more")).toBeVisible();
+    expect(posture.queryByText("Focus now")).toBeNull();
 
     // 3) Compare toggle highlights 1 new, 1 carried over, 1 resolved step vs Nov 20, 2026.
     const compareBtn = card.getByTestId("seo-plan-compare-toggle");

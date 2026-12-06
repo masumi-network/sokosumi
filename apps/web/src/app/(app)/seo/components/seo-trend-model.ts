@@ -327,6 +327,7 @@ export function seoTrendModel(
         return [
           {
             name: event.name,
+            kind: event.kind,
             first: event.first,
             last: event.last,
             // Still rolling out on the as-of day: last is that day, not the real end.

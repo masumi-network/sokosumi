@@ -4,7 +4,6 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
-import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
 import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -128,16 +127,6 @@ export function SeoSearchPerformance({
   const lastSeriesDay = activeSeries
     ? seoReportedPeriod([activeSeries])?.to
     : null;
-  const trendChartShowsUpdatesAsOf = Boolean(
-    showingTrend &&
-      activeSeries &&
-      (activeSeries.points.at(-1)?.date ?? "") > GOOGLE_EVENTS_AS_OF,
-  );
-  // Only show the updates-as-of note in the header when the trend chart is not already showing it in its legend.
-  const headerUpdatesAsOf =
-    !trendChartShowsUpdatesAsOf && dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF
-      ? GOOGLE_EVENTS_AS_OF
-      : null;
 
   const seriesDateNote =
     showingTrend && lastSeriesDay && lastSeriesDay !== searchThrough ? (
@@ -207,7 +196,7 @@ export function SeoSearchPerformance({
             variant={chartVariant}
             groupPendingMarkers
             interactiveUpdates
-            hideUpdatesAsOf={Boolean(headerUpdatesAsOf)}
+            hideUpdatesAsOf
           />
         ) : (
           <SeoDemandChart
@@ -252,11 +241,6 @@ export function SeoSearchPerformance({
                   : t("agent.searchThrough", {
                       day: day(searchThrough ?? ""),
                     })}
-                {headerUpdatesAsOf
-                  ? ` · ${t("overview.googleUpdatesAsOf", {
-                      day: day(headerUpdatesAsOf),
-                    })}`
-                  : ""}
               </p>
             ) : null}
           </div>

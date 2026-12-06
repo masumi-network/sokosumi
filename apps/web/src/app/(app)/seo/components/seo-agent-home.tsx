@@ -564,7 +564,7 @@ function SeoAgentPanel({
                 lang="en"
                 className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12"
               >
-                <SeoAgentOrb className="size-5 sm:hidden" />
+                <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
                 <span>{report("agent.nextTitle")}</span>
               </h3>
               <div className="flex items-start gap-3.5">

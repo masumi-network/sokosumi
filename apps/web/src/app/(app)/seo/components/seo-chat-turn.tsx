@@ -18,6 +18,9 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useRef, useState } from "react";
 import { AssistantOrb } from "@/components/aurora-orb";
 import { Button } from "@/components/ui/button";
+import type { AuroraOrbEvent } from "@/hooks/effects/use-aurora-orb-canvas";
+import { useTimeout } from "@/hooks/effects/use-timeout";
+import type { OrbExpression } from "@/lib/aurora-orb";
 import { cn } from "@/lib/utils";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoChatReply } from "./seo-chat-reply";
@@ -55,29 +58,130 @@ const SEO_AGENT_SEED = "sokosumi-seo-agent";
 /** The orb draws at this size; its class sets the size on screen. */
 const ORB_DRAW_PX = 64;
 
-/** The SEO agent's face. It moves only while the agent works or greets. */
+const ORB_EASTER_REACTIONS: readonly {
+  expr: OrbExpression;
+  quipKey: "quip0" | "quip1" | "quip2" | "quip3";
+}[] = [
+  { expr: "wink", quipKey: "quip0" },
+  { expr: "happy", quipKey: "quip1" },
+  { expr: "surprised", quipKey: "quip2" },
+  { expr: "focused", quipKey: "quip3" },
+];
+
+/** Duration (ms) a click reaction stays animated and displays its micro-quip. */
+const ORB_REACTION_MS = 2800;
+
+/**
+ * The SEO agent's face. Stays still at rest to save frames; wakes with an animated
+ * face on hover/focus and cycles playful expressions + short quips on click.
+ */
 export function SeoAgentOrb({
   live = false,
   thinking = false,
+  interactive = true,
+  quipPlacement = "top",
   className,
 }: {
   live?: boolean;
   thinking?: boolean;
+  /** Decorative inline icons inside headings disable interaction to keep semantic HTML valid. */
+  interactive?: boolean;
+  /** Place the click quip beside the orb when rendered near the top edge of a sheet header. */
+  quipPlacement?: "top" | "right";
   className?: string;
 }) {
+  const t = useTranslations("App.Seo.chat");
   // The orb's own loop does not read the motion setting, so it stays still here.
   const still = useReducedMotion();
+  const [hovered, setHovered] = useState(false);
+  const [reaction, setReaction] = useState<{
+    event: AuroraOrbEvent;
+    quipKey: "quip0" | "quip1" | "quip2" | "quip3";
+  } | null>(null);
+  const clickCountRef = useRef(0);
+
+  useTimeout(
+    () => setReaction(null),
+    reaction ? ORB_REACTION_MS : null,
+    reaction?.event.nonce,
+  );
+
+  if (!interactive) {
+    return (
+      <AssistantOrb
+        seed={SEO_AGENT_SEED}
+        size={ORB_DRAW_PX}
+        animate={(live || thinking) && !still}
+        expression={thinking ? "thinking" : live ? "happy" : null}
+        className={cn(
+          "ring-border size-8 shrink-0 rounded-full ring-1",
+          className,
+        )}
+      />
+    );
+  }
+
+  const handleClick = () => {
+    const nextIndex = clickCountRef.current % ORB_EASTER_REACTIONS.length;
+    clickCountRef.current += 1;
+    const picked = ORB_EASTER_REACTIONS[nextIndex];
+    const nonce = clickCountRef.current;
+    setReaction({
+      event: { expr: picked.expr, nonce, ms: 1600 },
+      quipKey: picked.quipKey,
+    });
+  };
+
+  const awake = live || thinking || hovered || Boolean(reaction);
+  const expression: OrbExpression | null = thinking
+    ? "thinking"
+    : reaction
+      ? reaction.event.expr
+      : hovered
+        ? "curious"
+        : live
+          ? "happy"
+          : null;
+
   return (
-    <AssistantOrb
-      seed={SEO_AGENT_SEED}
-      size={ORB_DRAW_PX}
-      animate={(live || thinking) && !still}
-      expression={thinking ? "thinking" : live ? "happy" : null}
-      className={cn(
-        "ring-border size-8 shrink-0 rounded-full ring-1",
-        className,
-      )}
-    />
+    <span className={cn("relative inline-flex size-8 shrink-0", className)}>
+      <button
+        type="button"
+        aria-label={t("orbAria")}
+        data-testid="seo-agent-orb"
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={() => setHovered(false)}
+        onClick={handleClick}
+        className="focus-visible:ring-ring hover:ring-control-border ring-border relative inline-flex size-full cursor-pointer items-center justify-center rounded-full ring-1 transition-transform duration-200 outline-none hover:scale-110 active:scale-95 focus-visible:ring-2 motion-reduce:transform-none"
+      >
+        <AssistantOrb
+          seed={SEO_AGENT_SEED}
+          size={ORB_DRAW_PX}
+          animate={awake && !still}
+          expression={expression}
+          event={reaction?.event ?? null}
+          className="size-full rounded-full"
+        />
+      </button>
+      <span
+        role="status"
+        aria-live="polite"
+        data-testid={reaction ? "seo-agent-orb-quip" : undefined}
+        className={cn(
+          "pointer-events-none absolute z-20 whitespace-nowrap",
+          quipPlacement === "right"
+            ? "top-1/2 left-full ms-2 -translate-y-1/2"
+            : "-top-8 left-0",
+          reaction
+            ? "bg-popover border-control-border text-foreground text-2xs content-in rounded-full border px-2.5 py-0.5 font-medium shadow-xs"
+            : "sr-only",
+        )}
+      >
+        {reaction ? t(`orbQuips.${reaction.quipKey}`) : ""}
+      </span>
+    </span>
   );
 }
 
@@ -451,7 +555,7 @@ export function SeoChatTurn({
       ) : (
         <div className="space-y-1.5 sm:pe-12 lg:pe-20">
           <p className="text-muted-foreground flex items-center gap-2 px-1 text-xs font-medium sm:ps-12">
-            <SeoAgentOrb className="size-5 sm:hidden" />
+            <SeoAgentOrb interactive={false} className="size-5 sm:hidden" />
             <span>{t("planMessage.authorName")}</span>
           </p>
           <div className="flex items-start gap-3.5">

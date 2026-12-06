@@ -437,3 +437,15 @@ it("shows no last audit's priority where the earlier check wrote no plan", () =>
   show(value, <SeoRunDiffCard diff={value} />);
   expect(screen.queryByText("Last audit\u2019s priority")).toBeNull();
 });
+
+it("shows the Not comparable badge on the fold only when the runs are not comparable", () => {
+  const notComp = diff({ comparable: false, reason: "market" });
+  const { unmount } = show(notComp, <SeoRunDiffCard diff={notComp} />);
+  expect(screen.getByText("Not comparable")).toBeVisible();
+  unmount();
+
+  const comparableNoIssues = diff({});
+  show(comparableNoIssues, <SeoRunDiffCard diff={comparableNoIssues} />);
+  expect(screen.getByText("What changed since the check before")).toBeVisible();
+  expect(screen.queryByText("Not comparable")).toBeNull();
+});

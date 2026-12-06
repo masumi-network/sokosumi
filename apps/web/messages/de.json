@@ -14862,6 +14862,8 @@
         "googleUpdateOpen": "{name}: seit {from}",
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Google-Updates bekannt bis {day}",
+        "legendSingleDay": "Einzelner Tag",
+        "legendNoData": "Keine Daten (Lücke)",
         "markerKind": "{kind, select, change {Seitenänderung} audit {Audit} task {Aufgabe erledigt} verified {Korrektur bestätigt} other {Ereignis}}",
         "markerCount": "Anzahl nah beieinanderliegender Ereignistage",
         "markerEvent": "{kind}: {label}",
@@ -15773,6 +15775,8 @@
         "impressions": "Suchimpressionen",
         "ctr": "Klickrate",
         "average_position": "Durchschnittliche Position",
+        "average_position_hint": "Google-Rang · #1 ist ganz oben",
+        "average_position_tooltip": "Durchschnittliche Platzierung in der Google-Suche über deine Suchanfragen. Position #1 ist das oberste Ergebnis, also ist niedriger besser.",
         "position": "Durchschnittliche Position"
       },
       "severity": {
@@ -15979,7 +15983,14 @@
         "privateShort": "Nur du kannst diesen Chat lesen",
         "sharedShort": "In deiner Organisation geteilt",
         "asked": "Frage gesendet. Der SEO-Agent arbeitet.",
-        "tooLong": "Deine Frage hat mehr als {limit, number} Zeichen. Kürze sie und sende sie erneut."
+        "tooLong": "Deine Frage hat mehr als {limit, number} Zeichen. Kürze sie und sende sie erneut.",
+        "orbAria": "SEO-Agenten begrüßen",
+        "orbQuips": {
+          "quip0": "Kurs auf #1",
+          "quip1": "Schnellen Hebel gefunden",
+          "quip2": "Suche nach Signalen",
+          "quip3": "Bereit fürs Ranking"
+        }
       },
       "connections": {
         "connect": "{provider} verbinden",
@@ -16153,6 +16164,8 @@
           "title": "Wo die Suchnachfrage liegt",
           "sample": "Top-Suchanfragen",
           "volumePerMonth": "{volume}/Monat",
+          "rank": "Rang #{rank}",
+          "notRanked": "Nicht platziert",
           "contextRanked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · {ranked, plural, one {# rankt bereits} other {# ranken bereits}}",
           "contextUnranked": "{volume} monatliche Suchanfragen bei deinen Top-{count}-Keywords · noch keines im Ranking"
         },
@@ -16164,7 +16177,7 @@
           "hold": "Zurückgestellt",
           "holdShort": "Für später",
           "stepCount": "{count, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}}",
-          "moreCount": "+{count} weitere",
+          "moreCount": "{count, number} weitere",
           "compareToggle": "Mit {date} vergleichen",
           "compareActive": "Vergleich mit {date}",
           "compareSummary": "{added} neu · {carried} übernommen · {resolved} erledigt seit {date}",
@@ -16474,6 +16487,7 @@
           "rulebook": "Die Tests haben sich zwischen den zwei Prüfungen geändert. Ihre Probleme werden nicht verglichen.",
           "pages": "Eine der zwei Prüfungen hat nicht jede ausgewählte Seite gelesen. Ihre Probleme werden nicht verglichen."
         },
+        "notComparableBadge": "Nicht vergleichbar",
         "all": "Details zum Vergleich",
         "count": {
           "new": "Neu",

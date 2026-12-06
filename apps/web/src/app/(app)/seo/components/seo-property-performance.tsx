@@ -188,23 +188,35 @@ export function SeoPropertyPerformance({
                         {report(`metrics.${label}`)}
                       </span>
                     </span>
-                    <span
-                      className={cn(
-                        "mt-1 block text-lg font-semibold tracking-tight tabular-nums sm:text-xl",
-                        active || interactive || !hasSelectable
-                          ? "text-foreground"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {number(propertyTotals[key], key)}
+                    <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span
+                        className={cn(
+                          "text-lg font-semibold tracking-tight tabular-nums sm:text-xl",
+                          active || interactive || !hasSelectable
+                            ? "text-foreground"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {number(propertyTotals[key], key)}
+                      </span>
+                      {key === "averagePosition" ? (
+                        <span className="text-muted-foreground text-2xs leading-tight font-normal">
+                          {report("metrics.average_position_hint")}
+                        </span>
+                      ) : null}
                     </span>
                   </>
                 );
+                const tileTitle =
+                  key === "averagePosition"
+                    ? report("metrics.average_position_tooltip")
+                    : undefined;
                 return interactive ? (
                   <button
                     key={key}
                     type="button"
                     aria-pressed={active}
+                    title={tileTitle}
                     data-active={active ? "true" : undefined}
                     data-testid={`seo-kpi-tile-${key}`}
                     className={tileClass}
@@ -215,6 +227,7 @@ export function SeoPropertyPerformance({
                 ) : (
                   <div
                     key={key}
+                    title={tileTitle}
                     data-active={active ? "true" : undefined}
                     data-testid={`seo-kpi-tile-${key}`}
                     className={tileClass}
@@ -238,6 +251,11 @@ export function SeoPropertyPerformance({
                 return (
                   <div
                     key={key}
+                    title={
+                      key === "averagePosition"
+                        ? report("metrics.average_position_tooltip")
+                        : undefined
+                    }
                     data-testid={`seo-kpi-tile-${key}`}
                     className="inline-flex items-center gap-1.5"
                   >

@@ -14862,6 +14862,8 @@
         "googleUpdateOpen": "{name}: since {from}",
         "googleUpdateDay": "{name}: {day}",
         "googleUpdatesAsOf": "Google updates known until {day}",
+        "legendSingleDay": "Single day",
+        "legendNoData": "No data (gap)",
         "markerKind": "{kind, select, change {Page change} audit {Audit} task {Task done} verified {Fix confirmed} other {Event}}",
         "markerCount": "Number of event days close together",
         "markerEvent": "{kind}: {label}",
@@ -15773,6 +15775,8 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
+        "average_position_hint": "Google rank · #1 is top",
+        "average_position_tooltip": "Average ranking position in Google Search across your queries. Position #1 is the top result, so lower is better.",
         "position": "Average position"
       },
       "severity": {
@@ -15979,7 +15983,14 @@
         "privateShort": "Only you can read this chat",
         "sharedShort": "Shared in your organization",
         "asked": "Question sent. The SEO agent is working.",
-        "tooLong": "Your question is over {limit, number} characters. Shorten it and send it again."
+        "tooLong": "Your question is over {limit, number} characters. Shorten it and send it again.",
+        "orbAria": "Say hi to the SEO agent",
+        "orbQuips": {
+          "quip0": "Eyes on #1",
+          "quip1": "Spotted a quick win",
+          "quip2": "Crawling for clues",
+          "quip3": "Ready to rank"
+        }
       },
       "connections": {
         "connect": "Connect {provider}",
@@ -16153,6 +16164,8 @@
           "title": "Where search demand sits",
           "sample": "Top tracked searches",
           "volumePerMonth": "{volume}/mo",
+          "rank": "Rank #{rank}",
+          "notRanked": "Not ranked",
           "contextRanked": "{volume} monthly searches across your top {count} tracked queries · {ranked, plural, one {# currently ranks} other {# currently rank}}",
           "contextUnranked": "{volume} monthly searches across your top {count} tracked queries · none ranking yet"
         },
@@ -16164,7 +16177,7 @@
           "hold": "On hold",
           "holdShort": "Held for later",
           "stepCount": "{count, plural, one {# priority step} other {# priority steps}}",
-          "moreCount": "+{count} more",
+          "moreCount": "{count, number} more",
           "compareToggle": "Compare with {date}",
           "compareActive": "Comparing with {date}",
           "compareSummary": "{added} new · {carried} carried over · {resolved} resolved since {date}",
@@ -16474,6 +16487,7 @@
           "rulebook": "The tests changed between the two checks, so their issues are not compared.",
           "pages": "One of the two checks did not read every selected page, so their issues are not compared."
         },
+        "notComparableBadge": "Not comparable",
         "all": "Comparison details",
         "count": {
           "new": "New",

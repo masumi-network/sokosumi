@@ -183,7 +183,13 @@ export function SeoPlanDemandSample({
                       volume: format.number(row.volume),
                     })}
                     {" · "}
-                    {row.best !== null ? `#${row.best}` : "—"}
+                    {row.best !== null ? (
+                      <span className="text-foreground font-medium">
+                        {ui("planMessage.demand.rank", { rank: row.best })}
+                      </span>
+                    ) : (
+                      ui("planMessage.demand.notRanked")
+                    )}
                   </span>
                 </div>
                 <div className="bg-background border-border h-1.5 overflow-hidden rounded-full border">
@@ -258,6 +264,11 @@ export function SeoPlanPosture({
     (row) => row.status === "in_plan" && !row.allStepsDismissed,
   ).length;
   const heldCount = levers.filter((row) => row.status === "not_now").length;
+  const dismissedCount = levers.filter((row) =>
+    Boolean(row.allStepsDismissed),
+  ).length;
+  // Show the "Focus now" pill only when there are also held or dismissed rows to contrast against.
+  const showFocusNowPill = heldCount > 0 || dismissedCount > 0;
   const totalSteps = levers.reduce((sum, row) => sum + row.stepCount, 0);
 
   return (
@@ -403,34 +414,37 @@ export function SeoPlanPosture({
                   />
                   <span className="text-foreground truncate">{leverName}</span>
                 </span>
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
-                    active
-                      ? "bg-quinary dark:bg-quaternary border-border text-foreground"
-                      : "bg-background border-border text-muted-foreground",
-                  )}
-                >
-                  {active || allDismissed ? null : (
-                    <Pause aria-hidden className="size-2.5 shrink-0" />
-                  )}
-                  {allDismissed
-                    ? ui("actions.dismissed.chip")
-                    : active
-                      ? ui("planMessage.posture.pushNow")
-                      : ui("planMessage.posture.hold")}
-                </span>
+                {!active || showFocusNowPill ? (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+                      active
+                        ? "bg-quinary dark:bg-quaternary border-border text-foreground"
+                        : "bg-background border-border text-muted-foreground",
+                    )}
+                  >
+                    {active || allDismissed ? null : (
+                      <Pause aria-hidden className="size-2.5 shrink-0" />
+                    )}
+                    {allDismissed
+                      ? ui("actions.dismissed.chip")
+                      : active
+                        ? ui("planMessage.posture.pushNow")
+                        : ui("planMessage.posture.hold")}
+                  </span>
+                ) : null}
                 <span className="ms-auto flex shrink-0 items-center gap-2">
                   {active ? (
-                    <span className="text-foreground text-xs font-medium whitespace-nowrap tabular-nums">
-                      {row.stepCount > 0
-                        ? ui("planMessage.posture.stepCount", {
-                            count: row.stepCount,
-                          })
-                        : ui("tabs.actions")}
+                    <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                      <span className="text-foreground text-xs font-medium">
+                        {row.stepCount > 0
+                          ? ui("planMessage.posture.stepCount", {
+                              count: row.stepCount,
+                            })
+                          : ui("tabs.actions")}
+                      </span>
                       {moreInCategory > 0 ? (
-                        <span className="text-muted-foreground font-normal">
-                          {" · "}
+                        <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium">
                           {ui("planMessage.posture.moreCount", {
                             count: moreInCategory,
                           })}
@@ -438,7 +452,7 @@ export function SeoPlanPosture({
                       ) : null}
                     </span>
                   ) : moreInCategory > 0 ? (
-                    <span className="text-muted-foreground text-xs font-normal whitespace-nowrap tabular-nums">
+                    <span className="bg-background border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium whitespace-nowrap tabular-nums">
                       {ui("planMessage.posture.moreCount", {
                         count: moreInCategory,
                       })}

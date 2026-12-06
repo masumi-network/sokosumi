@@ -367,13 +367,15 @@ describe("SEO trend chart site events", () => {
     );
     const toggles = screen.getAllByTestId("seo-trend-update-toggle");
     expect(toggles).toHaveLength(2);
-    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted.
+    // Focusing toggle B then mouse-leaving toggle A must keep B highlighted
+    // without bubbling focus into the chart group or triggering a day readout.
     fireEvent.focus(toggles[1]);
     fireEvent.mouseLeave(toggles[0]);
     expect(screen.getAllByTestId("seo-trend-update")[1]).toHaveAttribute(
       "data-highlighted",
       "true",
     );
+    expect(screen.getByTestId("seo-trend-readout")).toBeEmptyDOMElement();
     fireEvent.blur(toggles[1]);
 
     // Pin the September update, then narrow the window so only November remains.
@@ -399,8 +401,140 @@ describe("SEO trend chart site events", () => {
     );
     const remainingBand = screen.getByTestId("seo-trend-update");
     expect(remainingBand).not.toHaveAttribute("data-highlighted");
-    expect(remainingBand.getAttribute("class")).toContain("fill-quinary");
-    expect(remainingBand.getAttribute("class")).not.toContain("fill-senary");
+    expect(remainingBand).toHaveAttribute("stroke-opacity", "0.5");
+    expect(remainingBand).toHaveAttribute("data-update-color", "chart-2");
+  });
+
+  it("assigns distinct non-overlapping colors to multiple Google updates and marks them on the timeline by default", () => {
+    const points = [
+      { date: "2026-09-20", value: 1 },
+      { date: "2026-10-05", value: 2 },
+      { date: "2026-11-12", value: 3 },
+    ];
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={points}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+          interactiveUpdates
+        />
+      </NextIntlClientProvider>,
+    );
+    const updateLines = screen.getAllByTestId("seo-trend-update");
+    expect(updateLines).toHaveLength(2);
+    const colors = updateLines.map((node) =>
+      node.getAttribute("data-update-color"),
+    );
+    expect(new Set(colors).size).toBe(2);
+    for (const line of updateLines) {
+      expect(line.tagName.toLowerCase()).toBe("line");
+    }
+    expect(screen.getAllByTestId("seo-trend-update-mark")).toHaveLength(2);
+  });
+
+  it("uses a square-root visual scale with clean integer rank ticks for wide inverted position series", () => {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 2 },
+            { date: "2026-10-02", value: 8 },
+            { date: "2026-10-03", value: 97 },
+            { date: "2026-10-04", value: 5 },
+          ]}
+          unit="position"
+          label="Average position"
+          formatValue={(value) => value.toFixed(1)}
+          unavailable="No data"
+          series={{ source: "search_console", key: "average_position" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    // Clean integer rank ticks (#1, #10, #25, #50, #100) without trailing .0 decimals.
+    expect(screen.getAllByText("#1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#10").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#100").length).toBeGreaterThan(0);
+    expect(screen.queryByText("1.0")).toBeNull();
+  });
+
+  it("keeps wide position ticks spaced apart for upper=60, prevents tiny positive bars from crossing y=100, and shows no-data and single-day legend items", () => {
+    const { container, rerender } = render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 2 },
+            { date: "2026-10-02", value: null },
+            { date: "2026-10-03", value: 55 },
+            { date: "2026-10-04", value: null },
+            { date: "2026-10-05", value: 4 },
+            { date: "2026-10-06", value: 6 },
+          ]}
+          unit="position"
+          label="Average position"
+          formatValue={(value) => value.toFixed(1)}
+          unavailable="No data"
+          series={{ source: "search_console", key: "average_position" }}
+          variant="area"
+        />
+      </NextIntlClientProvider>,
+    );
+    // #50 would sit within 9% of #60 on upper=60, so it is dropped to prevent overlap.
+    expect(screen.getAllByText("#1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("#60").length).toBeGreaterThan(0);
+    expect(screen.queryByText("#50")).toBeNull();
+    // Legend explains the measured line, lone single-day dot, and dashed no-data gap.
+    expect(screen.getByText("Single day")).toBeVisible();
+    expect(screen.getByText("No data (gap)")).toBeVisible();
+    expect(
+      container.querySelectorAll('[data-testid="seo-trend-gap"]').length,
+    ).toBe(2);
+
+    rerender(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoTrendChart
+          points={[
+            { date: "2026-10-01", value: 1000 },
+            { date: "2026-10-02", value: 1 },
+          ]}
+          unit="count"
+          label="Search clicks"
+          formatValue={String}
+          unavailable="No data"
+          series={{ source: "search_console", key: "clicks" }}
+        />
+      </NextIntlClientProvider>,
+    );
+    const bars = screen.getAllByTestId("seo-trend-bar");
+    for (const bar of bars) {
+      const y = Number(bar.getAttribute("y"));
+      const height = Number(bar.getAttribute("height"));
+      expect(y + height).toBeLessThanOrEqual(100.001);
+    }
   });
 
   it("highlights and pins a Google update band on hover and click when interactiveUpdates is enabled", () => {

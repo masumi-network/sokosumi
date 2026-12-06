@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import {
   SeoTrendLegend,
   SeoTrendSrTable,
-  SeoTrendUpdatePill,
+  SeoTrendUpdateTimelineRow,
 } from "./seo-trend-legend";
 import {
   SEO_MARKER_KINDS,
@@ -31,6 +31,7 @@ import {
   seoPendingMarkerGroups,
   seoTrendModel,
 } from "./seo-trend-model";
+import { assignUpdateColors, SeoTrendPlot } from "./seo-trend-plot";
 
 interface SeoTrendChartProps {
   report?: boolean;
@@ -66,9 +67,6 @@ interface SeoTrendChartProps {
   /** Lets readers hover, focus, or pin a Google update legend item to highlight its rollout band on the plot. */
   interactiveUpdates?: boolean;
 }
-
-/** Share of a day band a bar fills; the rest is the gap between bars. */
-const BAR_FILL = 0.7;
 
 /** Maximum non-zero points for which area charts draw individual spike nodes. */
 const MAX_AREA_SPIKE_DOTS = 12;
@@ -173,6 +171,7 @@ export function SeoTrendChart({
   const activeUpdate = interactiveUpdates
     ? (activeHoveredUpdate ?? activePinnedUpdate)
     : null;
+  const updateColors = assignUpdateColors(model.updates);
   const last = points.length - 1;
   const day = (date: string) =>
     format.dateTime(new Date(`${date}T12:00:00Z`), {
@@ -216,18 +215,6 @@ export function SeoTrendChart({
     const changed = changeOn(point.date);
     return `${day(point.date)} · ${value(point)}${changed ? ` · ${format.list(changed)}` : ""}`;
   };
-  const path = (indices: number[]) =>
-    indices
-      .map((index) => {
-        const point = model.points[index];
-        return `${point.x.toFixed(2)},${(point.y ?? 0).toFixed(2)}`;
-      })
-      .join(" ");
-  const areaPolygon = (indices: number[]) => {
-    const start = model.points[indices[0]];
-    const end = model.points[indices[indices.length - 1]];
-    return `${start.x.toFixed(2)},100 ${path(indices)} ${end.x.toFixed(2)},100`;
-  };
   const drawBars = model.bars && variant !== "area";
   const nonZeroMeasured = model.points.filter(
     (point) => !point.outside && (point.value ?? 0) > 0,
@@ -261,9 +248,7 @@ export function SeoTrendChart({
   }
   const focus = active === null ? null : model.points[active];
   const labelled = [...new Set([0, Math.floor(last / 2), last])];
-  const barWidth = model.band * BAR_FILL;
   const plotHeight = dense ? "h-28 sm:h-32" : compact ? "h-32 sm:h-48" : "h-48";
-  const tickLabels = model.ticks.map((tick) => formatValue(tick.value));
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
   );
@@ -310,6 +295,9 @@ export function SeoTrendChart({
       }))
     : [];
   const showUpdatesAsOf = Boolean(model.updatesAsOf && !hideUpdatesAsOf);
+  const hasGapBridges =
+    !drawBars && variant === "area" && model.gapBridges.length > 0;
+  const hasLoneDots = !drawBars && model.dots.length > 0;
   return (
     <figure
       lang={report ? "en" : undefined}
@@ -321,15 +309,20 @@ export function SeoTrendChart({
         aria-describedby={hintId}
         tabIndex={0}
         className="focus-visible:ring-ring rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
-        onFocus={() => {
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) return;
           setFocused(true);
           show(active ?? last);
         }}
-        onBlur={() => {
+        onBlur={(event) => {
+          if (event.target !== event.currentTarget) return;
           setFocused(false);
           show(null);
         }}
-        onKeyDown={handleKeyDown}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          handleKeyDown(event);
+        }}
         onPointerLeave={(event) => {
           // Keep the day under a lifted finger and the day the keyboard is on.
           if (event.pointerType === "mouse" && !focused) setActive(null);
@@ -360,260 +353,18 @@ export function SeoTrendChart({
           ) : null}
         </p>
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
-          <div
-            aria-hidden
-            className={cn(
-              "text-muted-foreground relative min-w-8 text-right text-xs tabular-nums",
-              plotHeight,
-            )}
-          >
-            {/* The labels are absolute and add no width: every label, hidden, sizes the column, so a long
-                count stays inside the card on a phone. The browser measures them, not a character count. */}
-            {model.ticks.map((tick, index) => (
-              <span
-                key={tick.value}
-                className="invisible block h-0 overflow-hidden"
-              >
-                {tickLabels[index]}
-              </span>
-            ))}
-            {model.ticks.map((tick, index) => (
-              <span
-                key={tick.value}
-                className="absolute right-0 -translate-y-1/2"
-                style={{ top: `${tick.y}%` }}
-              >
-                {tickLabels[index]}
-              </span>
-            ))}
-          </div>
-          <div
-            className={cn("relative touch-pan-y", plotHeight)}
+          <SeoTrendPlot
+            model={model}
+            updateColors={updateColors}
+            activeUpdate={activeUpdate}
+            active={active}
+            variant={variant}
+            drawBars={drawBars}
+            markAreaSpikes={markAreaSpikes}
+            plotHeight={plotHeight}
+            formatValue={formatValue}
             onPointerMove={handlePointerMove}
-            onPointerDown={handlePointerMove}
-          >
-            <svg
-              aria-hidden
-              // Drawn from the first day to the last when the chart mounts.
-              className="chart-wipe absolute inset-0 size-full overflow-visible"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-            >
-              {/* Google updates lie behind the area fill, the grid, and the data. */}
-              {model.updates.map((update) => {
-                const highlighted = activeUpdate === update.name;
-                const dimmed = Boolean(activeUpdate && !highlighted);
-                return (
-                  <g key={`update:${update.name}`}>
-                    <rect
-                      data-testid="seo-trend-update"
-                      data-highlighted={highlighted ? "true" : undefined}
-                      // In dark mode Neutral 900 met the card's Neutral 950: one step lighter, so the band shows.
-                      className={
-                        highlighted
-                          ? "fill-quaternary dark:fill-tertiary"
-                          : dimmed
-                            ? "fill-senary dark:fill-quinary"
-                            : "fill-quinary dark:fill-quaternary"
-                      }
-                      x={update.x}
-                      width={update.width}
-                      y={0}
-                      height={100}
-                    />
-                    {highlighted ? (
-                      <>
-                        <line
-                          className="stroke-control-border"
-                          vectorEffect="non-scaling-stroke"
-                          x1={update.x}
-                          x2={update.x}
-                          y1={0}
-                          y2={100}
-                        />
-                        <line
-                          className="stroke-control-border"
-                          vectorEffect="non-scaling-stroke"
-                          x1={update.x + update.width}
-                          x2={update.x + update.width}
-                          y1={0}
-                          y2={100}
-                        />
-                      </>
-                    ) : null}
-                  </g>
-                );
-              })}
-              {variant === "area" && !model.inverted
-                ? model.lines.map((run) => (
-                    <polygon
-                      key={`area:${run[0]}`}
-                      className="fill-chart-5"
-                      fillOpacity={0.12}
-                      points={areaPolygon(run)}
-                    />
-                  ))
-                : null}
-              {/* The dashed line of the band stands for the grid line under it. */}
-              {model.ticks
-                .filter((tick) => tick.y !== model.outsideFrom)
-                .map((tick) => (
-                  <line
-                    key={tick.value}
-                    className="stroke-border"
-                    vectorEffect="non-scaling-stroke"
-                    x1={0}
-                    x2={100}
-                    y1={tick.y}
-                    y2={tick.y}
-                  />
-                ))}
-              {drawBars
-                ? model.points.map((point, index) =>
-                    point.y === null ? null : point.value === 0 ? (
-                      // A measured zero sits on the baseline; a missing day draws nothing.
-                      <line
-                        key={point.date}
-                        data-testid="seo-trend-bar"
-                        className="stroke-chart-5"
-                        vectorEffect="non-scaling-stroke"
-                        strokeWidth={2}
-                        x1={point.x - barWidth / 2}
-                        x2={point.x + barWidth / 2}
-                        y1={100}
-                        y2={100}
-                      />
-                    ) : (
-                      <rect
-                        key={point.date}
-                        data-testid="seo-trend-bar"
-                        // Neutral marks keep the data quiet next to the agent's actions; the hovered day lifts to full contrast.
-                        className={
-                          active === index ? "fill-foreground" : "fill-chart-5"
-                        }
-                        x={point.x - barWidth / 2}
-                        width={barWidth}
-                        y={point.y}
-                        height={100 - point.y}
-                      />
-                    ),
-                  )
-                : null}
-              {!drawBars && variant === "area"
-                ? model.gapBridges.map(([fromIdx, toIdx]) => {
-                    const start = model.points[fromIdx];
-                    const end = model.points[toIdx];
-                    return (
-                      <line
-                        key={`gap:${start.date}:${end.date}`}
-                        className="stroke-border"
-                        strokeDasharray="2 3"
-                        strokeWidth={1.5}
-                        vectorEffect="non-scaling-stroke"
-                        x1={start.x}
-                        y1={start.y ?? 0}
-                        x2={end.x}
-                        y2={end.y ?? 0}
-                      />
-                    );
-                  })
-                : null}
-              {(drawBars ? [] : model.lines).map((run) => (
-                <polyline
-                  key={`line:${run[0]}`}
-                  className={
-                    variant === "area" ? "stroke-foreground" : "stroke-chart-5"
-                  }
-                  fill="none"
-                  points={path(run)}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-              {model.changes.map((change) =>
-                change.x === null ? null : (
-                  <line
-                    key={`change:${change.date}`}
-                    data-testid="seo-trend-change"
-                    className="stroke-border"
-                    vectorEffect="non-scaling-stroke"
-                    strokeDasharray="2 3"
-                    x1={change.x}
-                    x2={change.x}
-                    y1={0}
-                    y2={100}
-                  />
-                ),
-              )}
-              {model.outsideFrom === null ? null : (
-                // Under this line a mark is a read that did not find the page: it has no position.
-                <line
-                  data-testid="seo-trend-outside-line"
-                  className="stroke-border"
-                  vectorEffect="non-scaling-stroke"
-                  strokeDasharray="2 3"
-                  x1={0}
-                  x2={100}
-                  y1={model.outsideFrom}
-                  y2={model.outsideFrom}
-                />
-              )}
-              {focus && !drawBars ? (
-                <line
-                  className="stroke-muted-foreground"
-                  vectorEffect="non-scaling-stroke"
-                  x1={focus.x}
-                  x2={focus.x}
-                  y1={0}
-                  y2={100}
-                />
-              ) : null}
-            </svg>
-            <SeoTrendUpdatePill
-              updates={model.updates}
-              activeUpdate={activeUpdate}
-            />
-            {model.points.map((point, index) =>
-              point.outside ? (
-                // Hollow, also when chosen: a read, but not a position.
-                <span
-                  key={`outside:${point.date}`}
-                  aria-hidden
-                  data-testid="seo-trend-outside"
-                  className={cn(
-                    "bg-background pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
-                    index === active
-                      ? "border-foreground"
-                      : "border-muted-foreground",
-                  )}
-                  style={{ left: `${point.x}%`, top: `${point.y}%` }}
-                />
-              ) : null,
-            )}
-            {model.points.map((point, index) =>
-              !drawBars &&
-              point.y !== null &&
-              !point.outside &&
-              (model.dots.includes(index) ||
-                index === active ||
-                (markAreaSpikes && (point.value ?? 0) > 0)) ? (
-                <span
-                  key={point.date}
-                  aria-hidden
-                  data-testid="seo-trend-dot"
-                  className={cn(
-                    "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full",
-                    index === active || model.dots.includes(index)
-                      ? "bg-foreground ring-background size-2.5 ring-2"
-                      : "bg-background border-foreground size-2 border-2",
-                  )}
-                  style={{ left: `${point.x}%`, top: `${point.y}%` }}
-                />
-              ) : null,
-            )}
-          </div>
+          />
           {plottedChanges.length ? (
             <>
               <span />
@@ -682,14 +433,58 @@ export function SeoTrendChart({
           </div>
         </div>
       </div>
+      {model.updates.length > 0 && interactiveUpdates ? (
+        <SeoTrendUpdateTimelineRow
+          updates={model.updates}
+          updateColors={updateColors}
+          activeUpdate={activeUpdate}
+          pinnedUpdate={activePinnedUpdate}
+          onHoverUpdate={setHoveredUpdate}
+          onLeaveUpdate={(name) =>
+            setHoveredUpdate((current) => (current === name ? null : current))
+          }
+          onTogglePinUpdate={(name) => {
+            if (activePinnedUpdate === name) {
+              setPinnedUpdate(null);
+              setHoveredUpdate((current) =>
+                current === name ? null : current,
+              );
+            } else {
+              setPinnedUpdate(name);
+            }
+          }}
+          updateLabel={(update) =>
+            update.open
+              ? t("googleUpdateOpen", {
+                  name: update.name,
+                  from: day(update.first),
+                })
+              : update.last && update.last !== update.first
+                ? t("googleUpdate", {
+                    name: update.name,
+                    from: updateDay(update.first, update.last),
+                    to: updateDay(update.last, update.first),
+                  })
+                : t("googleUpdateDay", {
+                    name: update.name,
+                    day: day(update.first),
+                  })
+          }
+        />
+      ) : null}
       {/* One short key for the marks; the readout names each day's events. */}
       <SeoTrendLegend
         t={t}
+        seriesLabel={label}
+        drawBars={drawBars}
+        hasLoneDots={hasLoneDots}
+        hasGapBridges={hasGapBridges}
         markerIcons={MARKER_ICONS}
         markedKinds={markedKinds}
         markerCount={markerCount}
         groupedPending={groupedPending}
-        updates={model.updates}
+        updates={interactiveUpdates ? [] : model.updates}
+        updateColors={updateColors}
         updatesAsOf={model.updatesAsOf}
         showUpdatesAsOf={showUpdatesAsOf}
         end={model.end}

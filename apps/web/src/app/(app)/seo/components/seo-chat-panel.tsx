@@ -67,7 +67,7 @@ function SeoChatHeading({
       {siteUrl && !thinking ? (
         <SeoAuditFavicon siteUrl={siteUrl} alt="" />
       ) : (
-        <SeoAgentOrb thinking={thinking} />
+        <SeoAgentOrb thinking={thinking} quipPlacement="right" />
       )}
       <div className="min-w-0 space-y-0.5">
         {title}
