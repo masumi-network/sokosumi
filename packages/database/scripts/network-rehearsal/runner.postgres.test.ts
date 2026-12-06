@@ -1326,6 +1326,74 @@ describe.skipIf(!databaseUrl)(
         30_000,
       );
 
+      it.each([
+        ["run", "create"],
+        ["run", "enable"],
+        ["dry-run", "create"],
+        ["dry-run", "enable"],
+      ] as const)(
+        "%s refuses a late %s of an event trigger and preserves the public catalog",
+        async (mode, operation) => {
+          const database = await copy(`${prefix}_late_event`);
+          const directory = join(output, randomUUID());
+          await withDatabase(database, async (other) => {
+            const baseline = await publicDefinitions(other);
+            const keys = await legacyKeys(other);
+            await other.query(`
+              CREATE FUNCTION information_schema.fixture_observe_view() RETURNS event_trigger
+                LANGUAGE plpgsql AS 'BEGIN RETURN; END'
+            `);
+            const create = `CREATE EVENT TRIGGER fixture_observe_view ON ddl_command_end
+              WHEN TAG IN ('CREATE VIEW') EXECUTE FUNCTION information_schema.fixture_observe_view()`;
+            if (operation === "enable") {
+              await other.query(create);
+              await other.query(
+                "ALTER EVENT TRIGGER fixture_observe_view DISABLE",
+              );
+            }
+            await other.query("BEGIN");
+            await other.query(
+              operation === "create"
+                ? create
+                : "ALTER EVENT TRIGGER fixture_observe_view ENABLE",
+            );
+            const publish: Move = (db, time, ...rest) =>
+              move(
+                db,
+                (stage, run) =>
+                  time(stage, async () => {
+                    const result = await run();
+                    if (stage === "Apply trigger bodies")
+                      await other.query("COMMIT");
+                    return result;
+                  }),
+                ...rest,
+              );
+            const result = execute(mode, database, directory, publish);
+            const refusal = 'Enabled event trigger "fixture_observe_view"';
+            if (mode === "dry-run") {
+              await expect(result).rejects.toThrow(refusal);
+            } else {
+              expect(await result).toBe(1);
+              expect(
+                await readFile(join(directory, "report.md"), "utf8"),
+              ).toContain(refusal);
+            }
+            expect(await userSchemas(other)).toEqual(["public"]);
+            expect(
+              (
+                await other.query("SELECT FROM pg_class WHERE relname=$1", [
+                  placementRecord.name,
+                ])
+              ).rows,
+            ).toEqual([]);
+            expect(await legacyKeys(other)).toEqual(keys);
+            expect(await publicDefinitions(other)).toEqual(baseline);
+          });
+        },
+        30_000,
+      );
+
       it("rolls back the forward when the catalog is already locked", async () => {
         const database = await copy(`${prefix}_event_busy`);
         const directory = join(output, "event-busy");

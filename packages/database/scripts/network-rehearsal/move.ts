@@ -1006,5 +1006,8 @@ export async function move(
         await gate({}, transaction.xid, transaction.started, functionChecksums);
       }
     });
+    await time("Check event triggers before commit", () =>
+      refuseEnabledEventTrigger(db),
+    );
   });
 }
