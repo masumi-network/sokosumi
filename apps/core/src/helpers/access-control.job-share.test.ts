@@ -1,5 +1,5 @@
 import { type Prisma, TaskStatus } from "@sokosumi/database";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvVariables } from "@/lib/hono";
 import type {
   CoworkerAuthenticationContext,
@@ -11,9 +11,21 @@ import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 import { requireJobShareCollaboration } from "./access-control.job-share";
 
-const { requireJobCollaborationMock } = vi.hoisted(() => ({
-  requireJobCollaborationMock: vi.fn(),
-}));
+const { requireJobCollaborationMock, networkUsesSharedSchemaMock } = vi.hoisted(
+  () => ({
+    requireJobCollaborationMock: vi.fn(),
+    networkUsesSharedSchemaMock: vi.fn(() => true),
+  }),
+);
+
+vi.mock("@/lib/db/network-scope", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db/network-scope")>();
+  return {
+    ...actual,
+    networkUsesSharedSchema: networkUsesSharedSchemaMock,
+  };
+});
 
 // Only the agent branch is mocked. The human branch below runs the helper's own
 // query, so the asserted `where` clause is the real policy, not a stub.
@@ -31,6 +43,7 @@ const personalWorkspaceId = "22222222-2222-7222-8222-222222222222";
 
 function createTransactionClient() {
   return {
+    $queryRaw: vi.fn(),
     job: {
       findFirst: vi.fn(),
     },
@@ -78,6 +91,11 @@ function varsFor(
 }
 
 describe("requireJobShareCollaboration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    networkUsesSharedSchemaMock.mockReturnValue(true);
+  });
+
   it("admits the owner or any member of the active workspace", async () => {
     const tx = createTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
@@ -123,6 +141,7 @@ describe("requireJobShareCollaboration", () => {
         ],
       },
     });
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("denies a job outside the active workspace", async () => {
@@ -360,5 +379,72 @@ describe("requireJobShareCollaboration", () => {
       { sharedTx: tx },
     );
     expect(tx.job.findFirst).not.toHaveBeenCalled();
+  });
+
+  describe("on the split layout", () => {
+    beforeEach(() => {
+      networkUsesSharedSchemaMock.mockReturnValue(false);
+    });
+
+    it("queries the qualified Mainnet Job and shared Task without touching tx.job", async () => {
+      const tx = createTransactionClient();
+      vi.mocked(tx.$queryRaw).mockResolvedValueOnce([
+        {
+          id: "job_123",
+          ownerId: "other_member_789",
+          taskId: "tsk_123",
+        },
+      ]);
+      vi.mocked(tx.task.findFirst).mockResolvedValueOnce({
+        status: TaskStatus.COMPLETED,
+      } as never);
+
+      await expect(
+        requireJobShareCollaboration(
+          varsFor(organizationWorkspaceContext),
+          "job_123",
+          tx,
+        ),
+      ).resolves.toMatchObject({ id: "job_123" });
+
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.job.findFirst).not.toHaveBeenCalled();
+      expect(tx.task.findFirst).toHaveBeenCalledWith({
+        where: { id: "tsk_123", archivedAt: null },
+        select: { status: true },
+      });
+    });
+
+    it("returns not found when the split-layout query finds no reachable job", async () => {
+      const tx = createTransactionClient();
+      vi.mocked(tx.$queryRaw).mockResolvedValueOnce([]);
+
+      await expect(
+        requireJobShareCollaboration(varsFor(null), "job_missing", tx),
+      ).rejects.toThrow("Job not found");
+      expect(tx.job.findFirst).not.toHaveBeenCalled();
+    });
+
+    it("rejects a job whose parent task is parked on the split layout", async () => {
+      const tx = createTransactionClient();
+      vi.mocked(tx.$queryRaw).mockResolvedValueOnce([
+        {
+          id: "job_123",
+          ownerId: "member_456",
+          taskId: "tsk_parked",
+        },
+      ]);
+      vi.mocked(tx.task.findFirst).mockResolvedValueOnce({
+        status: TaskStatus.GRANT_PENDING,
+      } as never);
+
+      await expect(
+        requireJobShareCollaboration(
+          varsFor(organizationWorkspaceContext),
+          "job_123",
+          tx,
+        ),
+      ).rejects.toThrow();
+    });
   });
 });
