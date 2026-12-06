@@ -8,6 +8,8 @@
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
 - Changes the plan, tops up credits, opens billing.
 - Changes the time zone.
+- Updates talking and short video preferences under "Video and presenter" in Settings (upload or remove a consented selfie, toggle background music and hook B-roll, choose a default presenter and voice).
+- Opens any unsent piece on the Calendar to click "Regenerate visual" for a fresh image or video, or click "Edit text" to edit non-social Markdown pieces (articles, newsletters, landing copy) inline.
 - Connects Claude, Cursor, Codex, OpenClaw, or another MCP agent under "Connect your agent" in Settings (`https://mcp.cmo.xyz`, client snippets, and a brand-tailored starter prompt).
 - Hires a second Cuso for another website, and switches between them.
 - Reads the AI content notice and can add cmo.xyz as a preferred Google source in Settings.

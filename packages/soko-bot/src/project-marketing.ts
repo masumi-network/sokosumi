@@ -448,6 +448,30 @@ export const cmoSearchAdSchema = z.object({
 });
 export type CmoSearchAd = z.infer<typeof cmoSearchAdSchema>;
 
+/**
+ * Owner-configurable defaults for Cuso's talking and short videos. Null/unset
+ * keeps background music and hook B-roll enabled with automatic presenter/voice.
+ */
+export const cmoVideoSettingsSchema = z.object({
+  music: z.boolean().default(true),
+  broll: z.boolean().default(true),
+  defaultPresenter: z.string().trim().min(1).max(40).nullable().default(null),
+  defaultVoice: z.string().trim().min(1).max(40).nullable().default(null),
+});
+export type CmoVideoSettings = z.infer<typeof cmoVideoSettingsSchema>;
+
+export const DEFAULT_CMO_VIDEO_SETTINGS: CmoVideoSettings = {
+  music: true,
+  broll: true,
+  defaultPresenter: null,
+  defaultVoice: null,
+};
+
+export function parseCmoVideoSettings(raw: unknown): CmoVideoSettings {
+  const parsed = cmoVideoSettingsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : { ...DEFAULT_CMO_VIDEO_SETTINGS };
+}
+
 /** The funnel's four stages, top to bottom: the classic AIDA funnel. */
 export const CMO_AIDA_STAGES = [
   "awareness",
@@ -594,6 +618,8 @@ export const cmoCalendarEntrySchema = z.object({
   pillar: shortText.optional(),
   /** The funnel step it serves (cmo-v20): every network carries every step. */
   stage: z.enum(CMO_AIDA_STAGES).optional(),
+  /** Incremented by Core when the owner requests a fresh picture or video. */
+  mediaRegenVersion: z.number().int().min(0).max(20).optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
@@ -632,6 +658,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     videoOfTalking: true,
     story: true,
     claim: true,
+    mediaRegenVersion: true,
   })
   .extend({
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */

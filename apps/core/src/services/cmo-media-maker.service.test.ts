@@ -2921,5 +2921,48 @@ describe("a cmo-v11 picture", () => {
         cmoRetryFeedback(["did not pass", "Extra words", "Extra words"]),
       ).toBe("Extra words");
     });
+
+    it("keeps cmoVisualKey identical for default videoSettings and differentiates non-default settings or regen versions", () => {
+      const talking = piece({
+        id: "reel-settings",
+        channel: "instagram",
+        format: "talking_video",
+        visual: undefined,
+        script: "Stop emailing back and forth.",
+        presenter: "maya",
+        voice: "Sarah",
+      });
+
+      const baseline = cmoVisualKey(talking);
+      expect(
+        cmoVisualKey({
+          ...talking,
+          mediaRegenVersion: 0,
+          videoSettings: {
+            music: true,
+            broll: true,
+            defaultPresenter: null,
+            defaultVoice: null,
+          },
+        }),
+      ).toBe(baseline);
+      expect(
+        cmoVisualKey({
+          ...talking,
+          videoSettings: {
+            music: false,
+            broll: true,
+            defaultPresenter: null,
+            defaultVoice: null,
+          },
+        }),
+      ).not.toBe(baseline);
+      expect(
+        cmoVisualKey({
+          ...talking,
+          mediaRegenVersion: 1,
+        }),
+      ).not.toBe(baseline);
+    });
   });
 });

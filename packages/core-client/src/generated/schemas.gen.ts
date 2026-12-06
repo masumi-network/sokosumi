@@ -40384,6 +40384,11 @@ export const MarketingStrategySchema = {
                                             'desire',
                                             'action'
                                         ]
+                                    },
+                                    mediaRegenVersion: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 20
                                     }
                                 },
                                 required: [
@@ -41540,6 +41545,11 @@ export const MarketingStrategySchema = {
                                                     'desire',
                                                     'action'
                                                 ]
+                                            },
+                                            mediaRegenVersion: {
+                                                type: 'integer',
+                                                minimum: 0,
+                                                maximum: 20
                                             }
                                         },
                                         required: [
@@ -43142,6 +43152,11 @@ export const MarketingStrategyRequestSchema = {
                                     'desire',
                                     'action'
                                 ]
+                            },
+                            mediaRegenVersion: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 20
                             }
                         },
                         required: [
@@ -44298,6 +44313,11 @@ export const MarketingStrategyRequestSchema = {
                                             'desire',
                                             'action'
                                         ]
+                                    },
+                                    mediaRegenVersion: {
+                                        type: 'integer',
+                                        minimum: 0,
+                                        maximum: 20
                                     }
                                 },
                                 required: [
@@ -51036,6 +51056,11 @@ export const SocialPostSchema = {
                     type: 'string',
                     minLength: 1,
                     maxLength: 400
+                },
+                mediaRegenVersion: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 20
                 },
                 applyOpId: {
                     type: 'string'
@@ -68206,6 +68231,37 @@ export const CmoOverviewSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        videoSettings: {
+            type: 'object',
+            properties: {
+                music: {
+                    type: 'boolean',
+                    default: true
+                },
+                broll: {
+                    type: 'boolean',
+                    default: true
+                },
+                defaultPresenter: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 40,
+                    default: null
+                },
+                defaultVoice: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 40,
+                    default: null
+                }
+            }
+        },
         upgrade: {
             anyOf: [
                 {
@@ -73238,6 +73294,11 @@ export const CmoPlanSchema = {
                             'desire',
                             'action'
                         ]
+                    },
+                    mediaRegenVersion: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 20
                     }
                 },
                 required: [
@@ -74394,6 +74455,11 @@ export const CmoPlanSchema = {
                                     'desire',
                                     'action'
                                 ]
+                            },
+                            mediaRegenVersion: {
+                                type: 'integer',
+                                minimum: 0,
+                                maximum: 20
                             }
                         },
                         required: [
@@ -77614,6 +77680,100 @@ export const CmoPresenterPhotoSchema = {
     required: [
         'photo',
         'consent'
+    ]
+} as const;
+
+export const CmoVideoSettingsSchema = {
+    type: 'object',
+    properties: {
+        music: {
+            type: 'boolean',
+            default: true
+        },
+        broll: {
+            type: 'boolean',
+            default: true
+        },
+        defaultPresenter: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 40,
+            default: null
+        },
+        defaultVoice: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 40,
+            default: null
+        }
+    }
+} as const;
+
+export const CmoVideoSettingsUpdateSchema = {
+    type: 'object',
+    properties: {
+        music: {
+            type: 'boolean'
+        },
+        broll: {
+            type: 'boolean'
+        },
+        defaultPresenter: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 40
+        },
+        defaultVoice: {
+            type: [
+                'string',
+                'null'
+            ],
+            minLength: 1,
+            maxLength: 40
+        }
+    }
+} as const;
+
+export const CmoPieceTextUpdateSchema = {
+    type: 'object',
+    properties: {
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        }
+    },
+    required: [
+        'text'
+    ]
+} as const;
+
+export const CmoRegenerateMediaResponseSchema = {
+    type: 'object',
+    properties: {
+        regenVersion: {
+            type: 'integer',
+            minimum: 1
+        },
+        affectedEntryIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'regenVersion',
+        'affectedEntryIds'
     ]
 } as const;
 

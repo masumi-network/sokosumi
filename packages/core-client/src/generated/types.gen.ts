@@ -10522,6 +10522,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
+            mediaRegenVersion?: number;
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -10718,6 +10719,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
+                mediaRegenVersion?: number;
             } | null;
         }>;
     };
@@ -10996,6 +10998,7 @@ export type MarketingStrategyRequest = {
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
+            mediaRegenVersion?: number;
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11192,6 +11195,7 @@ export type MarketingStrategyRequest = {
                 approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
+                mediaRegenVersion?: number;
             } | null;
         }>;
     };
@@ -13045,6 +13049,7 @@ export type SocialPost = {
         videoOfTalking?: boolean;
         story?: string;
         claim?: string;
+        mediaRegenVersion?: number;
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
@@ -16461,6 +16466,12 @@ export type CmoOverview = {
     brandVisual: CmoBrandVisual | null;
     projectLogo: string | null;
     presenterSet: boolean;
+    videoSettings?: {
+        music?: boolean;
+        broll?: boolean;
+        defaultPresenter?: string | null;
+        defaultVoice?: string | null;
+    };
     /**
      * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
      */
@@ -17428,6 +17439,7 @@ export type CmoPlan = {
         approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
+        mediaRegenVersion?: number;
     }>;
     previews?: Array<{
         kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -17624,6 +17636,7 @@ export type CmoPlan = {
             approach?: 'educational' | 'thought-leadership' | 'problem-solution' | 'product-led' | 'social-proof' | 'people-led' | 'community-led' | 'entertainment' | 'research-led' | 'promotional';
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
+            mediaRegenVersion?: number;
         } | null;
     }>;
 };
@@ -18472,6 +18485,29 @@ export type CmoLandingPageLiveRequest = {
 export type CmoPresenterPhoto = {
     photo: string;
     consent: true;
+};
+
+export type CmoVideoSettings = {
+    music?: boolean;
+    broll?: boolean;
+    defaultPresenter?: string | null;
+    defaultVoice?: string | null;
+};
+
+export type CmoVideoSettingsUpdate = {
+    music?: boolean;
+    broll?: boolean;
+    defaultPresenter?: string | null;
+    defaultVoice?: string | null;
+};
+
+export type CmoPieceTextUpdate = {
+    text: string;
+};
+
+export type CmoRegenerateMediaResponse = {
+    regenVersion: number;
+    affectedEntryIds: Array<string>;
 };
 
 export type CmoAdBudgetStarted = {
@@ -101886,6 +101922,112 @@ export type GetCmoCalendarEntryTextForProjectResponses = {
 
 export type GetCmoCalendarEntryTextForProjectResponse = GetCmoCalendarEntryTextForProjectResponses[keyof GetCmoCalendarEntryTextForProjectResponses];
 
+export type UpdateCmoCalendarEntryTextForProjectData = {
+    body: CmoPieceTextUpdate;
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/text';
+};
+
+export type UpdateCmoCalendarEntryTextForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Piece cannot be edited as Markdown
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Empty text
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpdateCmoCalendarEntryTextForProjectError = UpdateCmoCalendarEntryTextForProjectErrors[keyof UpdateCmoCalendarEntryTextForProjectErrors];
+
+export type UpdateCmoCalendarEntryTextForProjectResponses = {
+    /**
+     * Updated piece text
+     */
+    200: {
+        data: CmoPieceText;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpdateCmoCalendarEntryTextForProjectResponse = UpdateCmoCalendarEntryTextForProjectResponses[keyof UpdateCmoCalendarEntryTextForProjectResponses];
+
 export type SetCmoChannelProductionModeForProjectData = {
     body: CmoChannelModeRequest;
     path: {
@@ -106381,6 +106523,187 @@ export type SetCmoPresenterForProjectResponses = {
 };
 
 export type SetCmoPresenterForProjectResponse = SetCmoPresenterForProjectResponses[keyof SetCmoPresenterForProjectResponses];
+
+export type SetCmoVideoSettingsForProjectData = {
+    body: CmoVideoSettingsUpdate;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/video-settings';
+};
+
+export type SetCmoVideoSettingsForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Invalid presenter or voice
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoVideoSettingsForProjectError = SetCmoVideoSettingsForProjectErrors[keyof SetCmoVideoSettingsForProjectErrors];
+
+export type SetCmoVideoSettingsForProjectResponses = {
+    /**
+     * Video settings saved
+     */
+    200: {
+        data: CmoVideoSettings;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoVideoSettingsForProjectResponse = SetCmoVideoSettingsForProjectResponses[keyof SetCmoVideoSettingsForProjectResponses];
+
+export type RegenerateCmoCalendarEntryVisualForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/calendar/{id}/regenerate-visual';
+};
+
+export type RegenerateCmoCalendarEntryVisualForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Piece not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Piece already published, job running, no visual, or remake cap reached
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RegenerateCmoCalendarEntryVisualForProjectError = RegenerateCmoCalendarEntryVisualForProjectErrors[keyof RegenerateCmoCalendarEntryVisualForProjectErrors];
+
+export type RegenerateCmoCalendarEntryVisualForProjectResponses = {
+    /**
+     * Fresh visual generation queued
+     */
+    200: {
+        data: CmoRegenerateMediaResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RegenerateCmoCalendarEntryVisualForProjectResponse = RegenerateCmoCalendarEntryVisualForProjectResponses[keyof RegenerateCmoCalendarEntryVisualForProjectResponses];
 
 export type SetCmoAdBudgetForProjectData = {
     body?: CmoAdBudgetRequest;

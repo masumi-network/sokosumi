@@ -1,5 +1,7 @@
 import {
+  type CmoVideoSettings,
   type MarketingStrategyPlan,
+  parseCmoVideoSettings,
   SOKO_BOT_CMO_RHYTHMS,
   type StoredBrandBrainBody,
 } from "@sokosumi/soko-bot";
@@ -150,6 +152,8 @@ export interface CmoOverview {
   projectLogo: string | null;
   /** The owner gave their photo, with consent, to front talking videos. */
   presenterSet: boolean;
+  /** Owner preferences for talking and short videos (music, B-roll, defaults). */
+  videoSettings: CmoVideoSettings;
   /** Cuso's newest version move, while this member has not closed its dialog. */
   upgrade: CmoUpgrade | null;
   /** What Cuso does when, for Settings. */
@@ -495,6 +499,7 @@ export async function getCmoOverview(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
+    videoSettings: parseCmoVideoSettings(project.cmoVideoSettings),
     upgrade,
     routines,
     timeZone: bot.ingestTimezone,
