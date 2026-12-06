@@ -37,6 +37,7 @@ import {
   validatedKeysGate,
 } from "./checks.js";
 
+import { checkOutcome } from "./outcome.js";
 import {
   lockSchemas,
   lockSplitRelations,
@@ -404,6 +405,14 @@ async function transaction(
         db.query("SELECT pg_catalog.pg_advisory_xact_lock(40, 45)"),
       );
       if (mode === "rollback") await refuseEnabledEventTrigger(db);
+      else
+        await step("Check event triggers", async () => {
+          // Other sessions cannot change the event-trigger catalog until this transaction ends; this transaction itself still can.
+          await db.query(
+            "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
+          );
+          await refuseEnabledEventTrigger(db);
+        });
     });
     await run();
     if (mode === "dry-run") await time("Rollback", () => db.query("ROLLBACK"));
@@ -509,13 +518,6 @@ async function applyBodies(
   time: Time,
   split: CatalogObject[],
 ): Promise<MoveDelta> {
-  await time("Check event triggers", async () => {
-    // The event-trigger catalog is locked for the rest of the transaction.
-    await db.query(
-      "LOCK TABLE pg_catalog.pg_event_trigger IN SHARE ROW EXCLUSIVE MODE",
-    );
-    await refuseEnabledEventTrigger(db);
-  });
   const captured = captureDelta(split);
   const versions = await time("Drop legacy unique indexes", async () => {
     const { rows } = await db.query<{
@@ -909,7 +911,8 @@ export async function move(
       "Ticket 54 crossing-key decision (pending)",
       applyCrossingKeyDecision,
     );
-    await time("Assert placement and gates before commit", async () => {
+    const placementStage = "Assert placement and gates before commit";
+    const written = await time(placementStage, async () => {
       const split = await readSplitCatalog(db);
       verifyInventory(
         split.filter((row) => row.schema !== "preprod"),
@@ -981,11 +984,16 @@ export async function move(
       const final = await time("Read final split catalog", () =>
         readSplitCatalog(db),
       );
+      const marker = `network-rehearsal-v1:${runId}:${markerChecksum(final)}`;
       // This value contains only an opaque hash and a generated UUID.
-      await db.query(
-        `COMMENT ON SCHEMA mainnet IS 'network-rehearsal-v1:${runId}:${markerChecksum(final)}'`,
+      await db.query(`COMMENT ON SCHEMA mainnet IS '${marker}'`);
+      const record = await createRecord(
+        db,
+        { endpointDigest },
+        previous,
+        runId,
+        delta,
       );
-      await createRecord(db, { endpointDigest }, previous, runId, delta);
       if (mode === "move" && gate) {
         const {
           rows: [transaction],
@@ -1005,9 +1013,15 @@ export async function move(
         );
         await gate({}, transaction.xid, transaction.started, functionChecksums);
       }
+      return { delta, record, marker };
     });
-    await time("Check event triggers before commit", () =>
-      refuseEnabledEventTrigger(db),
-    );
+    await time("Check outcome before commit", async () => {
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await checkOutcome(
+        db,
+        written,
+        legacyIndexes.map((index) => index.name),
+      );
+    });
   });
 }
