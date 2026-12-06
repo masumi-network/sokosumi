@@ -397,9 +397,14 @@ function TeammateResults({
           value={`teammate:${person.id}`}
           onSelect={() => onMessage(person)}
         >
-          <Avatar aria-hidden className="-mx-0.5 size-5 shrink-0">
+          {/* As the Coworkers row: a ring edge keeps the circle on the
+              highlighted row's fill. */}
+          <Avatar
+            aria-hidden
+            className="ring-border -mx-0.5 size-5 shrink-0 rounded-full ring-1"
+          >
             <AvatarImage src={person.image ?? undefined} alt="" />
-            <AvatarFallback className="text-2xs">
+            <AvatarFallback className="text-2xs rounded-full font-medium">
               {getInitials(person.name)}
             </AvatarFallback>
           </Avatar>
