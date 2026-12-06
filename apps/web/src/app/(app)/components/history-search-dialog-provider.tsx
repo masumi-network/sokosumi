@@ -186,6 +186,9 @@ export function HistorySearchDialogProvider({
               schedulesGroup: tSearch("schedulesGroup"),
               coworkersGroup: tSearch("coworkersGroup"),
               newTask: tSearch("newTask"),
+              teammatesGroup: tSearch("teammatesGroup"),
+              message: tSearch("message"),
+              messageFailed: (name) => tSearch("messageFailed", { name }),
             }}
           />
         </ChunkBoundary>

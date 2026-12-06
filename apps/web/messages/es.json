@@ -6214,7 +6214,7 @@
     },
     "HistorySearchDialog": {
       "title": "Buscar",
-      "description": "Buscar tareas, etiquetas, personas, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
+      "description": "Buscar tareas, etiquetas, personas, compañeros de equipo, proyectos, canales, programaciones, coworkers, trabajos, resultados de trabajos, imágenes o archivos",
       "searchPlaceholder": "Buscar...",
       "empty": "No se encontraron resultados",
       "loading": "Cargando...",
@@ -6237,7 +6237,10 @@
       "channelsGroup": "Canales",
       "schedulesGroup": "Programaciones",
       "coworkersGroup": "Coworkers",
-      "newTask": "Nueva tarea"
+      "newTask": "Nueva tarea",
+      "teammatesGroup": "Compañeros de equipo",
+      "message": "Mensaje",
+      "messageFailed": "No se pudo abrir un chat con {name}"
     },
     "NoticeDialog": {
       "defaultTitle": "Aviso",

@@ -79,6 +79,9 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
 };
 
 function tag(id: string, displayName: string, archived = false) {

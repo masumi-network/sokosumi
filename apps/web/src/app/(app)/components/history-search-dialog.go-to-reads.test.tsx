@@ -89,6 +89,9 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
 };
 
 const SCOPE = { userId: "user-1", organizationId: "org-1" };

@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  ChatPerson,
   Contact,
   FileResource,
   HistoryItem,
@@ -16,6 +17,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { toast } from "sonner";
+import { openDirectWithParticipant } from "@/app/chat/components/open-direct-with-participant";
 import {
   GoToSearchList,
   type GoToSearchState,
@@ -77,6 +80,9 @@ interface HistorySearchDialogLabels {
   schedulesGroup: string;
   coworkersGroup: string;
   newTask: string;
+  teammatesGroup: string;
+  message: string;
+  messageFailed: (name: string) => string;
 }
 
 interface HistorySearchDialogProps {
@@ -214,6 +220,26 @@ export function HistorySearchDialog({
     wizard.openNewTaskWizard({ assigneeId: coworkerId });
   }
 
+  // One Direct at a time: a second pick while Core answers is ignored.
+  const openingDirectRef = useRef(false);
+
+  async function handleMessage(person: ChatPerson) {
+    if (openingDirectRef.current) return;
+    openingDirectRef.current = true;
+    try {
+      await openDirectWithParticipant({
+        profile: { kind: "human", id: person.id },
+        selectedRoomId: null,
+        router: { push: closeAndGo },
+        onError: () => toast.error(labels.messageFailed(person.name)),
+      });
+    } catch {
+      toast.error(labels.messageFailed(person.name));
+    } finally {
+      openingDirectRef.current = false;
+    }
+  }
+
   function handleSelectTag(tag: WorkspaceLabel) {
     closeAndGo(`/tasks?tag=${encodeURIComponent(tag.id)}`);
   }
@@ -252,6 +278,7 @@ export function HistorySearchDialog({
         labels={labels}
         onSelect={closeAndGo}
         onNewTaskWith={wizard ? handleNewTaskWith : undefined}
+        onMessage={handleMessage}
         listRef={listRef}
         listStyle={{ maxHeight: listMaxHeight }}
         renderStatus={(goTo) => (

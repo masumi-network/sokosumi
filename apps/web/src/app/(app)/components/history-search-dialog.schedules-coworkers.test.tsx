@@ -36,6 +36,7 @@ vi.mock("@/lib/clients/core.browser.client", () => {
     CoreApiRequestError,
     coreClient: {
       getHistory: async () => ({ data: [], meta: { nextCursor: null } }),
+      listChatPeople: async () => ({ data: [] }),
       listTaskSchedules: listTaskSchedulesMock,
       getTaskScheduleAssignees: getAssigneesMock,
     },
@@ -93,6 +94,9 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
 };
 
 function coworker(id: string, name: string) {

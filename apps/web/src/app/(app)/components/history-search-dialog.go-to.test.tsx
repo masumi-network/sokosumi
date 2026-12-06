@@ -23,6 +23,7 @@ vi.mock("@/lib/clients/core.browser.client", () => {
   const clients = {
     coreClient: {
       getHistory: async () => ({ data: [], meta: { nextCursor: null } }),
+      listChatPeople: async () => ({ data: [] }),
       listTaskSchedules: async () => ({ data: [] }),
       getTaskScheduleAssignees: async () => ({
         data: { coworkers: [], sokoBot: null },
@@ -85,6 +86,9 @@ const labels = {
   schedulesGroup: "Schedules",
   coworkersGroup: "Coworkers",
   newTask: "New task",
+  teammatesGroup: "Teammates",
+  message: "Message",
+  messageFailed: (name: string) => `Couldn't open a chat with ${name}`,
 };
 
 function room(id: string, name: string, kind = "channel") {
