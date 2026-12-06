@@ -29,13 +29,13 @@ import {
   qualified,
   quote,
   RehearsalError,
-  readCatalog,
   userSchemas,
 } from "./catalog.js";
 import { layouts, ledger } from "./checks.js";
+import { crossingKeyManifest } from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
-import { crossingKeys, move } from "./move.js";
-import { placementSchemas } from "./placement.js";
+import { move, recordTiming } from "./move.js";
+import { lockSchemas, placementSchemas } from "./placement.js";
 import { placementRecord, readPlacement } from "./record.js";
 import { guardedUrl, type Move, rehearse, reportError } from "./runner.js";
 
@@ -62,7 +62,9 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string[], string])[];
+    const expectedCrossingKeys = crossingKeyManifest.map(
+      (key) => [key.child, key.sourceColumns, key.parent] as const,
+    );
 
     function url(database: string, user?: string) {
       const result = new URL(base);
@@ -190,18 +192,6 @@ describe.skipIf(!databaseUrl)(
               `'${owner}'`,
             ),
           );
-          await db.query("BEGIN");
-          expectedCrossingKeys = crossingKeys(
-            await readCatalog(db, ["public"]),
-          ).map(
-            ({ table, details }) =>
-              [
-                table,
-                details.reference?.sourceColumns ?? [],
-                details.reference?.table ?? "",
-              ] as const,
-          );
-          await db.query("ROLLBACK");
         },
         true,
       );
@@ -1004,7 +994,7 @@ describe.skipIf(!databaseUrl)(
         "Restore function bodies and indexes": async (db) => {
           priorSettings = await settings(db);
         },
-        "Ticket 54 reversal (pending)": async (db) => {
+        "Assert Ticket 54 reversal gates": async (db) => {
           expect(await settings(db)).toEqual(priorSettings);
           await db.query("SAVEPOINT verify_restored");
           await db.query(
@@ -2832,6 +2822,81 @@ describe.skipIf(!databaseUrl)(
         expect(await within(database, userSchemas)).toEqual(split);
         const text = await report(database);
         await assertOutcome(database, source, objects, exit, text);
+      },
+      30_000,
+    );
+    it.each([
+      [
+        "taskEvent",
+        `INSERT INTO shared."taskEvent"(id, "updatedAt", "taskId", network)
+         VALUES ('fixture-preprod-event', now(), 'fixture-task', 'preprod')`,
+        "Preprod-tagged Task events",
+      ],
+      [
+        "soko_bot_delegation",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000060', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO shared.soko_bot_turn(id, "updatedAt", "sokoBotId", "workspaceId", source,
+           "clientTurnId", "userMessage", "capabilityNames", "deadlineAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000061', now(),
+           '00000000-0000-4000-8000-000000000060', '00000000-0000-4000-8000-000000000040',
+           'SCHEDULE', 'fixture-preprod-turn', 'Fixture', '{}', now(), 'mainnet');
+         INSERT INTO shared.soko_bot_delegation(id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+         VALUES ('00000000-0000-4000-8000-000000000062', now(),
+           '00000000-0000-4000-8000-000000000061', 'fixture-tool-call', 'JOB', 'hire', 'preprod')`,
+        "Preprod-tagged Soko Bot delegations",
+      ],
+      [
+        "soko_bot_schedule",
+        `INSERT INTO shared.soko_bot(id, "updatedAt", "workspaceId")
+         VALUES ('00000000-0000-4000-8000-000000000070', now(),
+           '00000000-0000-4000-8000-000000000040');
+         INSERT INTO mainnet.soko_bot_schedule(id, "updatedAt", "sokoBotId", "workspaceId", name,
+           timezone, "cronExpression", prompt, "nextRunAt", network)
+         VALUES ('00000000-0000-4000-8000-000000000071', now(),
+           '00000000-0000-4000-8000-000000000070', '00000000-0000-4000-8000-000000000040',
+           'Fixture', 'UTC', '* * * * *', 'Fixture', now(), 'preprod')`,
+        "Preprod-tagged Soko Bot schedules",
+      ],
+    ] as const)(
+      "refuses reversal in reverseCrossingKeyDecision when %s carries a preprod tag",
+      async (table, insertSql, diagnostic) => {
+        const { database } = await moved(`preprod_${table}`);
+        const { runId } = JSON.parse(
+          await readFile(join(output, database, "baseline.json"), "utf8"),
+        ) as { runId: string };
+        const { endpointDigest } = rehearsalDestination(url(database, owner), [
+          base.host,
+        ]);
+        await within(database, (db) => db.query(insertSql));
+        const beforeAttempt = await attemptRecord(database);
+        await within(database, async (db) => {
+          await expect(
+            move(
+              db,
+              recordTiming([]),
+              "rollback",
+              () => {},
+              runId,
+              endpointDigest,
+              async () => {},
+            ),
+          ).rejects.toThrow(diagnostic);
+        });
+        expect(await within(database, userSchemas)).toEqual(split);
+        expect(await attemptRecord(database)).toEqual(beforeAttempt);
+        expect(
+          await within(database, async (db) => {
+            await db.query("BEGIN READ ONLY; SET LOCAL row_security = off");
+            try {
+              await lockSchemas(db);
+              return await readPlacement(db, { endpointDigest });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          }),
+        ).toMatchObject({ state: "pending", record: { runId } });
       },
       30_000,
     );

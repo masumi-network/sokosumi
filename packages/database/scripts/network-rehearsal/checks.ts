@@ -196,6 +196,17 @@ export function taskEventTagsGate(db: Client, { shared }: Layout) {
   );
 }
 
+export function sokoBotDelegationTagsGate(db: Client, { shared }: Layout) {
+  return zeroGate(
+    db,
+    "Preprod-tagged Soko Bot delegations",
+    `
+    SELECT count(*) AS preprod_soko_bot_delegations FROM ${qualified(shared, "soko_bot_delegation")}
+    WHERE network = 'preprod'
+  `,
+  );
+}
+
 // Ticket 54: a schedule lives in its Network's tables, and the move puts every
 // schedule of today's layout into Mainnet's. A Preprod-tagged one would land there.
 export function sokoBotScheduleTagsGate(db: Client, { mainnet }: Layout) {

@@ -53,7 +53,8 @@ import {
   triggerFiringChecks,
   writeSmoke,
 } from "./checks.js";
-import { crossingKeys, matchesMoveMarker, move } from "./move.js";
+import { crossingKeyManifest } from "./crossing-keys.js";
+import { crossingKeys, matchesMoveMarker, move, recordTiming } from "./move.js";
 import { readAssetOutcome } from "./outcome.js";
 import {
   inventory,
@@ -97,7 +98,9 @@ describe.skipIf(!databaseUrl)(
     let base: URL;
     let admin: Client;
     let output: string;
-    let expectedCrossingKeys: (readonly [string, string[], string])[];
+    const expectedCrossingKeys = crossingKeyManifest.map(
+      (key) => [key.child, key.sourceColumns, key.parent] as const,
+    );
 
     function url(database: string) {
       const result = new URL(base);
@@ -292,18 +295,6 @@ describe.skipIf(!databaseUrl)(
           VALUES ('00000000-0000-4000-8000-000000000054', now(),
             '00000000-0000-4000-8000-000000000052', now());
       `);
-        await db.query("BEGIN");
-        expectedCrossingKeys = crossingKeys(
-          await readCatalog(db, ["public"]),
-        ).map(
-          ({ table, details }) =>
-            [
-              table,
-              details.reference?.sourceColumns ?? [],
-              details.reference?.table ?? "",
-            ] as const,
-        );
-        await db.query("ROLLBACK");
       });
     }, 60_000);
 
@@ -2234,6 +2225,7 @@ describe.skipIf(!databaseUrl)(
       const directory = join(output, "clean");
       const baseline = await withDatabase(database, publicDefinitions);
       const keys = await withDatabase(database, legacyKeys);
+      expect(await execute("dry-run", database, directory)).toBe(0);
       const exit = await execute("run", database, directory);
       const firstRun = await expectPending(database, directory);
       await withDatabase(database, async (db) => {
@@ -2305,12 +2297,17 @@ describe.skipIf(!databaseUrl)(
         '"shared"."soko_bot_admin_action"."soko_bot_admin_action_append_only" | Covered: 2/2',
       );
       expect(report).not.toMatch(/NOT CHECKED: No write probe/);
+      expect(report).not.toContain("ticket 54 undecided");
       for (const gate of [
         "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
         "Each Network's soko_bot_delegation_job CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
+        "Preprod-tagged Soko Bot delegations | PASS",
         "Preprod-tagged Soko Bot schedules | PASS",
+        "Retired link columns absent | PASS",
+        "Crossing keys match the Ticket 54 manifest | PASS",
+        "Native constraint verified against the Ticket 54 manifest",
       ]) {
         expect(report).toContain(gate);
       }
@@ -2348,9 +2345,12 @@ describe.skipIf(!databaseUrl)(
         ]);
       });
       expect(await execute("rollback", database, directory)).toBe(0);
-      expect(
-        await readFile(join(directory, "rollback-report.md"), "utf8"),
-      ).toContain("## Way back: PASS");
+      const rollbackReport = await readFile(
+        join(directory, "rollback-report.md"),
+        "utf8",
+      );
+      expect(rollbackReport).toContain("## Way back: PASS");
+      expect(rollbackReport).toContain("## Drift: 0 differences");
       expect(
         await readFile(join(directory, "catalog.rollback.json"), "utf8"),
       ).toEqual(await readFile(join(directory, "catalog.before.json"), "utf8"));
@@ -3029,5 +3029,261 @@ describe.skipIf(!databaseUrl)(
       },
       15_000,
     );
+    describe("Ticket 54 crossing-key assertions", { timeout: 15_000 }, () => {
+      async function publicSnapshot(database: string) {
+        return withDatabase(database, async (db) => {
+          const layout = await originalLayout(db);
+          const { rows } = await db.query<{ name: string }>(`
+            SELECT tablename AS name FROM pg_catalog.pg_tables
+            WHERE schemaname = 'public' ORDER BY tablename COLLATE "C"
+          `);
+          const summaries: Record<string, unknown> = {};
+          for (const { name } of rows) {
+            summaries[name] = await summarizeTable(db, {
+              schema: "public",
+              name,
+            });
+          }
+          return { layout, summaries };
+        });
+      }
+
+      async function expectDirectMoveRefused(
+        database: string,
+        mode: "move" | "dry-run",
+        diagnostic: string,
+        stageHook?: { stage: string; sql: string },
+      ) {
+        const before = await publicSnapshot(database);
+        await withDatabase(database, async (db) => {
+          const measure = recordTiming([]);
+          const timed: typeof measure = stageHook
+            ? (name, run) =>
+                measure(name, async () => {
+                  if (name === stageHook.stage) await db.query(stageHook.sql);
+                  return run();
+                })
+            : measure;
+          await expect(
+            move(db, timed, mode, () => {}, randomUUID(), digest(database)),
+          ).rejects.toThrow(diagnostic);
+        });
+        expect(await publicSnapshot(database)).toEqual(before);
+      }
+
+      async function expectPreMoveRefused(
+        database: string,
+        diagnostic: string,
+        gateName: string,
+      ) {
+        const before = await publicSnapshot(database);
+        const directory = join(output, randomUUID());
+        expect(await execute("run", database, directory)).toBe(1);
+        const report = await readFile(join(directory, "report.md"), "utf8");
+        expect(report).toContain(`${gateName} | FAIL`);
+        expect(report).toContain(diagnostic);
+        expect(report).toContain(
+          "Pre-move gates failed. The move did not run.",
+        );
+        expect(await publicSnapshot(database)).toEqual(before);
+      }
+
+      it.each([
+        ["taskEvent", "transactionId"],
+        ["soko_bot_delegation", "jobId"],
+      ] as const)(
+        "refuses retired column %s.%s before and inside the move",
+        async (table, column) => {
+          const database = await copy(`${prefix}_retired_${table}`);
+          await withDatabase(database, (db) =>
+            db.query(
+              `ALTER TABLE public.${quote(table)} ADD COLUMN ${quote(column)} text`,
+            ),
+          );
+          await expectPreMoveRefused(
+            database,
+            `public.${table}.${column}`,
+            "Retired link columns absent",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              database,
+              mode,
+              `shared.${table}.${column}`,
+            );
+          }
+        },
+        30_000,
+      );
+
+      it("refuses a Preprod-tagged Soko Bot delegation before and inside the move", async () => {
+        const insertDelegation = (schema: string) =>
+          `INSERT INTO ${qualified(schema, "soko_bot_delegation")}
+            (id, "updatedAt", "turnId", "toolCallId", kind, action, network)
+           VALUES ('00000000-0000-4000-8000-000000000060', now(),
+             '00000000-0000-4000-8000-000000000051', 'fixture-delegation', 'JOB', 'hire', 'preprod')`;
+
+        const preMoveDb = await copy(`${prefix}_preprod_delegation_pre`);
+        await withDatabase(preMoveDb, (db) =>
+          db.query(insertDelegation("public")),
+        );
+        await expectPreMoveRefused(
+          preMoveDb,
+          "preprod_soko_bot_delegations = 1",
+          "Preprod-tagged Soko Bot delegations",
+        );
+
+        const inMoveDb = await copy(`${prefix}_preprod_delegation_in`);
+        for (const mode of ["move", "dry-run"] as const) {
+          await expectDirectMoveRefused(
+            inMoveDb,
+            mode,
+            "Preprod-tagged Soko Bot delegations: Expected zero. preprod_soko_bot_delegations = 1",
+            {
+              stage: "Assert placement and gates before commit",
+              sql: insertDelegation("shared"),
+            },
+          );
+        }
+      }, 30_000);
+
+      it("refuses a missing crossing foreign key before and inside the move", async () => {
+        const droppedBefore = await copy(`${prefix}_missing_fk_pre`);
+        await withDatabase(droppedBefore, (db) =>
+          db.query(
+            'ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey"',
+          ),
+        );
+        await expectPreMoveRefused(
+          droppedBefore,
+          "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+          "Crossing keys match the Ticket 54 manifest",
+        );
+        for (const mode of ["move", "dry-run"] as const) {
+          await expectDirectMoveRefused(
+            droppedBefore,
+            mode,
+            "Missing crossing foreign key shared.jobShare(jobId) -> mainnet.Job.",
+          );
+        }
+
+        for (const schema of ["mainnet", "preprod"] as const) {
+          const database = await copy(`${prefix}_missing_fk_${schema}`);
+          for (const mode of ["run", "dry-run"] as const) {
+            const before = await publicSnapshot(database);
+            await expectRefused(
+              database,
+              mode,
+              `Missing crossing foreign key ${schema}.Job(taskId) -> shared.task.`,
+              atStage(
+                "Read final split catalog",
+                `ALTER TABLE ${schema}."Job" DROP CONSTRAINT "Job_taskId_fkey"`,
+              ),
+            );
+            expect(await publicSnapshot(database)).toEqual(before);
+          }
+        }
+      }, 30_000);
+
+      it.each(["run", "dry-run"] as const)(
+        "refuses an unexpected shared -> preprod foreign key in %s",
+        async (mode) => {
+          const database = await copy(`${prefix}_shared_preprod_${mode}`);
+          const before = await publicSnapshot(database);
+          await expectRefused(
+            database,
+            mode,
+            "Unexpected crossing foreign key shared.competitor_check(transactionId) -> preprod.Transaction.",
+            atStage(
+              "Read final split catalog",
+              'ALTER TABLE shared.competitor_check ADD CONSTRAINT fixture_preprod_fk FOREIGN KEY ("transactionId") REFERENCES preprod."Transaction"(id)',
+            ),
+          );
+          expect(await publicSnapshot(database)).toEqual(before);
+        },
+      );
+
+      it.each([
+        ["onDelete", "ON DELETE RESTRICT ON UPDATE CASCADE"],
+        ["onUpdate", "ON DELETE CASCADE ON UPDATE RESTRICT"],
+      ] as const)(
+        "refuses a crossing foreign key with an altered %s action",
+        async (field, clause) => {
+          const database = await copy(`${prefix}_action_${field}`);
+          await withDatabase(database, (db) =>
+            db.query(`
+              ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+              ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                FOREIGN KEY ("jobId") REFERENCES public."Job"(id) ${clause}
+            `),
+          );
+          const diagnostic = `Crossing foreign key shared.jobShare(jobId) -> mainnet.Job ${field} differs`;
+          await expectPreMoveRefused(
+            database,
+            diagnostic,
+            "Crossing keys match the Ticket 54 manifest",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(database, mode, diagnostic);
+          }
+        },
+        30_000,
+      );
+
+      it("refuses a NOT VALID or PG 18 NOT ENFORCED crossing foreign key", async () => {
+        const versionNum = await withDatabase(template, async (db) => {
+          const { rows } = await db.query<{ server_version_num: string }>(
+            "SHOW server_version_num",
+          );
+          return Number(rows[0].server_version_num);
+        });
+        const modifiers =
+          versionNum >= 180000
+            ? (["NOT VALID", "NOT ENFORCED"] as const)
+            : (["NOT VALID"] as const);
+        for (const modifier of modifiers) {
+          const suffix = modifier.toLowerCase().replaceAll(" ", "_");
+          const preDb = await copy(`${prefix}_fk_${suffix}_pre`);
+          await withDatabase(preDb, (db) =>
+            db.query(`
+              ALTER TABLE public."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+              ALTER TABLE public."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                FOREIGN KEY ("jobId") REFERENCES public."Job"(id)
+                ON DELETE CASCADE ON UPDATE CASCADE ${modifier}
+            `),
+          );
+          await expectPreMoveRefused(
+            preDb,
+            "invalid_keys = 1",
+            "Native foreign key validation",
+          );
+          for (const mode of ["move", "dry-run"] as const) {
+            await expectDirectMoveRefused(
+              preDb,
+              mode,
+              "Native foreign key validation: Expected zero. invalid_keys = 1",
+            );
+          }
+
+          const lateDb = await copy(`${prefix}_fk_${suffix}_late`);
+          for (const mode of ["run", "dry-run"] as const) {
+            const before = await publicSnapshot(lateDb);
+            await expectRefused(
+              lateDb,
+              mode,
+              "Crossing foreign key shared.jobShare(jobId) -> mainnet.Job is not validated.",
+              atStage(
+                "Read final split catalog",
+                `ALTER TABLE shared."jobShare" DROP CONSTRAINT "jobShare_jobId_fkey";
+                 ALTER TABLE shared."jobShare" ADD CONSTRAINT "jobShare_jobId_fkey"
+                   FOREIGN KEY ("jobId") REFERENCES mainnet."Job"(id)
+                   ON DELETE CASCADE ON UPDATE CASCADE ${modifier}`,
+              ),
+            );
+            expect(await publicSnapshot(lateDb)).toEqual(before);
+          }
+        }
+      }, 30_000);
+    });
   },
 );
