@@ -62,6 +62,29 @@ describe("page content search", () => {
     ).toEqual(["Plan", "Launch notes", "Backlog"]);
   });
 
+  // A live region added together with its text is often not read out, so the
+  // list status is there, empty, before anyone types.
+  it("keeps the list status mounted and fills it when a query hides every row", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={english}>
+        <SearchablePageContent>
+          <ul>
+            <PageSearchRows
+              rows={[{ primary: ["Plan"], content: <li key="plan">Plan</li> }]}
+            />
+          </ul>
+        </SearchablePageContent>
+      </NextIntlClientProvider>,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "zebra" },
+    });
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("No matches");
+  });
+
   it.each(["ctrlKey", "metaKey"])(
     "uses %s+F in the current section and leaves open dialogs in control",
     (modifier) => {
