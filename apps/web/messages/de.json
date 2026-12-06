@@ -4955,7 +4955,7 @@
         "notUsed": "Nicht verwendet",
         "tableRows": "{rows, plural, one {# Zeile} other {# Zeilen}}, {named} mit Produktname.",
         "tableNote": "Prüfe sie und speichere dann.",
-        "tableOverLimit": "Nur {room} weitere passen in den Katalog, daher {count, plural, one {wird # Produkt} other {werden # Produkte}} ausgelassen. Prüfe sie und speichere dann.",
+        "tableOverLimit": "{count, plural, one {# Produkt ist schon im Katalog oder über dem Limit von {limit} Produkten und wird ausgelassen.} other {# Produkte sind schon im Katalog oder über dem Limit von {limit} Produkten und werden ausgelassen.}} Prüfe den Rest und speichere dann.",
         "addSomeFromTable": "{count} von {total} Produkten hinzufügen",
         "moreTablesError": "Weitere Tabellen konnten nicht geladen werden. Versuche es erneut.",
         "addFromTable": "{count, plural, one {# Produkt hinzufügen} other {# Produkte hinzufügen}}",

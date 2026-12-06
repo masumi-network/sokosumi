@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   guessProductColumns,
+  newCatalogProducts,
   productsFromTableRows,
 } from "./studio-product-table";
 
@@ -122,5 +123,44 @@ describe("productsFromTableRows", () => {
         imageUrl: null,
       },
     ]);
+  });
+});
+
+describe("newCatalogProducts", () => {
+  const product = (id: string, name: string, url: string | null = null) => ({
+    id,
+    name,
+    description: "",
+    price: "",
+    url,
+    imageUrl: null,
+  });
+
+  it("drops duplicates of the catalog and of each other before filling the free slots", () => {
+    const existing = [
+      product("a", "Mug"),
+      product("b", "Vase", "https://x.example/v"),
+    ];
+    const incoming = [
+      product("1", "Mug"),
+      product("2", "Vase", "https://x.example/v"),
+      product("3", "Bowl"),
+      product("4", "Bowl"),
+      product("5", "Plate"),
+      product("6", "Cup"),
+    ];
+    expect(
+      newCatalogProducts(incoming, existing, 4).map(({ id }) => id),
+    ).toEqual(["3", "5"]);
+  });
+
+  it("adds nothing when every row duplicates the catalog, even with a free slot", () => {
+    expect(
+      newCatalogProducts(
+        [product("1", "Mug"), product("2", "Mug")],
+        [product("a", "Mug")],
+        2,
+      ),
+    ).toEqual([]);
   });
 });

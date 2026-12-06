@@ -35,6 +35,7 @@ import {
 
 import type { StudioBatchProduct } from "./studio-batch";
 import { StudioProductPhotoControl } from "./studio-product-photo";
+import { newCatalogProducts } from "./studio-product-table";
 import {
   StudioProductTableImport,
   type StudioTableImport,
@@ -184,17 +185,7 @@ export function StudioProductCatalogDialog({
       setMessage(t("noImportResults"));
       return 0;
     }
-    const keys = new Set(
-      base.products.map(({ url, name }) => JSON.stringify([url, name])),
-    );
-    const additions = incoming
-      .filter((product) => {
-        const key = JSON.stringify([product.url, product.name]);
-        if (keys.has(key)) return false;
-        keys.add(key);
-        return true;
-      })
-      .slice(0, MAX_PRODUCTS - base.products.length);
+    const additions = newCatalogProducts(incoming, base.products, MAX_PRODUCTS);
     const first = additions[0];
     if (!first) {
       setMessage(
@@ -405,7 +396,8 @@ export function StudioProductCatalogDialog({
                 <StudioProductTableImport
                   disabled={pending}
                   onImport={handleTableImport}
-                  room={MAX_PRODUCTS - products.length}
+                  catalog={products}
+                  limit={MAX_PRODUCTS}
                 />
               ) : null}
               {onUseBatch && importedBatchCandidates.length ? (

@@ -443,8 +443,8 @@ describe("Studio product catalog", () => {
     ]);
   });
 
-  it("says before Add how many Table rows will not fit, and adds only those that do", async () => {
-    const existing = Array.from({ length: 19 }, (_, index) => ({
+  it("counts duplicates before the free slots, so Add promises only what it adds", async () => {
+    const existing = Array.from({ length: 18 }, (_, index) => ({
       id: `p-${index}`,
       name: `Product ${index}`,
       description: "",
@@ -462,8 +462,15 @@ describe("Studio product catalog", () => {
       title: "Shop items",
       columns: [{ id: "c1", name: "Name", type: "text" }],
     });
+    // Two free slots: "Product 0" is already in the catalog, so Mug and
+    // Vase fit and Bowl is over the limit.
     dataTables.query.mockResolvedValueOnce({
-      rows: [{ values: { c1: "Mug" } }, { values: { c1: "Vase" } }],
+      rows: [
+        { values: { c1: "Product 0" } },
+        { values: { c1: "Mug" } },
+        { values: { c1: "Vase" } },
+        { values: { c1: "Bowl" } },
+      ],
       nextCursor: null,
     });
     render(
@@ -484,7 +491,13 @@ describe("Studio product catalog", () => {
     expect(
       await screen.findByText("tableAdded tableNotAdded"),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "add" })).toBeDisabled();
+    const names = within(screen.getByLabelText("product")).getAllByRole(
+      "option",
+    );
+    expect(names.slice(-2).map((option) => option.textContent)).toEqual([
+      "Mug",
+      "Vase",
+    ]);
   });
 
   it("keeps the loaded tables and says so when more tables fail to load", async () => {

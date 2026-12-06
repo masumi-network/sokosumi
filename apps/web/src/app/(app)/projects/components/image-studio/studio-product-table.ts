@@ -112,3 +112,26 @@ export function productsFromTableRows(
   }
   return { products, withoutName, droppedLinks };
 }
+
+/**
+ * The incoming products a catalog would take: none that repeat a product
+ * already there or earlier in the list (same page and name), then only as
+ * many as fit under the limit.
+ */
+export function newCatalogProducts(
+  incoming: StudioProduct[],
+  existing: StudioProduct[],
+  limit: number,
+) {
+  const keys = new Set(
+    existing.map(({ url, name }) => JSON.stringify([url, name])),
+  );
+  return incoming
+    .filter(({ url, name }) => {
+      const key = JSON.stringify([url, name]);
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    })
+    .slice(0, Math.max(0, limit - existing.length));
+}

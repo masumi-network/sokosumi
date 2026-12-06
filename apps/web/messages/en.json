@@ -4955,7 +4955,7 @@
         "notUsed": "Not used",
         "tableRows": "{rows, plural, one {# row} other {# rows}}, {named} with a product name.",
         "tableNote": "Review them, then save.",
-        "tableOverLimit": "Only {room} more fit in the catalog, so {count, plural, one {# product} other {# products}} will be left out. Review them, then save.",
+        "tableOverLimit": "{count, plural, one {# product is already in the catalog or over the {limit}-product limit and will be left out.} other {# products are already in the catalog or over the {limit}-product limit and will be left out.}} Review the rest, then save.",
         "addSomeFromTable": "Add {count} of {total} products",
         "moreTablesError": "Couldn't load more tables. Try again.",
         "addFromTable": "{count, plural, one {Add # product} other {Add # products}}",

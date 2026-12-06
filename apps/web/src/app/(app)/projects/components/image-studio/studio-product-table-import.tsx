@@ -12,6 +12,7 @@ import { dataTableService } from "@/lib/services/data-table.client";
 
 import {
   guessProductColumns,
+  newCatalogProducts,
   productsFromTableRows,
   STUDIO_PRODUCT_FIELDS,
   type StudioProductColumns,
@@ -38,13 +39,15 @@ export interface StudioTableImport {
 
 /** Picks a Files Table and maps its columns onto catalog products. */
 export function StudioProductTableImport({
+  catalog,
   disabled,
-  room,
+  limit,
   onImport,
 }: {
+  /** The catalog as edited now, unsaved changes included. */
+  catalog: StudioProduct[];
   disabled: boolean;
-  /** How many more products fit in the catalog. */
-  room: number;
+  limit: number;
   onImport: (result: StudioTableImport) => void;
 }) {
   const t = useTranslations("App.Studio.ProductCatalog");
@@ -126,7 +129,8 @@ export function StudioProductTableImport({
           disabled={disabled}
           key={tableId}
           onImport={onImport}
-          room={room}
+          catalog={catalog}
+          limit={limit}
           tableId={tableId}
           workspaceId={workspaceId}
         />
@@ -137,15 +141,17 @@ export function StudioProductTableImport({
 
 /** Reads one Table's rows and maps its columns; remounted per Table. */
 function TableColumnsSection({
+  catalog,
   disabled,
+  limit,
   onImport,
-  room,
   tableId,
   workspaceId,
 }: {
+  catalog: StudioProduct[];
   disabled: boolean;
+  limit: number;
   onImport: (result: StudioTableImport) => void;
-  room: number;
   tableId: string;
   workspaceId: string | null;
 }) {
@@ -192,7 +198,7 @@ function TableColumnsSection({
   const columns = { ...guessProductColumns(header), ...overrides };
   const result = productsFromTableRows(read, columns);
   const named = result.products.length;
-  const fits = Math.min(named, room);
+  const fits = newCatalogProducts(result.products, catalog, limit).length;
 
   return (
     <>
@@ -228,8 +234,8 @@ function TableColumnsSection({
       </div>
       <p className="text-muted-foreground text-xs">
         {t("tableRows", { rows: read.length - 1, named })}{" "}
-        {named > room
-          ? t("tableOverLimit", { count: named - room, room })
+        {fits < named
+          ? t("tableOverLimit", { count: named - fits, limit })
           : t("tableNote")}
       </p>
       <Button
