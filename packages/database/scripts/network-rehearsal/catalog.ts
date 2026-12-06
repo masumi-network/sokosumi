@@ -312,10 +312,12 @@ export async function readCatalog(
 
 export const mainnetCatalogPath = ["mainnet", "shared", "public"] as const;
 
+export const preprodCatalogPath = ["preprod", "shared", "public"] as const;
+
 export async function readSplitCatalog(db: Client) {
   return [
     ...(await readCatalog(db, mainnetCatalogPath)),
-    ...(await readCatalog(db, ["preprod"], ["preprod", "shared", "public"])),
+    ...(await readCatalog(db, ["preprod"], preprodCatalogPath)),
   ].sort((a, b) => {
     const left = objectKey(a);
     const right = objectKey(b);

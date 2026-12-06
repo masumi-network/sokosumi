@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Client } from "pg";
-import { digest, qualified, quote, RehearsalError } from "./catalog.js";
+import {
+  digest,
+  preprodCatalogPath,
+  qualified,
+  quote,
+  RehearsalError,
+} from "./catalog.js";
 
 import { type MoveDelta, placementRecord } from "./record.js";
 
@@ -75,10 +81,16 @@ export async function checkOutcome(
   expected: { delta: MoveDelta; record: unknown; marker: string },
   indexes: string[],
 ) {
+  const table = qualified(placementRecord.schema, placementRecord.name);
   const {
     rows: [row],
   } = await db.query<
     CatalogValues & {
+      path: string;
+      relkind: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+      policies: number;
       records: { delta: unknown }[] | null;
       marker: string | null;
       index: string | null;
@@ -87,16 +99,33 @@ export async function checkOutcome(
     }
   >(
     `${columns} SELECT ${definitions},
-    (SELECT pg_catalog.jsonb_agg(payload) FROM ONLY ${qualified(placementRecord.schema, placementRecord.name)}) AS records,
+    pg_catalog.current_setting('search_path') AS path, c.relkind, c.relrowsecurity, c.relforcerowsecurity,
+    (SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_policy p WHERE p.polrelid ${eq} c.oid) AS policies,
+    (SELECT pg_catalog.jsonb_agg(payload) FROM ONLY ${table}) AS records,
     (SELECT d.description FROM pg_catalog.pg_description d JOIN namespaces n ON n.oid ${eq} d.objoid
       WHERE d.classoid ${eq} 'pg_catalog.pg_namespace'::pg_catalog.regclass AND d.objsubid ${eq} 0 AND n.nspname ${eq} 'mainnet') AS marker,
     (SELECT c.relname FROM pg_catalog.pg_class c JOIN namespaces n ON n.oid ${eq} c.relnamespace
       WHERE n.nspname ${eq} 'shared' AND (c.relkind ${eq} 'i' OR c.relkind ${eq} 'I')
         AND c.relname ${eq} ANY($2::pg_catalog.name[]) ORDER BY c.relname LIMIT 1) AS index,
     (SELECT evtname FROM pg_catalog.pg_event_trigger WHERE evtenabled OPERATOR(pg_catalog.<>) 'D' ORDER BY evtname LIMIT 1) AS event,
-    (SELECT name FROM pg_catalog.pg_cursors WHERE is_holdable ORDER BY name LIMIT 1) AS cursor`,
+    (SELECT name FROM pg_catalog.pg_cursors WHERE is_holdable ORDER BY name LIMIT 1) AS cursor
+    FROM pg_catalog.pg_class c WHERE c.oid ${eq} '${table}'::pg_catalog.regclass`,
     [schemas, indexes],
   );
+  if (row.path !== preprodCatalogPath.join(", "))
+    throw new RehearsalError("Unexpected search path.");
+  if (row.relkind !== "r")
+    throw new RehearsalError(
+      "Placement record relation kind must be an ordinary table.",
+    );
+  if (row.relrowsecurity !== false)
+    throw new RehearsalError("Placement record row security must be disabled.");
+  if (row.relforcerowsecurity !== false)
+    throw new RehearsalError(
+      "Placement record forced row security must be disabled.",
+    );
+  if (row.policies !== 0)
+    throw new RehearsalError("Placement record policies must be absent.");
   if (row.event)
     throw new RehearsalError(
       `Check event triggers: Enabled event trigger ${quote(row.event)}.`,

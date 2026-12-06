@@ -1284,6 +1284,53 @@ describe.skipIf(!databaseUrl)(
       outcomeTimeout,
     );
 
+    describe.each(["run", "dry-run"] as const)(
+      "final outcome in %s",
+      (mode) => {
+        const table = qualified(placementRecord.schema, placementRecord.name);
+        it.each([
+          [
+            "requires the mover's search path",
+            "SET LOCAL search_path TO preprod, shared, public, pg_temp",
+            "Unexpected search path",
+          ],
+          [
+            "requires row security to be disabled",
+            `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+            "Placement record row security",
+          ],
+          [
+            "requires forced row security to be disabled",
+            `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+            "Placement record forced row security",
+          ],
+          [
+            "requires the record to have zero policies",
+            `CREATE POLICY fixture_policy ON ${table} USING (true)`,
+            "Placement record policies",
+          ],
+          [
+            "requires an ordinary record table",
+            `ALTER TABLE ${table} RENAME TO fixture_record;
+           CREATE VIEW ${table} AS SELECT * FROM public.fixture_record`,
+            "Placement record relation kind",
+          ],
+        ])(
+          "%s",
+          async (_rule, statement, diagnostic) => {
+            const database = await copy(`${prefix}_final`);
+            await expectRefused(
+              database,
+              mode,
+              diagnostic,
+              atStage(outcomeStage, statement),
+            );
+          },
+          outcomeTimeout,
+        );
+      },
+    );
+
     const helper = "shared.history_task_amount(pg_catalog.text)";
     const contactTrigger = "shared.contact.calendar_contact_invalidation";
     it.each([
