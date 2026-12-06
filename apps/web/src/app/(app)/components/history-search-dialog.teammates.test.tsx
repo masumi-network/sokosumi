@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -122,6 +122,8 @@ function deferred() {
 
 let lastClient: QueryClient;
 
+let replaceDialog: (workspaceId: string) => void;
+
 function renderDialog(onOpenChange = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: {
@@ -129,17 +131,21 @@ function renderDialog(onOpenChange = vi.fn()) {
     },
   });
   lastClient = client;
-  render(
+  // As the provider: a new workspace keys a fresh dialog.
+  const tree = (workspaceId: string) => (
     <QueryClientProvider client={client}>
       <HistorySearchDialog
+        key={workspaceId}
         open
         onOpenChange={onOpenChange}
-        activeOrganizationId="org-1"
+        activeOrganizationId={workspaceId}
         currentUserId="user-me"
         labels={labels}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(tree("org-1"));
+  replaceDialog = (workspaceId) => rerender(tree(workspaceId));
   return onOpenChange;
 }
 
@@ -292,9 +298,10 @@ describe("HistorySearchDialog Teammates group", () => {
     await user.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    answer.resolve({ ok: true, value: { id: "r-9" } });
-    await answer.promise;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => {
+      answer.resolve({ ok: true, value: { id: "r-9" } });
+      await answer.promise;
+    });
     expect(pushMock).not.toHaveBeenCalled();
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
@@ -316,10 +323,32 @@ describe("HistorySearchDialog Teammates group", () => {
     );
     expect(pushMock).toHaveBeenCalledWith("/tasks?q=ada");
 
-    answer.resolve({ ok: true, value: { id: "r-9" } });
-    await answer.promise;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => {
+      answer.resolve({ ok: true, value: { id: "r-9" } });
+      await answer.promise;
+    });
     expect(pushMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends the reader to the chat after the dialog was replaced", async () => {
+    const answer = deferred();
+    createDirectRoomMock.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    const onOpenChange = renderDialog();
+
+    await user.type(screen.getByPlaceholderText("Search..."), "ada");
+    await user.click(
+      await screen.findByRole("option", { name: /Ada Lovelace/ }),
+    );
+    replaceDialog("org-2");
+
+    await act(async () => {
+      answer.resolve({ ok: true, value: { id: "r-9" } });
+      await answer.promise;
+    });
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("keys the people read by the signed-in reader", async () => {

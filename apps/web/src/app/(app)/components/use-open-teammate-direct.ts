@@ -1,29 +1,30 @@
 "use client";
 
 import type { ChatPerson } from "@sokosumi/core-client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { openDirectWithParticipant } from "@/app/chat/components/open-direct-with-participant";
+import { useAbortController } from "@/hooks/effects/use-abort-controller";
 
 /**
  * Opens a Direct with a teammate picked in Search, one at a time. Each open
- * holds a token; `cancel` (Search closed, or another pick) replaces it, so a
+ * holds an abort signal; `cancel` (Search closed, or another pick) and
+ * unmount (the provider replaces the dialog per workspace) abort it, so a
  * late answer never navigates or toasts over what the reader did since.
  */
 export function useOpenTeammateDirect(messageFailed: (name: string) => string) {
   const [opening, setOpening] = useState<ChatPerson | null>(null);
-  const requestRef = useRef(0);
+  const request = useAbortController();
 
   function cancel() {
-    requestRef.current += 1;
+    request.abort();
     setOpening(null);
   }
 
   async function open(person: ChatPerson, navigate: (href: string) => void) {
     if (opening) return;
-    requestRef.current += 1;
-    const request = requestRef.current;
-    const current = () => request === requestRef.current;
+    const controller = request.start();
+    const current = () => !controller.signal.aborted;
     const fail = () => {
       if (current()) toast.error(messageFailed(person.name));
     };
@@ -42,7 +43,10 @@ export function useOpenTeammateDirect(messageFailed: (name: string) => string) {
     } catch {
       fail();
     } finally {
-      if (current()) setOpening(null);
+      if (current()) {
+        request.release(controller);
+        setOpening(null);
+      }
     }
   }
 
