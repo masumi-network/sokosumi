@@ -10523,6 +10523,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
+            mediaRegenNote?: string;
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -10720,6 +10721,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
+                mediaRegenNote?: string;
             } | null;
         }>;
     };
@@ -10999,6 +11001,7 @@ export type MarketingStrategyRequest = {
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
+            mediaRegenNote?: string;
         }>;
         previews?: Array<{
             kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -11196,6 +11199,7 @@ export type MarketingStrategyRequest = {
                 pillar?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
+                mediaRegenNote?: string;
             } | null;
         }>;
     };
@@ -13050,6 +13054,7 @@ export type SocialPost = {
         story?: string;
         claim?: string;
         mediaRegenVersion?: number;
+        mediaRegenNote?: string;
         applyOpId?: string;
         applyCreateOpId?: string;
         textAuthored?: boolean;
@@ -17440,6 +17445,7 @@ export type CmoPlan = {
         pillar?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
+        mediaRegenNote?: string;
     }>;
     previews?: Array<{
         kind: 'post' | 'ad' | 'seo' | 'newsletter';
@@ -17637,6 +17643,7 @@ export type CmoPlan = {
             pillar?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
+            mediaRegenNote?: string;
         } | null;
     }>;
 };
@@ -18253,6 +18260,10 @@ export type SendCmoNewsletterIssueRequest = {
     timezone?: string;
 };
 
+export type CmoNewsletterTestSendResponse = {
+    sentTo: string;
+};
+
 export type CancelCmoNewsletterIssueRequest = {
     revision: number;
 };
@@ -18508,6 +18519,10 @@ export type CmoPieceTextUpdate = {
 export type CmoRegenerateMediaResponse = {
     regenVersion: number;
     affectedEntryIds: Array<string>;
+};
+
+export type CmoRegenerateMediaBody = {
+    feedback?: string;
 };
 
 export type CmoAdBudgetStarted = {
@@ -104609,6 +104624,97 @@ export type SendCmoNewsletterIssueForProjectResponses = {
 
 export type SendCmoNewsletterIssueForProjectResponse = SendCmoNewsletterIssueForProjectResponses[keyof SendCmoNewsletterIssueForProjectResponses];
 
+export type SendCmoNewsletterIssueTestForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        issueId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/newsletter/issues/{issueId}/test';
+};
+
+export type SendCmoNewsletterIssueTestForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Issue not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SendCmoNewsletterIssueTestForProjectError = SendCmoNewsletterIssueTestForProjectErrors[keyof SendCmoNewsletterIssueTestForProjectErrors];
+
+export type SendCmoNewsletterIssueTestForProjectResponses = {
+    /**
+     * Test email sent to owner
+     */
+    200: {
+        data: CmoNewsletterTestSendResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SendCmoNewsletterIssueTestForProjectResponse = SendCmoNewsletterIssueTestForProjectResponses[keyof SendCmoNewsletterIssueTestForProjectResponses];
+
 export type CancelCmoNewsletterIssueForProjectData = {
     body: CancelCmoNewsletterIssueRequest;
     path: {
@@ -106615,7 +106721,7 @@ export type SetCmoVideoSettingsForProjectResponses = {
 export type SetCmoVideoSettingsForProjectResponse = SetCmoVideoSettingsForProjectResponses[keyof SetCmoVideoSettingsForProjectResponses];
 
 export type RegenerateCmoCalendarEntryVisualForProjectData = {
-    body?: never;
+    body?: CmoRegenerateMediaBody;
     path: {
         projectId: string;
         id: string;
@@ -106674,6 +106780,21 @@ export type RegenerateCmoCalendarEntryVisualForProjectErrors = {
      * Piece already published, job running, no visual, or remake cap reached
      */
     409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
         error: string;
         message: string;
         kind?: string;

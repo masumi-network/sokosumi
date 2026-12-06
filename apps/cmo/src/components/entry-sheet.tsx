@@ -73,7 +73,7 @@ export function EntrySheet({
   /** Saves the owner's own words for the post or file piece; a refusal comes back as text. */
   onEdit?: (text: string) => Promise<string | null>;
   /** Queues a fresh picture or video for this piece; a refusal comes back as text. */
-  onRegenerateVisual?: () => Promise<string | null>;
+  onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
   /** Set when opening a planned placeholder parked for an unconnected channel. */
   parkedActions?: ParkedSheetActions;
   entry: Entry;
@@ -246,6 +246,7 @@ export function EntrySheet({
             {canRegenerate && onRegenerateVisual ? (
               <RegenerateVisualRow
                 key={`regen-${entry.id}`}
+                supportsNote={!entry.script || Boolean(entry.shortFormat)}
                 onRegenerate={onRegenerateVisual}
               />
             ) : null}
@@ -484,7 +485,7 @@ function PostPreview({
   overview: CmoOverview;
   state?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
-  onRegenerateVisual?: () => Promise<string | null>;
+  onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
 }) {
   const channel = entry.channel.toLowerCase();
   const [editing, setEditing] = useState(false);
@@ -497,6 +498,9 @@ function PostPreview({
   const [regenBusy, startRegen] = useTransition();
   const [regenQueued, setRegenQueued] = useState(false);
   const [regenError, setRegenError] = useState<string | null>(null);
+  const [regenNoteOpen, setRegenNoteOpen] = useState(false);
+  const [regenNote, setRegenNote] = useState("");
+  const supportsRegenNote = !entry.script || Boolean(entry.shortFormat);
   // Stepping to another post, or a save, shows that post's own words.
   if (prevText !== text) {
     setPrevText(text);
@@ -588,29 +592,53 @@ function PostPreview({
               </span>
             ) : null}
             {onRegenerateVisual ? (
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                disabled={regenBusy}
-                onClick={() => {
-                  setRegenError(null);
-                  setRegenQueued(false);
-                  startRegen(async () => {
-                    const error = await onRegenerateVisual().catch(
-                      () => "That didn't go through. Try again.",
-                    );
-                    if (error) setRegenError(error);
-                    else setRegenQueued(true);
-                  });
-                }}
-              >
-                {regenBusy ? (
-                  <Loader2 size={13} className="spin" aria-hidden="true" />
-                ) : (
-                  <RefreshCw size={13} aria-hidden="true" />
-                )}
-                {regenBusy ? "Starting…" : "Regenerate visual"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={regenBusy}
+                  onClick={() => {
+                    const pendingNote =
+                      supportsRegenNote && regenNoteOpen
+                        ? regenNote.trim() || undefined
+                        : undefined;
+                    setRegenError(null);
+                    setRegenQueued(false);
+                    startRegen(async () => {
+                      const error = await onRegenerateVisual(pendingNote).catch(
+                        () => "That didn't go through. Try again.",
+                      );
+                      if (error) setRegenError(error);
+                      else {
+                        setRegenQueued(true);
+                        setRegenNoteOpen(false);
+                        setRegenNote("");
+                      }
+                    });
+                  }}
+                >
+                  {regenBusy ? (
+                    <Loader2 size={13} className="spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw size={13} aria-hidden="true" />
+                  )}
+                  {regenBusy ? "Starting…" : "Regenerate visual"}
+                </button>
+                {supportsRegenNote ? (
+                  <button
+                    type="button"
+                    className="button button-ghost button-small"
+                    aria-expanded={regenNoteOpen}
+                    disabled={regenBusy}
+                    onClick={() => {
+                      setRegenError(null);
+                      setRegenNoteOpen((open) => !open);
+                    }}
+                  >
+                    With note
+                  </button>
+                ) : null}
+              </>
             ) : null}
             {onEdit ? (
               <button
@@ -624,6 +652,50 @@ function PostPreview({
           </>
         )}
       </div>
+      {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
+        <form
+          className="sheet-change"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const note = regenNote.trim();
+            setRegenError(null);
+            setRegenQueued(false);
+            startRegen(async () => {
+              const error = await onRegenerateVisual(note || undefined).catch(
+                () => "That didn't go through. Try again.",
+              );
+              if (error) setRegenError(error);
+              else {
+                setRegenQueued(true);
+                setRegenNoteOpen(false);
+                setRegenNote("");
+              }
+            });
+          }}
+        >
+          <label className="label" htmlFor={`regen-note-${entry.id}`}>
+            What should change? (optional)
+          </label>
+          <div className="sheet-change-row">
+            <input
+              id={`regen-note-${entry.id}`}
+              className="sheet-change-input"
+              value={regenNote}
+              onChange={(event) => setRegenNote(event.target.value)}
+              placeholder="e.g. Darker background, less text"
+              maxLength={400}
+              disabled={regenBusy}
+            />
+            <button
+              type="submit"
+              className="button button-secondary button-small"
+              disabled={regenBusy}
+            >
+              {regenBusy ? "Starting…" : "Remake"}
+            </button>
+          </div>
+        </form>
+      ) : null}
       {regenQueued ? (
         <p className="note" role="status">
           Making a fresh visual. Scheduled posts wait as drafts until it
@@ -764,12 +836,31 @@ function FileDraftPreview({
 /** One-click regenerate action for non-social pieces that carry media. */
 function RegenerateVisualRow({
   onRegenerate,
+  supportsNote = true,
 }: {
-  onRegenerate: () => Promise<string | null>;
+  onRegenerate: (feedback?: string) => Promise<string | null>;
+  supportsNote?: boolean;
 }) {
   const [busy, startRegen] = useTransition();
   const [queued, setQueued] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  function run(feedback?: string) {
+    setError(null);
+    setQueued(false);
+    startRegen(async () => {
+      const refusal = await onRegenerate(feedback).catch(
+        () => "That didn't go through. Try again.",
+      );
+      if (refusal) setError(refusal);
+      else {
+        setQueued(true);
+        setNoteOpen(false);
+        setNote("");
+      }
+    });
+  }
   return (
     <div className="post-wrap">
       <div className="post-foot">
@@ -778,17 +869,9 @@ function RegenerateVisualRow({
           type="button"
           className="button button-secondary button-small"
           disabled={busy}
-          onClick={() => {
-            setError(null);
-            setQueued(false);
-            startRegen(async () => {
-              const refusal = await onRegenerate().catch(
-                () => "That didn't go through. Try again.",
-              );
-              if (refusal) setError(refusal);
-              else setQueued(true);
-            });
-          }}
+          onClick={() =>
+            run(supportsNote && noteOpen ? note.trim() || undefined : undefined)
+          }
         >
           {busy ? (
             <Loader2 size={13} className="spin" aria-hidden="true" />
@@ -797,7 +880,52 @@ function RegenerateVisualRow({
           )}
           {busy ? "Starting…" : "Regenerate visual"}
         </button>
+        {supportsNote ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-expanded={noteOpen}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setNoteOpen((open) => !open);
+            }}
+          >
+            With note
+          </button>
+        ) : null}
       </div>
+      {supportsNote && noteOpen ? (
+        <form
+          className="sheet-change"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(note.trim() || undefined);
+          }}
+        >
+          <label className="label" htmlFor="regen-note-file">
+            What should change? (optional)
+          </label>
+          <div className="sheet-change-row">
+            <input
+              id="regen-note-file"
+              className="sheet-change-input"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="e.g. Darker background, less text"
+              maxLength={400}
+              disabled={busy}
+            />
+            <button
+              type="submit"
+              className="button button-secondary button-small"
+              disabled={busy}
+            >
+              {busy ? "Starting…" : "Remake"}
+            </button>
+          </div>
+        </form>
+      ) : null}
       {queued ? (
         <p className="note" role="status">
           Making a fresh visual. Scheduled posts wait as drafts until it

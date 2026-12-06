@@ -2963,6 +2963,34 @@ describe("a cmo-v11 picture", () => {
           mediaRegenVersion: 1,
         }),
       ).not.toBe(baseline);
+
+      const withNote = cmoVisualKey({
+        ...talking,
+        mediaRegenVersion: 1,
+        mediaRegenNote: "Darker background, less text",
+      });
+      expect(withNote).not.toBe(
+        cmoVisualKey({ ...talking, mediaRegenVersion: 1 }),
+      );
+      expect(
+        cmoImagePrompt({
+          piece: {
+            id: "p1",
+            status: "draft",
+            channel: "linkedin",
+            format: "image_post",
+            title: "Launch day",
+            visual: "A clean desk with a laptop",
+            mediaRegenNote: "Darker background, less text",
+            media: [],
+          },
+          slot: 0,
+          businessName: "Acme",
+          references: 0,
+        }),
+      ).toContain(
+        "Owner direction for this remake: Darker background, less text.",
+      );
     });
   });
 });

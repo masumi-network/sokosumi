@@ -150,6 +150,10 @@ function makeActions(
     createIssue: vi.fn(async () => ({ state, error: null })),
     updateIssue: vi.fn(async () => ({ state, error: null })),
     sendIssue: vi.fn(async () => ({ state, error: null })),
+    sendTestIssue: vi.fn(async () => ({
+      sentTo: "owner@acme.example",
+      error: null,
+    })),
     cancelIssue: vi.fn(async () => ({ state, error: null })),
     setSendingDomain: vi.fn(async () => ({ state, error: null })),
     verifySendingDomain: vi.fn(async () => ({ state, error: null })),
@@ -244,4 +248,24 @@ it("disables sending on test copies with a clear notice", async () => {
     (button) => button.textContent?.trim() === "Approve & send",
   );
   expect(sendButtons).toHaveLength(0);
+});
+
+it("sends a test preview email to the owner even with zero active subscribers and shows confirmation", async () => {
+  const state = sampleState({
+    subscriberCounts: { PENDING: 0, ACTIVE: 0, UNSUBSCRIBED: 0, BOUNCED: 0 },
+  });
+  const actions = makeActions(state);
+  const host = await mount(actions);
+
+  expect(buttonNamed(host, "Approve & send").disabled).toBe(true);
+  const testButton = buttonNamed(host, "Send test to me");
+  expect(testButton.disabled).toBe(false);
+
+  await act(async () => {
+    testButton.click();
+  });
+  expect(actions.sendTestIssue).toHaveBeenCalledWith("iss-1");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(
+    "Test email sent to owner@acme.example.",
+  );
 });

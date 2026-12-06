@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/node";
-import type { NewsletterBlock } from "@sokosumi/utils";
+import { type NewsletterBlock, newsletterContentSchema } from "@sokosumi/utils";
+import { sendEmails } from "@/clients/email.client";
 import { conflict } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import type {
@@ -14,6 +15,7 @@ import {
   newsletterBrandSchema,
   newsletterIssueSchema,
   newsletterSchema,
+  newsletterTemplateSchema,
 } from "@/schemas/newsletter.schema";
 import {
   CmoConflictError,
@@ -33,6 +35,7 @@ import {
 import {
   addNewsletterSubscriber,
   countNewsletterSubscribers,
+  getNewsletter,
   importNewsletterSubscribers,
   type NewsletterScope,
   putNewsletter,
@@ -53,6 +56,7 @@ import {
   checkNewsletterSendingDomain,
   getNewsletterSendingDomain,
   putNewsletterSendingDomain,
+  resolveNewsletterSendingContext,
 } from "@/services/newsletter-sending-domain.service";
 import {
   isTestCopyProject,
@@ -521,4 +525,62 @@ export async function verifyCmoNewsletterSendingDomain(target: CusoTarget) {
   const cuso = await requireNewsletterOwner(target);
   await checkNewsletterSendingDomain(cuso.projectId);
   return getCmoNewsletter(target);
+}
+
+/**
+ * Sends a single preview email of an issue strictly to the authenticated
+ * owner/admin's own email address from their verified custom sending domain.
+ * Never mutates issue state, revision, or subscriber send records.
+ */
+export async function sendCmoNewsletterTestEmail(
+  target: CusoTarget,
+  issueId: string,
+): Promise<{ sentTo: string }> {
+  const cuso = await requireNewsletterOwner(target);
+  const scope = scopeOf(cuso);
+  await requireVerifiedCmoSendingDomain(cuso.projectId);
+  const [newsletter, issue, user] = await Promise.all([
+    getNewsletter(scope),
+    getNewsletterIssue(scope, issueId),
+    prisma.user.findUnique({
+      where: { id: target.userId },
+      select: { email: true, emailVerified: true },
+    }),
+  ]);
+  const recipient = user?.email?.trim();
+  if (!recipient) {
+    throw conflict(
+      "Add an email address on your account before sending a test",
+    );
+  }
+  if (!user?.emailVerified) {
+    throw conflict("Verify your account email address before sending a test");
+  }
+  const { sender } = await resolveNewsletterSendingContext(newsletter);
+  const brand = newsletterBrandSchema.parse(newsletter.brand);
+  const content = newsletterContentSchema.parse(issue.content);
+  const template = newsletterTemplateSchema.parse(issue.template);
+  const { renderNewsletterEmail } = await import("@sokosumi/email");
+  const rendered = await renderNewsletterEmail({
+    newsletter: {
+      name: newsletter.name,
+      brand,
+    },
+    issue: {
+      subject: `[Test] ${issue.subject}`,
+      previewText: issue.previewText,
+      template,
+      content,
+    },
+    unsubscribeUrl: "#",
+  });
+  await sendEmails([
+    {
+      to: recipient,
+      ...rendered,
+      tag: "newsletter-test",
+      ...sender,
+    },
+  ]);
+  return { sentTo: recipient };
 }

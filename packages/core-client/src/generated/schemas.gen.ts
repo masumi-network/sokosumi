@@ -40389,6 +40389,11 @@ export const MarketingStrategySchema = {
                                         type: 'integer',
                                         minimum: 0,
                                         maximum: 20
+                                    },
+                                    mediaRegenNote: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
                                     }
                                 },
                                 required: [
@@ -41550,6 +41555,11 @@ export const MarketingStrategySchema = {
                                                 type: 'integer',
                                                 minimum: 0,
                                                 maximum: 20
+                                            },
+                                            mediaRegenNote: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 400
                                             }
                                         },
                                         required: [
@@ -43157,6 +43167,11 @@ export const MarketingStrategyRequestSchema = {
                                 type: 'integer',
                                 minimum: 0,
                                 maximum: 20
+                            },
+                            mediaRegenNote: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
                             }
                         },
                         required: [
@@ -44318,6 +44333,11 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'integer',
                                         minimum: 0,
                                         maximum: 20
+                                    },
+                                    mediaRegenNote: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 400
                                     }
                                 },
                                 required: [
@@ -51061,6 +51081,11 @@ export const SocialPostSchema = {
                     type: 'integer',
                     minimum: 0,
                     maximum: 20
+                },
+                mediaRegenNote: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
                 },
                 applyOpId: {
                     type: 'string'
@@ -73299,6 +73324,11 @@ export const CmoPlanSchema = {
                         type: 'integer',
                         minimum: 0,
                         maximum: 20
+                    },
+                    mediaRegenNote: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 400
                     }
                 },
                 required: [
@@ -74460,6 +74490,11 @@ export const CmoPlanSchema = {
                                 type: 'integer',
                                 minimum: 0,
                                 maximum: 20
+                            },
+                            mediaRegenNote: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 400
                             }
                         },
                         required: [
@@ -76622,6 +76657,19 @@ export const SendCmoNewsletterIssueRequestSchema = {
     ]
 } as const;
 
+export const CmoNewsletterTestSendResponseSchema = {
+    type: 'object',
+    properties: {
+        sentTo: {
+            type: 'string',
+            format: 'email'
+        }
+    },
+    required: [
+        'sentTo'
+    ]
+} as const;
+
 export const CancelCmoNewsletterIssueRequestSchema = {
     type: 'object',
     properties: {
@@ -77775,6 +77823,16 @@ export const CmoRegenerateMediaResponseSchema = {
         'regenVersion',
         'affectedEntryIds'
     ]
+} as const;
+
+export const CmoRegenerateMediaBodySchema = {
+    type: 'object',
+    properties: {
+        feedback: {
+            type: 'string',
+            maxLength: 400
+        }
+    }
 } as const;
 
 export const CmoAdBudgetStartedSchema = {

@@ -44,6 +44,7 @@ import mountGetCmoNewsletterForProject from "./projects/[projectId]/newsletter/g
 import mountCancelCmoNewsletterIssueForProject from "./projects/[projectId]/newsletter/issues/[issueId]/cancel/post.js";
 import mountUpdateCmoNewsletterIssueForProject from "./projects/[projectId]/newsletter/issues/[issueId]/patch.js";
 import mountSendCmoNewsletterIssueForProject from "./projects/[projectId]/newsletter/issues/[issueId]/send/post.js";
+import mountSendCmoNewsletterIssueTestForProject from "./projects/[projectId]/newsletter/issues/[issueId]/test/post.js";
 import mountCreateCmoNewsletterIssueForProject from "./projects/[projectId]/newsletter/issues/post.js";
 import mountPutCmoNewsletterForProject from "./projects/[projectId]/newsletter/put.js";
 import mountPutCmoNewsletterSendingDomainForProject from "./projects/[projectId]/newsletter/sending-domain/put.js";
@@ -144,6 +145,7 @@ mountImportCmoNewsletterSubscribersForProject(app);
 mountCreateCmoNewsletterIssueForProject(app);
 mountUpdateCmoNewsletterIssueForProject(app);
 mountSendCmoNewsletterIssueForProject(app);
+mountSendCmoNewsletterIssueTestForProject(app);
 mountCancelCmoNewsletterIssueForProject(app);
 mountPutCmoNewsletterSendingDomainForProject(app);
 mountVerifyCmoNewsletterSendingDomainForProject(app);

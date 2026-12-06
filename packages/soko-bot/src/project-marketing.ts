@@ -620,6 +620,8 @@ export const cmoCalendarEntrySchema = z.object({
   stage: z.enum(CMO_AIDA_STAGES).optional(),
   /** Incremented by Core when the owner requests a fresh picture or video. */
   mediaRegenVersion: z.number().int().min(0).max(20).optional(),
+  /** Optional owner direction applied to the next visual remake. */
+  mediaRegenNote: z.string().trim().min(1).max(400).optional(),
 });
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
@@ -659,6 +661,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     story: true,
     claim: true,
     mediaRegenVersion: true,
+    mediaRegenNote: true,
   })
   .extend({
     /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
