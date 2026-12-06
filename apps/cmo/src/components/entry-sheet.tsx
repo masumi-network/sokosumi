@@ -246,6 +246,7 @@ export function EntrySheet({
             {canRegenerate && onRegenerateVisual ? (
               <RegenerateVisualRow
                 key={`regen-${entry.id}`}
+                supportsNote={!entry.script || Boolean(entry.shortFormat)}
                 onRegenerate={onRegenerateVisual}
               />
             ) : null}
@@ -499,6 +500,7 @@ function PostPreview({
   const [regenError, setRegenError] = useState<string | null>(null);
   const [regenNoteOpen, setRegenNoteOpen] = useState(false);
   const [regenNote, setRegenNote] = useState("");
+  const supportsRegenNote = !entry.script || Boolean(entry.shortFormat);
   // Stepping to another post, or a save, shows that post's own words.
   if (prevText !== text) {
     setPrevText(text);
@@ -596,10 +598,14 @@ function PostPreview({
                   className="button button-secondary button-small"
                   disabled={regenBusy}
                   onClick={() => {
+                    const pendingNote =
+                      supportsRegenNote && regenNoteOpen
+                        ? regenNote.trim() || undefined
+                        : undefined;
                     setRegenError(null);
                     setRegenQueued(false);
                     startRegen(async () => {
-                      const error = await onRegenerateVisual().catch(
+                      const error = await onRegenerateVisual(pendingNote).catch(
                         () => "That didn't go through. Try again.",
                       );
                       if (error) setRegenError(error);
@@ -618,17 +624,20 @@ function PostPreview({
                   )}
                   {regenBusy ? "Starting…" : "Regenerate visual"}
                 </button>
-                <button
-                  type="button"
-                  className="button button-ghost button-small"
-                  disabled={regenBusy}
-                  onClick={() => {
-                    setRegenError(null);
-                    setRegenNoteOpen((open) => !open);
-                  }}
-                >
-                  With note
-                </button>
+                {supportsRegenNote ? (
+                  <button
+                    type="button"
+                    className="button button-ghost button-small"
+                    aria-expanded={regenNoteOpen}
+                    disabled={regenBusy}
+                    onClick={() => {
+                      setRegenError(null);
+                      setRegenNoteOpen((open) => !open);
+                    }}
+                  >
+                    With note
+                  </button>
+                ) : null}
               </>
             ) : null}
             {onEdit ? (
@@ -643,7 +652,7 @@ function PostPreview({
           </>
         )}
       </div>
-      {onRegenerateVisual && regenNoteOpen && !editing ? (
+      {onRegenerateVisual && supportsRegenNote && regenNoteOpen && !editing ? (
         <form
           className="sheet-change"
           onSubmit={(event) => {
@@ -827,8 +836,10 @@ function FileDraftPreview({
 /** One-click regenerate action for non-social pieces that carry media. */
 function RegenerateVisualRow({
   onRegenerate,
+  supportsNote = true,
 }: {
   onRegenerate: (feedback?: string) => Promise<string | null>;
+  supportsNote?: boolean;
 }) {
   const [busy, startRegen] = useTransition();
   const [queued, setQueued] = useState(false);
@@ -858,7 +869,9 @@ function RegenerateVisualRow({
           type="button"
           className="button button-secondary button-small"
           disabled={busy}
-          onClick={() => run()}
+          onClick={() =>
+            run(supportsNote && noteOpen ? note.trim() || undefined : undefined)
+          }
         >
           {busy ? (
             <Loader2 size={13} className="spin" aria-hidden="true" />
@@ -867,19 +880,22 @@ function RegenerateVisualRow({
           )}
           {busy ? "Starting…" : "Regenerate visual"}
         </button>
-        <button
-          type="button"
-          className="button button-ghost button-small"
-          disabled={busy}
-          onClick={() => {
-            setError(null);
-            setNoteOpen((open) => !open);
-          }}
-        >
-          With note
-        </button>
+        {supportsNote ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-expanded={noteOpen}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setNoteOpen((open) => !open);
+            }}
+          >
+            With note
+          </button>
+        ) : null}
       </div>
-      {noteOpen ? (
+      {supportsNote && noteOpen ? (
         <form
           className="sheet-change"
           onSubmit={(event) => {

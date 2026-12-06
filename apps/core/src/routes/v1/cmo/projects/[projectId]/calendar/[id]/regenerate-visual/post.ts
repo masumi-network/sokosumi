@@ -41,6 +41,7 @@ const route = createRoute({
     409: jsonErrorResponse(
       "Piece already published, job running, no visual, or remake cap reached",
     ),
+    422: jsonErrorResponse("Unprocessable Entity"),
   },
 });
 
@@ -48,12 +49,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId, id } = c.req.valid("param");
-    const contentType = c.req.header("content-type") ?? "";
-    const rawBody = contentType.includes("application/json")
-      ? await c.req.json().catch(() => ({}))
-      : {};
-    const parsedBody = cmoRegenerateMediaBodySchema.safeParse(rawBody);
-    const feedback = parsedBody.success ? parsedBody.data.feedback : undefined;
+    const feedback = c.req.valid("json")?.feedback;
     const result = await regenerateCmoCalendarMedia({
       userId,
       projectId,

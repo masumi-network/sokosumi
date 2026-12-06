@@ -173,6 +173,7 @@ beforeEach(() => {
   m.subscriberCount.mockResolvedValue(42);
   m.userFindUnique.mockResolvedValue({
     email: "founder@acme.example",
+    emailVerified: true,
     name: "Ada",
   });
   m.botFindUnique.mockResolvedValue({ ingestTimezone: "Europe/Berlin" });
@@ -416,6 +417,17 @@ describe("cmo-newsletter.service", () => {
     await expect(
       sendCmoNewsletterTestEmail(TARGET, NEWSLETTER_ISSUE_ID),
     ).rejects.toBeInstanceOf(CmoConflictError);
+    expect(m.sendEmails).not.toHaveBeenCalled();
+
+    m.isTestCopy.mockResolvedValue(false);
+    m.userFindUnique.mockResolvedValue({
+      email: "founder@acme.example",
+      emailVerified: false,
+      name: "Ada",
+    });
+    await expect(
+      sendCmoNewsletterTestEmail(TARGET, NEWSLETTER_ISSUE_ID),
+    ).rejects.toMatchObject({ status: 409 });
     expect(m.sendEmails).not.toHaveBeenCalled();
   });
 });

@@ -544,7 +544,7 @@ export async function sendCmoNewsletterTestEmail(
     getNewsletterIssue(scope, issueId),
     prisma.user.findUnique({
       where: { id: target.userId },
-      select: { email: true },
+      select: { email: true, emailVerified: true },
     }),
   ]);
   const recipient = user?.email?.trim();
@@ -552,6 +552,9 @@ export async function sendCmoNewsletterTestEmail(
     throw conflict(
       "Add an email address on your account before sending a test",
     );
+  }
+  if (!user?.emailVerified) {
+    throw conflict("Verify your account email address before sending a test");
   }
   const { sender } = await resolveNewsletterSendingContext(newsletter);
   const brand = newsletterBrandSchema.parse(newsletter.brand);

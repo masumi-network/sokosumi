@@ -996,6 +996,18 @@ function aspectRatio(piece: CmoMediaPiece): string {
 }
 
 /** The picture's prompt: the visual, the slide it is, and the brand pictures it keeps. */
+function visualWithRegenNote(
+  base: string | undefined,
+  note: string | undefined,
+): string | undefined {
+  const trimmedBase = base?.trim();
+  const trimmedNote = note?.trim();
+  if (!trimmedNote) return trimmedBase;
+  return trimmedBase
+    ? `${trimmedBase} Owner direction for this remake: ${trimmedNote}.`
+    : `Owner direction for this remake: ${trimmedNote}.`;
+}
+
 export function cmoImagePrompt(input: {
   piece: CmoMediaPiece;
   slot: number;
@@ -2025,7 +2037,10 @@ async function pickPicture(
         {
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, slot) ?? undefined,
-          visual: piece.slides?.[slot]?.trim() || piece.visual,
+          visual: visualWithRegenNote(
+            piece.slides?.[slot]?.trim() || piece.visual,
+            piece.mediaRegenNote,
+          ),
           lines: jobStyleLines(job.prompt, [context.cuso.businessName]),
           layoutOnly: true,
         },
@@ -2056,7 +2071,11 @@ async function pickPicture(
           ? await layoutBlockMap(reference.bytes)
           : passing[0]!.bytes,
         brief: {
-          scene: piece.slides?.[slot]?.trim() || piece.visual || null,
+          scene:
+            visualWithRegenNote(
+              piece.slides?.[slot]?.trim() || piece.visual,
+              piece.mediaRegenNote,
+            ) ?? null,
           headline: cmoStyleHeadline(piece, slot),
           kind: cmoPictureKind(piece),
         },
@@ -2338,9 +2357,10 @@ async function start(
     }
     if (action.step === "video") {
       if (!action.sourceAssetId) return true;
+      const regenNote = piece.mediaRegenNote?.trim();
       await createVideoJob({
         ...scope,
-        prompt: `Bring this picture to life for five seconds with gentle, realistic movement: ${piece.visual?.trim() ?? piece.title}. No words.`,
+        prompt: `Bring this picture to life for five seconds with gentle, realistic movement: ${piece.visual?.trim() ?? piece.title}.${regenNote ? ` Owner direction for this remake: ${regenNote}.` : ""} No words.`,
         modelId: DEFAULT_ANIMATE_MODEL_ID,
         settings: { durationSeconds: 5 },
         sourceAssetId: action.sourceAssetId,
@@ -2506,7 +2526,10 @@ async function attachFile(
         {
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
-          visual: piece.slides?.[job.slot]?.trim() || piece.visual,
+          visual: visualWithRegenNote(
+            piece.slides?.[job.slot]?.trim() || piece.visual,
+            piece.mediaRegenNote,
+          ),
           lines: jobStyleLines(
             job.prompt,
             layoutOnly
