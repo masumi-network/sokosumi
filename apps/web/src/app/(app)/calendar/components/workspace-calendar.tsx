@@ -435,9 +435,11 @@ function WorkspaceCalendarView({
   const selectedId = panel?.type === "entry" ? panel.id : null;
   // A linked entry opens even when a layer, person or calendar is switched off.
   const selected =
-    (linked ? entries : visible).find(
-      (entry) => entry.id === selectedId && !deletedIds.includes(entry.id),
-    ) ?? null;
+    selectedId && !deletedIds.includes(selectedId)
+      ? ((linked ? entries : visible).find(
+          (entry) => entry.id === selectedId,
+        ) ?? null)
+      : null;
 
   const weekStart = weekStartOf(cursor);
   const days =
