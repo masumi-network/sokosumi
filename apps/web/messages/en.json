@@ -11355,7 +11355,7 @@
       "copyMarkdown": "Copy as Markdown",
       "copied": "Copied",
       "words": "{count, plural, one {# word} other {# words}}",
-      "hint": "Type / for commands. Select text to format.",
+      "hint": "Type / for commands. Select text to format. Paste spreadsheet cells for a table.",
       "conflict": "Changed elsewhere.",
       "reload": "Reload",
       "keepMine": "Keep mine",
