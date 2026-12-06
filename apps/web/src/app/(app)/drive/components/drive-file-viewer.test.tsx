@@ -78,7 +78,9 @@ describe("DriveFileViewer", () => {
   });
 
   it("adds the opened file to the reader's list for Home", () => {
-    useSession.mockReturnValue({ data: { user: { id: "user-1" } } });
+    useSession.mockReturnValue({
+      data: { user: { id: "user-1" }, session: { activeOrganizationId: null } },
+    });
     open("logo.png", "image/png");
 
     const log = JSON.parse(

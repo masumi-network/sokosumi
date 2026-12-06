@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DriveFilePreview,
@@ -14,6 +14,15 @@ import {
   driveItemActionsClass,
   driveItemBodyClass,
 } from "@/app/drive/components/drive-view-layout";
+import { recentOpensStorageKey } from "@/hooks/use-recent-opens";
+
+const useSession = vi.fn();
+vi.mock("@/lib/auth/auth.client", () => ({ useSession: () => useSession() }));
+
+beforeEach(() => {
+  localStorage.clear();
+  useSession.mockReturnValue({ data: null });
+});
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
@@ -70,6 +79,39 @@ describe("DriveFilePreview and Markdown", () => {
     openFile("notes.md");
     expect(assign).toHaveBeenCalledWith("/drive/files/res-1");
     expect(screen.queryByTestId("opened")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("DriveFilePreview and Home's list of opened files", () => {
+  const scope = { userId: "user-1", organizationId: "org-1" };
+  function logged() {
+    return JSON.parse(
+      localStorage.getItem(recentOpensStorageKey(scope)) ?? "[]",
+    ).map((open: { kind: string; id: string; name: string }) => [
+      open.kind,
+      open.id,
+      open.name,
+    ]);
+  }
+  beforeEach(() => {
+    useSession.mockReturnValue({
+      data: {
+        user: { id: "user-1" },
+        session: { activeOrganizationId: "org-1" },
+      },
+    });
+  });
+
+  it("lists a file opened in its preview", () => {
+    openFile("photo.png");
+    expect(logged()).toEqual([["file", "res-1", "photo.png"]]);
+  });
+
+  it("leaves a Markdown file to its Document page", () => {
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    openFile("notes.md");
+    expect(logged()).toEqual([]);
     vi.unstubAllGlobals();
   });
 });

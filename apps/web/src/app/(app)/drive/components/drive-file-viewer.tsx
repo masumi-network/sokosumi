@@ -80,7 +80,7 @@ export function DriveFileViewer({ file, ...props }: DriveFileViewerProps) {
         id={file.id}
         name={file.displayName}
         userId={session?.user.id}
-        organizationId={props.store.organizationId ?? null}
+        organizationId={session?.session.activeOrganizationId ?? null}
       />
       <DriveFileViewerContent file={file} {...props} />
     </>

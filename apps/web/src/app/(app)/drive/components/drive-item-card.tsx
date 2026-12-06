@@ -11,6 +11,8 @@ import {
 } from "@/app/drive/components/drive-view-layout";
 import { DocumentViewer } from "@/components/ui/document-viewer";
 import { ImageViewer } from "@/components/ui/image-viewer";
+import { recordOpen } from "@/hooks/use-recent-opens";
+import { useSession } from "@/lib/auth/auth.client";
 import {
   isDocumentFile,
   openDocumentByPathname,
@@ -179,8 +181,22 @@ export function DriveFilePreview({
   const [openImageSrc, setOpenImageSrc] = useState<string | null>(null);
   const [isDocumentViewerOpen, setIsDocumentViewerOpen] = useState(false);
   const [isMediaDialogOpen, setIsMediaDialogOpen] = useState(false);
+  const { data: session } = useSession();
 
   function activate() {
+    // A Document records itself on its own page.
+    const resourceId = /^\/drive\/files\/([^/?#]+)$/.exec(
+      detailsHref ?? "",
+    )?.[1];
+    if (resourceId && session && !isDocumentFile({ displayName: name })) {
+      recordOpen(
+        { kind: "file", id: decodeURIComponent(resourceId), name },
+        {
+          userId: session.user.id,
+          organizationId: session.session.activeOrganizationId ?? null,
+        },
+      );
+    }
     if (isDocumentFile({ displayName: name }) && detailsHref) {
       // A Markdown or text file opens as a Document, which the file page
       // redirects to.
