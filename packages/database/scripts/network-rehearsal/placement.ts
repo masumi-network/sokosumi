@@ -385,6 +385,7 @@ ORDER BY n.nspname, c.relname`;
  * Hold ACCESS EXCLUSIVE on the split tables, views, sequences and migration
  * ledger. Moving a sequence or its owner into its current schema takes its
  * relation lock. Verify the granted locks against a fresh catalog read.
+ * The lock set also includes the placement record relation named by the caller.
  */
 export async function lockSplitRelations(
   db: Client,

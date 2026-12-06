@@ -1224,9 +1224,11 @@ export async function rehearse(
             pass: true,
             detail: "Pending for this move.",
           });
-        } finally {
-          await db.query("ROLLBACK");
+        } catch (error) {
+          await db.query("ROLLBACK").catch(() => {});
+          throw error;
         }
+        await db.query("ROLLBACK");
       });
     }
     if (

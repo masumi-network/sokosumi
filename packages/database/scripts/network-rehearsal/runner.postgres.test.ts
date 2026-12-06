@@ -514,6 +514,31 @@ describe.skipIf(!databaseUrl)(
       });
     });
 
+    it("reports the placement reader's database error when rollback also fails", async () => {
+      const database = await copy(`${prefix}_reader_error`);
+      const directory = join(output, randomUUID());
+      const readerCode = `Z${randomBytes(2).toString("hex").toUpperCase()}`;
+      const reader = vi
+        .spyOn(await import("./move.js"), "checkPendingMove")
+        .mockImplementationOnce(async (db) => {
+          try {
+            await db.query(
+              `DO $$ BEGIN RAISE SQLSTATE '${readerCode}'; END $$`,
+            );
+          } finally {
+            await db.end();
+          }
+        });
+      try {
+        expect(await execute("run", database, directory)).toBe(1);
+        expect(await readFile(join(directory, "report.md"), "utf8")).toContain(
+          readerCode,
+        );
+      } finally {
+        reader.mockRestore();
+      }
+    }, 15_000);
+
     // The four reply cases each completed in under 3 seconds on the local clusters.
     describe("forward COMMIT reply", { timeout: 30_000 }, () => {
       let database: string;

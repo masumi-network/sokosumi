@@ -914,8 +914,9 @@ describe.skipIf(!databaseUrl)(
         () => {
           state = "done";
         },
-        () => {
+        (error: unknown) => {
           state = "failed";
+          return error;
         },
       );
       while (state === "pending") {
@@ -1132,6 +1133,28 @@ describe.skipIf(!databaseUrl)(
         await other.query("ROLLBACK");
         await close(other);
       }
+    }, 30_000);
+
+    it("holds the placement record against writes from verification through the way-back commit", async () => {
+      const { database, source } = await moved("record_lock");
+      const table = qualified(placementRecord.schema, placementRecord.name);
+      await within(database, async (other) => {
+        await other.query("SET lock_timeout = '10s'");
+        let write: Awaited<ReturnType<typeof queued>> | undefined;
+        const hold = before("Check move marker", async () => {
+          write = await queued(
+            other,
+            `UPDATE ${table} SET revision = revision + 1`,
+          );
+        });
+        expect(await execute("rollback", database, hold.runMove)).toBe(0);
+        expect(write?.waited).toBe(true);
+        // PostgreSQL resolves the waiting UPDATE after the drop commits.
+        await expect(write?.done).resolves.toMatchObject({ code: "42P01" });
+      });
+      expect(await recordRelations(database)).toEqual([]);
+      expect(await within(database, userSchemas)).toEqual(["public"]);
+      expect(await record(database)).toEqual(source);
     }, 30_000);
 
     it("returns an untouched move to the source layout, rows and catalog", async () => {
