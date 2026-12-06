@@ -9456,7 +9456,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"public\".\"enterprise_contract_period\".\"periodStart\" ASC, \"public\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -9730,7 +9730,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"public\".\"enterprise_contract_period\".\"periodStart\" ASC, \"public\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -10005,7 +10005,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"public\".\"enterprise_contract_period\".\"periodStart\" ASC, \"public\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -10061,7 +10061,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"public\".\"enterprise_contract_period\".\"periodStart\" ASC, \"public\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -10371,7 +10371,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"public\".\"enterprise_contract_period\".\"id\", \"public\".\"enterprise_contract_period\".\"createdAt\", \"public\".\"enterprise_contract_period\".\"updatedAt\", \"public\".\"enterprise_contract_period\".\"contractId\", \"public\".\"enterprise_contract_period\".\"periodStart\", \"public\".\"enterprise_contract_period\".\"periodEnd\", \"public\".\"enterprise_contract_period\".\"centsToGrant\", \"public\".\"enterprise_contract_period\".\"purchasedSeats\", \"public\".\"enterprise_contract_period\".\"status\"::text FROM \"public\".\"enterprise_contract_period\" WHERE \"public\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"public\".\"enterprise_contract_period\".\"periodStart\" ASC, \"public\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -19946,7 +19946,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"shared\".\"enterprise_contract_period\".\"periodStart\" ASC, \"shared\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -20216,7 +20216,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"shared\".\"enterprise_contract_period\".\"periodStart\" ASC, \"shared\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -20491,7 +20491,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"shared\".\"enterprise_contract_period\".\"periodStart\" ASC, \"shared\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -20543,7 +20543,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"shared\".\"enterprise_contract_period\".\"periodStart\" ASC, \"shared\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {
@@ -20849,7 +20849,7 @@
             "values": ["<id 1>", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 OFFSET $2",
+            "sql": "SELECT \"shared\".\"enterprise_contract_period\".\"id\", \"shared\".\"enterprise_contract_period\".\"createdAt\", \"shared\".\"enterprise_contract_period\".\"updatedAt\", \"shared\".\"enterprise_contract_period\".\"contractId\", \"shared\".\"enterprise_contract_period\".\"periodStart\", \"shared\".\"enterprise_contract_period\".\"periodEnd\", \"shared\".\"enterprise_contract_period\".\"centsToGrant\", \"shared\".\"enterprise_contract_period\".\"purchasedSeats\", \"shared\".\"enterprise_contract_period\".\"status\"::text FROM \"shared\".\"enterprise_contract_period\" WHERE \"shared\".\"enterprise_contract_period\".\"contractId\" = $1 ORDER BY \"shared\".\"enterprise_contract_period\".\"periodStart\" ASC, \"shared\".\"enterprise_contract_period\".\"id\" ASC OFFSET $2",
             "values": ["<id 1>", "0"]
           },
           {

@@ -115,6 +115,7 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
         referenceId: { startsWith: "order\\_1:" },
         referenceType: { in: ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"] },
       },
+      orderBy: { id: "asc" },
       select: { id: true },
     });
   });

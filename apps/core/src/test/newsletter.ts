@@ -23,6 +23,33 @@ export function newsletterWorkspace(
   };
 }
 
+/** Evaluates a Prisma `NEWSLETTER_BETA_SCOPE` `project` clause against an org slug in unit mocks. */
+export function matchesNewsletterBetaScope(
+  projectWhere:
+    | {
+        workspace?: { organization?: { slug?: string } };
+        OR?: Array<{
+          workspace?: { organization?: { slug?: string } };
+          sokoBots?: { some?: unknown };
+          testCopyOfProjectId?: null;
+        }>;
+      }
+    | undefined,
+  organizationSlug: string | null | undefined,
+): boolean {
+  if (!projectWhere) return true;
+  if (projectWhere.workspace) {
+    return projectWhere.workspace.organization?.slug === organizationSlug;
+  }
+  return (
+    projectWhere.OR?.some(
+      (branch) =>
+        typeof branch.workspace?.organization?.slug === "string" &&
+        branch.workspace.organization.slug === organizationSlug,
+    ) ?? false
+  );
+}
+
 export const NEWSLETTER: Newsletter = {
   id: NEWSLETTER_ID,
   projectId: NEWSLETTER_PROJECT_ID,

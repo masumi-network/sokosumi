@@ -492,7 +492,7 @@ export async function addProjectTrendSource(
       canonicalHandle,
       displayName,
       profileUrl: safeProfileUrl,
-      reactivateIfInactive: addedBy === "member",
+      reactivateIfInactive: addedBy === "member" || addedBy === "cuso",
       now,
     });
 
@@ -529,11 +529,16 @@ export async function addProjectTrendSource(
     });
 
     if (existingSource && existingSource.removedAt === null) {
-      if (addedBy === "member" && existingSource.addedBy !== "member") {
+      if (
+        (addedBy === "member" && existingSource.addedBy !== "member") ||
+        (addedBy === "cuso" &&
+          existingSource.addedBy !== "member" &&
+          existingSource.addedBy !== "cuso")
+      ) {
         return tx.projectTrendSource.update({
           where: { id: existingSource.id },
           data: {
-            addedBy: "member",
+            addedBy,
             ...(input.role ? { role: input.role } : {}),
             ...(trackedCompetitorId ? { trackedCompetitorId } : {}),
           },
@@ -932,7 +937,7 @@ export async function syncCompetitorTrendSources(
         source.trackedCompetitorId === trackedCompetitorId &&
         !desiredHandleKeys.has(handleKey)
       ) {
-        if (source.addedBy === "member") {
+        if (source.addedBy === "member" || source.addedBy === "cuso") {
           skippedMemberOwned += 1;
           activeAccountIds.add(source.trendAccountId);
           activeHandleKeys.add(handleKey);

@@ -22,6 +22,7 @@ import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { ChatTable, ChatWork } from "../../lib/chat-work";
+import type { NewsletterActions } from "../../lib/newsletter";
 import { pageLead } from "../../lib/page-lead";
 import {
   monthStatus,
@@ -35,7 +36,7 @@ import { buildThread, type ThreadItem } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { TrendActions } from "../../lib/trends";
 import { VIEW_PATHS, type View, viewFromPath } from "../../lib/views";
-import { type AdActions, SearchAdControl } from "../ads";
+import { type AdActions, MetaAdControl, SearchAdControl } from "../ads";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -80,6 +81,7 @@ import {
   CalendarPage,
   ChannelsPage,
   CompetitorsPage,
+  NewsletterPage,
   PicturesPage,
   preloadView,
   preloadViewsInTurn,
@@ -152,6 +154,7 @@ export interface CmoAppActions
   ) => Promise<DraftResult>;
   competitors: CompetitorActions;
   trends: TrendActions;
+  newsletter?: NewsletterActions;
   pictures: PictureActions;
   connectChannel: ConnectChannel;
   /** Signs in again to put another account in a connection's place. */
@@ -807,6 +810,12 @@ export function CmoApp({
                           actions={actions}
                           onChange={setOverview}
                         />
+                        <MetaAdControl
+                          entry={entry}
+                          overview={overview}
+                          actions={actions}
+                          onChange={setOverview}
+                        />
                         {entry.status === "published" ? null : (
                           <PauseButton
                             pause={async () =>
@@ -891,6 +900,11 @@ export function CmoApp({
                     actions={actions.trends}
                     compose={compose}
                   />
+                ) : view === "newsletter" && actions.newsletter ? (
+                  <NewsletterPage
+                    actions={actions.newsletter}
+                    onListSizeChange={() => void refresh()}
+                  />
                 ) : view === "brain" ? (
                   <BrandBrainPage
                     overview={overview}
@@ -917,6 +931,7 @@ export function CmoApp({
                     disconnect={actions.disconnectChannel}
                     setChannelMode={actions.setChannelMode}
                     openSeo={() => go("seo")}
+                    openNewsletter={() => go("newsletter")}
                     connectMeasurement={(provider) =>
                       actions.connectMeasurement(provider, "channels")
                     }

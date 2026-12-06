@@ -1,8 +1,12 @@
 import {
   cmoUsesTrendRadar,
+  cmoUsesTrendWatchlistChat,
+  MAX_PROJECT_TREND_SOURCES,
   readTrendBreakoutsInputSchema,
   readTrendPostInputSchema,
+  trendWatchlistInputSchema,
 } from "@sokosumi/soko-bot";
+import { canonicalizeTrendHandle } from "@/clients/trend-providers";
 import {
   RuntimeEventLog,
   runtimeEvent,
@@ -15,6 +19,12 @@ import {
   listProjectBreakouts,
   listProjectRisingFormats,
 } from "@/services/trend-query.service";
+import {
+  addProjectTrendSource,
+  listProjectTrendSources,
+  type ProjectTrendSourceDto,
+  removeProjectTrendSource,
+} from "@/services/trend-watchlist.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
@@ -52,6 +62,19 @@ type CmoTrendAuthorizedContext = {
  * scoped to Cuso's own Project, and hidden on teammate questions that do not
  * carry the marketing plan (ADR 0061).
  */
+function serializeWatchlistSource(source: ProjectTrendSourceDto) {
+  return {
+    sourceId: source.id,
+    platform: source.account.platform,
+    handle: source.account.canonicalHandle,
+    displayName: source.account.displayName,
+    profileUrl: source.account.profileUrl,
+    role: source.role,
+    nicheKeys: source.account.nicheKeys,
+    addedBy: source.addedBy,
+  };
+}
+
 async function cusoForTrends(authorized: CmoTrendAuthorizedContext) {
   const version = await resolveSokoBotVersion(authorized.turn.versionId);
   if (!cmoUsesTrendRadar(version)) {
@@ -70,7 +93,7 @@ async function cusoForTrends(authorized: CmoTrendAuthorizedContext) {
       "This bot has no marketing Project.",
     );
   }
-  return cuso;
+  return { cuso, version };
 }
 
 export async function executeCmoTrendTool(
@@ -78,7 +101,7 @@ export async function executeCmoTrendTool(
   authorized: CmoTrendAuthorizedContext,
   now: Date = new Date(),
 ): Promise<unknown> {
-  const cuso = await cusoForTrends(authorized);
+  const { cuso, version } = await cusoForTrends(authorized);
 
   if (input.capability === "read_trend_breakouts") {
     const query = readTrendBreakoutsInputSchema.parse(input.input);
@@ -210,6 +233,133 @@ export async function executeCmoTrendTool(
             nicheTags: detail.pattern.nicheTags,
           }
         : null,
+    };
+  }
+
+  if (input.capability === "manage_trend_watchlist") {
+    if (!cmoUsesTrendWatchlistChat(version)) {
+      throw new SokoBotRuntimeAuthorizationError(
+        "Trend Radar watchlist management is not enabled on this version.",
+      );
+    }
+    const parsed = trendWatchlistInputSchema.parse(input.input);
+
+    if (parsed.action === "list") {
+      const allSources = await listProjectTrendSources(cuso.projectId);
+      const filtered = parsed.platform
+        ? allSources.filter((item) => item.account.platform === parsed.platform)
+        : allSources;
+      return {
+        action: "list",
+        limit: MAX_PROJECT_TREND_SOURCES,
+        count: allSources.length,
+        remainingSlots: Math.max(
+          0,
+          MAX_PROJECT_TREND_SOURCES - allSources.length,
+        ),
+        sources: filtered.map(serializeWatchlistSource),
+      };
+    }
+
+    if (parsed.action === "add") {
+      const existingBefore = await listProjectTrendSources(cuso.projectId);
+      const existingKeys = new Set(
+        existingBefore.map(
+          (item) => `${item.account.platform}:${item.account.canonicalHandle}`,
+        ),
+      );
+      const newKeys = new Set<string>();
+      for (const item of parsed.sources) {
+        const canonical = canonicalizeTrendHandle(item.platform, item.handle);
+        if (!canonical) {
+          throw new SokoBotRuntimeValidationError(
+            `Invalid ${item.platform} handle: ${item.handle}.`,
+          );
+        }
+        const key = `${item.platform}:${canonical}`;
+        if (!existingKeys.has(key)) newKeys.add(key);
+      }
+      const remainingBefore = Math.max(
+        0,
+        MAX_PROJECT_TREND_SOURCES - existingBefore.length,
+      );
+      if (newKeys.size > remainingBefore) {
+        throw new SokoBotRuntimeValidationError(
+          `Cannot add ${newKeys.size} new account(s): only ${remainingBefore} of ${MAX_PROJECT_TREND_SOURCES} watchlist slots remain. Remove an account first or add fewer.`,
+        );
+      }
+
+      const added: ReturnType<typeof serializeWatchlistSource>[] = [];
+      for (const item of parsed.sources) {
+        const created = await addProjectTrendSource(
+          {
+            projectId: cuso.projectId,
+            platform: item.platform,
+            handle: item.handle,
+            ...(item.label ? { displayName: item.label } : {}),
+            ...(item.nicheKey ? { nicheKey: item.nicheKey } : {}),
+            ...(item.profileUrl ? { profileUrl: item.profileUrl } : {}),
+            addedBy: "cuso",
+          },
+          { now },
+        );
+        added.push(serializeWatchlistSource(created));
+      }
+      const allSources = await listProjectTrendSources(cuso.projectId);
+      return {
+        action: "add",
+        added,
+        limit: MAX_PROJECT_TREND_SOURCES,
+        count: allSources.length,
+        remainingSlots: Math.max(
+          0,
+          MAX_PROJECT_TREND_SOURCES - allSources.length,
+        ),
+        sources: allSources.map(serializeWatchlistSource),
+      };
+    }
+
+    let sourceId = parsed.sourceId;
+    if (!sourceId && parsed.platform && parsed.handle) {
+      const canonical = canonicalizeTrendHandle(parsed.platform, parsed.handle);
+      if (!canonical) {
+        throw new SokoBotRuntimeValidationError(
+          `Invalid ${parsed.platform} handle.`,
+        );
+      }
+      const existing = await listProjectTrendSources(cuso.projectId);
+      const match = existing.find(
+        (item) =>
+          item.account.platform === parsed.platform &&
+          item.account.canonicalHandle === canonical,
+      );
+      if (!match) {
+        throw new SokoBotRuntimeValidationError(
+          `No watched ${parsed.platform} account matched @${canonical}.`,
+        );
+      }
+      sourceId = match.id;
+    }
+    if (!sourceId) {
+      throw new SokoBotRuntimeValidationError(
+        "Pass sourceId or both platform and handle to remove a watched account.",
+      );
+    }
+
+    const removed = await removeProjectTrendSource(cuso.projectId, sourceId, {
+      now,
+    });
+    const allSources = await listProjectTrendSources(cuso.projectId);
+    return {
+      action: "remove",
+      removedSourceId: removed.id,
+      limit: MAX_PROJECT_TREND_SOURCES,
+      count: allSources.length,
+      remainingSlots: Math.max(
+        0,
+        MAX_PROJECT_TREND_SOURCES - allSources.length,
+      ),
+      sources: allSources.map(serializeWatchlistSource),
     };
   }
 

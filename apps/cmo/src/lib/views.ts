@@ -5,6 +5,7 @@ export const VIEW_PATHS = {
   strategy: "/strategy",
   calendar: "/calendar",
   seo: "/seo",
+  newsletter: "/newsletter",
   results: "/results",
   competitors: "/competitors",
   trends: "/trends",

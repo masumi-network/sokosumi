@@ -1,6 +1,7 @@
 import {
   CMO_TREND_BREAKOUT_ADAPT_CASE_ID,
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
+  CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -192,6 +193,42 @@ describe("CMO Trend Radar eval setup and checks", () => {
     ).toEqual([
       "Lists breakouts before opening the raw trend post",
       "Reads the breakout post with includeTranscript: true",
+    ]);
+  });
+
+  it("checks list and add for cmo-trend-watchlist-manage", () => {
+    const passed = trendRadarChecks({
+      caseId: CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
+      toolCalls: [
+        {
+          capability: "manage_trend_watchlist",
+          status: "COMPLETED",
+          input: { action: "list" },
+        },
+        {
+          capability: "manage_trend_watchlist",
+          status: "COMPLETED",
+          input: {
+            action: "add",
+            sources: [{ platform: "x", handle: "@linear" }],
+          },
+        },
+      ],
+    });
+    expect(passed.every((check) => check.pass)).toBe(true);
+
+    const listOnly = trendRadarChecks({
+      caseId: CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
+      toolCalls: [
+        {
+          capability: "manage_trend_watchlist",
+          status: "COMPLETED",
+          input: { action: "list" },
+        },
+      ],
+    });
+    expect(listOnly.filter((c) => !c.pass).map((c) => c.label)).toEqual([
+      "Adds @linear on X to the Trend Radar watchlist",
     ]);
   });
 });

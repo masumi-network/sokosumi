@@ -151,4 +151,30 @@ describe("simulatedEvalTool", () => {
       status: "ACCEPTED",
     });
   });
+
+  it("lets manage_trend_watchlist list run for real and simulates add/remove", () => {
+    expect(
+      simulatedEvalTool("manage_trend_watchlist", { action: "list" }),
+    ).toBeNull();
+    expect(
+      simulatedEvalTool("manage_trend_watchlist", {
+        action: "add",
+        sources: [{ platform: "x", handle: "@linear" }],
+      }),
+    ).toMatchObject({
+      action: "add",
+      added: [{ platform: "x", handle: "linear", label: null }],
+    });
+    expect(
+      simulatedEvalTool("manage_trend_watchlist", {
+        action: "remove",
+        platform: "x",
+        handle: "@linear",
+      }),
+    ).toMatchObject({
+      action: "remove",
+      platform: "x",
+      handle: "linear",
+    });
+  });
 });

@@ -200,7 +200,7 @@ describe("GTM-model channel weighting (opt-in)", () => {
   it("keeps gtmChannelWeighting off on every frozen version (enabled only on cmo-v30) and leaves cmo-v29 and v40 byte-identical", () => {
     for (const version of ALL_VERSIONS) {
       expect(version.gtmChannelWeighting, version.id).toBe(
-        version.id === "cmo-v30" ? true : undefined,
+        version.id === "cmo-v30" || version.id === "cmo-v31" ? true : undefined,
       );
     }
 
