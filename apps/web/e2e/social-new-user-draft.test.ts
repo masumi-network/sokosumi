@@ -9,8 +9,9 @@ import { createMailbox } from "./mailbox.ts";
 // A new user with no social account opens Social posts, makes a Project from
 // New post, writes a post for tomorrow and saves it as a draft. One quick
 // pick lights up for the chosen time (on a Sunday, Monday is tomorrow and is
-// not offered twice), the draft is removed with Discard draft rather than
-// Cancel post, and Performance does not blame filters nobody set.
+// not offered twice), the draft menu offers Discard draft rather than Cancel
+// post and opens its confirmation, which is closed without discarding, and
+// Performance does not blame filters nobody set.
 // Each size signs up a new throwaway user; nothing is paid for or connected.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -38,7 +39,7 @@ async function expectStep(page: Page, path: RegExp, heading: string) {
 
 for (const { name, ...viewport } of PROJECTS) {
   describe(name, () => {
-    test("a new user drafts a social post and discards it", async () => {
+    test("a new user drafts a post and opens, then closes, Discard draft", async () => {
       const mailbox = await createMailbox();
       const context = await browser.newContext({ viewport });
       const page = await context.newPage();
