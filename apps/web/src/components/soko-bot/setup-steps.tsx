@@ -1,5 +1,6 @@
 "use client";
 
+import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Ref } from "react";
 import { BotFace } from "@/components/soko-bot/bot-face";
@@ -55,8 +56,8 @@ export function SokoBotSetupSteps({ current }: { current: 1 | 2 | 3 }) {
 }
 
 /**
- * The top of every setup step: the bot's face in one place (an empty disc
- * until a picture is picked), then the step's heading and hint.
+ * The top of every setup step: the bot's face in one place (a disc with a bot
+ * icon until a picture is picked), then the step's heading and hint.
  */
 export function SokoBotSetupHeader({
   imageUrl = null,
@@ -89,12 +90,16 @@ export function SokoBotSetupHeader({
           className={cn("size-24 rounded-full", imageUrl && "border")}
         />
       ) : (
+        // A bare grey disc read as a picture that failed to load.
         <span
+          aria-hidden="true"
           className={cn(
-            "bg-muted size-24 rounded-full",
+            "bg-muted text-muted-foreground flex size-24 items-center justify-center rounded-full",
             loading && "animate-pulse",
           )}
-        />
+        >
+          <Bot className="size-10" strokeWidth={1.5} />
+        </span>
       )}
       <div className="flex flex-col gap-2">
         <h1
