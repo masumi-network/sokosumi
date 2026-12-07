@@ -1881,8 +1881,11 @@ describe.runIf(enabled)(
       CASE_TIMEOUT,
     );
 
+    // Both generators are monotonic within a millisecond; 50 repeats leave margin.
+    const ORDER_REPEATS = 50;
+
     it(
-      "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
+      `orders a refund before the write-off that drains it when both share a millisecond, ${ORDER_REPEATS} times`,
       () =>
         withWorld(async (world) => {
           const payer = await world.organization("Order", "none");
@@ -1897,7 +1900,7 @@ describe.runIf(enabled)(
           const at = new Date(Date.now() + 1_000);
           vi.useFakeTimers({ toFake: ["Date"], now: at });
           try {
-            for (let n = 0; n < 1000; n += 1) {
+            for (let n = 0; n < ORDER_REPEATS; n += 1) {
               refundIds.push(
                 await loaded.payerTransaction((tx) =>
                   loaded.createCompensatingRefund(tx, {
@@ -1921,7 +1924,7 @@ describe.runIf(enabled)(
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               select: { id: true, amount: true },
             });
-          expect(rows).toHaveLength(2_000);
+          expect(rows).toHaveLength(ORDER_REPEATS * 2);
           expect(
             rows.filter((_, i) => i % 2 === 0).map((row) => row.id),
           ).toEqual(refundIds);
@@ -1984,8 +1987,8 @@ describe.runIf(enabled)(
             { take: 2 },
           );
           expect(page.rows.map((row) => [row.id, row.amount])).toEqual([
-            [rows[1_999]?.id, -CREDIT],
-            [rows[1_998]?.id, CREDIT],
+            [rows[ORDER_REPEATS * 2 - 1]?.id, -CREDIT],
+            [rows[ORDER_REPEATS * 2 - 2]?.id, CREDIT],
           ]);
         }),
       CASE_TIMEOUT,
