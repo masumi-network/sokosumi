@@ -34,6 +34,11 @@ function history(directory: string) {
   const config = packageFile(join(directory, "prisma.config.ts"));
   if (!readFileSync(config).equals(Buffer.from(deployConfigText)))
     throw new Error("deployment config refused");
+  if (
+    createRequire(config).resolve("prisma/config") !==
+    createRequire(import.meta.url).resolve("prisma/config")
+  )
+    throw new Error("deployment config refused");
   const schema = packageFile(join(directory, "schema.prisma"));
   const path = packageFile(join(directory, "migrations"));
   const migrations = readdirSync(path, { withFileTypes: true })

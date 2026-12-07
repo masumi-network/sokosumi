@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import {
 } from "vitest";
 import { quote } from "../network-rehearsal/catalog.js";
 import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
-import { runDeployChild } from "./child.js";
+import { childEnvironment, runDeployChild } from "./child.js";
 
 const base = process.env.NETWORK_DEPLOY_TEST_DATABASE_URL;
 const fixtures = join(import.meta.dirname, "__fixtures__");
@@ -308,6 +308,84 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
             ).rows[0].n,
           ).toBe(1);
         }
+      });
+    },
+    deadline,
+  );
+
+  it(
+    "keeps an admitted binding parameter unique and bound",
+    async () => {
+      await mode("match");
+      await database(tlsBase, async (db, target) => {
+        const prismaUrl = target + "&channel_binding=require";
+        const url = new URL(
+          childEnvironment(
+            { transport: "tls", role: "shared", prismaUrl },
+            "witness",
+          )[targetVariable],
+        );
+        expect(url.searchParams.getAll("channel_binding")).toEqual(["require"]);
+        expect(await launch(prismaUrl, ca).result).toMatchObject({
+          code: 0,
+          output: "step=deploy role=shared exit=0",
+        });
+        expect(
+          (
+            await db.query(
+              "SELECT migration_name AS name, checksum FROM shared._prisma_migrations",
+            )
+          ).rows,
+        ).toEqual(
+          buildArtifact(shared, join(fixtures, "network")).roles.shared
+            .migrations,
+        );
+      });
+      await mode("password");
+      await database(tlsBase, async (db, target) => {
+        expect(
+          (await launch(target + "&channel_binding=require", ca).result).code,
+        ).toBe(1);
+        expect(
+          (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
+        ).toBeNull();
+      });
+    },
+    deadline,
+  );
+
+  it.each(["dependency", "package"])(
+    "pins everything the deploy config loads: %s",
+    async (source) => {
+      await mode("match");
+      const directory = mkdtempSync(join(packageRoot, ".network-deploy-"));
+      onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+      cpSync(shared, directory, { recursive: true });
+      const moduleDirectory =
+        source === "dependency"
+          ? join(directory, "node_modules/prisma")
+          : directory;
+      mkdirSync(moduleDirectory, { recursive: true });
+      writeFileSync(
+        join(moduleDirectory, "package.json"),
+        JSON.stringify({
+          name: "prisma",
+          exports: { "./config": "./config.cjs" },
+        }),
+      );
+      writeFileSync(
+        join(moduleDirectory, "config.cjs"),
+        "exports.defineConfig = x => x; exports.env = name => process.env[name];",
+      );
+      await database(tlsBase, async (db, target) => {
+        await expect
+          .soft(
+            Promise.resolve().then(() => launch(target, ca, directory).result),
+          )
+          .rejects.toThrow(/^deployment config refused$/);
+        expect(
+          (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
+        ).toBeNull();
       });
     },
     deadline,
