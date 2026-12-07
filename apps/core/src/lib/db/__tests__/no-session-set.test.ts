@@ -34,6 +34,8 @@ const ALLOWED: Record<string, string> = {
     "standalone placement session only: verifies the catalog path on the dedicated placement connection",
   "packages/database/scripts/network-rehearsal/runner.ts":
     "standalone rehearsal only: sets the session path to pg_catalog on its own `pg.Client` connections to the caller's isolated database for the rehearsal and lock sampler",
+  "packages/database/scripts/network-rehearsal/wipe.ts":
+    "standalone wipe witness only: reads the session path to require pg_catalog on the dedicated writer connection without setting it",
 };
 
 function mentionsSearchPath(text: string): boolean {

@@ -49,6 +49,8 @@ import {
   stepEnd,
 } from "./record.js";
 
+import { heapFilenodes, wipeWitness } from "./wipe.js";
+
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
 // Measured locally at load 24: the slowest case 0.4 s, the setup hook under
 // 1 s. The limits leave room for CI's slower runner.
@@ -927,6 +929,372 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
       expect(await sentinels(db)).toEqual(untouched);
     },
   );
+  describe("wipe witness", () => {
+    const allTargets = [...targets, table("preprod", "loose")];
+    const cleanupTable = table("shared", "sync_metadata");
+    const names = (tables: typeof targets) =>
+      tables
+        .map(({ schema, name }) => `ONLY ${qualified(schema, name)}`)
+        .join(", ");
+    const truncate = (db: Client, tables = allTargets, restart = false) =>
+      db.query(
+        `TRUNCATE ${names(tables)} ${restart ? "RESTART" : "CONTINUE"} IDENTITY RESTRICT`,
+      );
+    const clean = (db: Client) =>
+      db.query(
+        "DELETE FROM shared.sync_metadata WHERE pg_catalog.starts_with(key, 'preprod:')",
+      );
+
+    async function fixture() {
+      const database = await copy();
+      const db = await connect(database);
+      await db.query(`SET search_path = pg_catalog;
+        ALTER TABLE preprod.p ADD COLUMN lock_key pg_catalog.text REFERENCES shared."Lock";
+        INSERT INTO shared."Lock" VALUES ('held');
+        UPDATE preprod.p SET lock_key = 'held';
+        INSERT INTO preprod.empty(id) VALUES (19);
+        INSERT INTO mainnet.extra VALUES ('kept');
+        INSERT INTO shared.sync_metadata VALUES ('preprod:cursor','cursor'), ('mainnet:cursor','cursor')`);
+      const recorded = await record(db);
+      const ledger = recorded.relations.find(
+        (r) => r.schema === "preprod" && r.name === "ledger",
+      )!.oid;
+      const observer = await connect(database);
+      return { db, observer, database, recorded, ledger };
+    }
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+    async function bind(
+      f: Fixture,
+      tables = allTargets,
+      mode: "ACCESS EXCLUSIVE" | "ACCESS SHARE" = "ACCESS EXCLUSIVE",
+    ) {
+      const { db, recorded, ledger } = f;
+      await begin(db);
+      const namespaces = await lockSchemas(db, recorded.namespaces);
+      const targets = await lockRelations(
+        db,
+        await inventory(db, tables),
+        mode,
+      );
+      const written = await lockRelations(
+        db,
+        await inventory(db, [cleanupTable]),
+        "ROW EXCLUSIVE",
+      );
+      await refuseOutsideReferences(db, targets);
+      return {
+        input: { namespaces, members: recorded.members, ledger, targets },
+        written,
+      };
+    }
+
+    async function start(f: Fixture) {
+      const { input, written } = await bind(f);
+      const baseline = await heapFilenodes(f.db, input);
+      return { baseline, written };
+    }
+
+    async function counts(db: Client) {
+      const result = [];
+      for (const { schema, name } of allTargets)
+        result.push(await fresh(db, qualified(schema, name)));
+      return result;
+    }
+
+    async function allNodes(db: Client) {
+      const { rows } = await db.query<{ oid: string }>(
+        `SELECT c.oid::pg_catalog.text FROM pg_catalog.pg_class c
+         JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+         WHERE n.nspname OPERATOR(pg_catalog.<>) ALL('{pg_catalog,information_schema}'::pg_catalog.name[])
+           AND c.relpersistence OPERATOR(pg_catalog.<>) 't'
+           AND c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,m,S}'::pg_catalog."char"[])`,
+      );
+      return filenodes(db, rows);
+    }
+
+    async function refused(f: Fixture, run: Awaited<ReturnType<typeof start>>) {
+      await expect(
+        wipeWitness(f.db, run.baseline, run.written),
+      ).rejects.toBeInstanceOf(RehearsalError);
+      expect(f.db.getTransactionStatus()).toBe("I");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      return verifier;
+    }
+
+    it("commits exactly the target heap changes and the Preprod cleanup", async () => {
+      const f = await fixture();
+      const before = await allNodes(f.observer);
+      const { input, written } = await bind(f);
+      const targetOids = new Set(input.targets.map(({ oid }) => oid));
+      const baseline = await heapFilenodes(f.db, input);
+      await truncate(f.db);
+      await clean(f.db);
+      await wipeWitness(f.db, baseline, written);
+      expect(f.db.getTransactionStatus()).toBe("I");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([0, 0, 0, 0]);
+      expect(await fresh(verifier, 'shared."Lock"')).toBe(1);
+      expect(await fresh(verifier, "preprod.ledger")).toBe(1);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await fresh(verifier, "mainnet.extra")).toBe(1);
+      const observed = await sentinels(verifier);
+      expect(observed.pause).toContainEqual({
+        key: "mainnet:cursor",
+        cursorId: "cursor",
+      });
+      expect({
+        ...observed,
+        pause: observed.pause.filter(
+          (r: { key: string }) => r.key !== "mainnet:cursor",
+        ),
+      }).toEqual(untouched);
+      const after = await allNodes(verifier);
+      expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+      for (const [oid, node] of before)
+        expect(after.get(oid) !== node).toBe(targetOids.has(oid));
+    });
+
+    it.each(["Mainnet sequence", "owned Preprod sequence"] as const)(
+      "rolls back a restarted %s",
+      async (which) => {
+        const f = await fixture();
+        const owned = which === "owned Preprod sequence";
+        const seq = owned ? "preprod.empty_id_seq" : "mainnet.kept_seq";
+        if (!owned)
+          await f.db.query(
+            `CREATE SEQUENCE ${seq} START 19; SELECT pg_catalog.nextval('${seq}')`,
+          );
+        const state = async (db: Client) =>
+          (await db.query(`SELECT last_value, is_called FROM ${seq}`)).rows;
+        const before = await state(f.observer);
+        const seqRelation = (
+          await f.db.query<{ oid: string }>(
+            "SELECT $1::pg_catalog.regclass::pg_catalog.oid::pg_catalog.text AS oid",
+            [seq],
+          )
+        ).rows;
+        const beforeNodes = await filenodes(f.observer, seqRelation);
+        const run = await start(f);
+        await truncate(f.db, allTargets, owned);
+        if (!owned) await f.db.query(`ALTER SEQUENCE ${seq} RESTART WITH 23`);
+        expect(await filenodes(f.db, seqRelation)).not.toEqual(beforeNodes);
+        const verifier = await refused(f, run);
+        expect(await state(verifier)).toEqual(before);
+        expect(await filenodes(verifier, seqRelation)).toEqual(beforeNodes);
+      },
+    );
+
+    it("rolls back a delete on a kept Mainnet table", async () => {
+      const f = await fixture();
+      const before = await sentinels(f.observer);
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DELETE FROM mainnet.c");
+      const verifier = await refused(f, run);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await sentinels(verifier)).toEqual(before);
+    });
+
+    it("rolls back a kept table truncated in place", async () => {
+      const f = await fixture();
+      const { input, written } = await bind(f);
+      await f.db.query("TRUNCATE mainnet.extra");
+      const extra = await inventory(f.db, [table("mainnet", "extra")]);
+      const before = await filenodes(f.db, extra);
+      const baseline = await heapFilenodes(f.db, input);
+      await truncate(f.db);
+      await f.db.query("TRUNCATE mainnet.extra");
+      expect(await filenodes(f.db, extra)).toEqual(before);
+      const verifier = await refused(f, { baseline, written });
+      expect(await fresh(verifier, "mainnet.extra")).toBe(1);
+    });
+
+    it("refuses a peer's committed rewrite of a kept table", async () => {
+      const f = await fixture();
+      const mainnet = f.recorded.relations.filter(
+        (r) => r.schema === "mainnet" && r.name === "p",
+      );
+      const before = await filenodes(f.observer, mainnet);
+      const run = await start(f);
+      await truncate(f.db);
+      await f.observer.query(
+        "ALTER TABLE mainnet.p ALTER COLUMN note TYPE pg_catalog.text USING note OPERATOR(pg_catalog.||) ''",
+      );
+      expect(await filenodes(f.observer, mainnet)).not.toEqual(before);
+      await refused(f, run);
+    });
+
+    it.each(["before", "after"] as const)(
+      "decides a peer's addition %s the final snapshot",
+      async (when) => {
+        const f = await fixture();
+        const run = await start(f);
+        await truncate(f.db);
+        const addTable = () =>
+          f.observer.query(
+            "CREATE TABLE preprod.new_table(id pg_catalog.int4)",
+          );
+        if (when === "before") {
+          await addTable();
+          await refused(f, run);
+        } else {
+          const query = f.db.query.bind(f.db);
+          let pending = true;
+          const writer = Object.create(f.db) as Client;
+          writer.query = (async (sql: string, values?: unknown[]) => {
+            const result = await query(sql, values);
+            if (pending && sql.includes("pg_catalog.pg_class")) {
+              pending = false;
+              await addTable();
+            }
+            return result;
+          }) as Client["query"];
+          await wipeWitness(writer, run.baseline, run.written);
+          expect(await counts(await connect(f.database))).toEqual([0, 0, 0, 0]);
+        }
+        expect(
+          await fresh(await connect(f.database), "preprod.new_table"),
+        ).toBe(0);
+      },
+    );
+
+    it("refuses changed recorded membership before a target can be wiped", async () => {
+      const f = await fixture();
+      await f.observer.query(`BEGIN; DROP TABLE preprod.loose; ALTER TABLE mainnet.extra SET SCHEMA preprod;
+        ALTER TABLE preprod.extra RENAME TO loose; COMMIT`);
+      const { input } = await bind(f);
+      await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+        RehearsalError,
+      );
+      await f.db.query("ROLLBACK");
+      const verifier = await connect(f.database);
+      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      expect(
+        (
+          await verifier.query(
+            "SELECT FROM preprod.loose WHERE id OPERATOR(pg_catalog.=) 'kept'",
+          )
+        ).rowCount,
+      ).toBe(1);
+    });
+
+    it("refuses a target list that leaves out a Preprod table", async () => {
+      const f = await fixture();
+      const { input } = await bind(f, targets);
+      await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+        RehearsalError,
+      );
+      await f.db.query("ROLLBACK");
+      expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+    });
+
+    it("requires a new heap for every target", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db, targets);
+      await refused(f, run);
+    });
+
+    it("checks a deferred cleanup trigger's write before committing", async () => {
+      const f = await fixture();
+      await f.db.query(`CREATE FUNCTION shared.clear_child() RETURNS pg_catalog.trigger LANGUAGE plpgsql
+        AS 'BEGIN DELETE FROM mainnet.c; RETURN NULL; END';
+        CREATE CONSTRAINT TRIGGER cleanup_child AFTER DELETE ON shared.sync_metadata
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shared.clear_child()`);
+      const run = await start(f);
+      await truncate(f.db);
+      await clean(f.db);
+      const verifier = await refused(f, run);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await fresh(verifier, "shared.sync_metadata")).toBe(3);
+    });
+
+    it("ends a refused wipe before its caller can commit", async () => {
+      const f = await fixture();
+      const run = await start(f);
+      await truncate(f.db);
+      await f.db.query("DELETE FROM mainnet.c");
+      let status;
+      await wipeWitness(f.db, run.baseline, run.written).catch(
+        async (error) => {
+          expect(error).toBeInstanceOf(RehearsalError);
+          status = f.db.getTransactionStatus();
+          await f.db.query("COMMIT");
+        },
+      );
+      const verifier = await connect(f.database);
+      expect(await fresh(verifier, "mainnet.c")).toBe(1);
+      expect(await counts(verifier)).toEqual([1, 1, 3, 1]);
+      expect(status).toBe("I");
+    });
+
+    describe.each(["baseline", "final witness"] as const)(
+      "%s session",
+      (phase) => {
+        it.each([
+          "REPEATABLE READ",
+          "SERIALIZABLE",
+          "READ UNCOMMITTED",
+          "row_security",
+          "search_path",
+          "session-local text",
+        ])("refuses %s", async (setting) => {
+          const f = await fixture();
+          const { input, written } = await bind(f);
+          const baseline = await heapFilenodes(f.db, input);
+          await f.db.query("ROLLBACK");
+          const isolation = ![
+            "row_security",
+            "search_path",
+            "session-local text",
+          ].includes(setting);
+          await begin(f.db, isolation ? `ISOLATION LEVEL ${setting}` : "");
+          await f.db.query(
+            `LOCK TABLE ${names(allTargets)} IN ACCESS EXCLUSIVE MODE`,
+          );
+          if (setting === "row_security")
+            await f.db.query("SET LOCAL row_security = on");
+          if (setting === "search_path")
+            await f.db.query("SET LOCAL search_path = public");
+          if (setting === "session-local text")
+            await f.db.query("CREATE DOMAIN pg_temp.text AS pg_catalog.text");
+          if (phase === "baseline") {
+            await expect(heapFilenodes(f.db, input)).rejects.toBeInstanceOf(
+              RehearsalError,
+            );
+            await f.db.query("ROLLBACK");
+          } else {
+            await truncate(f.db);
+            await refused(f, { baseline, written });
+          }
+          expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+        });
+      },
+    );
+
+    it.each(["outside Preprod", "only access-share locked"] as const)(
+      "refuses a target %s",
+      async (which) => {
+        const f = await fixture();
+        const outside = which === "outside Preprod";
+        const extra = table("mainnet", "extra");
+        const { input } = await bind(
+          f,
+          outside ? [...allTargets, extra] : allTargets,
+          outside ? "ACCESS EXCLUSIVE" : "ACCESS SHARE",
+        );
+        const check = outside
+          ? "mainnet.extra is not a locked ordinary Preprod target."
+          : "is not a locked ordinary Preprod target.";
+        await expect(heapFilenodes(f.db, input)).rejects.toThrow(check);
+        await f.db.query("ROLLBACK");
+        expect(await counts(await connect(f.database))).toEqual([1, 1, 3, 1]);
+        expect(await fresh(await connect(f.database), "mainnet.extra")).toBe(1);
+      },
+    );
+  });
 });
 
 // PostgreSQL 17 measured 1.25 s for the slowest record case, including its moved fixture.
