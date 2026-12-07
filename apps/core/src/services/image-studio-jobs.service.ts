@@ -3546,10 +3546,11 @@ async function startTalkingVideoSecondStep(
   if (job?.kind !== ProjectImageJobKind.TALKING_VIDEO) return false;
   if (requestId && job.falRequestId !== requestId) return true;
   if (job.pendingMediaUrl) return false;
-  const next = talkingVideoSecondStep(
-    readTalkingVideoSettings(job.settings),
-    sourceUrl,
-  );
+  const settings = readTalkingVideoSettings(job.settings);
+  // Refused once: a retried settlement (the edit failing, say) must not buy
+  // it again, since an uncertain refusal may still have been billed.
+  if (settings.secondStepRefused) return false;
+  const next = talkingVideoSecondStep(settings, sourceUrl);
   if (!next) return false;
 
   const lease = await claimForSettlement(jobId, requestId);
@@ -3560,7 +3561,15 @@ async function startTalkingVideoSecondStep(
     webhookUrl: webhookUrl(),
   });
   if (outcome.kind !== "queued") {
-    await releaseSettlementLease(jobId, lease);
+    // Recorded under the lease, released in the same write.
+    await prisma.projectImageJob.updateMany({
+      where: { id: jobId, settleLeaseOwner: lease },
+      data: {
+        settings: jsonInput({ ...settings, secondStepRefused: true }),
+        settleLeaseAt: null,
+        settleLeaseOwner: null,
+      },
+    });
     recordCoreWarning(
       {
         operation: "image_job_settle",
@@ -3626,9 +3635,6 @@ async function deliverUncaptionedTalkingVideo(
   return true;
 }
 
-/** What `lastPollError` says while a talking video's edit is being retried. */
-const TALKING_VIDEO_EDIT_FAILED = "Core's edit of the talking video threw";
-
 /**
  * How long a talking video's edit is retried before the presenter clip ships
  * without it: several passes of the five-minute `/sync/image-jobs` cron.
@@ -3636,18 +3642,16 @@ const TALKING_VIDEO_EDIT_FAILED = "Core's edit of the talking video threw";
 const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
 
 /**
- * True once the edit has failed before and kept failing for
- * {@link TALKING_VIDEO_EDIT_RETRY_MS}. It shares the `result` outage clock,
- * which only a stored video clears; the first edit failure always retries.
+ * True once the edit first threw {@link TALKING_VIDEO_EDIT_RETRY_MS} ago. Its
+ * own clock, in the job's settings: no other failure moves it.
  */
 function editRetriesSpent(
-  job: { lastPollError: string | null; resultUnreachableSince: Date | null },
+  talking: TalkingVideoSettings,
   now = new Date(),
 ): boolean {
   return (
-    job.lastPollError === TALKING_VIDEO_EDIT_FAILED &&
-    job.resultUnreachableSince !== null &&
-    now.getTime() - job.resultUnreachableSince.getTime() >=
+    talking.editFailedAt !== undefined &&
+    now.getTime() - Date.parse(talking.editFailedAt) >=
       TALKING_VIDEO_EDIT_RETRY_MS
   );
 }
@@ -4119,7 +4123,7 @@ async function storeLiveMedia(
         !talking.sourceJobId &&
         ((talking.broll && !broll) || (talking.music && !music))
       ) {
-        // An extra that did not come is taken off the charge before delivery.
+        // An extra that did not come is taken off the charge at delivery.
         chargedCents = convertCreditsToCents(
           creditsPerTalkingVideo(
             talkingVideoModelForEndpoint(job.model),
@@ -4131,11 +4135,6 @@ async function storeLiveMedia(
             },
           ),
         );
-        await prisma.projectImageJob.update({
-          where: { id: job.id },
-          data: { chargedCents },
-          select: { id: true },
-        });
       }
       const edited = await editTalkingVideo({
         shape: talking.shape,
@@ -4176,9 +4175,9 @@ async function storeLiveMedia(
         return;
       }
       // An edit that threw is often transient (memory pressure): leave the
-      // job live for the webhook's retry or the cron, and ship the clip only
-      // once the edit has kept failing for a while.
-      if (!editRetriesSpent(job)) {
+      // job live for the cron to settle again, and ship the clip only once
+      // the edit has kept failing past its deadline.
+      if (!editRetriesSpent(talking)) {
         recordCoreWarning(
           {
             operation: "image_job_settle",
@@ -4190,8 +4189,22 @@ async function storeLiveMedia(
             fix: "The job stays live and the cron retries the edit; it ships the presenter clip, charged for the presenter and voice only, if the edit keeps failing.",
           },
         );
-        await releaseSettlementLease(job.id, lease);
-        await noteUnreachable(job.id, TALKING_VIDEO_EDIT_FAILED, "result");
+        // Started once, under the lease, and released in the same write.
+        await prisma.projectImageJob.updateMany({
+          where: { id: job.id, settleLeaseOwner: lease },
+          data: {
+            ...(talking.editFailedAt === undefined && {
+              settings: jsonInput({
+                ...talking,
+                editFailedAt: new Date().toISOString(),
+              }),
+            }),
+            polledAt: new Date(),
+            lastPollError: "Core's edit of the talking video threw",
+            settleLeaseAt: null,
+            settleLeaseOwner: null,
+          },
+        });
         return;
       }
       // ffmpeg's output can name a caption, which is the script's words.
@@ -4228,14 +4241,9 @@ async function storeLiveMedia(
         },
       ),
     );
-    if (clipCents < (chargedCents ?? 0n)) {
-      chargedCents = clipCents;
-      await prisma.projectImageJob.update({
-        where: { id: job.id },
-        data: { chargedCents },
-        select: { id: true },
-      });
-    }
+    // Local until the asset-and-debit transaction writes what was taken: the
+    // row keeps the full quote reserved while the clip may still not store.
+    if (clipCents < (chargedCents ?? 0n)) chargedCents = clipCents;
   }
 
   const backdrop =

@@ -28,6 +28,7 @@ const {
   accessMock,
   publishStudioAssetToFilesMock,
   ensureStudioAssetDriveFileMock,
+  editTalkingVideoMock,
   pools,
 } = vi.hoisted(() => ({
   fetchQueueStatusMock: vi.fn(),
@@ -37,6 +38,7 @@ const {
   accessMock: vi.fn(),
   publishStudioAssetToFilesMock: vi.fn(),
   ensureStudioAssetDriveFileMock: vi.fn(),
+  editTalkingVideoMock: vi.fn(),
   pools: [] as Pool[],
 }));
 
@@ -86,6 +88,18 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   fetchQueueResult: fetchQueueResultMock,
   downloadMedia: downloadMediaMock,
 }));
+vi.mock("@/lib/image-studio/talking-video-edit", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/talking-video-edit")
+  >()),
+  editTalkingVideo: editTalkingVideoMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/talking-video-brand")
+  >()),
+  loadTalkingVideoEndCard: vi.fn(async () => null),
+}));
 vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/image-studio-assets.service")
@@ -96,6 +110,7 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
 import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
+import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 
@@ -404,6 +419,161 @@ describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
       }
     },
   );
+});
+
+describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
+  const AVATAR_URL = "https://v3b.fal.media/files/avatar.mp4";
+  // 118 characters, quoted at 10 s: 52 credits with captions, 51 without.
+  const SCRIPT = "x".repeat(118);
+  // The video and voice, the 50-credit B-roll and the 10-credit music.
+  const QUOTED = convertCreditsToCents(112);
+  const CLIP = convertCreditsToCents(51);
+
+  async function fundedJob() {
+    const grant = await scope.networkDb.transaction.create({
+      data: { userId, amount: QUOTED },
+    });
+    await scope.networkDb.creditBucket.create({
+      data: { userId, amount: QUOTED, sourceTransactionId: grant.id },
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: AVATAR_URL }],
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg was killed"));
+    return await makeJob({
+      kind: "TALKING_VIDEO",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      prompt: SCRIPT,
+      status: "RUNNING",
+      chargedCents: QUOTED,
+      settings: {
+        durationSeconds: 9,
+        words: [{ text: "Stop", start: 0.1, end: 0.4 }],
+        hookLine: "Stop the scroll",
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+  }
+
+  /** Moves the edit's first failure past its 30-minute deadline. */
+  async function passDeadline(jobId: string) {
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: jobId },
+    });
+    await prisma.projectImageJob.update({
+      where: { id: jobId },
+      data: {
+        settings: {
+          ...(row.settings as Record<string, unknown>),
+          editFailedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+        },
+      },
+    });
+  }
+
+  async function expectShippedOnce(jobId: string) {
+    const delivered = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: jobId },
+      include: { asset: true },
+    });
+    expect(delivered).toMatchObject({
+      status: "SUCCEEDED",
+      chargedCents: CLIP,
+      transactionId: expect.any(String),
+      settleLeaseOwner: null,
+      asset: expect.objectContaining({ width: 0, height: 0 }),
+    });
+    const debits = await scope.networkDb.transaction.findMany({
+      where: { userId, amount: { lt: 0n } },
+    });
+    expect(
+      debits.filter((debit) => debit.id === delivered.transactionId),
+    ).toHaveLength(1);
+    const debit = await scope.networkDb.transaction.findUniqueOrThrow({
+      where: { id: delivered.transactionId! },
+    });
+    expect(debit.amount).toBe(-CLIP);
+  }
+
+  it.each([
+    ["the webhook", "the cron"],
+    ["the cron", "the webhook"],
+  ] as const)(
+    "retries when %s meets the failure, then %s ships the clip for the presenter and voice only",
+    async (first, second) => {
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      expectCoreLog("warn", "Delivered a talking video without its edit");
+      const job = await fundedJob();
+      const settle = (by: string) =>
+        by === "the webhook"
+          ? settleWithMedia(
+              scope,
+              job.id,
+              AVATAR_URL,
+              undefined,
+              job.falRequestId!,
+            )
+          : reconcileJob(scope, job.id);
+
+      await settle(first);
+      const waiting = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { asset: true },
+      });
+      expect(waiting).toMatchObject({
+        status: "RUNNING",
+        asset: null,
+        transactionId: null,
+        chargedCents: QUOTED,
+        settleLeaseOwner: null,
+      });
+      const { editFailedAt } = waiting.settings as { editFailedAt: string };
+      expect(editFailedAt).toEqual(expect.any(String));
+
+      // A retry inside the deadline waits again, on the same clock.
+      await settle(second);
+      const retried = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { asset: true },
+      });
+      expect(retried).toMatchObject({ status: "RUNNING", asset: null });
+      expect(retried.settings).toMatchObject({ editFailedAt });
+
+      await passDeadline(job.id);
+      await settle(second);
+
+      await expectShippedOnce(job.id);
+      expect(editTalkingVideoMock).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("ships one clip and takes one debit when the webhook and the cron settle together", async () => {
+    expectCoreLog("warn", "Will retry a talking video's edit");
+    expectCoreLog("warn", "Delivered a talking video without its edit");
+    const job = await fundedJob();
+    await reconcileJob(scope, job.id);
+    await passDeadline(job.id);
+
+    await Promise.all([
+      settleWithMedia(scope, job.id, AVATAR_URL, undefined, job.falRequestId!),
+      reconcileJob(scope, job.id),
+    ]);
+
+    await expectShippedOnce(job.id);
+    expect(
+      await prisma.projectImageAsset.count({ where: { jobId: job.id } }),
+    ).toBe(1);
+  });
 });
 
 describe.skipIf(!enabled)("Talking video history", () => {
