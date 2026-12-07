@@ -69,6 +69,13 @@ const toast = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const docs = vi.hoisted(() => ({ combineDocuments: vi.fn() }));
+vi.mock("@/lib/documents/combine-documents", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/documents/combine-documents")
+  >()),
+  ...docs,
+}));
 
 function translate(key: string, values?: Record<string, unknown>) {
   return values ? `${key}:${JSON.stringify(values)}` : key;
@@ -508,6 +515,40 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
     expect(
       screen.queryByRole("button", { name: "bulkCombineDocuments" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("clears the selection and reloads the list once combined Documents are saved", async () => {
+    const user = userEvent.setup();
+    const page = {
+      items: [
+        makeFile("res_a", "a.md", { mimeType: "text/markdown" }),
+        makeFile("res_b", "b.md", { mimeType: "text/markdown" }),
+      ],
+      search: makeMeta({ windowCount: 2 }),
+    };
+    api.fetchFileSearchPage.mockResolvedValue(page);
+    docs.combineDocuments.mockResolvedValue("doc-1");
+
+    renderPanel();
+
+    for (const name of ["a.md", "b.md"])
+      await user.click(
+        await screen.findByRole("checkbox", {
+          name: `selectFile:{"name":"${name}"}`,
+        }),
+      );
+    await user.click(
+      screen.getByRole("button", { name: "bulkCombineDocuments" }),
+    );
+    const calls = api.fetchFileSearchPage.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "create" }));
+
+    await waitFor(() =>
+      expect(api.fetchFileSearchPage.mock.calls.length).toBeGreaterThan(calls),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: 'selectFile:{"name":"a.md"}' }),
+    ).not.toBeChecked();
   });
 
   it("offers Transcribe for one selected recording and opens it in the viewer", async () => {

@@ -1091,7 +1091,10 @@ export function DriveAllFilesPanel({
         kind={combine?.kind ?? "pdf"}
         files={combine?.files ?? null}
         roomPaths={dataRoomPaths}
-        onCreated={() => setSelectedIds([])}
+        onCreated={() => {
+          setSelectedIds([]);
+          void invalidateDrive(queryClient, store);
+        }}
         onOpenChange={(open) => {
           if (open) return;
           setCombine(null);
