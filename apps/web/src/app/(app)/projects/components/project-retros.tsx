@@ -27,7 +27,10 @@ import {
   getNetworkCoreClient,
 } from "@/lib/clients/core.browser.client";
 import { networkQueryKey } from "@/lib/network/network-query-key";
-import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
+import {
+  type DriveWorkspaceStore,
+  driveStoreForActiveWorkspace,
+} from "@/lib/utils/drive-file-list.client";
 import {
   finalizeDriveUpload,
   isDriveFileUploadDuplicate,
@@ -72,6 +75,74 @@ function todayKey(): string {
 }
 
 /**
+ * The Project's retros, newest first, at most {@link RETROS_SHOWN}. Other
+ * files that mention a retro share the search pages, so it reads on until
+ * there are enough or nothing is left; `complete` is false when Core cut the
+ * window short, so the Overview never claims there is none.
+ */
+async function fetchProjectRetros(
+  store: DriveWorkspaceStore,
+  projectId: string,
+  signal: AbortSignal,
+) {
+  const found: {
+    id: string;
+    title: string;
+    dateKey: string;
+    updatedAt: number;
+  }[] = [];
+  let cursor: string | undefined;
+  let complete = false;
+  for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
+    const response = await getDriveSearch({
+      client: getBrowserCoreClient(),
+      query: {
+        ...storeQuery(store),
+        q: "Retro",
+        projectIds: projectId,
+        // A name sort is never reranked, so no model is called.
+        sortBy: "name",
+        sortOrder: "desc",
+        limit: SEARCH_PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
+      },
+      signal,
+      throwOnError: true,
+    });
+    const { items, search } = response.data.data;
+    for (const item of items) {
+      const dateKey = retroDateKey(item.displayName);
+      if (dateKey) {
+        found.push({
+          id: item.id,
+          title: retroTitle(item.displayName),
+          dateKey,
+          updatedAt: new Date(item.updatedAt).getTime(),
+        });
+      }
+    }
+    cursor = search.nextCursor ?? undefined;
+    // Other files that mention a retro share the pages, so read on until
+    // there are enough retros or nothing is left. A window Core cut short
+    // or a catalog still filling may hold a retro the pages never reach.
+    if (found.length >= RETROS_SHOWN) {
+      complete = true;
+      break;
+    }
+    if (!cursor) {
+      complete = !search.truncated && !search.catalogIncomplete;
+      break;
+    }
+  }
+  // Newest day first; within a day, the name sort would put the first
+  // retro above the second, so the most recently saved one leads.
+  found.sort(
+    (a, b) => b.dateKey.localeCompare(a.dateKey) || b.updatedAt - a.updatedAt,
+  );
+  return { items: found.slice(0, RETROS_SHOWN), complete };
+}
+
+/**
  * The Overview's Retros section: the Project's retros, each a Document in
  * Files filed under the Project, and the dialog that writes the next one.
  */
@@ -100,47 +171,7 @@ export function ProjectRetros({
 
   const retros = useScopedQuery({
     ...splitDriveQueryKey(driveQueryKeys.projectRetros(store, projectId)),
-    queryFn: async ({ signal }) => {
-      const found: { id: string; title: string }[] = [];
-      let cursor: string | undefined;
-      let complete = false;
-      for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
-        const response = await getDriveSearch({
-          client: getBrowserCoreClient(),
-          query: {
-            ...storeQuery(store),
-            q: "Retro",
-            projectIds: projectId,
-            // A name sort is never reranked, so no model is called.
-            sortBy: "name",
-            sortOrder: "desc",
-            limit: SEARCH_PAGE_SIZE,
-            ...(cursor ? { cursor } : {}),
-          },
-          signal,
-          throwOnError: true,
-        });
-        const { items, search } = response.data.data;
-        for (const item of items) {
-          if (retroDateKey(item.displayName)) {
-            found.push({ id: item.id, title: retroTitle(item.displayName) });
-          }
-        }
-        cursor = search.nextCursor ?? undefined;
-        // Other files that mention a retro share the pages, so read on until
-        // there are enough retros or nothing is left. A window Core cut short
-        // or a catalog still filling may hold a retro the pages never reach.
-        if (found.length >= RETROS_SHOWN) {
-          complete = true;
-          break;
-        }
-        if (!cursor) {
-          complete = !search.truncated && !search.catalogIncomplete;
-          break;
-        }
-      }
-      return { items: found.slice(0, RETROS_SHOWN), complete };
-    },
+    queryFn: ({ signal }) => fetchProjectRetros(store, projectId, signal),
     staleTime: 0,
   });
 

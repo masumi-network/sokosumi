@@ -39,8 +39,12 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 
 const STORE = { scope: "org", organizationId: "org-1" } as const;
 
-function file(id: string, displayName: string) {
-  return { id, displayName };
+function file(
+  id: string,
+  displayName: string,
+  updatedAt = "2026-12-07T10:00:00Z",
+) {
+  return { id, displayName, updatedAt };
 }
 
 function page(
@@ -132,16 +136,22 @@ describe("ProjectRetros", () => {
     );
   });
 
-  it("tells apart two retros written the same day", async () => {
+  it("tells apart two retros written the same day, newest first", async () => {
     mocks.search.mockResolvedValue(
       page([
-        file("b", "Retro 2026-12-07 - Launch site (2f6e8b3c4d51).md"),
-        file("a", "Retro 2026-12-07 - Launch site.md"),
+        // Core's name sort puts the first retro of the day above the second.
+        file("a", "Retro 2026-12-07 - Launch site.md", "2026-12-07T09:00:00Z"),
+        file(
+          "b",
+          "Retro 2026-12-07 - Launch site (2f6e8b3c4d51).md",
+          "2026-12-07T15:00:00Z",
+        ),
       ]),
     );
     mount();
 
     const links = await screen.findAllByRole("link");
+    // The one saved last leads.
     expect(links.map((link) => link.textContent)).toEqual([
       "Retro 2026-12-07 - Launch site (2f6e8b3c4d51)",
       "Retro 2026-12-07 - Launch site",
