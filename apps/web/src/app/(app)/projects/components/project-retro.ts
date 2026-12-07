@@ -59,7 +59,7 @@ function bullets(answer: string): string {
     .split("\n")
     .map((line) => line.trim().replace(/^[-*]\s*/, ""))
     .filter(Boolean);
-  return lines.length > 0 ? lines.map((line) => `- ${line}`).join("\n") : "-";
+  return lines.map((line) => `- ${line}`).join("\n");
 }
 
 export function buildRetroMarkdown(input: {
@@ -71,11 +71,14 @@ export function buildRetroMarkdown(input: {
   failedLabel?: string;
 }): string {
   const { headings } = input;
+  // A section left blank is left out, not shown as an empty bullet.
   const sections = [
-    `## ${headings.wentWell}\n\n${bullets(input.wentWell)}`,
-    `## ${headings.didNotGoWell}\n\n${bullets(input.didNotGoWell)}`,
-    `## ${headings.tryNext}\n\n${bullets(input.tryNext)}`,
-  ];
+    [headings.wentWell, bullets(input.wentWell)],
+    [headings.didNotGoWell, bullets(input.didNotGoWell)],
+    [headings.tryNext, bullets(input.tryNext)],
+  ]
+    .filter(([, list]) => list)
+    .map(([heading, list]) => `## ${heading}\n\n${list}`);
   if (input.tasks.length > 0) {
     const list = input.tasks
       .map(({ name, failed }) =>

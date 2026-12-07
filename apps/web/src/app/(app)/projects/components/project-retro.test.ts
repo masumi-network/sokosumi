@@ -105,7 +105,7 @@ describe("buildRetroMarkdown", () => {
     tasks: "Tasks in this Project",
   };
 
-  it("writes each answer line as a bullet under its heading", () => {
+  it("writes each answer line as a bullet under its heading and leaves blank sections out", () => {
     expect(
       buildRetroMarkdown({
         headings,
@@ -120,10 +120,6 @@ describe("buildRetroMarkdown", () => {
         "",
         "- Shipped on time",
         "- Good copy",
-        "",
-        "## Didn't go well",
-        "",
-        "-",
         "",
         "## Try next",
         "",
