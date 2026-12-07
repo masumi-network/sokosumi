@@ -7,7 +7,7 @@ import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
 
 // A new user finds every sidebar destination on the You page. On a phone the
-// You page is the only menu, so Agents, TikTok Studio and Contacts must be
+// You page is the only menu, so Agents, Video Studio and Contacts must be
 // there. Pages opened from it keep the You tab lit and go back to You by
 // name, and the settings row is told apart from the Notifications inbox.
 const BASE_URL = resolveBaseUrl(process.env);
@@ -68,10 +68,10 @@ for (const { name: size, ...viewport } of PROJECTS) {
 
       const menu = page.getByRole("navigation", { name: "You" });
       // Rows carry `from=you` and keep their own params (the component test
-      // covers TikTok Studio's project).
+      // covers Video Studio's project).
       for (const [name, pathname] of [
         ["Agents", "/agents"],
-        ["TikTok Studio", "/tiktok-studio"],
+        ["Video Studio", "/tiktok-studio"],
         ["Contacts", "/contacts"],
       ]) {
         const href = new URL(

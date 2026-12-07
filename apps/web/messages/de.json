@@ -6074,7 +6074,7 @@
       }
     },
     "Social": {
-      "title": "Social-Media-Beiträge",
+      "title": "Content-Kalender",
       "pickUnavailable": "Dieses Projekt gehört nicht mehr zu diesem Workspace. Wähle ein anderes.",
       "newPost": {
         "label": "Neuer Beitrag",
@@ -6158,10 +6158,10 @@
           "back": "Zurück",
           "chat": "Chat",
           "sokoBot": "Soko Bots",
-          "contentStudio": "Content Studio",
-          "tiktokStudio": "TikTok Studio",
+          "contentStudio": "Image Studio",
+          "tiktokStudio": "Video Studio",
           "schedules": "Zeitpläne",
-          "social": "Social-Media-Beiträge",
+          "social": "Content-Kalender",
           "ads": "Ads",
           "competitors": "Wettbewerber",
           "newsletter": "Newsletter",

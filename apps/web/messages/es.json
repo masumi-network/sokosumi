@@ -6074,7 +6074,7 @@
       }
     },
     "Social": {
-      "title": "Publicaciones sociales",
+      "title": "Calendario de contenido",
       "pickUnavailable": "Ese proyecto ya no está en este espacio de trabajo. Elige otro.",
       "newPost": {
         "label": "Nueva publicación",
@@ -6158,10 +6158,10 @@
           "back": "Atrás",
           "chat": "Chat",
           "sokoBot": "Soko Bots",
-          "contentStudio": "Content Studio",
-          "tiktokStudio": "TikTok Studio",
+          "contentStudio": "Image Studio",
+          "tiktokStudio": "Video Studio",
           "schedules": "Programaciones",
-          "social": "Publicaciones sociales",
+          "social": "Calendario de contenido",
           "ads": "Anuncios",
           "competitors": "Competidores",
           "newsletter": "Boletín",

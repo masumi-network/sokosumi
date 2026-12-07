@@ -6074,7 +6074,7 @@
       }
     },
     "Social": {
-      "title": "Social posts",
+      "title": "Content Calendar",
       "pickUnavailable": "That project is not in this workspace any more. Choose another one.",
       "newPost": {
         "label": "New post",
@@ -6158,10 +6158,10 @@
           "back": "Back",
           "chat": "Chat",
           "sokoBot": "Soko Bots",
-          "contentStudio": "Content Studio",
-          "tiktokStudio": "TikTok Studio",
+          "contentStudio": "Image Studio",
+          "tiktokStudio": "Video Studio",
           "schedules": "Schedules",
-          "social": "Social posts",
+          "social": "Content Calendar",
           "ads": "Ads",
           "competitors": "Competitors",
           "newsletter": "Newsletter",

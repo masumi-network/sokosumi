@@ -197,7 +197,7 @@ describe("MenuItems", () => {
     expect(screen.getByRole("link", { name: /social/i })).toBeInTheDocument();
   });
 
-  it("names the Social destination Social posts", () => {
+  it("names the Social destination by its sidebar key", () => {
     pathnameRef.current = "/studio";
     renderMenu();
 
