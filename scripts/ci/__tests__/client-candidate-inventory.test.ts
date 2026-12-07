@@ -169,9 +169,80 @@ it("selects the uncached CI config tests for every candidate inventory root", ()
   }
 });
 
+let cachedRepoInventory: ReturnType<typeof inventoryCandidateImports> | null =
+  null;
+const repoInventory = () => {
+  cachedRepoInventory ??= inventoryCandidateImports(ROOT);
+  return cachedRepoInventory;
+};
+
 // It resolves every production module: ~13s locally, 35-38s on CI runners.
 it("production modules resolve without reaching restricted client candidates", () => {
-  assertNoCandidateImports(inventoryCandidateImports(ROOT));
+  assertNoCandidateImports(repoInventory());
+}, 120_000);
+
+it("nothing live imports or runs the deploy tooling", () => {
+  const inventory = repoInventory();
+  const deployPrefix = "packages/database/scripts/network-deploy/";
+  const requiredEntrypoints = [
+    "packages/database/scripts/migrate-deploy.ts",
+    "packages/database/prisma.config.ts",
+  ];
+  for (const entry of requiredEntrypoints) {
+    expect(inventory.roots).toContain(entry);
+  }
+  const seeds = [
+    ...inventory.roots.filter((file) => file.startsWith("apps/")),
+    ...requiredEntrypoints,
+  ];
+  expect(seeds.length).toBeGreaterThan(requiredEntrypoints.length);
+
+  const adjacency = new Map<string, string[]>();
+  for (const { from, to } of inventory.edges) {
+    let targets = adjacency.get(from);
+    if (!targets) {
+      targets = [];
+      adjacency.set(from, targets);
+    }
+    targets.push(to);
+  }
+
+  const reached = new Set<string>(seeds);
+  const queue = [...seeds];
+  for (let i = 0; i < queue.length; i++) {
+    for (const next of adjacency.get(queue[i]) ?? []) {
+      if (!reached.has(next)) {
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+  }
+
+  const reachedDeploy = [...reached]
+    .filter((file) => file.startsWith(deployPrefix))
+    .sort();
+  expect(reachedDeploy).toEqual([]);
+
+  const packageJsonFiles = execFileSync(
+    "git",
+    ["ls-files", "-z", "package.json", "**/package.json"],
+    { cwd: ROOT, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(Boolean);
+  expect(packageJsonFiles.length).toBeGreaterThan(0);
+
+  const scriptRefs: string[] = [];
+  for (const file of packageJsonFiles) {
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, file), "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    for (const [name, value] of Object.entries(pkg.scripts ?? {})) {
+      if (typeof value === "string" && value.includes("scripts/network-deploy"))
+        scriptRefs.push(`${file}#${name}`);
+    }
+  }
+  expect(scriptRefs).toEqual([]);
 }, 120_000);
 
 function reviewedCopy(files: string[]) {
