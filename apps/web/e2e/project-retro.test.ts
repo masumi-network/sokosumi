@@ -59,16 +59,25 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      // Setup's "Later" lands on Home (`/` or `/chat`, by version).
+      await page.waitForURL((url) => !url.pathname.startsWith("/setup"));
 
       await page.goto(`${BASE_URL}/projects`);
       await page.getByRole("heading", { name: "No projects yet" }).waitFor();
-      await page
-        .getByRole("button", { name: /^(New project|Create project)$/ })
-        .filter({ visible: true })
-        .first()
-        .click();
       const wizard = page.getByRole("dialog", { name: "New project" });
+      // A click that lands before the page hydrates opens nothing; try again.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await page
+          .getByRole("button", { name: /^(New project|Create project)$/ })
+          .filter({ visible: true })
+          .first()
+          .click();
+        const opened = await wizard
+          .waitFor({ timeout: 5_000 })
+          .then(() => true)
+          .catch(() => false);
+        if (opened) break;
+      }
       await wizard.getByLabel("Project name").fill(PROJECT);
       await wizard.getByRole("button", { name: "Continue" }).click();
       await wizard.getByRole("button", { name: "Continue" }).click();
