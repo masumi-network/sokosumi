@@ -184,6 +184,41 @@ describe.skipIf(!base)("legacy deploy refusal on PostgreSQL", () => {
     deadline,
   );
 
+  it.each(["name", "oid"] as const)(
+    "does not depend on the session search_path (%s)",
+    async (typeName) => {
+      const { name, db } = await createTestDatabase();
+      await db.query(`CREATE TABLE ${recordTable} (id int PRIMARY KEY)`);
+
+      const role = `legacy_role_${randomBytes(6).toString("hex")}`;
+      const schema = `role_path_${randomBytes(6).toString("hex")}`;
+      const password = randomBytes(16).toString("hex");
+      await admin.query(
+        `CREATE ROLE ${quote(role)} LOGIN PASSWORD '${password}'`,
+      );
+      roles.add(role);
+      await db.query(
+        `CREATE SCHEMA ${quote(schema)} AUTHORIZATION ${quote(role)}`,
+      );
+
+      const roleDb = await connectAs(name, { user: role, password });
+      await roleDb.query(`
+        CREATE FUNCTION ${quote(schema)}.cmp(${typeName}, ${typeName})
+        RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT false';
+        CREATE OPERATOR ${quote(schema)}.= (
+          LEFTARG = ${typeName},
+          RIGHTARG = ${typeName},
+          FUNCTION = ${quote(schema)}.cmp
+        );
+      `);
+      await roleDb.query(`SET search_path TO ${quote(schema)}, pg_catalog`);
+      await expect(refuseLegacyDeployOnPlacedDatabase(roleDb)).rejects.toThrow(
+        /^legacy deploy refused: placed database$/,
+      );
+    },
+    deadline,
+  );
+
   it(
     "refuses when DATABASE_SCHEMA_* environment variables name public",
     async () => {
