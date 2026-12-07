@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import fs, { readdirSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parentPort, Worker, workerData } from "node:worker_threads";
@@ -11,6 +11,14 @@ export const roles = ["shared", "mainnet", "preprod"] as const;
 export type Role = (typeof roles)[number];
 export const targetVariable = "NETWORK_DEPLOY_TARGET";
 export type ChildEnv = Record<string, string>;
+export const deployConfigText = `import { defineConfig, env } from "prisma/config";
+
+export default defineConfig({
+  schema: "./schema.prisma",
+  migrations: { path: "./migrations" },
+  datasource: { url: env("NETWORK_DEPLOY_TARGET") },
+});
+`;
 
 function packageFile(path: string) {
   const name = relative(packageRoot, realpathSync(path));
@@ -24,6 +32,8 @@ function fileChecksum(file: string) {
 
 function history(directory: string) {
   const config = packageFile(join(directory, "prisma.config.ts"));
+  if (!readFileSync(config).equals(Buffer.from(deployConfigText)))
+    throw new Error("deployment config refused");
   const schema = packageFile(join(directory, "schema.prisma"));
   const path = packageFile(join(directory, "migrations"));
   const migrations = readdirSync(path, { withFileTypes: true })
@@ -69,18 +79,8 @@ export function buildArtifact(
 }
 
 // A worker runs the real module and Prisma helpers with per-role process.env.
-// Arm the read guard at module evaluation: Node itself reads its own loader flags.
 async function checkConfig({ config, schema, path }: History) {
-  const original = process.env;
-  const target = original[targetVariable];
-  let refused = false;
-  function refuse(): never {
-    refused = true;
-    throw new Error();
-  }
-  function allow(key: PropertyKey) {
-    if (key !== targetVariable) refuse();
-  }
+  const target = process.env[targetVariable];
   const { loadConfigFromFile } = createRequire(
     import.meta.resolve("prisma/config"),
   )("@prisma/config") as {
@@ -89,84 +89,18 @@ async function checkConfig({ config, schema, path }: History) {
       configFile: string;
     }): Promise<{ config?: PrismaConfig; resolvedPath?: string }>;
   };
-  // Only Prisma's config helpers are part of the pinned runtime. Check imports
-  // before evaluation, including dependencies that run before module statements.
-  const { default: ts } = await import("@typescript/typescript6");
+  const { config: effective, resolvedPath } = await loadConfigFromFile({
+    configRoot: packageRoot,
+    configFile: config,
+  });
   if (
-    ts
-      .preProcessFile(readFileSync(config, "utf8"), true, true)
-      .importedFiles.some(
-        ({ fileName }: { fileName: string }) => fileName !== "prisma/config",
-      )
+    !target ||
+    resolvedPath !== config ||
+    effective?.datasource?.url !== target ||
+    effective.schema !== schema ||
+    effective.migrations?.path !== path
   )
-    refuse();
-  let guarded: NodeJS.ProcessEnv | undefined;
-  process.argv = [
-    process.execPath,
-    join(packageRoot, "node_modules/.bin/prisma"),
-    "migrate",
-    "deploy",
-    "--config",
-    config,
-  ];
-  process.cwd = () => packageRoot;
-  process.once("deploy-config-env", () => {
-    guarded = new Proxy(original, {
-      set: refuse,
-      defineProperty: refuse,
-      deleteProperty: refuse,
-      get(values, key) {
-        allow(key);
-        return Reflect.get(values, key);
-      },
-      has(values, key) {
-        allow(key);
-        return Reflect.has(values, key);
-      },
-      ownKeys: refuse,
-      getOwnPropertyDescriptor(values, key) {
-        allow(key);
-        return Reflect.getOwnPropertyDescriptor(values, key);
-      },
-    });
-    process.env = guarded;
-    syncBuiltinESMExports();
-  });
-  // Prisma loads the pinned module through c12/jiti. Instrument only the bytes
-  // returned for that file in this worker, leaving the artifact on disk intact.
-  const read = fs.readFileSync;
-  fs.readFileSync = new Proxy(read, {
-    apply(fn, self, args) {
-      const bytes = Reflect.apply(fn, self, args);
-      if (args[0] !== config) return bytes;
-      const prefix = 'process.emit("deploy-config-env");\n';
-      return typeof bytes === "string"
-        ? prefix + bytes
-        : Buffer.concat([Buffer.from(prefix), bytes]);
-    },
-  });
-  syncBuiltinESMExports();
-  try {
-    const { config: effective, resolvedPath } = await loadConfigFromFile({
-      configRoot: packageRoot,
-      configFile: config,
-    });
-    if (
-      !guarded ||
-      process.env !== guarded ||
-      !target ||
-      resolvedPath !== config ||
-      effective?.datasource?.url !== target ||
-      effective.schema !== schema ||
-      effective.migrations?.path !== path ||
-      refused
-    )
-      throw new Error();
-  } finally {
-    process.env = original;
-    fs.readFileSync = read;
-    syncBuiltinESMExports();
-  }
+    throw new Error();
 }
 
 if (parentPort && workerData?.networkDeployConfig) {

@@ -1,18 +1,26 @@
 import * as processModule from "node:child_process";
 import {
   appendFileSync,
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { migrateDeployWithRetry } from "../../src/helpers/migrate-deploy-retry.js";
-import { buildArtifact, packageRoot, targetVariable } from "./artifact.js";
+import {
+  buildArtifact,
+  deployConfigText,
+  packageRoot,
+  targetVariable,
+  verifyArtifact,
+} from "./artifact.js";
 import { childEnvironment, runDeployChild } from "./child.js";
 import { childOutcome } from "./output.js";
 
@@ -170,15 +178,71 @@ it.each([
         Object.assign(artifact.roles, { other: artifact.roles.shared });
         break;
     }
-    const pinned =
-      ["duplicate", "missing role", "extra role"].includes(defect) ||
-      defect.startsWith("edited ")
-        ? artifact
-        : buildArtifact(shared, network);
     await expect(
-      runDeployChild({ ...request, artifact: pinned }),
+      (async () => {
+        const pinned =
+          ["duplicate", "missing role", "extra role"].includes(defect) ||
+          defect.startsWith("edited ")
+            ? artifact
+            : buildArtifact(shared, network);
+        return runDeployChild({ ...request, artifact: pinned });
+      })(),
     ).rejects.toThrow(/^deployment config refused$/);
     expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+  childDeadline,
+);
+
+it("requires the canonical config bytes when building the artifact", () => {
+  const { shared, network } = fixture();
+  appendFileSync(join(network, "prisma.config.ts"), " ");
+  expect(() => buildArtifact(shared, network)).toThrow(
+    /^deployment config refused$/,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
+it.each(["missing", "directory", "unreadable", "outside", "symlink outside"])(
+  "requires a readable config file inside the package: %s",
+  (state) => {
+    const { shared, network } = fixture();
+    const config = join(network, "prisma.config.ts");
+    let directory = network;
+    if (state === "outside" || state === "symlink outside") {
+      const outside = mkdtempSync(join(tmpdir(), "deploy-config-"));
+      onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+      cpSync(network, outside, { recursive: true });
+      if (state === "outside") directory = outside;
+      else {
+        rmSync(config);
+        symlinkSync(join(outside, "prisma.config.ts"), config);
+      }
+    } else if (state === "unreadable") chmodSync(config, 0);
+    else {
+      rmSync(config);
+      if (state === "directory") mkdirSync(config);
+    }
+    expect(() => buildArtifact(shared, directory)).toThrow();
+    expect(processModule.spawn).not.toHaveBeenCalled();
+  },
+);
+
+it(
+  "resolves the canonical config to each role's files and target with Prisma",
+  async () => {
+    const { shared, network, artifact } = fixture();
+    for (const directory of [shared, network])
+      expect(readFileSync(join(directory, "prisma.config.ts"), "utf8")).toBe(
+        deployConfigText,
+      );
+    const environments = {
+      shared: { [targetVariable]: "postgresql://fixture/shared" },
+      mainnet: { [targetVariable]: "postgresql://fixture/mainnet" },
+      preprod: { [targetVariable]: "postgresql://fixture/preprod" },
+    };
+    await expect(verifyArtifact(artifact, environments)).resolves.toEqual(
+      artifact,
+    );
   },
   childDeadline,
 );
@@ -342,18 +406,21 @@ it.each([
   );
 });
 
-it.each(["field", "query", "both"])(
-  "preserves required channel binding from the admitted %s",
+it.each(["neither", "field", "query", "both"])(
+  "requires channel binding with %s supplied",
   (source) => {
     const prismaUrl =
       destination.prismaUrl +
-      (source === "field" ? "" : "&channel_binding=require");
+      (source === "field" || source === "neither"
+        ? ""
+        : "&channel_binding=require");
     const url = new URL(
       childEnvironment(
         {
           ...destination,
           prismaUrl,
-          channelBinding: source === "query" ? undefined : "require",
+          channelBinding:
+            source === "query" || source === "neither" ? undefined : "require",
         },
         "id",
       )[targetVariable],
@@ -577,10 +644,11 @@ it(
         'console.log("canary-db"); console.error("canary-pw"); throw new Error("canary-host")',
       );
       await expect(
-        runDeployChild({
-          ...request,
-          artifact: buildArtifact(shared, network),
-        }),
+        (async () =>
+          runDeployChild({
+            ...request,
+            artifact: buildArtifact(shared, network),
+          }))(),
       ).rejects.toThrow(/^deployment config refused$/);
       expect(
         [
