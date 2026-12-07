@@ -51,6 +51,10 @@ describe("image studio agent", () => {
       "Forbid invented wordmarks",
       "exact subject count and state",
       "middle 60%",
+      "seamless full-bleed photograph",
+      "opaque caption bar",
+      "confident editorial display type",
+      "keep its silhouette together",
       "Omit aspectRatio and resolution on edits",
     ]) {
       expect(instructions).toContain(rule);

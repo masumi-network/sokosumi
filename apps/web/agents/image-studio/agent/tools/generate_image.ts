@@ -34,7 +34,7 @@ export default defineTool({
       .min(1)
       .max(4000)
       .describe(
-        "Describe the exact subject count and state, composition and lighting. For required copy, quote each line exactly and reserve a mobile-legible headline zone inside the placement margins. State which other marks or text to exclude.",
+        "Describe the exact subject count and state, composition and lighting. For required copy, quote each line exactly and reserve a mobile-legible headline zone inside the placement margins. Integrate type into the scene, using full-bleed framing for safe margins. Give abstract visuals a dimensional focal form, material and directional light. Keep singular subjects together. State which other marks or text to exclude.",
       ),
     variant: z
       .number()
