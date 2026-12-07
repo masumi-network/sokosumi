@@ -60,8 +60,8 @@ beforeEach(() => {
   mocks.search.mockResolvedValue({ data: { data: { items: [] } } });
   mocks.getTasks.mockResolvedValue({
     data: [
-      { name: "Write homepage", status: "COMPLETED" },
-      { name: "Book ads", status: "FAILED" },
+      { id: "t1", name: "Write homepage", status: "COMPLETED" },
+      { id: "t2", name: "Book ads", status: "FAILED" },
     ],
   });
   mocks.upload.mockResolvedValue({ resourceId: "doc-1" });

@@ -123,6 +123,7 @@ export function ProjectRetros({
         limit: REMINDER_TASKS,
       });
       return page.data.map((task) => ({
+        id: task.id,
         name: task.name,
         failed: task.status === TaskStatus.FAILED,
       }));
@@ -158,6 +159,8 @@ export function ProjectRetros({
             { ...store, projectId },
           );
           if (!result.resourceId) throw new Error("Retro not finalized");
+          // Closed before the Document opens, so it cannot be sent twice.
+          setOpen(false);
           router.push(`/documents/${result.resourceId}`);
           return;
         } catch (error) {
@@ -167,6 +170,7 @@ export function ProjectRetros({
       throw new Error("No free retro name today");
     } catch {
       toast.error(t("saveError"));
+    } finally {
       setSaving(false);
     }
   }
@@ -228,14 +232,13 @@ export function ProjectRetros({
             <DialogDescription>{t("dialogDescription")}</DialogDescription>
           </DialogHeader>
           {tasks.data && tasks.data.length > 0 ? (
-            <div className="bg-muted/50 space-y-1 rounded-md p-3">
+            <div className="bg-muted space-y-1 rounded-md p-3">
               <p className="text-muted-foreground text-xs font-medium">
                 {t("tasksHeading")}
               </p>
               <ul className="text-sm">
-                {tasks.data.map((task, index) => (
-                  // Names repeat; the list never reorders while open.
-                  <li key={index} className="truncate">
+                {tasks.data.map((task) => (
+                  <li key={task.id} className="truncate">
                     {task.name}
                     {task.failed ? (
                       <span className="text-muted-foreground">
