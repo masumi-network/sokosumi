@@ -280,6 +280,15 @@ describe("CompetitorsPage", () => {
     expect(compose).toHaveBeenCalledWith(COMPARING_SEARCHES_REQUEST);
   });
 
+  it("leads with who is watched, before the week's moves", async () => {
+    await render(actions());
+    const headings = [...container.querySelectorAll(".page-body h3")].map(
+      (heading) => heading.textContent,
+    );
+    expect(headings[0]).toBe("Who I watch");
+    expect(headings[1]).toBe("This week");
+  });
+
   it("adds, edits and removes a competitor", async () => {
     const addCompetitor = vi.fn(async () => ({ competitors, error: null }));
     const updateCompetitor = vi.fn(async () => ({ competitors, error: null }));
@@ -329,7 +338,7 @@ describe("CompetitorsPage", () => {
   it("explains an empty page: nobody watched, no check, no Instagram", async () => {
     await render(actions({ loadCompetitors: async () => quiet }));
     expect(text()).toContain(
-      "Add a competitor below and I check it within the hour.",
+      "Add a competitor above and I check it within the hour.",
     );
     expect(text()).toContain("Nobody yet.");
     expect(text()).toContain("Connect your Instagram business account.");

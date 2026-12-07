@@ -27,6 +27,7 @@ import type { View } from "../../lib/views";
 import { type AdActions, AdsPanel, ConnectAdsButton } from "../ads";
 import { hostOf } from "../brand-profile";
 import { ChannelIcon } from "../channel-icon";
+import type { WatchActions } from "../competitor-watch";
 import { LocalDay } from "../local-day";
 import { BrandStep } from "../onboarding/brand-step";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
@@ -315,6 +316,7 @@ interface BrandBrainPageProps {
   messages: CusoMessage[];
   onSave: (brain: BrandBrain) => Promise<void>;
   onAsk: (text: string) => Promise<void>;
+  competitors: WatchActions;
 }
 
 /** The hiring review's Brand Brain, without the approval: edit and tell Cuso what's off. */
@@ -323,6 +325,7 @@ export function BrandBrainPage({
   messages,
   onSave,
   onAsk,
+  competitors,
 }: BrandBrainPageProps) {
   if (!overview.brandBrain) {
     return <Empty>{AGENT_NAME} is still learning your business.</Empty>;
@@ -335,6 +338,7 @@ export function BrandBrainPage({
         onCorrect={onAsk}
         onSave={onSave}
         withLead={false}
+        competitors={competitors}
       />
     </div>
   );

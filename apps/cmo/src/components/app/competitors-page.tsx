@@ -3,44 +3,32 @@
 import type {
   CmoCompetitors,
   CmoOverview,
-  ProjectCompetitor,
-  ProjectCompetitorCreate,
   ProjectCompetitorMeasure,
   ProjectCompetitorSignal,
 } from "@sokosumi/core-client";
-import { type ReactNode, useCallback, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { CompetitorResult } from "../../app/cmo-actions";
-import { useCompetitorsData } from "../../hooks/effects/use-competitors-data";
+import {
+  type CompetitorChange,
+  useCompetitorsData,
+} from "../../hooks/effects/use-competitors-data";
 import { AGENT_NAME } from "../../lib/agent";
 import type { BrandBrain } from "../../lib/brand-sections";
 import { competitorsLead } from "../../lib/page-lead";
-import { hostOf } from "../brand-profile";
+import { type WatchActions, WatchList } from "../competitor-watch";
 import { MarketMap } from "../onboarding/market-map";
 import { StatusText } from "../status";
-import { SubmitButton } from "../submit-button";
 import { PageLead } from "./page-lead";
 
-export interface CompetitorActions {
-  loadCompetitors: () => Promise<CmoCompetitors | null>;
-  addCompetitor: (input: ProjectCompetitorCreate) => Promise<CompetitorResult>;
-  updateCompetitor: (
-    id: string,
-    input: ProjectCompetitorCreate,
-  ) => Promise<CompetitorResult>;
-  removeCompetitor: (id: string) => Promise<CompetitorResult>;
+export interface CompetitorActions extends WatchActions {
   addMoveToStrategy: (itemId: string) => Promise<CompetitorResult>;
 }
-
-/** A change to the page; resolves to why it was refused, or null. */
-type Change = (run: () => Promise<CompetitorResult>) => Promise<string | null>;
 
 interface CompetitorsPageProps {
   overview: CmoOverview;
   actions: CompetitorActions;
   compose: (text: string) => void;
 }
-
-const FAILED = "That didn't go through. Try again.";
 
 function day(at: string | Date): string {
   return new Date(at).toLocaleDateString("en-GB", {
@@ -83,23 +71,10 @@ export function CompetitorsPage({
   const { loadCompetitors } = actions;
   const {
     data,
-    setData,
     failed,
     reload: load,
+    change,
   } = useCompetitorsData(loadCompetitors);
-
-  /** Runs a change and shows its result; why it did not go through comes back. */
-  const change: Change = useCallback(
-    async (run) => {
-      const result = await run().catch(() => ({
-        competitors: null,
-        error: FAILED,
-      }));
-      if (result.competitors) setData(result.competitors);
-      return result.error;
-    },
-    [setData],
-  );
 
   if (failed) {
     return (
@@ -131,6 +106,7 @@ export function CompetitorsPage({
     <>
       <PageLead {...competitorsLead(data)} />
       <div className="page-body comp-page">
+        <Manage data={data} actions={actions} change={change} />
         <ThisWeek
           data={data}
           names={names}
@@ -156,7 +132,6 @@ export function CompetitorsPage({
         <TopPosts data={data} names={names} compose={compose} />
         <ComparingSearches data={data} compose={compose} />
         <Found data={data} names={names} />
-        <Manage data={data} actions={actions} change={change} />
       </div>
     </>
   );
@@ -288,7 +263,7 @@ function ThisWeek({ data, names, signals, addToStrategy }: ThisWeekProps) {
         <h3>This week</h3>
         <p className="muted">
           {data.competitors.length === 0
-            ? "Add a competitor below and I check it within the hour."
+            ? "Add a competitor above and I check it within the hour."
             : check.lastCheckedAt
               ? "I am reading what the last check found. My notes land here shortly."
               : "The first check runs within the hour. What moved shows here, each line with its source."}
@@ -625,109 +600,14 @@ function Found({ data, names }: FoundProps) {
   );
 }
 
-const FIELDS = [
-  ["name", "Name", "Calendly"],
-  ["websiteUrl", "Website", "calendly.com"],
-  ["pricingUrl", "Pricing page", "calendly.com/pricing"],
-  ["instagramHandle", "Instagram", "@calendly"],
-  ["facebookHandle", "Facebook Page", "calendly"],
-] as const satisfies readonly (readonly [
-  keyof ProjectCompetitorCreate,
-  string,
-  string,
-])[];
-
-type Draft = Record<(typeof FIELDS)[number][0], string>;
-
-function draftOf(competitor?: ProjectCompetitor): Draft {
-  return {
-    name: competitor?.name ?? "",
-    websiteUrl: competitor?.websiteUrl ?? "",
-    pricingUrl: competitor?.pricingUrl ?? "",
-    instagramHandle: competitor?.instagramHandle ?? "",
-    facebookHandle: competitor?.facebookHandle ?? "",
-  };
-}
-
-interface CompetitorFormProps {
-  competitor?: ProjectCompetitor;
-  /** Resolves to why it was refused, or null once saved. */
-  save: (input: ProjectCompetitorCreate) => Promise<string | null>;
-  cancel?: () => void;
-}
-
-function CompetitorForm({ competitor, save, cancel }: CompetitorFormProps) {
-  const id = useId();
-  const [draft, setDraft] = useState(() => draftOf(competitor));
-  const [refused, setRefused] = useState<string | null>(null);
-  return (
-    <form
-      className="comp-form"
-      action={async () => {
-        setRefused(null);
-        setRefused(
-          await save({
-            name: draft.name,
-            websiteUrl: draft.websiteUrl || null,
-            pricingUrl: draft.pricingUrl || null,
-            instagramHandle: draft.instagramHandle || null,
-            facebookHandle: draft.facebookHandle || null,
-          }),
-        );
-      }}
-    >
-      {FIELDS.map(([key, label, placeholder]) => (
-        <div key={key} className="field">
-          <label htmlFor={`${id}-${key}`}>{label}</label>
-          <input
-            id={`${id}-${key}`}
-            value={draft[key]}
-            placeholder={placeholder}
-            required={key === "name"}
-            maxLength={key === "name" ? 80 : 200}
-            autoCapitalize={key === "name" ? "words" : "none"}
-            onChange={(event) =>
-              setDraft({ ...draft, [key]: event.target.value })
-            }
-          />
-        </div>
-      ))}
-      {refused ? (
-        <p className="alert" role="alert">
-          {refused}
-        </p>
-      ) : null}
-      <div className="comp-form-acts">
-        <SubmitButton className="button button-small">
-          {competitor ? "Save" : "Add competitor"}
-        </SubmitButton>
-        {cancel ? (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={cancel}
-          >
-            Cancel
-          </button>
-        ) : null}
-      </div>
-    </form>
-  );
-}
-
 interface ManageProps {
   data: CmoCompetitors;
   actions: CompetitorActions;
-  change: Change;
+  change: CompetitorChange;
 }
 
 function Manage({ data, actions, change }: ManageProps) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
   const { check, competitors, limit } = data;
-  const full = competitors.length >= limit;
   return (
     <section className="card">
       <div className="comp-head">
@@ -747,107 +627,12 @@ function Manage({ data, actions, change }: ManageProps) {
       {check.sources.ads.needs ? (
         <p className="note">{check.sources.ads.needs}</p>
       ) : null}
-      {competitors.length === 0 ? (
-        <p className="muted">
-          Nobody yet. I add the competitors from your market map once I have
-          read your market, or you add one now.
-        </p>
-      ) : (
-        <ul className="list">
-          {competitors.map((competitor) =>
-            editing === competitor.id ? (
-              <li key={competitor.id} className="li">
-                <CompetitorForm
-                  competitor={competitor}
-                  cancel={() => setEditing(null)}
-                  save={async (input) => {
-                    const why = await change(() =>
-                      actions.updateCompetitor(competitor.id, input),
-                    );
-                    if (!why) setEditing(null);
-                    return why;
-                  }}
-                />
-              </li>
-            ) : (
-              <li key={competitor.id} className="li">
-                <span className="grow">
-                  <b>{competitor.name}</b>
-                  <br />
-                  <span className="note">
-                    {[
-                      competitor.websiteUrl
-                        ? hostOf(competitor.websiteUrl)
-                        : "No website",
-                      competitor.pricingUrl ? "pricing page" : null,
-                      competitor.instagramHandle
-                        ? `@${competitor.instagramHandle}`
-                        : null,
-                      competitor.facebookHandle
-                        ? `Facebook ${competitor.facebookHandle}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  aria-label={`Edit ${competitor.name}`}
-                  onClick={() => setEditing(competitor.id)}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  aria-label={`Remove ${competitor.name}`}
-                  disabled={removing !== null}
-                  onClick={async () => {
-                    setRemoving(competitor.id);
-                    setRefused(
-                      await change(() =>
-                        actions.removeCompetitor(competitor.id),
-                      ),
-                    );
-                    setRemoving(null);
-                  }}
-                >
-                  Remove
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-      {refused ? (
-        <p className="alert" role="alert">
-          {refused}
-        </p>
-      ) : null}
-      {adding ? (
-        <CompetitorForm
-          cancel={() => setAdding(false)}
-          save={async (input) => {
-            const why = await change(() => actions.addCompetitor(input));
-            if (!why) setAdding(false);
-            return why;
-          }}
-        />
-      ) : full ? (
-        <p className="note">
-          That is all {limit}. Remove one to watch another.
-        </p>
-      ) : (
-        <button
-          type="button"
-          className="button button-secondary button-small"
-          onClick={() => setAdding(true)}
-        >
-          Add a competitor
-        </button>
-      )}
+      <WatchList
+        data={data}
+        actions={actions}
+        change={change}
+        empty="Nobody yet. I add the competitors from your market map once I have read your market, or you add one now."
+      />
     </section>
   );
 }
