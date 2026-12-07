@@ -16,7 +16,7 @@ export function useTaskActivityJumpHighlight(
 ): (eventId: string) => void {
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: localEvents, commentsExpanded, and feedItems intentionally retry DOM highlight after feed updates
+  // biome-ignore lint/correctness/useExhaustiveDependencies: DOM scroll/highlight cannot run in render, handleJumpToRecent already tries in the handler first before async expand/load commits the row, and keying the feed would unmount the composer; localEvents, commentsExpanded, and feedItems retry lookup after feed commits
   useEffect(() => {
     if (!pendingJumpId) {
       return;

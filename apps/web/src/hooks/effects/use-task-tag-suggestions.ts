@@ -4,6 +4,7 @@ import type { TaskTagSuggestion } from "@sokosumi/core-client";
 import { hideSeoAuditRequest } from "@sokosumi/utils";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTaskTagCatalog } from "@/app/tasks/components/task-tag-catalog";
+import { useLatestRef } from "./use-latest-ref";
 
 interface DraftInput {
   name: string;
@@ -68,17 +69,12 @@ export function useTaskTagSuggestions({
     words.join("").length >= MIN_CHARACTERS &&
     name.length <= 300 &&
     description.length <= 8000;
-  const generation = useRef(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: wordKey and eligible intentionally bump generation to invalidate in-flight requests
-  useLayoutEffect(() => {
-    generation.current += 1;
-  }, [wordKey, eligible]);
+  const latestActiveWordKey = useLatestRef(eligible ? wordKey : null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [request, setRequest] = useState<{
     key: string;
     status: "loading" | "unavailable";
   } | null>(null);
-  const [settled, setSettled] = useState(0);
   const mounted = useRef(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -105,13 +101,15 @@ export function useTaskTagSuggestions({
   useLayoutEffect(() => {
     if (current) lastShown.current = current;
   }, [current]);
-  const shouldRequest = eligible && !current && request?.key !== wordKey;
+  const shouldRequest =
+    eligible &&
+    !current &&
+    request?.key !== wordKey &&
+    request?.status !== "loading";
   const tags = [...new Set(current?.tags ?? [])].slice(0, 5);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: settled intentionally re-runs the scheduler once the single in-flight request finishes
   useEffect(() => {
     if (!shouldRequest || controller.current) return;
-    const requestGeneration = generation.current;
     const timer = window.setTimeout(
       async () => {
         if (!mounted.current || controller.current) return;
@@ -120,7 +118,7 @@ export function useTaskTagSuggestions({
         const isCurrent = () =>
           mounted.current &&
           controller.current === requestController &&
-          requestGeneration === generation.current;
+          latestActiveWordKey.current === wordKey;
         nextRequestAt.current = Date.now() + REQUEST_INTERVAL_MS;
         setRequest({ key: wordKey, status: "loading" });
         const timeout = window.setTimeout(
@@ -170,15 +168,13 @@ export function useTaskTagSuggestions({
         } finally {
           window.clearTimeout(timeout);
           if (controller.current === requestController) {
-            const stale = requestGeneration !== generation.current;
+            const stale = latestActiveWordKey.current !== wordKey;
             controller.current = null;
             // A newer input may have been waiting for this single in-flight request.
-            if (mounted.current) {
-              if (stale)
-                setRequest((current) =>
-                  current?.key === wordKey ? null : current,
-                );
-              setSettled((value) => value + 1);
+            if (mounted.current && stale) {
+              setRequest((current) =>
+                current?.key === wordKey ? null : current,
+              );
             }
           }
         }
@@ -194,7 +190,7 @@ export function useTaskTagSuggestions({
     wordKey,
     normalizedName,
     normalizedDescription,
-    settled,
+    latestActiveWordKey,
   ]);
 
   return {
