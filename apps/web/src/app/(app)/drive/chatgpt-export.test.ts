@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   chatgptConversationEntries,
@@ -7,6 +7,16 @@ import {
   parseChatgptConversations,
   readChatgptExport,
 } from "./chatgpt-export";
+
+// File names carry the reader's local day; pin the zone so they read the same everywhere.
+const originalTimeZone = process.env.TZ;
+beforeEach(() => {
+  process.env.TZ = "UTC";
+});
+afterEach(() => {
+  if (originalTimeZone === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTimeZone;
+});
 
 function node(
   id: string,
@@ -30,7 +40,7 @@ function node(
 const CONVERSATION = {
   id: "c1",
   title: "Launch plan",
-  create_time: 1_764_547_200, // 2025-12-01T00:00:00Z
+  create_time: 1_764_590_400, // 2025-12-01T12:00:00Z
   current_node: "a2",
   mapping: {
     root: { id: "root", parent: null, children: ["sys"], message: null },
@@ -52,7 +62,7 @@ describe("parseChatgptConversations", () => {
     const [conversation] = parsed([CONVERSATION]);
     expect(conversation.title).toBe("Launch plan");
     expect(conversation.createdAt?.toISOString()).toBe(
-      "2025-12-01T00:00:00.000Z",
+      "2025-12-01T12:00:00.000Z",
     );
     expect(conversation.turns).toEqual([
       { role: "user", text: "Plan our launch" },
@@ -140,6 +150,21 @@ describe("chatgptConversationEntries", () => {
       "ChatGPT/2025-12-01 Plan Q1 Q2 (2).md",
     ]);
     expect(entries[0].file.type).toBe("text/markdown");
+  });
+
+  describe("in the reader's time zone", () => {
+    it("dates the file by the day the reader saw the chat, as the list does", () => {
+      process.env.TZ = "America/Los_Angeles";
+      const [late] = parsed([
+        { ...CONVERSATION, create_time: 1_764_547_200 }, // 2025-12-01T00:00Z
+      ]);
+      const [entry] = chatgptConversationEntries([late], {
+        you: "You",
+        chatgpt: "ChatGPT",
+        untitled: "Untitled chat",
+      });
+      expect(entry.path).toBe("ChatGPT/2025-11-30 Launch plan.md");
+    });
   });
 });
 

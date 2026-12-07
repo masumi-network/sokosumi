@@ -38,7 +38,7 @@ async function exportZip() {
   zip.file(
     "conversations.json",
     JSON.stringify([
-      chat("a", "Bakery launch plan", 1_764_547_200, [
+      chat("a", "Bakery launch plan", 1_764_590_400, [
         "Plan a launch week for our corner bakery.",
         "Day 1: free tasting. Day 3: loyalty cards. Day 7: thank-you post.",
       ]),

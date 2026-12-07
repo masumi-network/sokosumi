@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -9,6 +9,16 @@ vi.mock("next-intl", () => ({
 }));
 
 import { DriveChatgptImportDialog } from "./drive-chatgpt-import-dialog";
+
+// File names carry the reader's local day; pin the zone so they read the same everywhere.
+const originalTimeZone = process.env.TZ;
+beforeEach(() => {
+  process.env.TZ = "UTC";
+});
+afterEach(() => {
+  if (originalTimeZone === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTimeZone;
+});
 
 function chat(id: string, title: string, createTime: number, text: string) {
   return {
@@ -34,7 +44,7 @@ function chat(id: string, title: string, createTime: number, text: string) {
 const EXPORT = new File(
   [
     JSON.stringify([
-      chat("a", "Launch plan", 1_764_547_200, "Plan it"),
+      chat("a", "Launch plan", 1_764_590_400, "Plan it"),
       chat("b", "Pricing", 1_764_633_600, "Price it"),
     ]),
   ],
