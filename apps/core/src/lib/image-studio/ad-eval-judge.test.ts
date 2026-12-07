@@ -32,6 +32,8 @@ const VERDICT = {
   },
 };
 
+const RESPONSE = { ...VERDICT, craftDefects: [], briefDefects: [] };
+
 const INPUT = {
   image: new Uint8Array([255, 216, 255]),
   finalPrompt: "A blue product advertisement. Render Fresh every day.",
@@ -41,7 +43,7 @@ const INPUT = {
 };
 
 function mockModel(
-  text = JSON.stringify(VERDICT),
+  text = JSON.stringify(RESPONSE),
   cost: string | number | undefined = "0.0123451",
 ) {
   const model = new MockLanguageModelV4({
@@ -96,7 +98,7 @@ describe("ad image vision judge", () => {
     );
     expect(model.doGenerateCalls[0]).toMatchObject({
       temperature: 0,
-      maxOutputTokens: 2_000,
+      maxOutputTokens: 4_000,
       responseFormat: { type: "json", schema: expect.any(Object) },
       providerOptions: {
         gateway: {
@@ -125,6 +127,51 @@ describe("ad image vision judge", () => {
     });
   });
 
+  it("caps inconsistent craft and instruction scores when the vision model identifies defects", async () => {
+    mockModel(
+      JSON.stringify({
+        ...VERDICT,
+        overall: 5,
+        craftDefects: ["artificial margin bands or seams"],
+        briefDefects: ["wrong subject count"],
+      }),
+    );
+    const { judge } = await judgeAdImage(INPUT);
+    for (const key of [
+      "composition",
+      "ad_effectiveness",
+      "brief_adherence",
+      "text_quality",
+    ] as const) {
+      expect(judge.criteria[key].score).toBe(3);
+    }
+    expect(judge.criteria.brand_fit.score).toBe(4);
+    expect(judge.overall).toBe(3.3);
+    expect(judge.issues).toContain("wrong subject count");
+  });
+
+  it("identifies each reference panel in the judge instructions", async () => {
+    const model = mockModel();
+    await judgeAdImage({
+      ...INPUT,
+      referenceImage: INPUT.image,
+      referencePanels: ["layout", "logo"],
+    });
+    expect(model.doGenerateCalls[0]?.prompt[0]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("their roles are layout, logo"),
+    });
+  });
+
+  it("can request shorter reasons for replaying an invalid visual verdict", async () => {
+    const model = mockModel();
+    const result = await judgeAdImage({ ...INPUT, conciseReasons: true });
+    expect(result.judge).toEqual(VERDICT);
+    expect(model.doGenerateCalls[0]?.prompt[0]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("Use integer criterion scores"),
+    });
+  });
   it.each(["{bad json", JSON.stringify({ ...VERDICT, overall: 6 })])(
     "rejects malformed or out-of-rubric output without another call",
     async (text) => {
@@ -144,7 +191,7 @@ describe("ad image vision judge", () => {
         logoPresent: false,
       },
     };
-    mockModel(JSON.stringify(verdict));
+    mockModel(JSON.stringify({ ...RESPONSE, ...verdict }));
     expect((await judgeAdImage(INPUT)).judge.observations).toEqual(
       verdict.observations,
     );
@@ -153,7 +200,7 @@ describe("ad image vision judge", () => {
   it.each(["-1", "not-a-number", "Infinity", "", " "])(
     "leaves an invalid cost (%j) unknown for the reservation",
     async (cost) => {
-      mockModel(JSON.stringify(VERDICT), cost);
+      mockModel(JSON.stringify(RESPONSE), cost);
       expect((await judgeAdImage(INPUT)).costUsdMicros).toBeNull();
     },
   );
@@ -161,7 +208,7 @@ describe("ad image vision judge", () => {
   it("leaves absent cost unknown and accepts an explicitly reported zero", async () => {
     const model = mockModel();
     model.doGenerate = async () => ({
-      content: [{ type: "text", text: JSON.stringify(VERDICT) }],
+      content: [{ type: "text", text: JSON.stringify(RESPONSE) }],
       finishReason: { unified: "stop", raw: "stop" },
       usage: {
         inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
@@ -170,7 +217,7 @@ describe("ad image vision judge", () => {
       warnings: [],
     });
     expect((await judgeAdImage(INPUT)).costUsdMicros).toBeNull();
-    mockModel(JSON.stringify(VERDICT), 0);
+    mockModel(JSON.stringify(RESPONSE), 0);
     expect((await judgeAdImage(INPUT)).costUsdMicros).toBe(0n);
   });
 
@@ -227,7 +274,7 @@ describe("ad image vision judge", () => {
         composition: { score: 4, reason: "  The layout is balanced.  " },
       },
     };
-    mockModel(JSON.stringify(verdict));
+    mockModel(JSON.stringify({ ...RESPONSE, ...verdict }));
     expect((await judgeAdImage(INPUT)).rawJson).toEqual(verdict);
     expect(
       adEvalJudgeSchema.safeParse({ ...verdict, issues: [" "] }).success,
