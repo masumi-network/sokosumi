@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getArchivedTaskIds,
+  isTaskArchived,
   markTaskArchived,
 } from "@/app/tasks/utils/archived-task-ids";
 import de from "../../../../../messages/de.json";
@@ -91,7 +91,7 @@ describe("ArchivedTasksList", () => {
 
     await waitFor(() => expect(screen.queryByText("Plan launch")).toBeNull());
     expect(restoreMock).toHaveBeenCalledWith("t1");
-    expect(getArchivedTaskIds().has("t1")).toBe(false);
+    expect(isTaskArchived("t1")).toBe(false);
     expect(screen.getByText("Write recap")).toBeTruthy();
     expect(refreshMock).toHaveBeenCalled();
 

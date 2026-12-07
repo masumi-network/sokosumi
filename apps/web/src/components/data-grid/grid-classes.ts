@@ -9,6 +9,9 @@ export const GRID_ROW_CHROME =
   "opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100";
 export const GRID_ROW_NUMBER =
   "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0";
+/** Column chrome; touch screens, which have no hover, always show it. */
+export const GRID_HEAD_CHROME =
+  "opacity-0 transition-opacity group-hover/head:opacity-100 group-focus-within/head:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100";
 /**
  * Sticky cells paint their row's background so scrolled cells pass under
  * them. The row numbers always stick. The first data column sticks just past
