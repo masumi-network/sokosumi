@@ -22,7 +22,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
@@ -1627,15 +1635,26 @@ describe.runIf(enabled)(
     }, SETUP_TIMEOUT);
     afterAll(() => setup?.catch(() => undefined), SETUP_TIMEOUT);
 
-    async function withWorld(run: (world: World) => Promise<void>) {
-      const controls = await controlRows();
-      const world = createWorld(loaded);
-      try {
-        await run(world);
-      } finally {
-        await world.remove();
-      }
-      expect(await controlRows()).toEqual(controls);
+    function withWorld(run: (world: World) => Promise<void>) {
+      const done = (async () => {
+        const controls = await controlRows();
+        const world = createWorld(loaded);
+        try {
+          await run(world);
+        } finally {
+          await world.remove();
+        }
+        expect(await controlRows()).toEqual(controls);
+      })();
+      onTestFinished(async ({ signal }) => {
+        if (!signal.aborted) return;
+        try {
+          await done;
+        } catch (error) {
+          if (error !== signal.reason) throw error;
+        }
+      }, CASE_TIMEOUT);
+      return done;
     }
 
     /**
@@ -1883,8 +1902,9 @@ describe.runIf(enabled)(
 
     it(
       "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
-      () =>
+      ({ signal }) =>
         withWorld(async (world) => {
+          if (signal.aborted) throw signal.reason;
           const payer = await world.organization("Order", "none");
           const { organizationId } = payer;
           if (!organizationId) throw new Error("No Organization");
@@ -1895,9 +1915,10 @@ describe.runIf(enabled)(
           // One millisecond for every row, after the fixture's own grants:
           // their order is their ids' alone.
           const at = new Date(Date.now() + 1_000);
+          if (signal.aborted) throw signal.reason;
           vi.useFakeTimers({ toFake: ["Date"], now: at });
           try {
-            for (let n = 0; n < 1000; n += 1) {
+            for (let n = 0; n < 1000 && !signal.aborted; n += 1) {
               refundIds.push(
                 await loaded.payerTransaction((tx) =>
                   loaded.createCompensatingRefund(tx, {
@@ -1913,6 +1934,7 @@ describe.runIf(enabled)(
           } finally {
             vi.useRealTimers();
           }
+          if (signal.aborted) throw signal.reason;
           // The ledger's order, `(createdAt, id)`: each refund, then its write-off.
           const rows = await loaded
             .createNetworkScope("mainnet")
