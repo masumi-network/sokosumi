@@ -14956,13 +14956,14 @@
           },
           "high": "High",
           "medium": "Medium",
-          "low": "Low"
+          "low": "Low",
+          "short": "Conversion",
+          "featureLabel": "Feature"
         },
         "recommendation": {
           "editorial": "Proposed by {models}. DataForSEO measured demand and difficulty in this market.",
           "page": "Audited page",
-          "action": "Page goal: {action}",
-          "studio": "Draft in Content Studio (coming soon)"
+          "action": "Page goal: {action}"
         },
         "planning": {
           "gap": "Competitors rank for “{keyword}”. Check whether your explanation of {feature} answers that search.",
@@ -14970,7 +14971,13 @@
           "basis": "Estimated demand in {market} is {volume, number} searches per month. Add the missing answer here if it fits the page.",
           "related": "Review these related searches in the same edit: {queries}.",
           "rising": "Relative interest in “{keyword}” rose over the period. Review the existing answer and confirm current demand before setting a publication date.",
-          "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content."
+          "falling": "Relative interest in “{keyword}” fell over the period. Check market demand alongside page impressions before attributing a decline to the content.",
+          "heading": "Next content move",
+          "badge": {
+            "gap": "Competitor gap",
+            "idea": "Related search"
+          },
+          "morePlans": "{count, plural, one {Show # more content move} other {Show # more content moves}}"
         },
         "seasonal": {
           "draft": "Outline an answer for “{keyword}” and the decision a reader faces next. Test that outline against related queries before adding a section.",
@@ -15010,7 +15017,12 @@
           "existing_page_may_cover": "Check what the existing page already answers.",
           "passed": "This timing has passed ({timing}). Run a new audit to plan the next season.",
           "noWindowRise": "Last year, local searches did not rise clearly in this month or the next three.",
-          "observed": "Estimated local searches for this exact query: {counts}."
+          "observed": "Estimated local searches for this exact query: {counts}.",
+          "badge": {
+            "now": "Prepare now",
+            "upcoming": "Upcoming",
+            "passed": "Passed"
+          }
         },
         "ideas": {
           "title": "{count, plural, one {# keyword idea} other {# keyword ideas}}",
@@ -15026,8 +15038,10 @@
             "all": "All",
             "recommended": "Recommended",
             "needsAssessment": "Needs assessment",
-            "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?"
-          }
+            "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?",
+            "other": "Other"
+          },
+          "searchPlaceholder": "Filter keyword ideas"
         },
         "addButton": "Add a keyword",
         "keywordAndPage": "Keyword and its page",
@@ -15164,6 +15178,15 @@
             "recommended": "Why this idea is recommended",
             "notRecommended": "Why this idea is not recommended"
           }
+        },
+        "detailsShow": "Details",
+        "notInTop": "Not in top {depth}",
+        "statusFilter": {
+          "label": "Filter tracked keywords",
+          "all": "All",
+          "ranked": "Ranked",
+          "notFound": "Not found",
+          "firstPage": "Page 1"
         }
       },
       "competitors": {
@@ -15198,7 +15221,14 @@
         "searchPlaceholder": "Filter sites",
         "rankHint": "Best position: the highest place one page of this site holds for one of your keywords.",
         "domainsShort": "Linking sites",
-        "about": "About these numbers"
+        "about": "About these numbers",
+        "yourSiteSummary": "{count, plural, one {# linking site on {page}} other {# linking sites on {page}}}",
+        "pageCount": "{count, plural, one {# page} other {# pages}}",
+        "filter": {
+          "label": "Filter competitor sites",
+          "all": "All sites",
+          "confirmed": "Confirmed"
+        }
       },
       "actions": {
         "title": "Actions",
@@ -17244,7 +17274,9 @@
         "products": "Competitors with visits",
         "monthlyVisits": "Estimated monthly competitor visits",
         "rivalCount": "{count} of {total}",
-        "regionalVersion": "Declared version: {tag}"
+        "regionalVersion": "Declared version: {tag}",
+        "summaryCandidates": "{count, plural, one {# candidate market} other {# candidate markets}}",
+        "summaryCountries": "{count, plural, one {# country outside primary market} other {# countries outside primary market}}"
       },
       "keywordReach": {
         "searches": "{count, plural, one {# search} other {# searches}} a month",

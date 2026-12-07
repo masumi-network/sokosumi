@@ -298,9 +298,14 @@ export function keywordPositions(reads: Keyword[]) {
   const lines = reads.map((row) => ({
     device: row.device,
     position: row.positionStatus === "ranked" ? row.position : null,
+    checkedResults: row.checkedResults,
   }));
+  const sameDepth = lines.every(
+    (item) => item.checkedResults === lines[0]?.checkedResults,
+  );
   return lines.length > 1 &&
-    (reads.every((row) => row.positionStatus === "not_in_range") ||
+    ((reads.every((row) => row.positionStatus === "not_in_range") &&
+      sameDepth) ||
       lines.every(
         (item) => item.position !== null && item.position === lines[0].position,
       ))

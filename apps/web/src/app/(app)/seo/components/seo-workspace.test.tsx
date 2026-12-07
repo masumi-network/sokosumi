@@ -9453,7 +9453,7 @@ describe("SEO workspace integration", () => {
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");
     expect(part(/^In Google's top results for/)).toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Keywords" }));
-    await user.clear(search);
+    await user.clear(screen.getByPlaceholderText("Filter keywords"));
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");
     cleanup();
     // Ideas and no tracked or checked keyword: the Keywords list is empty, so the tab opens on the ideas.

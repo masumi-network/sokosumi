@@ -17,6 +17,7 @@ import { SeoTrendChart } from "./seo-trend-chart";
 export function SeoKeywordTrendToggle({
   trend,
   history = false,
+  details = false,
   open,
   controls,
   onToggle,
@@ -24,24 +25,31 @@ export function SeoKeywordTrendToggle({
   trend: SeoKeywordTrend;
   /** The keyword has two or more days of paid position reads. */
   history?: boolean;
+  /** The keyword has extra conversion/feature context shown on expand. */
+  details?: boolean;
   open: boolean;
   controls: string;
   onToggle: () => void;
 }) {
   const t = useTranslations("App.Seo.keywords");
-  if (!history && trend.state === "absent") return null;
-  if (!history && trend.state !== "measured")
-    return <SeoKeywordTrendReason trend={trend} className="mt-1" />;
+  const canOpen = history || trend.state === "measured" || details;
+  if (!canOpen && trend.state === "absent") return null;
+  if (!canOpen) return <SeoKeywordTrendReason trend={trend} className="mt-1" />;
+  const labelKey = history
+    ? "historyShow"
+    : trend.state === "measured"
+      ? "trendShow"
+      : "detailsShow";
   return (
     <button
       type="button"
       aria-expanded={open}
-      // The chart row exists only while open.
+      // The detail row exists only while open.
       aria-controls={open ? controls : undefined}
       onClick={onToggle}
-      className="focus-visible:ring-ring mt-1 inline-flex items-center gap-1 rounded-sm py-1 text-xs underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none"
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-1 inline-flex cursor-pointer items-center gap-1 rounded-sm py-0.5 text-xs underline underline-offset-4 transition-colors focus-visible:ring-2 focus-visible:outline-none"
     >
-      {t(history ? "historyShow" : "trendShow")}
+      {t(labelKey)}
       <ChevronDown
         className={cn("size-3 transition-transform", open && "rotate-180")}
         aria-hidden
