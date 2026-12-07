@@ -8,6 +8,7 @@ import {
   type Evidence,
   entryPoints,
   fixtures,
+  gatewayAuthMode,
   hash,
   sanitize,
   selectCases,
@@ -35,6 +36,14 @@ async function folder() {
   return path;
 }
 describe("Studio image evaluation evidence", () => {
+  it("prefers a usable API key and falls back to native OIDC", () => {
+    expect(gatewayAuthMode("local-key", "local-token")).toBe("api-key");
+    expect(gatewayAuthMode("sensitive-placeholder", "local-token")).toBe(
+      "oidc",
+    );
+    expect(gatewayAuthMode(undefined, "local-token")).toBe("oidc");
+    expect(gatewayAuthMode(" ", "redacted")).toBeUndefined();
+  });
   it("adds the portrait parent before an edit and limits the baseline to four cases", async () => {
     const data = await casesFile();
     expect(selectCases(data.cases, "baseline", "all")).toHaveLength(4);
@@ -46,6 +55,61 @@ describe("Studio image evaluation evidence", () => {
     expect(() =>
       selectCases(data.cases, "baseline", "cuso", "studio-square-product"),
     ).toThrow();
+  });
+  it("plans seven Studio briefs and three owned Cuso layouts with a linked edit", async () => {
+    const { cases } = await casesFile();
+    const picks = selectCases(cases, "brand-10", "all");
+    expect(picks).toHaveLength(10);
+    expect(picks.filter((c) => c.surface === "studio-chat")).toHaveLength(7);
+    for (const c of picks.filter((c) => c.surface === "cuso")) {
+      expect(c.references.map((r) => r.role)).toEqual(["layout", "logo"]);
+      for (const r of c.references)
+        if ("file" in r)
+          expect((await sharp(join(fixtures, r.file)).metadata()).format).toBe(
+            "png",
+          );
+    }
+    const edit = picks.find((c) => c.expected.parent)!;
+    expect(
+      selectCases(cases, "brand-10", "all", edit.id).map((c) => c.id),
+    ).toEqual([edit.expected.parent, edit.id]);
+  });
+  it("settles only provider-reported Gateway billing metadata", async () => {
+    const path = join(await folder(), "meter.db");
+    const db = ledger(path);
+    db.prepare("INSERT INTO active VALUES (?)").run("fixture");
+    await writeFile(
+      path + ".prices",
+      JSON.stringify({ model: { input: 0.00001, output: 0.00001 } }),
+    );
+    const previous = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(
+        'data: {"type":"finish","providerMetadata":{"gateway":{"cost":"0.003"}}}\n\ndata: [DONE]\n',
+      );
+    const restore = installMeter(path, 0.1);
+    try {
+      await fetch("https://ai-gateway.vercel.sh/v4/ai/language-model", {
+        method: "POST",
+        headers: {
+          "ai-language-model-id": "model",
+          "ai-gateway-auth-method": "oidc",
+          authorization: "Bearer test-only",
+        },
+        body: "{}",
+      });
+      const row = db.prepare("SELECT micros,payload FROM request").get();
+      expect(row?.micros).toBe(3000);
+      expect(JSON.parse(String(row?.payload))).toMatchObject({
+        authMethod: "oidc",
+        gatewayCostUsd: 0.003,
+      });
+      expect(row?.payload).not.toContain("test-only");
+    } finally {
+      restore();
+      globalThis.fetch = previous;
+      db.close();
+    }
   });
   it("preserves exact case, punctuation, ordering and unexpected text", () => {
     expect(

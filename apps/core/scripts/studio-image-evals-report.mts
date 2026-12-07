@@ -345,7 +345,33 @@ export async function renderRun(dir: string) {
     const failures = checks.filter((c) => c.pass === false);
     const status =
       r.status === "completed" ? (failures.length ? "fail" : "pass") : r.status;
-    const judge = r.judge as { verdict?: { overall: number } } | undefined;
+    const judge = r.judge as
+      | {
+          verdict?: {
+            overall: number;
+            criteria?: Record<string, { score: number; reason: string }>;
+          };
+        }
+      | undefined;
+    const rubric = Object.entries(judge?.verdict?.criteria ?? {});
+    const review = rubric.length
+      ? "<h3>Visual review · " +
+        esc(judge?.verdict?.overall) +
+        " / 5</h3><dl>" +
+        rubric
+          .map(
+            ([dimension, grade]) =>
+              "<dt><strong>" +
+              esc(dimension.replaceAll("_", " ")) +
+              " · " +
+              esc(grade.score) +
+              "/5</strong></dt><dd>" +
+              esc(grade.reason) +
+              "</dd>",
+          )
+          .join("") +
+        "</dl>"
+      : "";
     const cells = [
       r.case.id,
       r.case.surface,
@@ -368,11 +394,12 @@ export async function renderRun(dir: string) {
       "</tr>";
     cards +=
       "<section><h2>" +
-      esc(r.case.id) +
+      esc(r.case.brand ? r.case.brand.name + " · " + r.case.id : r.case.id) +
       "</h2><p>" +
       esc(r.case.prompt) +
       "</p>" +
       (await figures(folder, [...r.references, ...r.artifacts])) +
+      review +
       "<ul>" +
       checks
         .map(

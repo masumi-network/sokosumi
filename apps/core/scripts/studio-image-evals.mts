@@ -9,6 +9,7 @@ import {
   type Evidence,
   entryPoints,
   fixtures,
+  gatewayAuthMode,
   hash,
   repo,
   selectCases,
@@ -60,9 +61,14 @@ const estimatedUsd = cases.reduce(
   (sum, c) => sum + c.estimatedUsd + (judge ? 0.03 : 0),
   0,
 );
-const missing = ["FAL_KEY", "AI_GATEWAY_API_KEY", "DATABASE_URL"].filter(
+const authMode = gatewayAuthMode(
+  process.env.AI_GATEWAY_API_KEY,
+  process.env.VERCEL_OIDC_TOKEN,
+);
+const missing = ["FAL_KEY", "DATABASE_URL"].filter(
   (k) => !process.env[k]?.trim(),
 );
+if (!authMode) missing.push("a usable AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN");
 const dbURL = URL.parse(process.env.DATABASE_URL ?? "");
 let blocker = missing.length ? "Missing " + missing.join(", ") : undefined;
 if (
@@ -72,13 +78,6 @@ if (
     !["postgres:", "postgresql:"].includes(dbURL.protocol))
 )
   blocker = "DATABASE_URL must name a local PostgreSQL database";
-if (
-  !blocker &&
-  /placeholder|redacted|sensitive|encrypted/i.test(
-    process.env.AI_GATEWAY_API_KEY ?? "",
-  )
-)
-  blocker = "AI_GATEWAY_API_KEY contains a placeholder";
 if (process.env.VERCEL || process.env.NODE_ENV === "production")
   blocker = "Run in a local development process";
 if (estimatedUsd > cap) blocker = "Planned estimate exceeds budget";
@@ -137,6 +136,11 @@ const manifest = {
   fixtureHashes: Object.fromEntries(
     await Promise.all(
       [
+        ...new Set(
+          cases.flatMap((c) =>
+            c.references.flatMap((ref) => ("file" in ref ? [ref.file] : [])),
+          ),
+        ),
         "cases.json",
         "sku-fern.png",
         "sku-ember.png",
@@ -155,6 +159,7 @@ for (const r of records) {
   await save(r);
 }
 if (!plan && !blocker) {
+  if (authMode === "oidc") delete process.env.AI_GATEWAY_API_KEY;
   // Use only unrelated local development defaults; never import database or store settings.
   const { sanitizeEnvContents } = await import(
     new URL("../../../scripts/local-env/bootstrap.mjs", import.meta.url).href
@@ -226,15 +231,12 @@ if (!plan && !blocker) {
       }
       if (
         r.status === "failed" &&
-        ![
-          "Studio turn produced no image job",
-          "Studio job failed to deliver",
-          "The requested parent did not deliver",
-        ].includes(r.error ?? "")
+        /budget exhausted|unpriced|no price|unauthenticated/i.test(
+          r.error ?? "",
+        )
       ) {
         for (const pending of records.filter((x) => x.status === "blocked")) {
-          pending.error =
-            "Stopped after incomplete provider or delivery evidence";
+          pending.error = "Stopped at the provider or budget preflight";
           await save(pending);
         }
         break;

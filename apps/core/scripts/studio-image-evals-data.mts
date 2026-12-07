@@ -26,11 +26,23 @@ export const dimensions = [
   "product_fidelity",
   "ad_effectiveness",
 ] as const;
+const brandSchema = z.object({
+  name: z.string(),
+  colors: z.array(z.string()),
+  fonts: z.array(z.string()),
+  style: z.string().optional(),
+  logo: file.optional(),
+  layout: file.optional(),
+  products: z
+    .array(z.object({ name: z.string(), file, description: z.string() }))
+    .optional(),
+});
 const caseSchema = z.strictObject({
   id,
-  suites: z.array(z.enum(["baseline", "full"])).min(1),
+  suites: z.array(z.enum(["baseline", "full", "brand-10"])).min(1),
   surface: z.enum(["studio-chat", "cuso"]),
   tags: z.array(z.string()),
+  brand: brandSchema.optional(),
   references: z.array(reference),
   prompt: z.string().min(1),
   estimatedUsd: z.number().nonnegative(),
@@ -80,15 +92,20 @@ export function selectCases(
   caseId?: string,
 ) {
   if (
-    !["baseline", "all"].includes(suite) ||
+    !["baseline", "all", "brand-10"].includes(suite) ||
     !["all", "studio-chat", "cuso"].includes(surface)
   )
     throw Error("Invalid suite or surface");
+  const requested = caseId?.split(",");
+  if (requested?.some((id) => !cases.some((c) => c.id === id)))
+    throw Error("Unknown case ID");
   const selected = cases.filter(
     (c) =>
-      c.suites.includes(suite === "all" ? "full" : "baseline") &&
+      c.suites.includes(
+        suite === "all" ? "full" : suite === "brand-10" ? suite : "baseline",
+      ) &&
       (surface === "all" || surface === c.surface) &&
-      (!caseId || c.id === caseId),
+      (!requested || requested.includes(c.id)),
   );
   if (!selected.length) throw Error("No matching cases");
   const ids = new Set(selected.map((c) => c.id));
@@ -96,6 +113,17 @@ export function selectCases(
     if (ids.has(c.id) && c.expected.parent) ids.add(c.expected.parent);
   return cases.filter((c) => ids.has(c.id));
 }
+export function gatewayAuthMode(apiKey?: string, oidcToken?: string) {
+  const usable = (value?: string) =>
+    Boolean(
+      value?.trim() &&
+        !/placeholder|redacted|sensitive|encrypted/i.test(value.trim()),
+    );
+  if (usable(apiKey)) return "api-key";
+  if (usable(oidcToken)) return "oidc";
+  return undefined;
+}
+
 export function hash(bytes: Buffer | string) {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -105,7 +133,12 @@ export type Evidence = {
   mode: "live" | "plan";
   entryPoint: string;
   status: "planned" | "running" | "completed" | "failed" | "blocked";
-  references: { role: string; file: string; hash: string; id?: string }[];
+  references: {
+    role: Case["references"][number]["role"];
+    file: string;
+    hash: string;
+    id?: string;
+  }[];
   artifacts: {
     role: string;
     file: string;

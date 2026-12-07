@@ -22,10 +22,19 @@ export function reserve(
     const micros = Math.ceil(usd * 1e6);
     if (total + micros > Math.floor(cap * 1e6))
       throw Error("Local visual eval budget exhausted");
-    db.prepare(
-      "INSERT INTO request (at,caseId,model,micros,payload) VALUES (?,?,?,?,?)",
-    ).run(Date.now(), caseId, model, micros, JSON.stringify(sanitize(payload)));
+    const inserted = db
+      .prepare(
+        "INSERT INTO request (at,caseId,model,micros,payload) VALUES (?,?,?,?,?)",
+      )
+      .run(
+        Date.now(),
+        caseId,
+        model,
+        micros,
+        JSON.stringify(sanitize(payload)),
+      );
     db.exec("COMMIT");
+    return inserted.lastInsertRowid;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -140,19 +149,51 @@ export function installMeter(path: string, cap: number) {
         const usd =
           (Buffer.byteLength(text) + images * 16384 + 2048) * prices.input +
           output * prices.output;
-        reserve(db, cap, caseId, model, usd, {
+        const row = reserve(db, cap, caseId, model, usd, {
+          authMethod:
+            req.headers.get("ai-gateway-auth-method") === "oidc"
+              ? "oidc"
+              : "api-key",
           outputTokenCap: output,
           images,
         });
         const headers = new Headers(req.headers);
         headers.delete("content-length");
-        return original(req.url, {
+        const response = await original(req.url, {
           method,
           headers,
           body: JSON.stringify(body),
           signal: req.signal,
           redirect: "error",
         });
+        if (!response.ok || !response.body) return response;
+        // A completed Gateway response can settle its own reservation. Missing
+        // or unparseable billing metadata keeps the full conservative hold.
+        const observed = response.clone();
+        const settle = async () => {
+          const wire = await observed.text();
+          const frames = wire.startsWith("{")
+            ? [wire]
+            : wire
+                .split(/\r?\n/)
+                .filter((line) => line.startsWith("data:"))
+                .map((line) => line.slice(5).trim());
+          for (const frame of frames) {
+            if (!frame.startsWith("{")) continue;
+            const event = JSON.parse(frame);
+            if (event.type && event.type !== "finish") continue;
+            const cost = Number(event.providerMetadata?.gateway?.cost);
+            if (!Number.isFinite(cost) || cost <= 0) continue;
+            db.prepare(
+              "UPDATE request SET micros=?,payload=json_set(payload,'$.reservedMicros',micros,'$.gatewayCostUsd',?) WHERE rowid=?",
+            ).run(Math.ceil(cost * 1e6), cost, row);
+            break;
+          }
+        };
+        // Await consumption only in this offline-oriented harness so the last
+        // request is settled before a new case opens or its ledger closes.
+        await settle().catch(() => {});
+        return response;
       }
       const endpoint = url.pathname.slice(1);
       const prices = JSON.parse(readFileSync(path + ".fal", "utf8"));
@@ -187,8 +228,17 @@ export function installMeter(path: string, cap: number) {
     db.close();
   };
 }
-if (process.env.STUDIO_VISUAL_EVAL_LEDGER)
+if (process.env.STUDIO_VISUAL_EVAL_LEDGER) {
   installMeter(
     process.env.STUDIO_VISUAL_EVAL_LEDGER,
     Number(process.env.STUDIO_VISUAL_EVAL_CAP),
   );
+  if (process.env.STUDIO_VISUAL_EVAL_GATEWAY_AUTH === "oidc") {
+    // Eve dev otherwise selects its interactive login broker ahead of the
+    // SDK's project OIDC credential. Only the isolated eval worker sets this.
+    const { createGateway } = await import("ai");
+    globalThis.AI_SDK_DEFAULT_PROVIDER = createGateway({
+      fetch: globalThis.fetch,
+    });
+  }
+}

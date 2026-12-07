@@ -30,6 +30,7 @@ import { saveCusoProjectFile } from "@/services/cuso-project-files.service";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import { reconcileProjectJobs } from "@/services/image-studio-jobs.service";
 import {
+  type Case,
   type Evidence,
   fixtures,
   hash,
@@ -41,7 +42,7 @@ import { installMeter, ledger } from "./studio-image-evals-meter.mjs";
 const mainnet = createNetworkScope("mainnet");
 
 async function seed(
-  brand: { name: string; colors: string[]; fonts: string[] },
+  brand: NonNullable<Case["brand"]>,
   cap: number,
   studio: boolean,
 ) {
@@ -75,6 +76,7 @@ async function seed(
       name: brand.name,
       studioBrandLook: { colors: brand.colors, fonts: brand.fonts },
       cmoPictureStyle:
+        brand.style ??
         "Clean flat print with evergreen ink and cream paper. Use one mint accent.",
     },
   });
@@ -101,18 +103,33 @@ async function seed(
     { timeout: 10000 },
   );
   const ids = new Map<string, string>();
-  for (const name of ["sku-fern", "sku-ember", "mascot", "logo"]) {
+  const logo = brand.logo ?? "logo.png";
+  const products = brand.products ?? [
+    {
+      name: "Fern Tin",
+      file: "sku-fern.png",
+      description: "Mint tin with a leaf mark",
+    },
+    {
+      name: "Ember Tin",
+      file: "sku-ember.png",
+      description: "Red tin with a diamond mark",
+    },
+  ];
+  for (const name of [
+    ...new Set([...products.map((p) => p.file), "mascot.png", logo]),
+  ]) {
     const file = await saveCusoProjectFile(
       drive,
       {
-        folder: name === "logo" ? CMO_BRAND_LOGO_FOLDER : "Visual fixtures",
-        filename: name + ".png",
+        folder: name === logo ? CMO_BRAND_LOGO_FOLDER : "Visual fixtures",
+        filename: name,
       },
-      await readFile(join(fixtures, name + ".png")),
+      await readFile(join(fixtures, name)),
       "image/png",
     );
     if (!file) throw Error("Could not activate fixture " + name);
-    ids.set(name + ".png", file);
+    ids.set(name, file);
   }
   await prisma.project.update({
     where: { id: project.id },
@@ -124,19 +141,16 @@ async function seed(
     data: {
       projectId: project.id,
       revision: 1,
-      products: ["fern", "ember"].map((name) => ({
+      products: products.map((product) => ({
         id: randomUUID(),
-        name: (name === "fern" ? "Fern" : "Ember") + " Tin",
-        description:
-          name === "fern"
-            ? "Mint tin with a leaf mark"
-            : "Red tin with a diamond mark",
+        name: product.name,
+        description: product.description,
         price: "",
         url: null,
         imageUrl: null,
         photo: {
-          id: ids.get("sku-" + name + ".png")!,
-          name: "sku-" + name + ".png",
+          id: ids.get(product.file)!,
+          name: product.file,
         },
       })),
     },
@@ -162,7 +176,7 @@ async function seed(
   });
   const layout = await put(
     "owned/" + id + "/layout.png",
-    await readFile(join(fixtures, "layout.png")),
+    await readFile(join(fixtures, brand.layout ?? "layout.png")),
     { contentType: "image/png" },
   );
   const ref = await prisma.referenceImage.create({
@@ -171,15 +185,15 @@ async function seed(
       pathname: layout.pathname,
       width: 480,
       height: 600,
-      title: "Leaf study",
-      maker: "Fern Works",
+      title: brand.layout ? brand.name + " layout study" : "Leaf study",
+      maker: brand.name,
       date: "2026",
       source: "owned fixture",
-      credit: "Fern Works",
+      credit: brand.name,
       kind: "poster",
       era: "modern",
       description: "A geometric print",
-      subjects: ["leaf"],
+      subjects: brand.layout ? ["editorial layout"] : ["leaf"],
       technique: "flat screen print",
       layout: "Headline at top left, subject below",
       composition:
@@ -192,7 +206,7 @@ async function seed(
       usable: 5,
     },
   });
-  ids.set("layout.png", ref.id);
+  ids.set(brand.layout ?? "layout.png", ref.id);
   return {
     drive,
     ids,
@@ -234,6 +248,7 @@ async function priceTables(path: string) {
   for (const id of [
     "gemini-pro",
     "ideogram-v3",
+    "recraft-v4-1-text-to-vector",
     "muse-image",
     "mai-image-2-7",
     "gpt-image-2-6",
@@ -251,6 +266,75 @@ async function priceTables(path: string) {
       if (ep) fal[ep] = quote;
   }
   await writeFile(path + ".fal", JSON.stringify(fal));
+}
+export async function judgeSavedImage(
+  r: Evidence,
+  dir: string,
+  caseBrand: NonNullable<Case["brand"]>,
+) {
+  const c = r.case;
+
+  const final =
+    r.artifacts.find((a) => a.role === "export") ??
+    r.artifacts.find((a) => a.file.startsWith(r.finalJobId + "-source"));
+  if (!final) throw Error("Missing judge target");
+  const jpeg = async (file: string) =>
+    new Uint8Array(
+      await sharp(join(dir, file))
+        .resize(880, 880, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "white" })
+        .jpeg({ quality: 82 })
+        .toBuffer(),
+    );
+  const refs = await Promise.all(
+    r.references.map(async (ref) => Buffer.from(await jpeg(ref.file))),
+  );
+  const refImage = refs.length
+    ? new Uint8Array(
+        await sharp({
+          create: {
+            width: 480 * refs.length,
+            height: 480,
+            channels: 3,
+            background: "white",
+          },
+        })
+          .composite(
+            await Promise.all(
+              refs.map(async (buf, i) => ({
+                input: await sharp(buf)
+                  .resize(480, 480, {
+                    fit: "contain",
+                    background: "white",
+                  })
+                  .toBuffer(),
+                left: i * 480,
+                top: 0,
+              })),
+            ),
+          )
+          .jpeg()
+          .toBuffer(),
+      )
+    : undefined;
+  const result = await judgeAdImage({
+    image: await jpeg(final.file),
+    referenceImage: refImage,
+    referencePanels: r.references.length
+      ? r.references.map((x) => x.role)
+      : undefined,
+    finalPrompt: c.prompt,
+    brandLook: caseBrand,
+    approvedLines: c.expected.lines,
+    logoRequested: c.surface === "cuso",
+  });
+  r.judge = {
+    model: result.judgeModel,
+    verdict: result.judge,
+    latencyMs: result.latencyMs,
+    costUsd:
+      result.costUsdMicros === null ? null : Number(result.costUsdMicros) / 1e6,
+  };
 }
 export async function liveWorld(
   out: string,
@@ -271,6 +355,12 @@ export async function liveWorld(
   }
   const path = join(out, "meter.sqlite");
   await priceTables(path);
+  // The actual media preparation service reads Drive over node:https.
+  // Route the fixture Blob host to the existing disk-backed loopback server.
+  const { installEvalOutboundGuard } = await import(
+    "@/lib/evals/outbound-guard"
+  );
+  installEvalOutboundGuard("record");
   const restore = installMeter(path, cap);
   const db = ledger(path);
   let stopCore: (() => void) | undefined;
@@ -286,8 +376,10 @@ export async function liveWorld(
     db.close();
   }
   try {
-    const studioWorld = withChat ? await seed(brand, cap, true) : null;
-    let cmoWorld: Awaited<ReturnType<typeof seed>> | undefined;
+    const worlds = new Map<string, Awaited<ReturnType<typeof seed>>>();
+    let activeStudioDrive:
+      | Awaited<ReturnType<typeof seed>>["drive"]
+      | undefined;
     let client: StudioClient | undefined;
     const sessions = new Map<
       string,
@@ -357,6 +449,9 @@ export async function liveWorld(
             ...process.env,
             CORE_APP_BASE_URL: "http://127.0.0.1:" + address.port,
             STUDIO_VISUAL_EVAL_LEDGER: path,
+            STUDIO_VISUAL_EVAL_GATEWAY_AUTH: process.env.AI_GATEWAY_API_KEY
+              ? "api-key"
+              : "oidc",
             STUDIO_VISUAL_EVAL_CAP: String(cap),
             NODE_OPTIONS:
               (process.env.NODE_OPTIONS ?? "") +
@@ -373,7 +468,7 @@ export async function liveWorld(
         auth: {
           bearer: () =>
             mintAgentGrant(
-              { ...studioWorld!.drive, audience: "browser" },
+              { ...activeStudioDrive!, audience: "browser" },
               process.env.IMAGE_STUDIO_AGENT_SECRET!,
             ),
         },
@@ -395,11 +490,14 @@ export async function liveWorld(
       close,
       async run(r: Evidence, dir: string, judge: boolean) {
         const c = r.case;
+        const caseBrand = c.brand ?? brand;
+        const worldKey = c.surface + ":" + caseBrand.name;
         const world =
-          c.surface === "studio-chat"
-            ? studioWorld!
-            : (cmoWorld ??= await seed(brand, cap, false));
+          worlds.get(worldKey) ??
+          (await seed(caseBrand, cap, c.surface === "studio-chat"));
+        worlds.set(worldKey, world);
         const { drive, ids } = world;
+        if (c.surface === "studio-chat") activeStudioDrive = drive;
         db.prepare("DELETE FROM active").run();
         db.prepare("INSERT INTO active VALUES (?)").run(c.id);
         const began = new Date();
@@ -427,7 +525,7 @@ export async function liveWorld(
               const bytes = await readFile(parent.file);
 
               await writeFile(join(dir, "parent.png"), bytes);
-              r.references.push({
+              r.references.unshift({
                 role: "parent",
                 id: parent.id,
                 file: "parent.png",
@@ -606,75 +704,7 @@ export async function liveWorld(
           }
           r.timings.generationAndSettlementMs = Date.now() - settlementStart;
           if (!delivered) throw Error("Timed out before delivery");
-          if (judge) {
-            const final =
-              r.artifacts.find((a) => a.role === "export") ??
-              r.artifacts.find((a) =>
-                a.file.startsWith(r.finalJobId + "-source"),
-              );
-            if (!final) throw Error("Missing judge target");
-            const jpeg = async (file: string) =>
-              new Uint8Array(
-                await sharp(join(dir, file))
-                  .resize(880, 880, { fit: "inside", withoutEnlargement: true })
-                  .flatten({ background: "white" })
-                  .jpeg({ quality: 82 })
-                  .toBuffer(),
-              );
-            const refs = await Promise.all(
-              r.references.map(async (ref) =>
-                Buffer.from(await jpeg(ref.file)),
-              ),
-            );
-            const refImage = refs.length
-              ? new Uint8Array(
-                  await sharp({
-                    create: {
-                      width: 480 * refs.length,
-                      height: 480,
-                      channels: 3,
-                      background: "white",
-                    },
-                  })
-                    .composite(
-                      await Promise.all(
-                        refs.map(async (buf, i) => ({
-                          input: await sharp(buf)
-                            .resize(480, 480, {
-                              fit: "contain",
-                              background: "white",
-                            })
-                            .toBuffer(),
-                          left: i * 480,
-                          top: 0,
-                        })),
-                      ),
-                    )
-                    .jpeg()
-                    .toBuffer(),
-                )
-              : undefined;
-            const result = await judgeAdImage({
-              image: await jpeg(final.file),
-              referenceImage: refImage,
-              referencePanels: c.references.length
-                ? c.references.map((x) => x.role)
-                : undefined,
-              finalPrompt: c.prompt,
-              brandLook: brand,
-              approvedLines: c.expected.lines,
-              logoRequested: c.surface === "cuso",
-            });
-            r.judge = {
-              model: result.judgeModel,
-              verdict: result.judge,
-              latencyMs: result.latencyMs,
-              costUsd:
-                result.costUsdMicros === null
-                  ? null
-                  : Number(result.costUsdMicros) / 1e6,
-            };
-          }
+          if (judge) await judgeSavedImage(r, dir, caseBrand);
         } finally {
           for (const a of r.artifacts) {
             const bytes = await readFile(join(dir, a.file));
