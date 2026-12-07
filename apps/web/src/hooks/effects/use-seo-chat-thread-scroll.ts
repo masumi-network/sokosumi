@@ -15,11 +15,12 @@ export function useSeoChatThreadScroll(
   landed: boolean,
   active = true,
 ): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: DOM scrollTop/scrollHeight/offsetTop require the committed thread after async React Query turns render, and keying the container would remount the thread and drop focus/scroll; follow intentionally re-runs scroll when the newest turn or pending state changes
   useEffect(() => {
     const box = thread.current;
     if (!box || !active) return;
     const last = box.querySelector<HTMLElement>("article:last-of-type");
     box.scrollTop =
       landed && last ? last.offsetTop - LANDED_INSET_PX : box.scrollHeight;
-  }, [follow, landed, active]);
+  }, [follow, landed, active, thread]);
 }
