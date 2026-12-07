@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parentPort, Worker, workerData } from "node:worker_threads";
 import type { PrismaConfig } from "prisma/config";
@@ -22,7 +22,8 @@ export default defineConfig({
 
 function packageFile(path: string) {
   const name = relative(packageRoot, realpathSync(path));
-  if (name.startsWith(`..${sep}`) || isAbsolute(name)) throw new Error();
+  if (name === ".." || name.startsWith(`..${sep}`) || isAbsolute(name))
+    throw new Error();
   return join(packageRoot, name);
 }
 
@@ -34,6 +35,20 @@ function history(directory: string) {
   const config = packageFile(join(directory, "prisma.config.ts"));
   if (!readFileSync(config).equals(Buffer.from(deployConfigText)))
     throw new Error("deployment config refused");
+  for (
+    let directory = dirname(config);
+    directory !== packageRoot;
+    directory = dirname(directory)
+  ) {
+    if (
+      ["package.json", "node_modules"].some((name) =>
+        lstatSync(join(directory, name), { throwIfNoEntry: false }),
+      )
+    )
+      throw new Error(
+        `a deploy config and everything it loads is pinned: ${directory}`,
+      );
+  }
   if (
     createRequire(config).resolve("prisma/config") !==
     createRequire(import.meta.url).resolve("prisma/config")

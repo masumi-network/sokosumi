@@ -354,6 +354,30 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
     deadline,
   );
 
+  it(
+    "a deploy config and everything it loads is pinned",
+    async () => {
+      await mode("match");
+      const directory = mkdtempSync(join(packageRoot, ".network-deploy-"));
+      onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+      cpSync(shared, directory, { recursive: true });
+      writeFileSync(join(directory, "node_modules"), "");
+      await database(tlsBase, async (db, target) => {
+        await expect
+          .soft(
+            Promise.resolve().then(() => launch(target, ca, directory).result),
+          )
+          .rejects.toThrow(
+            `a deploy config and everything it loads is pinned: ${directory}`,
+          );
+        expect(
+          (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
+        ).toBeNull();
+      });
+    },
+    deadline,
+  );
+
   it.each(["dependency", "package"])(
     "pins everything the deploy config loads: %s",
     async (source) => {
@@ -382,7 +406,9 @@ describe.skipIf(!base)("pinned Prisma child on PostgreSQL 17", () => {
           .soft(
             Promise.resolve().then(() => launch(target, ca, directory).result),
           )
-          .rejects.toThrow(/^deployment config refused$/);
+          .rejects.toThrow(
+            `a deploy config and everything it loads is pinned: ${directory}`,
+          );
         expect(
           (await db.query("SELECT to_regnamespace('shared') AS ns")).rows[0].ns,
         ).toBeNull();

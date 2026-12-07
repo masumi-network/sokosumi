@@ -202,6 +202,16 @@ it("requires the canonical config bytes when building the artifact", () => {
   expect(processModule.spawn).not.toHaveBeenCalled();
 });
 
+it("a deploy config and everything it loads is pinned", () => {
+  const { shared, network } = fixture();
+  const directory = join(network, "..");
+  writeFileSync(join(directory, "node_modules"), "");
+  expect(() => buildArtifact(shared, network)).toThrow(
+    `a deploy config and everything it loads is pinned: ${directory}`,
+  );
+  expect(processModule.spawn).not.toHaveBeenCalled();
+});
+
 it.each(["dependency", "package"])(
   "pins everything the deploy config loads: %s",
   (source) => {
@@ -226,7 +236,7 @@ it.each(["dependency", "package"])(
       "exports.defineConfig = x => x; exports.env = name => process.env[name];",
     );
     expect(() => buildArtifact(shared, network)).toThrow(
-      /^deployment config refused$/,
+      `a deploy config and everything it loads is pinned: ${network}`,
     );
     expect(processModule.spawn).not.toHaveBeenCalled();
   },
