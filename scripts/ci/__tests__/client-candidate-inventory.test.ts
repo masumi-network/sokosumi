@@ -289,9 +289,7 @@ it("nothing live imports or runs the deploy tooling", () => {
   for (const entry of requiredEntrypoints) {
     expect(inventory.roots).toContain(entry);
   }
-  expect(
-    inventory.roots.some((file) => !file.startsWith(DEPLOY_TOOLING_PREFIX)),
-  ).toBe(true);
+  expect(inventory.roots.some((file) => file.startsWith("apps/"))).toBe(true);
   expect(findReachedDeployTooling(inventory)).toEqual([]);
 
   const { packageJsonCount, refs } = findDeployToolingScripts(ROOT);
