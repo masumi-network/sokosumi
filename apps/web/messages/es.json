@@ -14861,6 +14861,11 @@
         "googleUpdate": "{name}: del {from} al {to}",
         "googleUpdateOpen": "{name}: desde el {from}",
         "googleUpdateDay": "{name}: {day}",
+        "googleUpdateDateRange": "Del {from} al {to}",
+        "googleUpdateDateOpen": "Desde el {from} (en curso)",
+        "googleUpdateStartedBefore": "Comenzó antes de este periodo del gráfico.",
+        "googleEventShort": "{kind, select, core_update {Cambio de ranking de Google} spam_update {Actualización de spam} ranking_issue {Incidencia de ranking} serving_issue {Incidencia de resultados} data_anomaly {Nota de datos de Google} search_change {Cambio en Google Search} other {Cambio de ranking de Google}}",
+        "googleEventExplain": "{kind, select, core_update {Actualización general del sistema de ranking de Google. Las posiciones y el tráfico pueden variar durante el despliegue: evalúa el impacto a lo largo de varias semanas, no en un solo día.} spam_update {Actualización de Google contra prácticas de spam o bajo valor. Los sitios que cumplen las directrices rara vez caen directamente, aunque los resultados pueden reordenarse.} ranking_issue {Incidencia temporal de ranking en Google Search que puede provocar caídas o picos breves de visibilidad.} serving_issue {Incidencia temporal de publicación en Google Search que puede afectar brevemente a impresiones y clics.} data_anomaly {Anomalía de registro en Google Search Console: los números de este periodo pueden reflejar cambios de medición y no cambios reales de tráfico.} search_change {Cambio de diseño o función en Google Search que puede modificar el reparto de clics e impresiones.} other {Cambio en Google Search que puede alterar temporalmente rankings, impresiones o clics.}}",
         "googleUpdatesAsOf": "Actualizaciones de Google conocidas hasta el {day}",
         "legendSingleDay": "Un solo día",
         "legendNoData": "Sin datos (brecha)",
@@ -14930,7 +14935,7 @@
         "trendNoImpressions": "Sin impresiones",
         "trendTruncated": "Una lectura de Search Console alcanzó su límite de filas. Pueden faltar algunos días.",
         "trendNoPosition": "Sin posición comunicada",
-        "summary": "En los primeros resultados de Google para {found} de {read, plural, one {# palabra clave comprobada} other {# palabras clave comprobadas}}",
+        "summary": "{found} de {read, plural, one {# palabra clave posicionada} other {# palabras clave posicionadas}}",
         "firstPage": "{count} en la primera página",
         "more": "{count, plural, one {Mostrar # palabra clave más} other {Mostrar # palabras clave más}}",
         "conversion": {
@@ -15084,7 +15089,10 @@
         "historyNotInTop": "No está en el top {count}",
         "historyPaidAxis": "La posición 1 está arriba. Una posición más baja es mejor. Una marca hueca abajo es una comprobación que no encontró la página en sus resultados: no tiene posición.",
         "historyGscTitle": "Posición media en Search Console, diaria",
+        "historyGscShort": "Search Console",
         "historyGscNote": "Una media de todas las impresiones del día, no una sola comprobación.",
+        "historySeriesLabel": "Fuente del historial de posiciones",
+        "historySingleCheck": "1 comprobación registrada hasta ahora. Las próximas comprobaciones mostrarán la evolución de posiciones.",
         "serp": {
           "title": "Resultados de búsqueda en comprobaciones de pago",
           "note": "Lo que mostró la página de resultados en cada comprobación, la más reciente primero.",
@@ -16342,6 +16350,7 @@
         "figures": {
           "label": "Cifras clave",
           "rankings": "{depth, select, same {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {max} resultados leídos por palabra clave} range {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}} · {min} a {max} resultados leídos por palabra clave} other {{found} de {read} {count, plural, one {palabra clave encontrada} other {palabras clave encontradas}}}}",
+          "rankingsDepth": "{depth, select, same {{max} resultados leídos por palabra clave} range {{min} a {max} resultados leídos por palabra clave} other {}}",
           "searches": "{partial, select, yes {{total, plural, one {# búsqueda} other {# búsquedas}} al mes para {keywords, number} de {of, number} palabras clave} other {{total, plural, one {# búsqueda} other {# búsquedas}} al mes}}",
           "traffic": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
         },
@@ -16364,6 +16373,7 @@
         "positionExplainer": "Puesto medio entre todas las búsquedas en las que tu sitio apareció en Google. Más bajo es mejor: #1–#3 concentra más clics, #1–#10 es página 1 y #11+ es página 2 o más atrás. Los días con menos de {min} impresiones reflejan solo un puñado de búsquedas.",
         "positionRankingsPrompt": "Revisa palabras clave objetivo",
         "positionOpenRankings": "Abrir rankings",
+        "positionOpenRanked": "{count, plural, one {Ver # palabra clave posicionada} other {Ver # palabras clave posicionadas}}",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

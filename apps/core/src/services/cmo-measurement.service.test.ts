@@ -7,6 +7,7 @@ import {
   projectFindUnique,
   projectUpdate,
   resetCmoServiceMocks,
+  sokoBotFindUnique,
 } from "@/test-fixtures/cmo-service";
 
 vi.mock(
@@ -173,6 +174,18 @@ describe("measurement", () => {
         returnUrl: "https://app.cmo.xyz/measure/callback",
       }),
     ).rejects.toThrow(/does not measure/);
+  });
+
+  it("skips the test-copy lookup when testCopyOfProjectId is already known to be null", async () => {
+    integrationFindMany.mockResolvedValue([
+      { provider: "google_analytics", status: "ACTIVE" },
+    ]);
+    const sources = await listCmoMeasurement("bot-1", "other", null);
+    expect(sokoBotFindUnique).not.toHaveBeenCalled();
+    expect(sources[0]).toMatchObject({
+      provider: "google_analytics",
+      status: "connected",
+    });
   });
 
   it("finalizes on Cuso's bot", async () => {

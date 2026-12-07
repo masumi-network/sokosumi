@@ -1,9 +1,5 @@
 import { fixtureChargeIds } from "@/test/charge-link";
-import {
-  expectPendingMissingTableUsed,
-  inspectParityStatements,
-  rememberMissingTable,
-} from "@/test/network-statement-invariants";
+import { inspectParityStatements } from "@/test/network-statement-invariants";
 import {
   baselineText,
   expectRecordedParity,
@@ -39,7 +35,6 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { expectCoreLog } from "@/test/core-log";
-import { observeQueryAnswer } from "@/test/spend-comparison";
 import { onSplitLayout } from "@/test/split-layout";
 
 const pools = vi.hoisted(() => [] as Pool[]);
@@ -84,9 +79,7 @@ vi.mock("@vercel/functions", async (importOriginal) => {
                 : (query as { text: string; values: unknown }),
             );
           }
-          return observeQueryAnswer(query, args, (error) =>
-            rememberMissingTable(entry, error),
-          );
+          return query(...args);
         };
       });
       actual.attachDatabasePool(pool);
@@ -1360,13 +1353,7 @@ describe.runIf(enabled && !onSplitLayout).each(["Mainnet", "Preprod"] as const)(
   },
 );
 
-// Preprod is on only on the split layout. There the x402 payment and a
-// Masumi payment's price still read Network tables on the default client
-// (tickets 22 and 29) and answer 500 before or after the resolver, so their
-// Network is proven with the database mocked
-// (`tasks/[id]/x402-payments/post.test.ts`) and by the refusals below. Usage
-// runs on its Network there since ticket 29's first slice:
-// `coworkers/me/usage/post-network.postgres.test.ts`.
+// Enabling Preprod on the split layout lets these requests exercise Network routing.
 describe.runIf(enabled && onSplitLayout)(
   "A Coworker's payments with Preprod on, on the split layout",
   () => {
@@ -1630,11 +1617,7 @@ describe.runIf(enabled && onSplitLayout)(
           outside.useNode = true;
           try {
             // The x402 payment still stops on the split layout (29-5).
-            expectCoreLog(
-              "error",
-              "Kept a database schema mismatch out of Sentry",
-              1,
-            );
+            node.x402Reply = (await agent.signed())._unsafeUnwrap();
             const before = plain(world, await world.ledger()) as Sent["rows"];
             const claim = await send(
               loaded,
@@ -1650,7 +1633,7 @@ describe.runIf(enabled && onSplitLayout)(
               agent.pay("split-mainnet"),
               mainnet,
             );
-            expect([claim.status, x402.status]).toEqual([201, 500]);
+            expect([claim.status, x402.status]).toEqual([201, 200]);
             // One purchase on Mainnet's node, the claim's own Network.
             expect(
               node.requests.map((request) => [
@@ -1661,6 +1644,7 @@ describe.runIf(enabled && onSplitLayout)(
               ]),
             ).toEqual([
               ["POST", "/payment/purchase", "mainnet payment", "Mainnet"],
+              ["POST", "/payment/x402/pay", "mainnet payment", undefined],
             ]);
             // The debit, its one consumption, the event and the claim, all on
             // Mainnet; nothing on Preprod. The x402 request wrote nothing.
@@ -1687,7 +1671,29 @@ describe.runIf(enabled && onSplitLayout)(
               events: [expect.objectContaining({ network: "mainnet" })],
             });
             expect(BigInt(debit?.amount ?? 0)).toBeLessThan(0n);
-            expect(plain(world, await world.ledger())).toEqual(claim.rows);
+            expect(spent(x402, "mainnet")).toHaveLength(2);
+            expect(x402.rows.events).toHaveLength(2);
+            expect(x402.rows.preprod).toEqual(before.preprod);
+            const recorded = await world
+              .networkDb("mainnet")
+              .taskX402Payment.findFirstOrThrow({
+                where: { taskId: task },
+                select: {
+                  status: true,
+                  transactionId: true,
+                  taskEventId: true,
+                },
+              });
+            expect(recorded.status).toBe("VERIFIED");
+            expect(
+              await world.networkDb("mainnet").taskEventCharge.count({
+                where: {
+                  taskEventId: recorded.taskEventId!,
+                  transactionId: recorded.transactionId,
+                },
+              }),
+            ).toBe(1);
+            expect(plain(world, await world.ledger())).toEqual(x402.rows);
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();
@@ -1920,9 +1926,4 @@ it.runIf(enabled && onSplitLayout)(
     }
   },
   MANY_REQUESTS,
-);
-
-it.runIf(enabled && onSplitLayout)(
-  "still needs its missing Task x402 table exception",
-  expectPendingMissingTableUsed,
 );

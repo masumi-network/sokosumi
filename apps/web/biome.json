@@ -33,6 +33,14 @@
         "../../biome-plugins/no-direct-effects.grit",
         "../../biome-plugins/no-effect-aliases.grit"
       ]
+    },
+    {
+      "includes": ["src/components/billing/**", "src/app/(auth)/**"],
+      "linter": {
+        "rules": {
+          "correctness": { "useExhaustiveDependencies": "error" }
+        }
+      }
     }
   ]
 }

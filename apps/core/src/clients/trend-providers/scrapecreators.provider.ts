@@ -851,7 +851,8 @@ export class ScrapeCreatorsTrendProvider implements TrendDataProvider {
 
     const limit = clampLimit(input.limit, DEFAULT_LIMIT, MAX_LIMIT);
 
-    switch (input.platform) {
+    const platform: ScrapeCreatorsPlatform = input.platform;
+    switch (platform) {
       case "tiktok":
         return this.fetchTikTok(canonicalHandle, limit, input.since, apiKey);
       case "instagram":

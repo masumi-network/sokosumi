@@ -5,7 +5,7 @@ import { waitUntil } from "@vercel/functions";
 import { badGateway, conflict, internalServerError } from "@/helpers/error";
 import { notifyTaskStatusEvent } from "@/helpers/task-notifications";
 import { publishTaskEventData } from "@/lib/ably/publish";
-import prisma from "@/lib/db/prisma";
+import { type MainnetScope, sharedTxAsNetworkDb } from "@/lib/db/network-scope";
 import type { TaskX402PaymentSigned } from "@/schemas/x402-payment.schema";
 import { buildStoredSignedResponse } from "@/services/task-x402-payment.replay";
 import {
@@ -70,6 +70,7 @@ function pageAndHoldPending(
 }
 
 export async function finalizeVerifiedTaskX402Payment(
+  scope: MainnetScope,
   paymentId: string,
   signed: X402SignedPayment,
   charged: ChargedX402Demand,
@@ -94,9 +95,10 @@ export async function finalizeVerifiedTaskX402Payment(
   }
   const { authorization, replayHeader } = verified;
 
+  const db = sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
   let updated: { count: number };
   try {
-    updated = await prisma.taskX402Payment.updateMany({
+    updated = await db.taskX402Payment.updateMany({
       where: { id: paymentId, status: TaskX402PaymentStatus.PENDING },
       data: {
         status: TaskX402PaymentStatus.VERIFIED,
@@ -181,7 +183,7 @@ export async function finalizeVerifiedTaskX402Payment(
   if (updated.count !== 1) {
     // A concurrent replay of the same key may have finalized first; its
     // stored result is the answer. Anything else is a real inconsistency.
-    const record = await prisma.taskX402Payment.findUnique({
+    const record = await db.taskX402Payment.findUnique({
       where: { id: paymentId },
     });
     if (record?.status === TaskX402PaymentStatus.VERIFIED) {

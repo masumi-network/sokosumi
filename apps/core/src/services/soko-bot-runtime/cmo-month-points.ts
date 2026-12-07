@@ -155,10 +155,10 @@ export function cmoOfferLine(
 ): string {
   const action = offer?.action?.trim() || "the offer's action";
   if (LINK_IN_COMMENT.has(channel))
-    return `offer piece: it ends with "${action}" and says the link is below; firstComment holds the link (${websiteUrl})`;
+    return `offer piece: weave in one natural call to action for "${action}" pointing to the link in the reply (do not repeat the CTA twice or narrate homepage button clicks); put the link (${websiteUrl}) in firstComment`;
   if (LINK_IN_BIO.has(channel))
-    return `offer piece: it ends with "${action}" and says the link is in the bio`;
-  return `offer piece: it ends with "${action}"`;
+    return `offer piece: weave in one natural call to action for "${action}" pointing to the link in bio (do not repeat the CTA twice or narrate homepage button clicks)`;
+  return `offer piece: weave in one natural call to action for "${action}" (do not repeat the CTA twice or narrate homepage button clicks)`;
 }
 
 /** Why an offer piece as written misses its link, or null. */

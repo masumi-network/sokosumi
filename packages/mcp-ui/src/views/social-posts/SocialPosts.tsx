@@ -121,10 +121,12 @@ export function SocialPosts({
     ({ post }) => outcomes[keyOf(post)] !== "canceled",
   ).length;
 
-  const warn = (what: string) => (error: unknown) =>
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
     app
       .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
       .catch(() => {});
+  };
   const settle = (key: string, outcome: Outcome) =>
     setOutcomes((previous) => ({ ...previous, [key]: outcome }));
 

@@ -149,19 +149,25 @@ describe("GitHub OIDC remote cache wiring", () => {
   it("runs the deploy child suite against PostgreSQL in Test Packages", async () => {
     const ci = await readRepoFile(".github", "workflows", "ci.yml");
     const steps = jobBlock(ci, "packages").split(/\n+(?: {6}#[^\n]*\n)* {6}- /);
-    const file = "scripts/network-deploy/child.postgres.test.ts";
+    const files = [
+      "scripts/network-deploy/child.postgres.test.ts",
+      "scripts/network-deploy/legacy.postgres.test.ts",
+      "scripts/network-deploy/baseline-generator.postgres.test.ts",
+    ];
     assert.ok(
       steps.includes(
         [
           "name: Test Network deploy child against PostgreSQL",
           "        env:",
           '          NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"',
+          "          PSQL: docker exec -i postgres psql",
+          "          PG_DUMP: docker exec postgres pg_dump",
           "        run: |",
-          `          test -f packages/database/${file}`,
-          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${file}`,
+          ...files.map((file) => `          test -f packages/database/${file}`),
+          `          pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false ${files.join(" ")}`,
         ].join("\n"),
       ),
-      "Test Packages must run the gated deploy child file and fail on a missing match",
+      "Test Packages must run the gated deploy files and fail on a missing match",
     );
   });
 

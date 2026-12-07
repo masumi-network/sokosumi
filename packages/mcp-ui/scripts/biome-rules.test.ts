@@ -1,21 +1,39 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url));
+const root = resolve(import.meta.dirname, "../../..");
+const biome = join(root, "node_modules/@biomejs/biome/bin/biome");
 
 /** Lints `code` as a file in this package, so the package's Biome config applies. */
 function lint(code: string) {
-  const dir = mkdtempSync(join(PACKAGE_DIR, "src", "lint-probe-"));
+  const dir = mkdtempSync(join(tmpdir(), "mcp-ui-lint-probe-"));
   try {
-    writeFileSync(join(dir, "probe.tsx"), code);
-    const run = spawnSync("pnpm", ["exec", "biome", "lint", dir], {
-      cwd: PACKAGE_DIR,
-      encoding: "utf8",
-    });
+    // Keep the real nested config without scanning the monorepo for each probe.
+    mkdirSync(join(dir, "packages/mcp-ui/biome-plugins"), { recursive: true });
+    for (const path of [
+      "biome.jsonc",
+      "packages/mcp-ui/biome.json",
+      "packages/mcp-ui/biome-plugins/no-raw-html.grit",
+    ]) {
+      copyFileSync(join(root, path), join(dir, path));
+    }
+    const probe = "packages/mcp-ui/probe.tsx";
+    writeFileSync(join(dir, probe), code);
+    const run = spawnSync(
+      process.execPath,
+      [biome, "lint", "--vcs-enabled=false", probe],
+      { cwd: dir, encoding: "utf8" },
+    );
     return { failed: run.status !== 0, output: run.stdout + run.stderr };
   } finally {
     rmSync(dir, { recursive: true, force: true });

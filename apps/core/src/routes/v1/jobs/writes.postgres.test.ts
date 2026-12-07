@@ -5119,12 +5119,20 @@ function renameTransaction(log: ObservedLog, newName: string) {
  * lock, whichever comes first, and returns which.
  */
 async function waitsOrSettles(observer: Client, writing: Promise<unknown>) {
-  let settled: { value: unknown } | undefined;
-  writing.then((value) => {
-    settled = { value };
-  });
+  let settled: { value: unknown } | { error: unknown } | undefined;
+  writing.then(
+    (value) => {
+      settled = { value };
+    },
+    (error: unknown) => {
+      settled = { error };
+    },
+  );
   for (let attempt = 0; attempt < 400; attempt += 1) {
-    if (settled) return { settled: settled.value };
+    if (settled) {
+      if ("error" in settled) throw settled.error;
+      return { settled: settled.value };
+    }
     const { rows } = await observer.query<{ pid: number; blockers: number[] }>(
       `SELECT pid, pg_blocking_pids(pid) AS blockers
        FROM pg_stat_activity

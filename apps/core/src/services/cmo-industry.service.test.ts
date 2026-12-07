@@ -57,6 +57,7 @@ import {
   cmoMergeResults,
   cmoReadsIndustry,
   deduplicateIndustryItems,
+  isStaleIndustryItem,
   researchCmoIndustry,
   resolveIndustryLocale,
 } from "./cmo-industry.service";
@@ -885,5 +886,107 @@ describe("localized deep multi-angle industry pool", () => {
     expect(planPrompt.geographyHint).toBe("Switzerland");
     // Compact context caps at 24 balanced items while full research holds 100+.
     expect(cmoIndustryContext(research!).items).toHaveLength(24);
+  });
+
+  it("drops stale dated news and stats_benchmarks items while keeping recent stats and evergreen craft items", () => {
+    const now = new Date("2026-12-06T00:00:00Z");
+
+    expect(
+      isStaleIndustryItem(
+        {
+          kind: "trend",
+          bucket: "stats_benchmarks",
+          point: "Ethereum average fee hit $200.27 on May 1, 2022.",
+          date: "2026-06-01",
+        },
+        now,
+      ),
+    ).toBe(true);
+
+    expect(
+      isStaleIndustryItem(
+        {
+          kind: "news",
+          bucket: "news_shifts",
+          point: "Legacy fee report published in 2024.",
+          date: "2024-05-01",
+        },
+        now,
+      ),
+    ).toBe(true);
+
+    expect(
+      isStaleIndustryItem(
+        {
+          kind: "trend",
+          bucket: "stats_benchmarks",
+          point:
+            "Q3 2026 survey shows 68% of teams prefer predictable per-mint pricing.",
+          date: "2026-09-15",
+        },
+        now,
+      ),
+    ).toBe(false);
+
+    expect(
+      isStaleIndustryItem(
+        {
+          kind: "problem",
+          bucket: "practical_craft",
+          point:
+            "Test metadata links before publishing so collectors never see broken art.",
+          date: "2023-04-01",
+        },
+        now,
+      ),
+    ).toBe(false);
+
+    const filtered = cmoIndustryFromAnswer({
+      bucket: "stats_benchmarks",
+      now,
+      results: [
+        {
+          id: "r1",
+          url: "https://example.com/old-2022",
+          title: "Old 2022 spike",
+          publishedDate: "2022-05-02",
+          passages: [],
+        },
+        {
+          id: "r2",
+          url: "https://example.com/fresh-2026",
+          title: "Fresh 2026 benchmark",
+          publishedDate: "2026-08-10",
+          passages: [],
+        },
+      ],
+      answer: {
+        items: [
+          {
+            kind: "trend",
+            point: "Average gas fee hit $200.27 on May 1, 2022.",
+            source: "r1",
+          },
+          {
+            kind: "trend",
+            point:
+              "2026 benchmark: fixed per-mint pricing cuts launch budgeting errors by 40%.",
+            source: "r2",
+          },
+        ],
+        topics: [
+          {
+            name: "Minting economics",
+            why: "Helps teams budget launches.",
+            items: [1, 2],
+          },
+        ],
+      },
+    });
+
+    expect(filtered.items).toHaveLength(1);
+    expect(filtered.items[0]?.id).toBe("i1");
+    expect(filtered.items[0]?.sourceUrl).toBe("https://example.com/fresh-2026");
+    expect(filtered.topics[0]?.itemIds).toEqual(["i1"]);
   });
 });

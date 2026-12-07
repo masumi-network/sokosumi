@@ -23,20 +23,24 @@ import {
 const {
   fetchQueueStatusMock,
   fetchQueueResultMock,
+  submitToQueueMock,
   downloadMediaMock,
   putMock,
   accessMock,
   publishStudioAssetToFilesMock,
   ensureStudioAssetDriveFileMock,
+  editTalkingVideoMock,
   pools,
 } = vi.hoisted(() => ({
   fetchQueueStatusMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
+  submitToQueueMock: vi.fn(),
   downloadMediaMock: vi.fn(),
   putMock: vi.fn(),
   accessMock: vi.fn(),
   publishStudioAssetToFilesMock: vi.fn(),
   ensureStudioAssetDriveFileMock: vi.fn(),
+  editTalkingVideoMock: vi.fn(),
   pools: [] as Pool[],
 }));
 
@@ -84,7 +88,20 @@ vi.mock("@/lib/image-studio/fal-client", async () => ({
   )),
   fetchQueueStatus: fetchQueueStatusMock,
   fetchQueueResult: fetchQueueResultMock,
+  submitToQueue: submitToQueueMock,
   downloadMedia: downloadMediaMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-edit", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/talking-video-edit")
+  >()),
+  editTalkingVideo: editTalkingVideoMock,
+}));
+vi.mock("@/lib/image-studio/talking-video-brand", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/image-studio/talking-video-brand")
+  >()),
+  loadTalkingVideoEndCard: vi.fn(async () => null),
 }));
 vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
   ...(await importOriginal<
@@ -96,6 +113,8 @@ vi.mock("@/services/image-studio-assets.service", async (importOriginal) => ({
 import type { MainnetScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
 import { RECRAFT_VECTOR_ENDPOINT } from "@/lib/image-studio/catalog-overrides";
+import { readTalkingVideoSettings } from "@/lib/image-studio/talking-video";
+import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 
@@ -115,9 +134,22 @@ let settleWithMedia: Recovery["settleWithMedia"];
 let getAsset: Assets["getAsset"];
 let openAssetStream: Assets["openAssetStream"];
 let sweepStalledSubmissions: Recovery["sweepStalledSubmissions"];
+let otherInstance: Recovery;
+let otherScope: MainnetScope;
 let userId: string;
 let workspaceId: string;
 let projectId: string;
+
+function pauseSettlement() {
+  return {
+    reached: Promise.withResolvers<void>(),
+    resume: Promise.withResolvers<void>(),
+  };
+}
+
+let leaseClaimGate:
+  | (ReturnType<typeof pauseSettlement> & { jobId: string })
+  | undefined;
 
 beforeAll(async () => {
   if (!enabled) return;
@@ -138,10 +170,62 @@ beforeAll(async () => {
   ({ getAsset, openAssetStream } = await import(
     "@/services/image-studio-assets.service"
   ));
-  const [connection] = await prisma.$queryRaw<{ name: string }[]>`
-    SELECT current_database() AS name
+  const [connection] = await prisma.$queryRaw<{ name: string; pid: number }[]>`
+    SELECT current_database() AS name, pg_backend_pid() AS pid
   `;
   expect(connection?.name).toBe(database.name);
+
+  // Reload the service and its pool so the two settlers do not share the
+  // process-local FFmpeg guard or a PostgreSQL connection.
+  const cache = globalThis as { coreDatabase?: unknown };
+  const original = cache.coreDatabase;
+  try {
+    delete cache.coreDatabase;
+    const otherDatabase = await vi.importActual<
+      typeof import("@/lib/db/prisma")
+    >("@/lib/db/prisma?other-instance");
+    const [otherConnection] = await otherDatabase.default.$queryRaw<
+      { name: string; pid: number }[]
+    >`SELECT current_database() AS name, pg_backend_pid() AS pid`;
+    expect(otherConnection?.name).toBe(database.name);
+    expect(otherConnection?.pid).not.toBe(connection?.pid);
+
+    vi.doMock("@/lib/db/prisma", () => ({
+      ...otherDatabase,
+      default: otherDatabase.default.$extends({
+        query: {
+          projectImageJob: {
+            async updateMany({ args, query }) {
+              const gate = leaseClaimGate;
+              if (
+                gate &&
+                args.where &&
+                "id" in args.where &&
+                args.where.id === gate.jobId &&
+                typeof args.data.settleLeaseOwner === "string"
+              ) {
+                leaseClaimGate = undefined;
+                gate.reached.resolve();
+                await gate.resume.promise;
+              }
+              return query(args);
+            },
+          },
+        },
+      }),
+    }));
+    otherInstance = await vi.importActual<Recovery>(
+      "@/services/image-studio-jobs.service?other-instance",
+    );
+    expect(otherInstance.settleWithMedia).not.toBe(settleWithMedia);
+    const otherNetwork = await vi.importActual<
+      typeof import("@/lib/db/network-scope")
+    >("@/lib/db/network-scope?other-instance");
+    otherScope = otherNetwork.createNetworkScope("mainnet");
+  } finally {
+    vi.doUnmock("@/lib/db/prisma");
+    cache.coreDatabase = original;
+  }
 
   userId = randomUUID();
   workspaceId = randomUUID();
@@ -193,6 +277,8 @@ async function makeJob(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  leaseClaimGate = undefined;
+  submitToQueueMock.mockRejectedValue(new Error("Unexpected paid submission"));
   accessMock.mockResolvedValue({ projectId, workspaceId, userId });
   ensureStudioAssetDriveFileMock.mockResolvedValue({ id: "restored" });
   publishStudioAssetToFilesMock.mockResolvedValue(undefined);
@@ -402,6 +488,256 @@ describe.skipIf(!enabled)("drawing delivery and stale recovery", () => {
         expect(final.asset).toBeNull();
         expect(await debits()).toBe(before);
       }
+    },
+  );
+});
+
+describe.skipIf(!enabled)("a talking video whose edit keeps failing", () => {
+  const AVATAR_URL = "https://v3b.fal.media/files/avatar.mp4";
+  // 118 characters, quoted at 10 s: 52 credits with captions, 51 without.
+  const SCRIPT = "x".repeat(118);
+  // The video and voice, the 50-credit B-roll and the 10-credit music.
+  const QUOTED = convertCreditsToCents(112);
+  const CLIP = convertCreditsToCents(51);
+
+  async function fundedJob(settings: Record<string, unknown> = {}) {
+    const grant = await scope.networkDb.transaction.create({
+      data: { userId, amount: QUOTED },
+    });
+    await scope.networkDb.creditBucket.create({
+      data: { userId, amount: QUOTED, sourceTransactionId: grant.id },
+    });
+    fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: AVATAR_URL }],
+    });
+    downloadMediaMock.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      contentType: "video/mp4",
+    });
+    putMock.mockImplementation(async (pathname: string) => ({ pathname }));
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg was killed"));
+    return await makeJob({
+      kind: "TALKING_VIDEO",
+      model: "heygen/avatar-6/turbo/image-to-video",
+      prompt: SCRIPT,
+      status: "RUNNING",
+      chargedCents: QUOTED,
+      settings: {
+        durationSeconds: 9,
+        words: [{ text: "Stop", start: 0.1, end: 0.4 }],
+        hookLine: "Stop the scroll",
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+        ...settings,
+      },
+    });
+  }
+
+  /** Moves the edit's first failure past its 30-minute deadline. */
+  async function passDeadline(jobId: string) {
+    const row = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: jobId },
+    });
+    await prisma.projectImageJob.update({
+      where: { id: jobId },
+      data: {
+        settings: {
+          ...(row.settings as Record<string, unknown>),
+          editFailedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+        },
+      },
+    });
+  }
+
+  async function payerDebits() {
+    return await scope.networkDb.transaction.findMany({
+      where: { userId, amount: { lt: 0n } },
+      select: { id: true, amount: true },
+    });
+  }
+
+  async function expectShippedOnce(jobId: string, before: Set<string>) {
+    const delivered = await prisma.projectImageJob.findUniqueOrThrow({
+      where: { id: jobId },
+      include: { asset: true },
+    });
+    expect(delivered).toMatchObject({
+      status: "SUCCEEDED",
+      chargedCents: CLIP,
+      transactionId: expect.any(String),
+      settleLeaseOwner: null,
+      asset: expect.objectContaining({ width: 0, height: 0 }),
+    });
+    expect(
+      (await payerDebits()).filter((debit) => !before.has(debit.id)),
+    ).toEqual([{ id: delivered.transactionId, amount: -CLIP }]);
+    expect(await prisma.projectImageAsset.count({ where: { jobId } })).toBe(1);
+  }
+
+  const orderings = [
+    ["the webhook", "the cron"],
+    ["the cron", "the webhook"],
+  ] as const;
+  type Settler = (typeof orderings)[number][number];
+
+  function settle(
+    by: Settler,
+    job: Awaited<ReturnType<typeof fundedJob>>,
+    other = false,
+  ) {
+    const network = other ? otherScope : scope;
+    return by === "the webhook"
+      ? (other ? otherInstance.settleWithMedia : settleWithMedia)(
+          network,
+          job.id,
+          AVATAR_URL,
+          undefined,
+          job.falRequestId!,
+        )
+      : (other ? otherInstance.reconcileJob : reconcileJob)(network, job.id);
+  }
+
+  async function whilePaused<T>(
+    gate: ReturnType<typeof pauseSettlement>,
+    pending: Promise<void>,
+    race: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      await Promise.race([
+        gate.reached.promise,
+        pending.then(() => {
+          throw new Error("Settlement ended before reaching the gate");
+        }),
+      ]);
+      return await race();
+    } finally {
+      gate.resume.resolve();
+      await pending;
+    }
+  }
+
+  it.each(orderings)(
+    "retries when %s meets the failure, then %s ships the clip for the presenter and voice only",
+    async (first, second) => {
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      expectCoreLog("warn", "Delivered a talking video without its edit");
+      const job = await fundedJob();
+      const before = new Set((await payerDebits()).map(({ id }) => id));
+
+      await settle(first, job);
+      const waiting = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { asset: true },
+      });
+      expect(waiting).toMatchObject({
+        status: "RUNNING",
+        asset: null,
+        transactionId: null,
+        chargedCents: QUOTED,
+        settleLeaseOwner: null,
+      });
+      const { editFailedAt } = waiting.settings as { editFailedAt: string };
+      expect(editFailedAt).toEqual(expect.any(String));
+
+      // A retry inside the deadline waits again, on the same clock.
+      await settle(second, job);
+      const retried = await prisma.projectImageJob.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { asset: true },
+      });
+      expect(retried).toMatchObject({ status: "RUNNING", asset: null });
+      expect(retried.settings).toMatchObject({ editFailedAt });
+
+      await passDeadline(job.id);
+      await settle(second, job);
+
+      await expectShippedOnce(job.id, before);
+      expect(editTalkingVideoMock).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(orderings)(
+    "keeps the first edit failure and one debit when %s wins against %s on another instance",
+    async (winner, other) => {
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      expectCoreLog("warn", "Delivered a talking video without its edit");
+      const job = await fundedJob();
+      const before = new Set((await payerDebits()).map(({ id }) => id));
+      const readJob = () =>
+        prisma.projectImageJob.findUniqueOrThrow({ where: { id: job.id } });
+      const claiming = { ...pauseSettlement(), jobId: job.id };
+      leaseClaimGate = claiming;
+      const firstSettings = await whilePaused(
+        claiming,
+        settle(other, job, true),
+        async () => {
+          await settle(winner, job);
+          const { settings } = await readJob();
+          const { editFailedAt } = readTalkingVideoSettings(settings);
+          expect(editFailedAt).toEqual(expect.any(String));
+          await vi.waitFor(
+            () => expect(Date.now()).toBeGreaterThan(Date.parse(editFailedAt!)),
+            { interval: 1 },
+          );
+          return settings;
+        },
+      );
+      expect((await readJob()).settings).toEqual(firstSettings);
+
+      await passDeadline(job.id);
+      const uploading = pauseSettlement();
+      putMock.mockImplementationOnce(async (pathname: string) => {
+        uploading.reached.resolve();
+        await uploading.resume.promise;
+        return { pathname };
+      });
+      await whilePaused(uploading, settle(winner, job), async () => {
+        expect((await readJob()).settleLeaseOwner).toEqual(expect.any(String));
+        await settle(other, job, true);
+        expect(await payerDebits()).toHaveLength(before.size);
+      });
+
+      await expectShippedOnce(job.id, before);
+      expect(putMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(orderings)(
+    "records the cut-out attempt before POST when %s wins against %s on another instance",
+    async (winner, other) => {
+      const refusal = expectCoreLog(
+        "warn",
+        "Delivered a talking video without its second step",
+      );
+      expectCoreLog("warn", "Will retry a talking video's edit", 2);
+      const job = await fundedJob({
+        siteShots: true,
+        sitePagePathname: "fixture/site.jpg",
+      });
+      const settingsAtSubmit: unknown[] = [];
+      submitToQueueMock.mockImplementation(async () => {
+        const row = await prisma.projectImageJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        settingsAtSubmit.push(row.settings);
+        return { kind: "uncertain", message: "response lost" };
+      });
+
+      const claiming = { ...pauseSettlement(), jobId: job.id };
+      leaseClaimGate = claiming;
+      await whilePaused(claiming, settle(other, job, true), () =>
+        settle(winner, job),
+      );
+
+      expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+      expect(settingsAtSubmit).toEqual([
+        expect.objectContaining({ secondStepAttempted: true }),
+      ]);
+      expect(refusal).toHaveLength(1);
     },
   );
 });

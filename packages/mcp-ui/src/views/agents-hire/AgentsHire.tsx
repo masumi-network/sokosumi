@@ -82,10 +82,12 @@ export function AgentsHire({
   // Set before the call leaves, so a second click in the same frame is a no-op.
   const hiring = useRef(false);
 
-  const warn = (what: string) => (error: unknown) =>
+  const warn = (what: string) => (error: unknown) => {
+    // Host logging is best effort, including when the host has disconnected.
     app
       .sendLog({ level: "warning", data: `${what} failed: ${String(error)}` })
       .catch(() => {});
+  };
   const call = (name: string, args: Record<string, unknown>) =>
     app.callServerTool({ name, arguments: args });
 

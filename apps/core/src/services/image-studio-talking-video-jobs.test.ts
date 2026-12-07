@@ -655,6 +655,37 @@ describe("the presenter model's video arriving", () => {
     expect(downloadMediaMock).not.toHaveBeenCalled();
   });
 
+  it("records a caption attempt before submitting it and never sends it again", async () => {
+    jobFindUniqueMock.mockResolvedValue(waiting);
+    jobUpdateManyMock.mockResolvedValue({ count: 1 });
+    submitToQueueMock.mockImplementation(async () => {
+      expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            settleLeaseOwner: expect.any(String),
+          }),
+          data: {
+            settings: expect.objectContaining({ secondStepAttempted: true }),
+          },
+        }),
+      );
+      return { kind: "uncertain" };
+    });
+    downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
+    expectCoreLog("warn", "Delivered a talking video without its second step");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    submitToQueueMock.mockClear();
+    jobFindUniqueMock.mockResolvedValue({
+      ...waiting,
+      settings: { ...waiting.settings, secondStepRefused: true },
+    });
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("sends no caption request when another settler holds the lease", async () => {
     jobFindUniqueMock.mockResolvedValue(waiting);
     jobUpdateManyMock.mockResolvedValue({ count: 0 });
@@ -678,6 +709,16 @@ describe("the presenter model's video arriving with word timings", () => {
     pendingMediaUrl: null,
     settings: { durationSeconds: 9, words: WORDS, hookLine: "Stop the scroll" },
     asset: null,
+  };
+  // A job whose edit has been failing for longer than it is retried.
+  const uncutRow = {
+    ...row,
+    model: "heygen/avatar-6/turbo/image-to-video",
+    prompt: SCRIPT,
+    settings: {
+      ...row.settings,
+      editFailedAt: new Date(Date.now() - 31 * 60 * 1000).toISOString(),
+    },
   };
   const SITE = "projects/project-1/image-studio/job-1-site.jpg";
   const COLOUR_URL = "https://v3b.fal.media/files/cutout_color.mp4";
@@ -870,15 +911,79 @@ describe("the presenter model's video arriving with word timings", () => {
     expect(editTalkingVideoMock).toHaveBeenCalledWith(
       expect.not.objectContaining({ broll: expect.anything() }),
     );
-    // 52 for the video and 10 for the music; the clip's 50 are gone.
-    expect(jobUpdateMock).toHaveBeenCalledWith(
+    // The lower charge is taken at delivery, not written ahead of storage.
+    expect(jobUpdateMock).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { chargedCents: convertCreditsToCents(62) },
+        data: expect.objectContaining({ chargedCents: expect.anything() }),
       }),
     );
   });
 
-  it("stores the clip as it came when the edit fails", async () => {
+  it("leaves the job live for a retry when the edit first fails", async () => {
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    // Its own clock starts under the lease, released in the same write.
+    expect(jobUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          settleLeaseOwner: expect.any(String),
+        }),
+        data: expect.objectContaining({
+          settings: expect.objectContaining({
+            editFailedAt: expect.any(String),
+          }),
+          settleLeaseOwner: null,
+        }),
+      }),
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("keeps the edit's first failure time while it retries", async () => {
+    const editFailedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    jobFindUniqueMock.mockResolvedValue({
+      ...row,
+      settings: { ...row.settings, editFailedAt },
+    });
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ settings: expect.anything() }),
+      }),
+    );
+  });
+
+  it("stores the clip once the edit kept failing past its deadline", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      // Quoted with its B-roll and music, which both arrived.
+      chargedCents: convertCreditsToCents(112),
+      settings: {
+        ...uncutRow.settings,
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/files/extra" }],
+    });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
     const logged = expectCoreLog(
       "warn",
@@ -892,6 +997,8 @@ describe("the presenter model's video arriving with word timings", () => {
       new Uint8Array([9]),
       expect.anything(),
     );
+    // The debit itself is asserted against PostgreSQL in
+    // image-studio-recovery.postgres.test.ts.
     expect(logged).toHaveLength(1);
   });
 
@@ -977,8 +1084,8 @@ describe("the presenter model's video arriving with word timings", () => {
 
   it("keeps the other shapes of a vertical video delivered as its clip after its edit failed", async () => {
     jobFindUniqueMock.mockResolvedValue({
-      ...row,
-      settings: { ...row.settings, shapes: ["16:9"] },
+      ...uncutRow,
+      settings: { ...uncutRow.settings, shapes: ["16:9"] },
     });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
     putMock.mockImplementation(async (pathname: string) => ({ pathname }));
