@@ -348,7 +348,8 @@ export class RoomTranscriptCache {
     if (this.approachReads.length + reads > ROOM_APPROACH_READ_LIMIT) return;
     if (reads > 0) this.approachedAt.set(roomId, now);
     for (let read = 0; read < reads; read++) this.approachReads.push(now);
-    if (head) this.startHead(roomId);
+    // The background read resolves to null on failure and the click can retry.
+    if (head) void this.startHead(roomId);
     if (unreadWindow) this.prefetchUnreadWindow(roomId);
   }
 
