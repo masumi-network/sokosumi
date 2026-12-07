@@ -73,11 +73,7 @@ export function DriveChatgptImportDialog({
 
   function handleImport(picked: ChatgptConversation[]) {
     onImport(
-      chatgptConversationEntries(picked, {
-        you: t("you"),
-        chatgpt: "ChatGPT",
-        untitled: t("untitled"),
-      }),
+      chatgptConversationEntries(picked, { you: t("you"), chatgpt: "ChatGPT" }),
     );
     close(false);
   }

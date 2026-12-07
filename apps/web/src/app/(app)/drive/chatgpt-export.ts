@@ -23,7 +23,6 @@ export interface ChatgptConversation {
 export interface ChatgptMarkdownLabels {
   you: string;
   chatgpt: string;
-  untitled: string;
 }
 
 export const CHATGPT_IMPORT_FOLDER = "ChatGPT";
@@ -133,11 +132,12 @@ function isoDate(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** The chat as Markdown. The file name is the Document's title, so no heading. */
 export function chatgptConversationMarkdown(
   conversation: ChatgptConversation,
   labels: ChatgptMarkdownLabels,
 ): string {
-  const lines = [`# ${conversation.title || labels.untitled}`];
+  const lines: string[] = [];
   if (conversation.createdAt) lines.push(isoDate(conversation.createdAt));
   for (const turn of conversation.turns) {
     lines.push(

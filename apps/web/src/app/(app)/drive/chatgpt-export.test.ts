@@ -52,7 +52,7 @@ const CONVERSATION = {
   },
 };
 
-const LABELS = { you: "You", chatgpt: "ChatGPT", untitled: "Untitled chat" };
+const LABELS = { you: "You", chatgpt: "ChatGPT" };
 
 function parsed(json: unknown) {
   const conversations = parseChatgptConversations(json);
@@ -191,16 +191,10 @@ describe("parseChatgptConversations", () => {
 });
 
 describe("chatgptConversationMarkdown", () => {
-  it("writes a heading, the date and one labelled section per turn", () => {
+  it("writes the date and one labelled section per turn, no heading", () => {
     const [conversation] = parsed([CONVERSATION]);
-    expect(
-      chatgptConversationMarkdown(conversation, {
-        you: "You",
-        chatgpt: "ChatGPT",
-        untitled: "Untitled chat",
-      }),
-    ).toBe(
-      "# Launch plan\n\n2025-12-01\n\n**You**\n\nPlan our launch\n\n**ChatGPT**\n\nWeek 1: tease.\n",
+    expect(chatgptConversationMarkdown(conversation, LABELS)).toBe(
+      "2025-12-01\n\n**You**\n\nPlan our launch\n\n**ChatGPT**\n\nWeek 1: tease.\n",
     );
   });
 });
@@ -233,7 +227,6 @@ describe("chatgptConversationEntries", () => {
     const there = chatgptConversationEntries([chat], {
       you: "Du",
       chatgpt: "ChatGPT",
-      untitled: "Chat ohne Titel",
     })[0].path;
     expect(there).toBe(here);
     expect(here).toBe("ChatGPT/ChatGPT (c1).md");
