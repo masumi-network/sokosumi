@@ -57,6 +57,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { StudioLogoPosition } from "@/schemas/project-image-studio.schema";
 import {
   type CmoBrandPicture,
+  isCmoPeopleOrAvatarPicture,
   listCmoBrandPictures,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
@@ -1618,18 +1619,64 @@ function namedShots(
  * Each piece starts at another of them (by its id), so a month draws on
  * every section and photo of the site instead of the first one each time.
  */
+const ABOUT_SECTION_ALT_RE = /,\s*About page\b/i;
+
+/** Whether `brandPictures` leads with real product/venue photos (physical/local brand). */
+function photosLeadBrandPictures(
+  brandPictures: readonly CmoBrandPicture[],
+): boolean {
+  return brandPictures[0]?.kind === "photo";
+}
+
 /**
- * The brand's own pictures a short shows as they are, beside its scene: crops
- * of its site's sections and its photos. Its whole page comes from a live
- * capture.
+ * The brand's own pictures a short shows as they are, beside its scene:
+ * 1. Honor explicit non-page `visualFileIds` chosen by Cuso first, without
+ *    padding with unrelated random pictures.
+ * 2. Otherwise fall back to relevant non-page captures, excluding team
+ *    headshots/avatars. For software brands (where screenshots/sections lead),
+ *    stay on UI/product section crops when enough exist instead of pulling
+ *    arbitrary scraped website photos.
  */
 export function cmoShortPictures(
-  piece: Pick<CmoMediaPiece, "id">,
+  piece: Pick<CmoMediaPiece, "id" | "visualFileIds">,
   brandPictures: readonly CmoBrandPicture[],
 ): string[] {
-  const own = brandPictures.filter((picture) => picture.kind !== "page");
-  const start = own.length > 0 ? pieceSeed(piece) % own.length : 0;
-  return [...own.slice(start), ...own.slice(0, start)]
+  const byId = new Map(
+    brandPictures.map((picture) => [picture.fileId, picture]),
+  );
+  const named: string[] = [];
+  for (const fileId of piece.visualFileIds ?? []) {
+    const picture = byId.get(fileId);
+    if (!picture || picture.kind === "page") continue;
+    if (!named.includes(fileId)) named.push(fileId);
+    if (named.length >= SHORT_BRAND_PICTURES) break;
+  }
+  if (named.length > 0) return named;
+
+  const usable = brandPictures.filter(
+    (picture) =>
+      picture.kind !== "page" &&
+      !(
+        picture.kind === "photo" &&
+        isCmoPeopleOrAvatarPicture({ alt: picture.alt })
+      ),
+  );
+  const sections = usable.filter((picture) => picture.kind === "section");
+  const productSections = sections.filter(
+    (picture) => !ABOUT_SECTION_ALT_RE.test(picture.alt),
+  );
+  // Software brands lead with pages/sections: keep fallbacks on UI sections
+  // when enough exist rather than mixing in arbitrary scraped photos.
+  const softwareOrdered =
+    !photosLeadBrandPictures(brandPictures) && sections.length > 0;
+  const pool =
+    softwareOrdered && productSections.length >= SHORT_BRAND_PICTURES
+      ? productSections
+      : softwareOrdered && sections.length >= SHORT_BRAND_PICTURES
+        ? sections
+        : usable;
+  const start = pool.length > 0 ? pieceSeed(piece) % pool.length : 0;
+  return [...pool.slice(start), ...pool.slice(0, start)]
     .slice(0, SHORT_BRAND_PICTURES)
     .map((picture) => picture.fileId);
 }
@@ -1645,8 +1692,17 @@ function references(
     : all;
   const named = namedShots(piece, brandPictures);
   if (named.length > 0) return named;
+  // For a software brand's short opening scene, never feed unrequested random
+  // scraped site photos (often team headshots or blog thumbnails) as image
+  // references when Cuso named none.
+  if (piece.shortFormat && !photosLeadBrandPictures(all)) return [];
   const own = brandPictures.filter(
-    (picture) => !picture.alt.endsWith("page screenshot"),
+    (picture) =>
+      !picture.alt.endsWith("page screenshot") &&
+      !(
+        picture.kind === "photo" &&
+        isCmoPeopleOrAvatarPicture({ alt: picture.alt })
+      ),
   );
   const start = own.length > 0 ? pieceSeed(piece) % own.length : 0;
   const turned = [...own.slice(start), ...own.slice(0, start)].map(

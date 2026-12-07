@@ -41,11 +41,12 @@
         "src/components/documents/**",
         "src/components/mermaid/**",
         "src/components/chat/composer-*",
-        "src/app/(app)/tasks/components/markdown-editor.*",
+        "src/app/(app)/tasks/**",
         "src/hooks/effects/use-document-*",
         "src/hooks/effects/use-markdown-editor-*",
         "src/hooks/effects/use-composer-*",
-        "src/hooks/effects/use-mermaid-*"
+        "src/hooks/effects/use-mermaid-*",
+        "src/hooks/effects/use-task-*"
       ],
       "linter": {
         "rules": {

@@ -984,6 +984,7 @@ export function CmoApp({
                       await actions.sendMessage(text);
                       await refresh();
                     }}
+                    competitors={actions.competitors}
                   />
                 ) : view === "channels" ? (
                   <ChannelsPage

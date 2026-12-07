@@ -4898,6 +4898,21 @@ button.cal-card.cal-placeholder:hover {
   gap: 8px;
 }
 
+/* The watch list on the Brand Brain's Competitors tile. */
+.comp-watch {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+.comp-watch > h3 {
+  margin: 0;
+}
+
+.comp-watch > .button {
+  justify-self: start;
+}
+
 /* Loading: dashed hairline boxes with hairline bars, never a shimmer. */
 .comp-skeleton {
   display: grid;

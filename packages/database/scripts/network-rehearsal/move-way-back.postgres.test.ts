@@ -13,7 +13,13 @@ import {
   it,
   vi,
 } from "vitest";
-import { seedCursorKeys } from "./__tests__/__fixtures__/cursor-keys.js";
+import { createPrismaClient } from "../../src/client.js";
+import { createSqlTables, PUBLIC_LAYOUT } from "../../src/sql-tables.js";
+import {
+  cursorSnapshot,
+  expectedCursorMove,
+  seedCursorKeys,
+} from "./__tests__/__fixtures__/cursor-keys.js";
 import {
   interruptionCauses,
   pidOf,
@@ -34,6 +40,7 @@ import {
 import { layouts, ledger } from "./checks.js";
 import { crossingKeyManifest } from "./crossing-keys.js";
 import { rehearsalDestination } from "./destination.js";
+import { networkCursorKeys } from "./keys.js";
 import { move, recordTiming } from "./move.js";
 import { lockSchemas, placementSchemas } from "./placement.js";
 import { placementRecord, readPlacement } from "./record.js";
@@ -1576,6 +1583,119 @@ describe.skipIf(!databaseUrl)(
     }, 30_000);
 
     const { causes, gone, cancel } = interruptionCauses(() => admin, within);
+
+    it.each(["run", "rollback"] as const)(
+      "rejects cursor writes waiting for the %s to commit",
+      async (mode) => {
+        const database = await copy(`cursor_wait_${mode}`);
+        const original = await within(database, async (db) => {
+          await seedCursorKeys(db, networkCursorKeys);
+          return cursorSnapshot(db, "public");
+        });
+        const forward = mode === "run";
+        if (!forward) expect(await execute("run", database)).toBe(0);
+        const schema = forward ? "public" : "shared";
+        const destination = forward ? "shared" : "public";
+        const key = forward
+          ? networkCursorKeys[0]
+          : `mainnet:${networkCursorKeys[0]}`;
+        const table = createSqlTables(
+          forward
+            ? PUBLIC_LAYOUT
+            : {
+                shared: "shared",
+                mainnet: "mainnet",
+                preprod: "preprod",
+                preprodOn: true,
+              },
+        ).sharedTable("sync_metadata").text;
+        const prisma = createPrismaClient(url(database, owner), { schema });
+        const prepared = await session(database);
+        const simple = await session(database);
+        const observer = await session(database);
+        const relation = (
+          await observer.query("SELECT $1::regclass::oid AS oid", [table])
+        ).rows[0].oid;
+        const data = { cursorId: randomUUID(), lastSyncedAt: new Date() };
+        const statement = {
+          name: "held_cursor_write",
+          text: `WITH held AS (SELECT 1 WHERE $1::boolean), changed AS (
+            INSERT INTO ${table} (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+            SELECT $2, $3, $4, now(), now() FROM held
+            ON CONFLICT (key) DO UPDATE SET "cursorId" = EXCLUDED."cursorId",
+              "lastSyncedAt" = EXCLUDED."lastSyncedAt", "updatedAt" = EXCLUDED."updatedAt")
+            SELECT EXISTS (SELECT FROM held)`,
+        };
+        const values = [uuidv7(), key, data.cursorId];
+        let outcomes: Promise<boolean[]> | undefined;
+        try {
+          await prepared.query({ ...statement, values: [false, ...values] });
+          expect(await prisma.syncMetadata.count({ where: { key } })).toBe(1);
+          const withWaiters: Move = (
+            db,
+            time,
+            direction,
+            log,
+            id,
+            endpoint,
+            gate,
+          ) =>
+            move(db, time, direction, log, id, endpoint, async (...args) => {
+              await gate!(...args);
+              const writes = [
+                prisma.syncMetadata.upsert({
+                  where: { key },
+                  create: { key, ...data },
+                  update: data,
+                }),
+                prisma.syncMetadata.updateMany({ where: { key }, data }),
+                prepared.query({ ...statement, values: [true, ...values] }),
+                simple.query(`UPDATE ${table} SET "cursorId" = NULL`),
+              ];
+              outcomes = Promise.all(
+                writes.map(async (write) => {
+                  try {
+                    await write;
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                }),
+              );
+              await until(
+                async () =>
+                  (
+                    await observer.query(
+                      "SELECT FROM pg_locks WHERE relation = $1 AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+                      [relation],
+                    )
+                  ).rowCount === writes.length,
+              );
+            });
+          const exit = await execute(mode, database, withWaiters);
+          expect(await outcomes).toEqual([false, false, false, false]);
+          expect(exit).toBe(0);
+          expect(
+            (
+              await observer.query("SELECT to_regclass($1) IS NULL AS gone", [
+                table,
+              ])
+            ).rows[0].gone,
+          ).toBe(true);
+          const expected = forward
+            ? expectedCursorMove(original, networkCursorKeys).rows
+            : original;
+          expect(
+            JSON.stringify(await cursorSnapshot(observer, destination)) ===
+              JSON.stringify(expected),
+          ).toBe(true);
+        } finally {
+          await outcomes;
+          await prisma.$disconnect();
+        }
+      },
+      30_000,
+    );
 
     it.each([
       "advanced",

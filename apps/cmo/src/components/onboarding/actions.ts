@@ -3,6 +3,7 @@ import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import type { BrandSectionKey } from "../../lib/brand-sections";
 import type { CusoMessage } from "../../lib/chat-messages";
 import type { AdActions } from "../ads";
+import type { WatchActions } from "../competitor-watch";
 import type { StartTopUp } from "../top-up";
 import type { Answer } from "./questions";
 
@@ -39,6 +40,8 @@ export interface OnboardingBrandActions {
     section: BrandSectionKey,
     note: string,
   ) => Promise<string | null>;
+  /** Who Cuso watches: the owner adds and removes competitors on the Brand step. */
+  competitors: WatchActions;
 }
 
 /** Ask for, check, and approve the plan. */
@@ -155,5 +158,11 @@ export function inertOnboardingActions(
     startTopUp: unavailable,
     skipSubscription: async () => ({ error: null }),
     signOut: async () => {},
+    competitors: {
+      loadCompetitors: async () => null,
+      addCompetitor: async () => ({ competitors: null, error: null }),
+      updateCompetitor: async () => ({ competitors: null, error: null }),
+      removeCompetitor: async () => ({ competitors: null, error: null }),
+    },
   };
 }

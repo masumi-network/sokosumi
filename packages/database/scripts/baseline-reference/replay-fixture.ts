@@ -17,6 +17,7 @@ function run(program: string, args: string[], url: URL, input?: Buffer) {
       ...process.env,
       DATABASE_URL: url.href,
       DATABASE_URL_UNPOOLED: url.href,
+      NETWORK_DEPLOY_TARGET: url.href,
       PGHOSTADDR: "127.0.0.1",
       PSQL: "psql",
       PG_DUMP: "pg_dump",
