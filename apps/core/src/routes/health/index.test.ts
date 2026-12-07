@@ -160,8 +160,13 @@ describe("readiness reads", () => {
     const held = Promise.withResolvers<null>();
     const firstStarted = Promise.withResolvers<void>();
     const secondStarted = Promise.withResolvers<void>();
+    readShared.mockResolvedValue(null);
+    readNetwork.mockResolvedValue(null);
+    const app = createCoreApp().route("/health", healthRouter);
+    expect((await app.request("http://localhost/health/ready")).status).toBe(
+      200,
+    );
     readShared
-      .mockResolvedValue(null)
       .mockImplementationOnce(() => {
         firstStarted.resolve();
         return held.promise;
@@ -170,9 +175,7 @@ describe("readiness reads", () => {
         secondStarted.resolve();
         return held.promise;
       });
-    readNetwork.mockResolvedValue(null);
     const logs = expectCoreLog("warn", "Service is not ready", 3);
-    const app = createCoreApp().route("/health", healthRouter);
     const first = app.request("http://localhost/health/ready");
     const second = app.request("http://localhost/health/ready");
     try {

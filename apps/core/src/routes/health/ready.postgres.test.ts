@@ -373,6 +373,7 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
   );
 
   it("runs at most 2 readiness checks at once per instance", async () => {
+    await ready();
     const logs = expectCoreLog("warn", "Service is not ready", 3);
     await withReadLock(mainnet, "CreditCost", async () => {
       const responses = await withinBound(Promise.all([request(), request()]));
@@ -385,7 +386,11 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
       }
       await notReady(await withinBound(request()));
       expect(logs.at(-1)?.event).toMatchObject({ probe: "in_flight" });
-      const { rows } = await db.query<{ waiting: number }>(
+      const settled = vi
+        .mocked(pTimeout)
+        .mock.calls.slice(1)
+        .map(([probe]) => probe.then(() => "settled"));
+      const observed = db.query<{ waiting: number }>(
         `
         SELECT count(*)::int AS waiting FROM pg_locks
         WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
@@ -393,6 +398,14 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
       `,
         [`"${mainnet}"."CreditCost"`],
       );
+      expect(
+        await Promise.all(
+          settled.map((probe) =>
+            Promise.race([probe, observed.then(() => "pending")]),
+          ),
+        ),
+      ).toEqual(["pending", "pending"]);
+      const { rows } = await observed;
       expect(rows[0].waiting).toBeLessThanOrEqual(2);
       const { createNetworkScope } = await import("@/lib/db/network-scope");
       await withinBound(
