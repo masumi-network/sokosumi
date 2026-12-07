@@ -306,6 +306,14 @@ function DrivePageWorkspace({
   const [createFolderDialogOpen, setCreateFolderDialogOpen] = useState(false);
   const [linkSheetDialogOpen, setLinkSheetDialogOpen] = useState(false);
   const [chatgptImportOpen, setChatgptImportOpen] = useState(false);
+  // The menu button that opened the ChatGPT import, focused again on close.
+  const chatgptOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const uploadMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
+  function openChatgptImport(opener: HTMLButtonElement | null) {
+    chatgptOpenerRef.current = opener;
+    setChatgptImportOpen(true);
+  }
   const [newFolderName, setNewFolderName] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [snapshotFolder, setSnapshotFolder] = useState<string | null>(null);
@@ -1625,6 +1633,7 @@ function DrivePageWorkspace({
                     className="size-11 shrink-0 @2xl:hidden"
                     aria-label={t("moreActions")}
                     data-testid="files-mobile-actions"
+                    ref={moreActionsButtonRef}
                   >
                     <MoreHorizontal className="size-4" aria-hidden />
                   </Button>
@@ -1649,7 +1658,9 @@ function DrivePageWorkspace({
                     {t("GoogleSheet.button")}
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onSelect={() => setChatgptImportOpen(true)}
+                    onSelect={() =>
+                      openChatgptImport(moreActionsButtonRef.current)
+                    }
                     disabled={uploading}
                   >
                     <MessageSquareText className="size-4" aria-hidden />
@@ -1775,6 +1786,7 @@ function DrivePageWorkspace({
                       keyboard focus, so Tab skipped Upload. */}
                   <DropdownMenuTrigger asChild disabled={uploading}>
                     <Button
+                      ref={uploadMenuButtonRef}
                       type="button"
                       disabled={uploading}
                       size="sm"
@@ -1799,7 +1811,9 @@ function DrivePageWorkspace({
                       {t("uploadFolderOption")}
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onSelect={() => setChatgptImportOpen(true)}
+                      onSelect={() =>
+                        openChatgptImport(uploadMenuButtonRef.current)
+                      }
                     >
                       <MessageSquareText className="size-4" aria-hidden />
                       {t("ChatgptImport.menuItem")}
@@ -2593,6 +2607,7 @@ function DrivePageWorkspace({
       <DriveChatgptImportDialog
         open={chatgptImportOpen}
         onOpenChange={setChatgptImportOpen}
+        onCloseFocus={() => chatgptOpenerRef.current?.focus()}
         onImport={(entries) => void runUpload(() => ({ entries, overflow: 0 }))}
       />
 

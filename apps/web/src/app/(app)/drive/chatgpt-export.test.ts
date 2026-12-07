@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  CHATGPT_EXPORT_MAX_BYTES,
   chatgptConversationEntries,
   chatgptConversationMarkdown,
   parseChatgptConversations,
@@ -50,6 +51,8 @@ const CONVERSATION = {
     a2: node("a2", "u1", "assistant", ["Week 1: tease."]),
   },
 };
+
+const LABELS = { you: "You", chatgpt: "ChatGPT", untitled: "Untitled chat" };
 
 function parsed(json: unknown) {
   const conversations = parseChatgptConversations(json);
@@ -120,6 +123,71 @@ describe("parseChatgptConversations", () => {
     ]);
     expect(conversation.turns.map((t) => t.text)).toEqual(["B", "A"]);
   });
+
+  it("drops dates and fields of the wrong shape instead of failing later", () => {
+    const json = [
+      {
+        id: 7,
+        title: ["not", "text"],
+        create_time: 1e20,
+        current_node: "a",
+        mapping: {
+          a: node("a", "u", "assistant", ["Hi back"]),
+          u: {
+            parent: 3,
+            message: {
+              author: { role: "user" },
+              content: { content_type: "text", parts: "Hello" },
+            },
+          },
+          v: "not a node",
+        },
+      },
+      { ...CONVERSATION, id: "c2", mapping: { a2: "broken" } },
+    ];
+    const conversations = parsed(json);
+    expect(conversations).toHaveLength(1);
+    const [conversation] = conversations;
+    expect(conversation).toMatchObject({ id: "0", title: "", createdAt: null });
+    expect(conversation.turns).toEqual([
+      { role: "assistant", text: "Hi back" },
+    ]);
+    expect(() =>
+      chatgptConversationEntries(conversations, LABELS),
+    ).not.toThrow();
+  });
+
+  it("counts attached files and tool images once each, never their text", () => {
+    const [conversation] = parsed([
+      {
+        ...CONVERSATION,
+        current_node: "a",
+        mapping: {
+          u: node(
+            "u",
+            null,
+            "user",
+            [{ content_type: "image_asset_pointer" }, "Read these"],
+            {
+              metadata: {
+                attachments: [{ name: "photo.png" }, { name: "menu.pdf" }],
+              },
+            },
+          ),
+          tool: node("tool", "u", "tool", [
+            { content_type: "image_asset_pointer" },
+            "generated",
+          ]),
+          a: node("a", "tool", "assistant", ["Done"]),
+        },
+      },
+    ]);
+    expect(conversation.turns.map((t) => t.text)).toEqual([
+      "Read these",
+      "Done",
+    ]);
+    expect(conversation.skippedAttachments).toBe(3);
+  });
 });
 
 describe("chatgptConversationMarkdown", () => {
@@ -138,18 +206,35 @@ describe("chatgptConversationMarkdown", () => {
 });
 
 describe("chatgptConversationEntries", () => {
-  it("names files by date and title inside the ChatGPT folder, unique and safe", () => {
+  it("names files by date, time and title inside the ChatGPT folder, unique and safe", () => {
     const [a] = parsed([{ ...CONVERSATION, title: "Plan: Q1 / Q2?" }]);
-    const entries = chatgptConversationEntries([a, a], {
-      you: "You",
-      chatgpt: "ChatGPT",
-      untitled: "Untitled chat",
-    });
+    const entries = chatgptConversationEntries([a, a], LABELS);
     expect(entries.map((e) => e.path)).toEqual([
-      "ChatGPT/2025-12-01 Plan Q1 Q2.md",
-      "ChatGPT/2025-12-01 Plan Q1 Q2 (2).md",
+      "ChatGPT/2025-12-01 12.00 Plan Q1 Q2.md",
+      "ChatGPT/2025-12-01 12.00 Plan Q1 Q2 (2).md",
     ]);
     expect(entries[0].file.type).toBe("text/markdown");
+  });
+
+  it("gives each chat the same name in every import, and same-titled chats different ones", () => {
+    const [morning, evening] = parsed([
+      { ...CONVERSATION, id: "m", create_time: 1_764_576_000 }, // 08:00Z
+      { ...CONVERSATION, id: "e", create_time: 1_764_619_200 }, // 20:00Z
+    ]).sort((x, y) => x.id.localeCompare(y.id));
+    const first = chatgptConversationEntries([morning], LABELS);
+    const again = chatgptConversationEntries([morning], LABELS);
+    const other = chatgptConversationEntries([evening], LABELS);
+    expect(again[0].path).toBe(first[0].path);
+    expect(other[0].path).not.toBe(first[0].path);
+  });
+
+  it("names an undated chat by its id", () => {
+    const [undated] = parsed([
+      { ...CONVERSATION, id: "abcdef123456", create_time: null },
+    ]);
+    expect(chatgptConversationEntries([undated], LABELS)[0].path).toBe(
+      "ChatGPT/abcdef12 Launch plan.md",
+    );
   });
 
   describe("in the reader's time zone", () => {
@@ -158,12 +243,8 @@ describe("chatgptConversationEntries", () => {
       const [late] = parsed([
         { ...CONVERSATION, create_time: 1_764_547_200 }, // 2025-12-01T00:00Z
       ]);
-      const [entry] = chatgptConversationEntries([late], {
-        you: "You",
-        chatgpt: "ChatGPT",
-        untitled: "Untitled chat",
-      });
-      expect(entry.path).toBe("ChatGPT/2025-11-30 Launch plan.md");
+      const [entry] = chatgptConversationEntries([late], LABELS);
+      expect(entry.path).toBe("ChatGPT/2025-11-30 16.00 Launch plan.md");
     });
   });
 });
@@ -178,23 +259,35 @@ describe("readChatgptExport", () => {
       "export.zip",
       { type: "application/zip" },
     );
-    const conversations = await readChatgptExport(file);
-    expect(conversations?.map((c) => c.id)).toEqual(["c1"]);
+    const read = await readChatgptExport(file);
+    expect(
+      read.kind === "chats" && read.conversations.map((c) => c.id),
+    ).toEqual(["c1"]);
   });
 
-  it("reads a picked conversations.json and returns null for anything else", async () => {
+  it("reads a picked conversations.json and says when anything else is not an export", async () => {
     const json = new File(
       [JSON.stringify([CONVERSATION])],
       "conversations.json",
     );
-    expect(await readChatgptExport(json)).toHaveLength(1);
+    expect(await readChatgptExport(json)).toMatchObject({ kind: "chats" });
     const zip = new JSZip();
     zip.file("notes.txt", "hi");
     const other = new File(
       [await zip.generateAsync({ type: "blob" })],
       "other.zip",
     );
-    expect(await readChatgptExport(other)).toBeNull();
-    expect(await readChatgptExport(new File(["{"], "broken.json"))).toBeNull();
+    expect(await readChatgptExport(other)).toEqual({ kind: "notAnExport" });
+    expect(await readChatgptExport(new File(["{"], "broken.json"))).toEqual({
+      kind: "notAnExport",
+    });
+  });
+
+  it("refuses a file too big to hold in memory without reading it", async () => {
+    const huge = new File(["[]"], "export.zip");
+    Object.defineProperty(huge, "size", {
+      value: CHATGPT_EXPORT_MAX_BYTES + 1,
+    });
+    expect(await readChatgptExport(huge)).toEqual({ kind: "tooBig" });
   });
 });

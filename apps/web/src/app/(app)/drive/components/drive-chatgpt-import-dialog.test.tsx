@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,12 +8,26 @@ vi.mock("next-intl", () => ({
   useFormatter: () => ({ dateTime: (date: Date) => date.toISOString() }),
 }));
 
+const reader = vi.hoisted(() => ({
+  override: null as null | ((file: File) => Promise<unknown>),
+}));
+vi.mock("@/app/drive/chatgpt-export", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/app/drive/chatgpt-export")>();
+  return {
+    ...actual,
+    readChatgptExport: (file: File) =>
+      reader.override ? reader.override(file) : actual.readChatgptExport(file),
+  };
+});
+
 import { DriveChatgptImportDialog } from "./drive-chatgpt-import-dialog";
 
 // File names carry the reader's local day; pin the zone so they read the same everywhere.
 const originalTimeZone = process.env.TZ;
 beforeEach(() => {
   process.env.TZ = "UTC";
+  reader.override = null;
 });
 afterEach(() => {
   if (originalTimeZone === undefined) delete process.env.TZ;
@@ -52,17 +66,34 @@ const EXPORT = new File(
   { type: "application/json" },
 );
 
+function exportOf(chats: unknown[]) {
+  return new File([JSON.stringify(chats)], "conversations.json", {
+    type: "application/json",
+  });
+}
+
 function renderDialog() {
   const onImport = vi.fn();
   const onOpenChange = vi.fn();
-  render(
+  const onCloseFocus = vi.fn();
+  const view = render(
     <DriveChatgptImportDialog
       open
       onOpenChange={onOpenChange}
       onImport={onImport}
+      onCloseFocus={onCloseFocus}
     />,
   );
-  return { onImport, onOpenChange };
+  const rerender = (open: boolean) =>
+    view.rerender(
+      <DriveChatgptImportDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        onImport={onImport}
+        onCloseFocus={onCloseFocus}
+      />,
+    );
+  return { onImport, onOpenChange, onCloseFocus, rerender };
 }
 
 describe("DriveChatgptImportDialog", () => {
@@ -84,7 +115,7 @@ describe("DriveChatgptImportDialog", () => {
     expect(onImport).toHaveBeenCalledTimes(1);
     const [entries] = onImport.mock.calls[0];
     expect(entries.map((e: { path: string }) => e.path)).toEqual([
-      "ChatGPT/2025-12-01 Launch plan.md",
+      "ChatGPT/2025-12-01 12.00 Launch plan.md",
     ]);
     expect(await entries[0].file.text()).toContain("**you**\n\nPlan it");
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -108,6 +139,77 @@ describe("DriveChatgptImportDialog", () => {
     expect(
       screen.getByRole("button", { name: 'import {"count":1}' }),
     ).toBeEnabled();
+  });
+
+  it("finds an untitled chat by the title its row shows", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.upload(
+      screen.getByTestId("chatgpt-import-input"),
+      exportOf([
+        chat("u", "", 1_764_590_400, "Hi"),
+        chat("p", "Pricing", 1_764_633_600, "P"),
+      ]),
+    );
+    await screen.findByText('found {"count":2}');
+    await user.type(screen.getByRole("searchbox"), "untitled");
+    expect(
+      screen.getByRole("checkbox", { name: /^untitled/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Pricing")).not.toBeInTheDocument();
+  });
+
+  it("ticks only the newest 200 of a bigger export and says so", async () => {
+    const user = userEvent.setup();
+    const { onImport } = renderDialog();
+    const chats = Array.from({ length: 201 }, (_, i) =>
+      chat(`c${i}`, `Chat ${i}`, 1_700_000_000 + i * 60, "text"),
+    );
+    await user.upload(
+      screen.getByTestId("chatgpt-import-input"),
+      exportOf(chats),
+    );
+    expect(
+      await screen.findByText(/newestTicked \{"max":200\}/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: /^Chat 0 / }),
+    ).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /^Chat 200 / })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: /^Chat 0 / }));
+    expect(screen.getByRole("alert")).toHaveTextContent('tooMany {"max":200}');
+    expect(
+      screen.getByRole("button", { name: 'import {"count":201}' }),
+    ).toBeDisabled();
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
+  it("closes while a big file is still being read and drops its late result", async () => {
+    const user = userEvent.setup();
+    let finish: (value: unknown) => void = () => {};
+    reader.override = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const { onOpenChange, onCloseFocus, rerender } = renderDialog();
+    await user.upload(screen.getByTestId("chatgpt-import-input"), EXPORT);
+    await user.click(screen.getByRole("button", { name: "cancel" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    rerender(false);
+    await waitFor(() => expect(onCloseFocus).toHaveBeenCalled());
+
+    finish({ kind: "chats", conversations: [] });
+    rerender(true);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "pickFile" })).toBeEnabled();
+  });
+
+  it("says so when the export is too big to open", async () => {
+    const user = userEvent.setup();
+    reader.override = async () => ({ kind: "tooBig" });
+    renderDialog();
+    await user.upload(screen.getByTestId("chatgpt-import-input"), EXPORT);
+    expect(await screen.findByRole("alert")).toHaveTextContent("tooBig");
   });
 
   it("says so when the file is not a ChatGPT export", async () => {

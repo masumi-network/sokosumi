@@ -11482,6 +11482,8 @@
         "description": "Öffne in ChatGPT Einstellungen → Datenkontrollen → Daten exportieren. Wähle die .zip aus der E-Mail und die Chats aus. Jeder Chat wird hier ein Dokument im Ordner ChatGPT.",
         "pickFile": "Exportdatei auswählen",
         "notAnExport": "In dieser Datei sind keine ChatGPT-Chats. Wähle die .zip aus der Export-E-Mail von ChatGPT oder die conversations.json darin.",
+        "tooBig": "Dieser Export ist zu groß, um ihn hier zu öffnen. Entpacke ihn und wähle die conversations.json darin.",
+        "newestTicked": "Die neuesten {max} sind ausgewählt; übernimm bis zu {max} auf einmal.",
         "noChats": "Dieser Export enthält keine Chats mit Text.",
         "found": "{count, plural, one {# Chat gefunden} other {# Chats gefunden}}",
         "searchLabel": "Chats nach Titel suchen",

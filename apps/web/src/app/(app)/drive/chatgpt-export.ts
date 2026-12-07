@@ -27,70 +27,85 @@ export interface ChatgptMarkdownLabels {
 }
 
 export const CHATGPT_IMPORT_FOLDER = "ChatGPT";
+/** Most chats one import uploads; the newest this many start ticked. */
+export const CHATGPT_IMPORT_MAX_CHATS = 200;
+/**
+ * Largest file read: the whole file is held in memory. A real export's
+ * `conversations.json` stays well under this; zips with many images may not,
+ * and the dialog then asks for the unzipped `conversations.json`.
+ */
+export const CHATGPT_EXPORT_MAX_BYTES = 300 * 1024 * 1024;
 
-interface ExportNode {
-  parent?: string | null;
-  message?: {
-    author?: { role?: string };
-    content?: { content_type?: string; parts?: unknown[] };
-    metadata?: { is_visually_hidden_from_conversation?: boolean };
-  } | null;
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-interface ExportConversation {
-  id?: string;
-  conversation_id?: string;
-  title?: string | null;
-  create_time?: number | null;
-  current_node?: string;
-  mapping: Record<string, ExportNode>;
+function isExportConversation(value: unknown): value is Json & {
+  mapping: Json;
+} {
+  return isObject(value) && isObject(value.mapping);
 }
 
-function isExportConversation(value: unknown): value is ExportConversation {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "mapping" in value &&
-    typeof value.mapping === "object" &&
-    value.mapping !== null
-  );
+function text(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
+function exportDate(value: unknown): Date | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+    return null;
+  const date = new Date(value * 1000);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function isImagePart(part: unknown) {
+  return isObject(part) && /image/.test(text(part.content_type) ?? "");
 }
 
 function readConversation(
-  raw: ExportConversation,
+  raw: Json & { mapping: Json },
   index: number,
 ): ChatgptConversation {
   const conversation: ChatgptConversation = {
-    id: raw.conversation_id ?? raw.id ?? String(index),
-    title: (raw.title ?? "").trim(),
-    createdAt: raw.create_time ? new Date(raw.create_time * 1000) : null,
+    id: text(raw.conversation_id) ?? text(raw.id) ?? String(index),
+    title: (text(raw.title) ?? "").trim(),
+    createdAt: exportDate(raw.create_time),
     turns: [],
     skippedAttachments: 0,
   };
   // The chat as last shown: current_node back to the root. Older edits and
   // regenerations sit on other branches and are left out.
   const seen = new Set<string>();
-  let id = raw.current_node;
-  while (id && !seen.has(id) && raw.mapping[id]) {
+  let id = text(raw.current_node);
+  while (id && !seen.has(id)) {
+    const node = raw.mapping[id];
+    if (!isObject(node)) break;
     seen.add(id);
-    const { message, parent } = raw.mapping[id];
-    id = parent ?? undefined;
-    const role = message?.author?.role;
-    const type = message?.content?.content_type;
-    if (
-      (role !== "user" && role !== "assistant") ||
-      (type !== "text" && type !== "multimodal_text") ||
-      message?.metadata?.is_visually_hidden_from_conversation
-    ) {
-      continue;
-    }
-    const texts: string[] = [];
-    for (const part of message?.content?.parts ?? []) {
-      if (typeof part === "string") texts.push(part);
-      else conversation.skippedAttachments += 1;
-    }
-    const text = texts.join("\n\n").trim();
-    if (text) conversation.turns.unshift({ role, text });
+    id = text(node.parent);
+    const message = isObject(node.message) ? node.message : {};
+    const author = isObject(message.author) ? message.author : {};
+    const content = isObject(message.content) ? message.content : {};
+    const metadata = isObject(message.metadata) ? message.metadata : {};
+    const parts = Array.isArray(content.parts) ? content.parts : [];
+    const role = author.role;
+    if (metadata.is_visually_hidden_from_conversation === true) continue;
+    const isTurn = role === "user" || role === "assistant";
+    // Files people attached (PDFs, sheets, images) and images a tool drew are
+    // only counted. An uploaded image is both a part and an attachment, so
+    // the larger of the two counts each file once.
+    const objects = parts.filter((part) =>
+      isTurn ? typeof part !== "string" : isImagePart(part),
+    ).length;
+    const attached = Array.isArray(metadata.attachments)
+      ? metadata.attachments.length
+      : 0;
+    conversation.skippedAttachments += Math.max(objects, attached);
+    const type = content.content_type;
+    if (!isTurn || (type !== "text" && type !== "multimodal_text")) continue;
+    const texts = parts.filter((part) => typeof part === "string");
+    const joined = texts.join("\n\n").trim();
+    if (joined) conversation.turns.unshift({ role, text: joined });
   }
   return conversation;
 }
@@ -110,11 +125,16 @@ export function parseChatgptConversations(
     );
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
 /** The reader's calendar day, matching the date the import list shows. */
-function isoDate(date: Date | null) {
-  if (!date) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
+function isoDate(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The reader's clock time; a dot, since Files names can't hold a colon. */
+function localTime(date: Date) {
+  return `${pad(date.getHours())}.${pad(date.getMinutes())}`;
 }
 
 export function chatgptConversationMarkdown(
@@ -132,7 +152,12 @@ export function chatgptConversationMarkdown(
   return `${lines.join("\n\n")}\n`;
 }
 
-/** One Markdown file per chat in the ChatGPT folder, ready for Files upload. */
+/**
+ * One Markdown file per chat in the ChatGPT folder, ready for Files upload.
+ * A name comes from the chat alone (its day, time and title), so a second
+ * import of the same chat lands on the same name and is skipped, while two
+ * different chats never share one across imports.
+ */
 export function chatgptConversationEntries(
   conversations: readonly ChatgptConversation[],
   labels: ChatgptMarkdownLabels,
@@ -146,9 +171,10 @@ export function chatgptConversationEntries(
         .trim()
         .slice(0, 80)
         .trim() || labels.untitled;
-    const base = [isoDate(conversation.createdAt), title]
-      .filter(Boolean)
-      .join(" ");
+    const stamp = conversation.createdAt
+      ? `${isoDate(conversation.createdAt)} ${localTime(conversation.createdAt)}`
+      : conversation.id.slice(0, 8);
+    const base = `${stamp} ${title}`;
     let name = `${base}.md`;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
       name = `${base} (${n}).md`;
@@ -158,35 +184,39 @@ export function chatgptConversationEntries(
       file: new File(
         [chatgptConversationMarkdown(conversation, labels)],
         name,
-        {
-          type: "text/markdown",
-        },
+        { type: "text/markdown" },
       ),
       path: `${CHATGPT_IMPORT_FOLDER}/${name}`,
     };
   });
 }
 
-/**
- * The chats in a picked export zip or its `conversations.json`; null when
- * the file holds no ChatGPT conversations.
- */
+export type ChatgptExportRead =
+  | { kind: "chats"; conversations: ChatgptConversation[] }
+  | { kind: "notAnExport" }
+  | { kind: "tooBig" };
+
+/** The chats in a picked export zip or its `conversations.json`. */
 export async function readChatgptExport(
   file: File,
-): Promise<ChatgptConversation[] | null> {
+): Promise<ChatgptExportRead> {
+  if (file.size > CHATGPT_EXPORT_MAX_BYTES) return { kind: "tooBig" };
   try {
-    let text: string;
+    let json: string;
     if (file.name.toLowerCase().endsWith(".json")) {
-      text = await file.text();
+      json = await file.text();
     } else {
       const { default: JSZip } = await import("jszip");
       const zip = await JSZip.loadAsync(file);
       const entry = zip.file(/(^|\/)conversations\.json$/)[0];
-      if (!entry) return null;
-      text = await entry.async("string");
+      if (!entry) return { kind: "notAnExport" };
+      json = await entry.async("string");
     }
-    return parseChatgptConversations(JSON.parse(text));
+    const conversations = parseChatgptConversations(JSON.parse(json));
+    return conversations
+      ? { kind: "chats", conversations }
+      : { kind: "notAnExport" };
   } catch {
-    return null;
+    return { kind: "notAnExport" };
   }
 }

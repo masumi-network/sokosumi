@@ -4,7 +4,9 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 
 import {
+  CHATGPT_IMPORT_MAX_CHATS,
   type ChatgptConversation,
+  type ChatgptExportRead,
   chatgptConversationEntries,
   readChatgptExport,
 } from "@/app/drive/chatgpt-export";
@@ -19,10 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  DRIVE_FOLDER_UPLOAD_MAX_FILES,
-  type DriveUploadEntry,
-} from "@/lib/utils/drive-folder-upload";
+import type { DriveUploadEntry } from "@/lib/utils/drive-folder-upload";
 
 /**
  * Pick ChatGPT's data export, tick chats, and hand one Markdown file per
@@ -32,22 +31,29 @@ export function DriveChatgptImportDialog({
   open,
   onOpenChange,
   onImport,
+  onCloseFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImport: (entries: DriveUploadEntry[]) => void;
+  /** Focus the control that opened the dialog; its menu item is gone. */
+  onCloseFocus: () => void;
 }) {
   const t = useTranslations("App.Drive.ChatgptImport");
   const inputRef = useRef<HTMLInputElement>(null);
+  // Bumped on every pick and close, so a read that finishes after the
+  // reader moved on is dropped.
+  const readRef = useRef(0);
   const [reading, setReading] = useState(false);
-  // null: nothing picked yet; false: the picked file was not an export.
-  const [conversations, setConversations] = useState<
-    ChatgptConversation[] | false | null
-  >(null);
+  const [read, setRead] = useState<ChatgptExportRead | null>(null);
+  const conversations = read?.kind === "chats" ? read.conversations : [];
 
   function close(next: boolean) {
-    if (reading) return;
-    if (!next) setConversations(null);
+    if (!next) {
+      readRef.current += 1;
+      setReading(false);
+      setRead(null);
+    }
     onOpenChange(next);
   }
 
@@ -55,12 +61,12 @@ export function DriveChatgptImportDialog({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    const id = ++readRef.current;
     setReading(true);
-    try {
-      setConversations((await readChatgptExport(file)) ?? false);
-    } finally {
-      setReading(false);
-    }
+    const result = await readChatgptExport(file);
+    if (id !== readRef.current) return;
+    setRead(result);
+    setReading(false);
   }
 
   function handleImport(picked: ChatgptConversation[]) {
@@ -76,7 +82,13 @@ export function DriveChatgptImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+      <DialogContent
+        className="max-h-[92dvh] overflow-y-auto overscroll-contain sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onCloseFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
@@ -89,7 +101,7 @@ export function DriveChatgptImportDialog({
           onChange={handlePicked}
           data-testid="chatgpt-import-input"
         />
-        {conversations && conversations.length > 0 ? (
+        {conversations.length > 0 ? (
           <ChatPicker
             conversations={conversations}
             onCancel={() => close(false)}
@@ -106,9 +118,13 @@ export function DriveChatgptImportDialog({
               >
                 {t("pickFile")}
               </Button>
-              {conversations !== null ? (
+              {read ? (
                 <p role="alert" className="text-semantic-destructive text-sm">
-                  {conversations === false ? t("notAnExport") : t("noChats")}
+                  {read.kind === "tooBig"
+                    ? t("tooBig")
+                    : read.kind === "notAnExport"
+                      ? t("notAnExport")
+                      : t("noChats")}
                 </p>
               ) : null}
             </div>
@@ -139,18 +155,23 @@ function ChatPicker({
 }) {
   const t = useTranslations("App.Drive.ChatgptImport");
   const format = useFormatter();
+  // Newest first, so the newest chats up to the cap start ticked.
   const [selected, setSelected] = useState<ReadonlySet<string>>(
-    () => new Set(conversations.map((c) => c.id)),
+    () =>
+      new Set(
+        conversations.slice(0, CHATGPT_IMPORT_MAX_CHATS).map((c) => c.id),
+      ),
   );
   const [query, setQuery] = useState("");
 
   const needle = query.trim().toLowerCase();
+  const titleOf = (c: ChatgptConversation) => c.title || t("untitled");
   const shown = conversations.filter((c) =>
-    c.title.toLowerCase().includes(needle),
+    titleOf(c).toLowerCase().includes(needle),
   );
   const shownSelected = shown.filter((c) => selected.has(c.id)).length;
   const picked = conversations.filter((c) => selected.has(c.id));
-  const tooMany = picked.length > DRIVE_FOLDER_UPLOAD_MAX_FILES;
+  const tooMany = picked.length > CHATGPT_IMPORT_MAX_CHATS;
   const skippedAttachments = picked.reduce(
     (sum, c) => sum + c.skippedAttachments,
     0,
@@ -179,6 +200,9 @@ function ChatPicker({
       <div className="flex min-w-0 flex-col gap-3">
         <p className="text-sm" aria-live="polite">
           {t("found", { count: conversations.length })}
+          {conversations.length > CHATGPT_IMPORT_MAX_CHATS
+            ? ` ${t("newestTicked", { max: CHATGPT_IMPORT_MAX_CHATS })}`
+            : null}
         </p>
         <Input
           type="search"
@@ -215,9 +239,7 @@ function ChatPicker({
                   }
                 />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm">
-                    {c.title || t("untitled")}
-                  </span>
+                  <span className="truncate text-sm">{titleOf(c)}</span>
                   <span className="text-muted-foreground text-xs tabular-nums">
                     {meta(c)}
                   </span>
@@ -233,7 +255,7 @@ function ChatPicker({
         </ul>
         {tooMany ? (
           <p role="alert" className="text-semantic-destructive text-sm">
-            {t("tooMany", { max: DRIVE_FOLDER_UPLOAD_MAX_FILES })}
+            {t("tooMany", { max: CHATGPT_IMPORT_MAX_CHATS })}
           </p>
         ) : skippedAttachments > 0 ? (
           <p className="text-muted-foreground text-sm">

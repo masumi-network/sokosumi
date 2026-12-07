@@ -126,7 +126,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await dialog.waitFor({ state: "hidden" });
 
       const doc = page.getByRole("link", {
-        name: "2025-12-01 Bakery launch plan.md",
+        // Day and time follow the runner's zone; the title is what matters.
+        name: /^2025-12-0[12] \d\d\.\d\d Bakery launch plan\.md$/,
       });
       await doc.waitFor();
       assert.equal(
