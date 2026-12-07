@@ -475,29 +475,36 @@ describe("SEO keyword rows", () => {
 
   it("writes one position line where the devices agree, else one per device", () => {
     const mobile = row({ device: "mobile", ...notFound });
+    const sameDepthDesktop = row({ device: "desktop", ...notFound });
     const desktop = row({ device: "desktop", ...notFound, checkedResults: 16 });
+    // Same status and same checked depth: one line suffices.
+    expect(keywordPositions([mobile, sameDepthDesktop])).toEqual([
+      { device: null, position: null, checkedResults: 17 },
+    ]);
+    // Different checked depths keep one line per device so neither depth is misrepresented.
     expect(keywordPositions([mobile, desktop])).toEqual([
-      { device: null, position: null },
+      { device: "mobile", position: null, checkedResults: 17 },
+      { device: "desktop", position: null, checkedResults: 16 },
     ]);
     const ranked = (device: "mobile" | "desktop", position: number) =>
       row({ device, positionStatus: "ranked", position });
     expect(
       keywordPositions([ranked("mobile", 4), ranked("desktop", 4)]),
-    ).toEqual([{ device: null, position: 4 }]);
+    ).toEqual([{ device: null, position: 4, checkedResults: null }]);
     expect(
       keywordPositions([ranked("mobile", 4), ranked("desktop", 9)]),
     ).toEqual([
-      { device: "mobile", position: 4 },
-      { device: "desktop", position: 9 },
+      { device: "mobile", position: 4, checkedResults: null },
+      { device: "desktop", position: 9, checkedResults: null },
     ]);
     // Found on one device only: both lines stay.
     expect(keywordPositions([ranked("mobile", 4), desktop])).toEqual([
-      { device: "mobile", position: 4 },
-      { device: "desktop", position: null },
+      { device: "mobile", position: 4, checkedResults: null },
+      { device: "desktop", position: null, checkedResults: 16 },
     ]);
     // One read keeps its device: the other device was not read.
     expect(keywordPositions([mobile])).toEqual([
-      { device: "mobile", position: null },
+      { device: "mobile", position: null, checkedResults: 17 },
     ]);
   });
 });
