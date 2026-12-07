@@ -312,6 +312,8 @@ describe("TikTokStudio", () => {
 
     fireEvent.click(create);
     await screen.findByText("startUncertain");
+    // A busy button drops clicks; retry once the first start has settled.
+    await waitFor(() => expect(create).not.toHaveAttribute("aria-busy"));
     fireEvent.click(create);
     await screen.findByText("startFailed");
 
@@ -327,12 +329,14 @@ describe("TikTokStudio", () => {
       .mockResolvedValueOnce({ ok: false, message: "no", uncertain: false });
     renderStudio();
 
-    fireEvent.click(screen.getByRole("button", { name: "create" }));
+    const create = screen.getByRole("button", { name: "create" });
+    fireEvent.click(create);
     await screen.findByText("startUncertain");
+    await waitFor(() => expect(create).not.toHaveAttribute("aria-busy"));
     fireEvent.change(screen.getByLabelText("script"), {
       target: { value: `${SCRIPT} Order today.` },
     });
-    fireEvent.click(screen.getByRole("button", { name: "create" }));
+    fireEvent.click(create);
     await screen.findByText("startFailed");
 
     const [first, second] = startTalkingVideoMock.mock.calls.map(
