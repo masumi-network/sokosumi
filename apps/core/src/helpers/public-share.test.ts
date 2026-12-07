@@ -372,16 +372,36 @@ describe("getPublicSharedResourceByToken", () => {
       });
     });
 
-    it("returns null when the Mainnet Job is missing", async () => {
+    it("throws the same missing-target error as today's layout when the Mainnet Job is absent", async () => {
+      splitRead.shared.mockReturnValueOnce(true);
+      publicShareFindUniqueMock.mockResolvedValueOnce({
+        ...shareRow,
+        job: null,
+        task: null,
+      });
+      const todayError = await getPublicSharedResourceByToken(
+        "split-job-token",
+      ).catch((error: unknown) => error);
+
+      splitRead.shared.mockReturnValueOnce(false);
       publicShareFindUniqueMock.mockResolvedValueOnce({
         ...shareRow,
         task: null,
       });
       splitRead.jobFindUnique.mockResolvedValueOnce(null);
+      const splitError = await getPublicSharedResourceByToken(
+        "split-job-token",
+      ).catch((error: unknown) => error);
 
-      await expect(
-        getPublicSharedResourceByToken("split-job-token"),
-      ).resolves.toBeNull();
+      expect(todayError).toBeInstanceOf(Error);
+      expect(splitError).toBeInstanceOf(Error);
+      expect((splitError as Error).constructor).toBe(
+        (todayError as Error).constructor,
+      );
+      expect((splitError as Error).message).toBe(
+        `Public share ${shareRow.id} is missing a target resource`,
+      );
+      expect((splitError as Error).message).toBe((todayError as Error).message);
       expect(splitRead.workspaceFindMany).not.toHaveBeenCalled();
     });
 

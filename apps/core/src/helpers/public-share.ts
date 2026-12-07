@@ -182,7 +182,9 @@ async function getSplitPublicSharedJob<
       refundedTransaction: jobInclude.refundedTransaction,
     } satisfies Prisma.JobInclude,
   });
-  if (!job) return null;
+  if (!job) {
+    throw new Error(`Public share ${shareRow.id} is missing a target resource`);
+  }
   if (await isSharedJobHiddenByParentTask(job.taskId)) {
     return null;
   }

@@ -1324,33 +1324,18 @@ interface KnownDifference {
 const KNOWN_DIFFERENCES: KnownDifference[] = [];
 
 /**
- * The differences of `other` from `base`:
- * - `unexplained`: a request that differs and is not a known one, or a known
- *   one that differs in anything but its recorded delta;
- * - `gone`: a known request that no longer differs.
+ * The differences of `other` from `base`. With `KNOWN_DIFFERENCES` empty, no
+ * difference is accepted:
+ * - `unexplained`: every request whose answer differs between `base` and `other`;
+ * - `gone`: every request listed in `KNOWN_DIFFERENCES` (none while the list is empty).
  */
 function explainDifferences(base: StateRun, other: StateRun) {
-  const known = new Map<string, string>();
-  for (const difference of KNOWN_DIFFERENCES) {
-    for (const request of difference.requests) {
-      known.set(request, difference.family);
-    }
-  }
-  const unexplained: { request: string; field: string; answers: unknown }[] =
-    [];
-  const differing = new Map(
-    answersThatDiffer(base, other).map((found) => [found.request, found]),
-  );
-  for (const found of differing.values()) {
-    if (!known.has(found.request)) unexplained.push(found);
-  }
-  const gone: string[] = [];
-  for (const [request, family] of known) {
-    if (!differing.has(request)) {
-      gone.push(`${family}: ${request}`);
-    }
-  }
-  return { unexplained, gone };
+  return {
+    unexplained: answersThatDiffer(base, other),
+    gone: KNOWN_DIFFERENCES.flatMap((difference) =>
+      difference.requests.map((request) => `${difference.family}: ${request}`),
+    ),
+  };
 }
 
 function rowsThatDiffer(base: StateRun, other: StateRun) {
@@ -1585,7 +1570,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     });
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "gives a caller without Preprod access the answers of state A in state %s, but for the known differences",
+      "gives a caller without Preprod access the answers of state A in state %s",
       (name) => {
         const { unexplained } = explainDifferences(
           stateRun("A"),
@@ -1596,7 +1581,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true")(
     );
 
     it.runIf(onSplitLayout).each(["B", "C", "D"])(
-      "still has every known difference in state %s: the pull request that fixes one removes its exception",
+      "reports no stale difference exception in state %s",
       (name) => {
         expect(explainDifferences(stateRun("A"), stateRun(name)).gone).toEqual(
           [],

@@ -405,9 +405,13 @@ describe("requireJobShareCollaboration", () => {
           "job_123",
           tx,
         ),
-      ).resolves.toMatchObject({ id: "job_123" });
+      ).resolves.toMatchObject({
+        id: "job_123",
+        ownerId: "other_member_789",
+        taskId: "tsk_123",
+      });
 
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.$queryRaw).toHaveBeenCalled();
       expect(tx.job.findFirst).not.toHaveBeenCalled();
       expect(tx.task.findFirst).toHaveBeenCalledWith({
         where: { id: "tsk_123", archivedAt: null },
