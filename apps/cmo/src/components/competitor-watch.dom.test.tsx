@@ -127,6 +127,25 @@ describe("CompetitorWatch", () => {
     ).toBe("You already watch Northwind.");
   });
 
+  it("drops a remove's refusal once the owner does something else", async () => {
+    await act(async () =>
+      root.render(
+        <CompetitorWatch
+          actions={actions({
+            removeCompetitor: async () => ({
+              competitors: null,
+              error: "That didn't go through. Try again.",
+            }),
+          })}
+        />,
+      ),
+    );
+    await press("Remove");
+    expect(container.querySelector("[role='alert']")).not.toBeNull();
+    await press("Add a competitor");
+    expect(container.querySelector("[role='alert']")).toBeNull();
+  });
+
   it("swaps the add button for the limit note once the list is full", async () => {
     const full = { ...competitors, limit: competitors.competitors.length };
     await act(async () =>
@@ -231,9 +250,11 @@ describe("BrandStep competitors", () => {
     expect(text()).toContain("Who I watch");
   });
 
-  it("shows the Competitors tile when research found none", async () => {
+  it("shows the Competitors tile when research found none, in words an add keeps true", async () => {
     await renderStep(draft({ brandBrain: { ...brain, competitors: [] } }));
-    expect(text()).toContain("Competitors");
-    expect(text()).toContain("None found yet");
+    const tile = container.querySelector(".ob-tiles")?.textContent ?? "";
+    expect(tile).toContain("Competitors");
+    expect(tile).toContain("Add the ones you know.");
+    expect(tile).not.toContain("None found");
   });
 });

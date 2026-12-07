@@ -340,7 +340,12 @@ describe("CompetitorsPage", () => {
     expect(text()).toContain(
       "Add a competitor above and I check it within the hour.",
     );
-    expect(text()).toContain("Nobody yet.");
+    const watch = [...container.querySelectorAll("section")].find(
+      (section) => section.querySelector("h3")?.textContent === "Who I watch",
+    );
+    expect(watch?.textContent).toContain(
+      "Nobody yet. Add a competitor and I check it within the hour.",
+    );
     expect(text()).toContain("Connect your Instagram business account.");
     expect(text()).toContain("0 of 5");
     // No table of nothing but empty cells.

@@ -176,7 +176,10 @@ export function WatchList({ data, actions, change, empty }: WatchListProps) {
                   type="button"
                   className="button button-secondary button-small"
                   aria-label={`Edit ${competitor.name}`}
-                  onClick={() => setEditing(competitor.id)}
+                  onClick={() => {
+                    setRefused(null);
+                    setEditing(competitor.id);
+                  }}
                 >
                   Edit
                 </button>
@@ -224,7 +227,10 @@ export function WatchList({ data, actions, change, empty }: WatchListProps) {
         <button
           type="button"
           className="button button-secondary button-small"
-          onClick={() => setAdding(true)}
+          onClick={() => {
+            setRefused(null);
+            setAdding(true);
+          }}
         >
           Add a competitor
         </button>

@@ -631,7 +631,7 @@ function Manage({ data, actions, change }: ManageProps) {
         data={data}
         actions={actions}
         change={change}
-        empty="Nobody yet. I add the competitors from your market map once I have read your market, or you add one now."
+        empty="Nobody yet. Add a competitor and I check it within the hour."
       />
     </section>
   );

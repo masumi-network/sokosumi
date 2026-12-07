@@ -229,7 +229,8 @@ export function brandTiles(
     tiles.push({
       id: "competitors",
       label: "Competitors",
-      value: rivals.length > 0 ? `${rivals.length} compared` : "None found yet",
+      // Without research the tile names the list, which stays true after an add.
+      value: rivals.length > 0 ? `${rivals.length} compared` : "Who I watch",
       detail:
         rivals.length > 0
           ? short(rivals.map((rival) => rival.name).join(", "))
