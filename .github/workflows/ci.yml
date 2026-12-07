@@ -65,7 +65,7 @@ jobs:
 
       - name: Detect JS-relevant changes
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4.0.3
         with:
           # 'every' is required: with the default 'some', the '!' exclusion
           # patterns in js-paths-filter.yml would not exclude anything. The
@@ -587,9 +587,10 @@ jobs:
       # Nested Biome configs and the Grit plugins use repo files. Install the
       # locked root tooling for Biome and Vitest from the npm registry. The
       # setup-biome GitHub Releases download failed for over an hour on 2026-11-08.
-      - uses: pnpm/setup@v2
+      - uses: pnpm/setup@v3.2.0
         with:
           install: false
+          node-version-file: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
