@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import { cmoCalendarEntrySchema } from "@sokosumi/soko-bot";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 import { Client as StudioClient } from "eve/client";
+import { Hono } from "hono";
 import sharp from "sharp";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -42,6 +43,7 @@ const mainnet = createNetworkScope("mainnet");
 async function seed(
   brand: { name: string; colors: string[]; fonts: string[] },
   cap: number,
+  studio: boolean,
 ) {
   const id = randomUUID();
   const user = await prisma.user.create({
@@ -139,6 +141,7 @@ async function seed(
       })),
     },
   });
+  if (studio) return { drive, ids, cmo: null };
   const bot = await prisma.sokoBot.create({
     data: {
       workspaceId: workspace.id,
@@ -193,9 +196,11 @@ async function seed(
   return {
     drive,
     ids,
-    cuso: { ...drive, sokoBotId: bot.id, businessName: brand.name },
-    strategyId: strategy.id,
-    referenceId: ref.id,
+    cmo: {
+      cuso: { ...drive, sokoBotId: bot.id, businessName: brand.name },
+      strategyId: strategy.id,
+      referenceId: ref.id,
+    },
   };
 }
 async function freePort() {
@@ -253,7 +258,17 @@ export async function liveWorld(
   brand: Parameters<typeof seed>[0],
   withChat: boolean,
 ) {
-  const api = withChat ? (await import("@/api")).default : undefined;
+  const api = withChat ? new Hono() : undefined;
+  if (api) {
+    const { default: grants } = await import(
+      "@/routes/image-studio-agent/index"
+    );
+    const { default: versionedGrants } = await import(
+      "@/routes/v1/image-studio-agent/index"
+    );
+    api.route("/image-studio-agent", grants);
+    api.route("/v1/image-studio-agent", versionedGrants);
+  }
   const path = join(out, "meter.sqlite");
   await priceTables(path);
   const restore = installMeter(path, cap);
@@ -271,8 +286,8 @@ export async function liveWorld(
     db.close();
   }
   try {
-    const world = await seed(brand, cap);
-    const { drive, ids, cuso, strategyId, referenceId } = world;
+    const studioWorld = withChat ? await seed(brand, cap, true) : null;
+    let cmoWorld: Awaited<ReturnType<typeof seed>> | undefined;
     let client: StudioClient | undefined;
     const sessions = new Map<
       string,
@@ -297,13 +312,35 @@ export async function liveWorld(
       const preload = pathToFileURL(
         join(repo, "apps/core/scripts/studio-image-evals-meter.mts"),
       ).href;
+      // Eve installs optional dependencies and writes session state beside its agent.
+      const eveRoot = join(out, "eve-workspace");
+      await mkdir(eveRoot);
+      const web = JSON.parse(
+        await readFile(join(repo, "apps/web/package.json"), "utf8"),
+      );
+      await writeFile(
+        join(eveRoot, "package.json"),
+        JSON.stringify({
+          private: true,
+          type: "module",
+          dependencies: { eve: web.dependencies.eve },
+        }),
+      );
+      await cp(
+        join(repo, "apps/web/agents/image-studio/agent"),
+        join(eveRoot, "agent"),
+        { recursive: true },
+      );
+      await symlink(
+        join(repo, "apps/web/node_modules"),
+        join(out, "node_modules"),
+        "dir",
+      );
       eve = spawn(
         process.execPath,
         [
           cli,
           "dev",
-          "--agent",
-          "image-studio",
           "--host",
           "127.0.0.1",
           "--port",
@@ -313,7 +350,7 @@ export async function liveWorld(
           "none",
         ],
         {
-          cwd: join(repo, "apps/web"),
+          cwd: eveRoot,
           detached: true,
           stdio: "ignore",
           env: {
@@ -336,7 +373,7 @@ export async function liveWorld(
         auth: {
           bearer: () =>
             mintAgentGrant(
-              { ...drive, audience: "browser" },
+              { ...studioWorld!.drive, audience: "browser" },
               process.env.IMAGE_STUDIO_AGENT_SECRET!,
             ),
         },
@@ -358,6 +395,11 @@ export async function liveWorld(
       close,
       async run(r: Evidence, dir: string, judge: boolean) {
         const c = r.case;
+        const world =
+          c.surface === "studio-chat"
+            ? studioWorld!
+            : (cmoWorld ??= await seed(brand, cap, false));
+        const { drive, ids } = world;
         db.prepare("DELETE FROM active").run();
         db.prepare("INSERT INTO active VALUES (?)").run(c.id);
         const began = new Date();
@@ -423,7 +465,7 @@ export async function liveWorld(
                 },
                 provider: "instagram",
                 text: c.prompt,
-                creatorSokoBotId: cuso.sokoBotId,
+                creatorSokoBotId: world.cmo!.cuso.sokoBotId,
               },
             });
             postId = post.id;
@@ -432,7 +474,8 @@ export async function liveWorld(
           const settlementStart = Date.now();
           let delivered = false;
           while (Date.now() - started < 360000) {
-            if (postId) {
+            if (postId && world.cmo) {
+              const { cuso, strategyId, referenceId } = world.cmo;
               const piece = cmoCalendarEntrySchema.parse({
                 id: c.id,
                 date: "2026-12-07",
@@ -504,7 +547,10 @@ export async function liveWorld(
             }
             if (postId) {
               const pick = await prisma.cmoPicturePick.findFirst({
-                where: { marketingStrategyId: strategyId, pieceId: c.id },
+                where: {
+                  marketingStrategyId: world.cmo!.strategyId,
+                  pieceId: c.id,
+                },
                 orderBy: { pickedAt: "desc" },
               });
               if (pick)

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 import {
   casesFile,
   type Evidence,
@@ -72,6 +72,13 @@ if (
     !["postgres:", "postgresql:"].includes(dbURL.protocol))
 )
   blocker = "DATABASE_URL must name a local PostgreSQL database";
+if (
+  !blocker &&
+  /placeholder|redacted|sensitive|encrypted/i.test(
+    process.env.AI_GATEWAY_API_KEY ?? "",
+  )
+)
+  blocker = "AI_GATEWAY_API_KEY contains a placeholder";
 if (process.env.VERCEL || process.env.NODE_ENV === "production")
   blocker = "Run in a local development process";
 if (estimatedUsd > cap) blocker = "Planned estimate exceeds budget";
@@ -148,6 +155,34 @@ for (const r of records) {
   await save(r);
 }
 if (!plan && !blocker) {
+  // Use only unrelated local development defaults; never import database or store settings.
+  const { sanitizeEnvContents } = await import(
+    new URL("../../../scripts/local-env/bootstrap.mjs", import.meta.url).href
+  );
+  const defaults = parseEnv(
+    sanitizeEnvContents(
+      await readFile(join(repo, "apps/core/.env.example"), "utf8"),
+    ),
+  );
+  for (const [key, value] of Object.entries(defaults)) {
+    if (
+      /^(GOOGLE_CLIENT|MICROSOFT_CLIENT|STRIPE_|ABLY_|LOCK_TIMEOUT|RESEND_|SIGNUP_BONUS_|(?:MAINNET|PREPROD)_(?:PAYMENT|REGISTRY))/.test(
+        key,
+      ) ||
+      [
+        "CRON_SECRET",
+        "INSTANCE_ID",
+        "APP_SIGNING_SECRET",
+        "SHOW_AGENTS_BY_DEFAULT",
+        "MAINTENANCE_MODE",
+        "JOB_FAILURE_NOTIFICATION_EMAILS",
+        "BETTER_AUTH_RP_ID",
+        "MASUMI_DESIGN_MD_API_KEY",
+      ].includes(key)
+    ) {
+      process.env[key] ??= key.endsWith("_URL") ? "http://127.0.0.1" : value;
+    }
+  }
   process.env.BETTER_AUTH_SECRET ??= randomBytes(32).toString("hex");
   process.env.BETTER_AUTH_URL = "http://127.0.0.1";
   process.env.IMAGE_STUDIO_AGENT_SECRET = randomBytes(32).toString("hex");

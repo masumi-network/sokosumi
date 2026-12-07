@@ -191,12 +191,21 @@ export async function inspect(r: Evidence, dir: string) {
     finals.length > 0,
     finals.map((x) => x.role).join(", "),
   );
-  for (const a of finals) {
+  const review = r.artifacts.filter(
+    (a) =>
+      finals.includes(a) || (r.case.surface === "cuso" && a.role === "source"),
+  );
+  for (const a of review) {
+    const job = r.jobs.find((j) => a.file.startsWith(j.id + "-")) ?? selected;
+    const label =
+      a.role === "source" && job && job.id !== r.finalJobId
+        ? "candidate " + job.id
+        : a.role;
     const path = local(dir, a.file);
     try {
       if (a.sha256)
         add(
-          a.role + " checksum",
+          label + " checksum",
           hash(await readFile(path)) === a.sha256,
           "Captured bytes",
         );
@@ -204,20 +213,20 @@ export async function inspect(r: Evidence, dir: string) {
       const m = await image.metadata();
       const stats = await image.removeAlpha().stats();
       add(
-        a.role + " non-stub",
+        label + " non-stub",
         stats.channels.some((ch) => ch.max > ch.min),
         "Decoded pixel range",
       );
       const minimumEdge = { "0.5K": 512, "1K": 1024, "2K": 2048 }[e.resolution];
       add(
-        a.role + " resolution tier",
+        label + " resolution tier",
         Math.max(m.width, m.height) >= minimumEdge,
         Math.max(m.width, m.height) + "px long edge",
       );
-      add(a.role + " format", m.format === e.format, m.format ?? "Unknown");
+      add(label + " format", m.format === e.format, m.format ?? "Unknown");
       const [w, h] = e.aspectRatio.split(":").map(Number);
       add(
-        a.role + " aspect",
+        label + " aspect",
         Math.abs(m.width / m.height / (w / h) - 1) <= 0.011,
         m.width + " × " + m.height,
       );
@@ -237,16 +246,16 @@ export async function inspect(r: Evidence, dir: string) {
           a.parentId ?? "Missing",
         );
       }
-      const size = calls.find((c) => c.model === selected?.endpoint)?.payload
+      const size = calls.find((c) => c.model === job?.endpoint)?.payload
         .image_size;
       if (size?.width && size.height)
         add(
-          a.role + " exact provider canvas",
+          label + " exact provider canvas",
           size.width === m.width && size.height === m.height,
           size.width + " × " + size.height,
         );
       add(
-        a.role + " placement ≥1080px",
+        label + " placement ≥1080px",
         null,
         Math.min(m.width, m.height) >= 1080
           ? "Ready"
@@ -256,12 +265,12 @@ export async function inspect(r: Evidence, dir: string) {
         ? await ocr(path).catch(() => undefined)
         : [];
       add(
-        a.role + " exact copy",
+        label + " exact copy",
         lines ? exactText(e.lines, lines, e.noText, e.allowedText) : false,
         lines ? JSON.stringify(lines) : "Bundled English OCR failed",
       );
     } catch {
-      add(a.role + " decode", false, "Missing or invalid image");
+      add(label + " decode", false, "Missing or invalid image");
     }
   }
   return checks;
