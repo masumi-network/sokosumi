@@ -391,13 +391,6 @@ export async function getCmoOverview(
       "high",
     );
     const files = limit(() => listMarketingStrategyFiles(approved), "high");
-    const mediaJobs = limit(
-      () =>
-        listCmoMediaJobs(cuso.projectId, approved.id, {
-          includePrompts: false,
-        }),
-      "high",
-    );
     const contents = Promise.all([posts, files, timeZone]).then(
       ([loadedPosts, loadedFiles, zone]) => ({
         version: approved,
@@ -409,8 +402,6 @@ export async function getCmoOverview(
     return {
       version: approved,
       contents,
-      mediaJobs,
-      settled: Promise.all([contents, mediaJobs]),
     };
   });
   const subscribedRead = billingRead.then(async (billingState) => {
@@ -569,7 +560,14 @@ export async function getCmoOverview(
           subscribed: loadedSubscribed,
           level: loadedBilling.level,
           videoSettings,
-          mediaJobs: calendar?.mediaJobs,
+          readMediaJobs: (versionId) =>
+            limit(
+              () =>
+                listCmoMediaJobs(cuso.projectId, versionId, {
+                  includePrompts: false,
+                }),
+              "high",
+            ),
           now,
           calendar,
         }),
@@ -596,8 +594,6 @@ export async function getCmoOverview(
         userId,
       }),
     ),
-    // Keep approved calendar children handled even if another sibling fails first.
-    approvedCalendar.then((cal) => cal?.settled ?? null),
   ]);
   const { billing } = billingState;
   const {
@@ -718,6 +714,7 @@ async function readOverviewCalendar(
   const [viewer, { newest, strategyVersions }, calendar] = await Promise.all([
     fileViewer,
     strategiesRead,
+    // Keep approved calendar children handled even if another sibling fails first.
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
   ]);
   const approved = calendar?.version ?? null;

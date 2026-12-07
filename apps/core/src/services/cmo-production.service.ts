@@ -1131,7 +1131,7 @@ export async function readCmoProduction(
     onlyForEntryIds?: readonly string[];
     level?: CmoVolumeLevel | Promise<CmoVolumeLevel>;
     videoSettings?: CmoVideoSettings;
-    mediaJobs?: Promise<CmoMediaJob[]>;
+    readMediaJobs?: (versionId: string) => Promise<CmoMediaJob[]>;
     calendar?: {
       version: MarketingStrategy;
       contents: Promise<CmoProductionCalendar>;
@@ -1238,7 +1238,7 @@ export async function readCmoProduction(
     await Promise.all([
       context.calendar?.contents ?? readCmoProductionCalendar(approved),
       productionRunsRead,
-      context.mediaJobs ??
+      context.readMediaJobs?.(approved.id) ??
         listCmoMediaJobs(cuso.projectId, approved.id, {
           includePrompts: false,
         }),

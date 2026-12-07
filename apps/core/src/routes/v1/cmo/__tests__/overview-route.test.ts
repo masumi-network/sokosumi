@@ -51,6 +51,7 @@ const state = vi.hoisted(() => ({
   maxInFlight: 0,
   testerCreditsError: null as Error | null,
   testerCreditsCalls: 0,
+  mediaJobsError: null as Error | null,
   allowlistEmails: [] as string[],
   botSchedules: [
     {
@@ -72,9 +73,10 @@ const state = vi.hoisted(() => ({
     },
   ] as Array<{ timezone: string; sokoBot: { projectId: string } }>,
   postRevision: 0,
+  strategyPlan: null as unknown,
   strategyResolved: false,
   postsReadBeforeStrategyResolved: false,
-  onStrategiesResolve: null as null | (() => void),
+  onStrategiesResolve: null as null | (() => Promise<void>),
   commentsRows: [
     {
       id: "comment-1",
@@ -167,7 +169,7 @@ const mockPrisma = vi.hoisted(() => ({
         return [{ hasTesterCredits: true, testerCreditsLeft: true }];
       }
       if (sql.includes("ROW_NUMBER()") && sql.includes("isNewest")) {
-        state.onStrategiesResolve?.();
+        await state.onStrategiesResolve?.();
         state.strategyResolved = true;
         return [
           {
@@ -180,7 +182,7 @@ const mockPrisma = vi.hoisted(() => ({
             authorTurnId: null,
             approvedAt: new Date("2026-01-05T09:00:00.000Z"),
             approvedByUserId: "user-1",
-            plan: basePlan,
+            plan: state.strategyPlan,
             monthReview: null,
             isNewest: true,
             inPage: true,
@@ -194,6 +196,7 @@ const mockPrisma = vi.hoisted(() => ({
         return [{ size: 42 }];
       }
       if (sql.includes("assetId")) {
+        if (state.mediaJobsError) throw state.mediaJobsError;
         return [];
       }
       if (sql.includes("clock_timestamp()")) {
@@ -415,6 +418,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     state.maxInFlight = 0;
     state.testerCreditsError = null;
     state.testerCreditsCalls = 0;
+    state.mediaJobsError = null;
     state.allowlistEmails = [];
     state.botSchedules = [
       {
@@ -431,6 +435,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
       },
     ];
     state.postRevision = 0;
+    state.strategyPlan = basePlan;
     state.strategyResolved = false;
     state.postsReadBeforeStrategyResolved = false;
     state.onStrategiesResolve = null;
@@ -498,9 +503,26 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     }
   });
 
+  it("returns waiting production when the approved plan cannot be parsed", async () => {
+    state.strategyPlan = {};
+    state.mediaJobsError = new Error("media jobs query failed");
+
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+
+    expect(data.production.state).toBe("waiting");
+    expect(
+      mockPrisma.$queryRaw.mock.calls.some(([sql]) =>
+        sqlText(sql).includes("assetId"),
+      ),
+    ).toBe(false);
+  });
+
   it("reads approved calendar posts only after the approved strategy resolves so fresh same-ID strategy sees revision 1", async () => {
     state.postRevision = 0;
-    state.onStrategiesResolve = () => {
+    state.onStrategiesResolve = async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
       // Simulate a concurrent write committing revision 1 on the same strategy
       // before the strategy read completes.
       state.postRevision = 1;
