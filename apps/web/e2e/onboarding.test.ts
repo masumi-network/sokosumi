@@ -166,7 +166,11 @@ for (const { name, ...viewport } of PROJECTS) {
 
       await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
       // The tab says Soko Bot, like the page.
-      assert.equal(await page.title(), "Sokosumi - Set up your Soko Bot");
+      // Metadata can stream in after the heading, so wait for it.
+      await page.waitForFunction(
+        (title) => document.title === title,
+        "Sokosumi - Set up your Soko Bot",
+      );
       // An empty name gets the page's own error, not the browser's bubble.
       await page.getByRole("button", { name: "Continue" }).click();
       await page
