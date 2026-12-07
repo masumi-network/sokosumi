@@ -679,6 +679,14 @@ describe("the presenter model's video arriving with word timings", () => {
     settings: { durationSeconds: 9, words: WORDS, hookLine: "Stop the scroll" },
     asset: null,
   };
+  // A job whose edit has been failing for longer than it is retried.
+  const uncutRow = {
+    ...row,
+    model: "heygen/avatar-6/turbo/image-to-video",
+    prompt: SCRIPT,
+    lastPollError: "Core's edit of the talking video threw",
+    resultUnreachableSince: new Date(Date.now() - 31 * 60 * 1000),
+  };
   const SITE = "projects/project-1/image-studio/job-1-site.jpg";
   const COLOUR_URL = "https://v3b.fal.media/files/cutout_color.mp4";
   const ALPHA_URL = "https://v3b.fal.media/files/cutout_alpha.mp4";
@@ -878,7 +886,46 @@ describe("the presenter model's video arriving with word timings", () => {
     );
   });
 
-  it("stores the clip as it came when the edit fails", async () => {
+  it("leaves the job live for a retry when the edit first fails", async () => {
+    editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
+    const logged = expectCoreLog("warn", "Will retry a talking video's edit");
+
+    await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
+
+    expect(putMock).not.toHaveBeenCalled();
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          lastPollError: "Core's edit of the talking video threw",
+          unreachableSource: "result",
+        }),
+      }),
+    );
+    expect(jobUpdateManyMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  it("stores the clip, charged for the presenter and voice only, once the edit kept failing", async () => {
+    jobFindUniqueMock.mockResolvedValue({
+      ...uncutRow,
+      // Quoted with its B-roll and music, which both arrived.
+      chargedCents: convertCreditsToCents(112),
+      settings: {
+        ...row.settings,
+        broll: true,
+        brollRequestId: "fal-broll",
+        music: true,
+        musicRequestId: "fal-music",
+      },
+    });
+    fetchQueueResultMock.mockResolvedValue({
+      kind: "media",
+      media: [{ url: "https://v3b.fal.media/files/extra" }],
+    });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));
     const logged = expectCoreLog(
       "warn",
@@ -891,6 +938,12 @@ describe("the presenter model's video arriving with word timings", () => {
       expect.any(String),
       new Uint8Array([9]),
       expect.anything(),
+    );
+    // 50 for the presenter's 10 s and 1.04 for the voice: no captions, B-roll or music.
+    expect(jobUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { chargedCents: convertCreditsToCents(52) },
+      }),
     );
     expect(logged).toHaveLength(1);
   });
@@ -977,7 +1030,7 @@ describe("the presenter model's video arriving with word timings", () => {
 
   it("keeps the other shapes of a vertical video delivered as its clip after its edit failed", async () => {
     jobFindUniqueMock.mockResolvedValue({
-      ...row,
+      ...uncutRow,
       settings: { ...row.settings, shapes: ["16:9"] },
     });
     editTalkingVideoMock.mockRejectedValue(new Error("ffmpeg exited with 1"));

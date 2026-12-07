@@ -3626,6 +3626,32 @@ async function deliverUncaptionedTalkingVideo(
   return true;
 }
 
+/** What `lastPollError` says while a talking video's edit is being retried. */
+const TALKING_VIDEO_EDIT_FAILED = "Core's edit of the talking video threw";
+
+/**
+ * How long a talking video's edit is retried before the presenter clip ships
+ * without it: several passes of the five-minute `/sync/image-jobs` cron.
+ */
+const TALKING_VIDEO_EDIT_RETRY_MS = 30 * 60 * 1000;
+
+/**
+ * True once the edit has failed before and kept failing for
+ * {@link TALKING_VIDEO_EDIT_RETRY_MS}. It shares the `result` outage clock,
+ * which only a stored video clears; the first edit failure always retries.
+ */
+function editRetriesSpent(
+  job: { lastPollError: string | null; resultUnreachableSince: Date | null },
+  now = new Date(),
+): boolean {
+  return (
+    job.lastPollError === TALKING_VIDEO_EDIT_FAILED &&
+    job.resultUnreachableSince !== null &&
+    now.getTime() - job.resultUnreachableSince.getTime() >=
+      TALKING_VIDEO_EDIT_RETRY_MS
+  );
+}
+
 /** The site's page as this job's shape shows it: a desktop's for widescreen. */
 function shapePagePathname(settings: TalkingVideoSettings): string | null {
   return settings.shape === "16:9"
@@ -4149,6 +4175,25 @@ async function storeLiveMedia(
         await markImageJobFailed(job.id, "unknown");
         return;
       }
+      // An edit that threw is often transient (memory pressure): leave the
+      // job live for the webhook's retry or the cron, and ship the clip only
+      // once the edit has kept failing for a while.
+      if (!editRetriesSpent(job)) {
+        recordCoreWarning(
+          {
+            operation: "image_job_settle",
+            imageJobs: [{ id: job.id, failure: messageSafeErrorFields(error) }],
+          },
+          {
+            message: "Will retry a talking video's edit",
+            why: "Cutting and captioning the presenter clip threw",
+            fix: "The job stays live and the cron retries the edit; it ships the presenter clip, charged for the presenter and voice only, if the edit keeps failing.",
+          },
+        );
+        await releaseSettlementLease(job.id, lease);
+        await noteUnreachable(job.id, TALKING_VIDEO_EDIT_FAILED, "result");
+        return;
+      }
       // ffmpeg's output can name a caption, which is the script's words.
       recordCoreWarning(
         {
@@ -4157,10 +4202,39 @@ async function storeLiveMedia(
         },
         {
           message: "Delivered a talking video without its edit",
-          why: "Cutting and captioning the presenter clip threw",
-          fix: "The video was kept as its presenter model made it. If this repeats, check that Core can fetch and run its ffmpeg build.",
+          why: "Cutting and captioning the presenter clip kept throwing",
+          fix: "The video was kept as its presenter model made it and charged for the presenter and voice only. If this repeats, check that Core can fetch and run its ffmpeg build.",
         },
       );
+    }
+  }
+
+  // A video that ships as the presenter's own clip has none of what the rest
+  // of its quote paid for: captions, site, B-roll, music. It is charged for
+  // the presenter and the voice. A shape cut from another job is never charged.
+  if (
+    talking &&
+    !short &&
+    !talking.sourceJobId &&
+    editedSeconds === null &&
+    (edits || job.pendingMediaUrl === null || job.pendingMediaUrl === sourceUrl)
+  ) {
+    const clipCents = convertCreditsToCents(
+      creditsPerTalkingVideo(
+        talkingVideoModelForEndpoint(job.model),
+        job.prompt,
+        {
+          captions: false,
+        },
+      ),
+    );
+    if (clipCents < (chargedCents ?? 0n)) {
+      chargedCents = clipCents;
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { chargedCents },
+        select: { id: true },
+      });
     }
   }
 
