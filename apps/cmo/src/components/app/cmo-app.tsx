@@ -57,6 +57,7 @@ import {
 } from "./cards";
 import { MadeInChat } from "./chat-work";
 import type { CompetitorActions } from "./competitors-page";
+import { monthSpendSummary } from "./credits-card";
 import type { DraftActions, DraftResult, TikTokSettings } from "./draft-post";
 import { MessageText } from "./message-text";
 import { PageLead } from "./page-lead";
@@ -692,6 +693,7 @@ export function CmoApp({
                     name={name || email}
                     openCalendar={() => go("calendar")}
                     openSeo={() => go("seo")}
+                    openSettings={() => go("settings")}
                     loadText={actions.loadChatWorkText}
                     loadTable={actions.loadChatWorkTable}
                   />
@@ -1107,6 +1109,7 @@ function ThreadEntry({
   name,
   openCalendar,
   openSeo,
+  openSettings,
   loadText,
   loadTable,
 }: {
@@ -1116,6 +1119,7 @@ function ThreadEntry({
   name: string;
   openCalendar: () => void;
   openSeo: () => void;
+  openSettings: () => void;
   loadText: (id: string) => Promise<string | null>;
   loadTable: (id: string) => Promise<ChatTable | null>;
 }) {
@@ -1207,7 +1211,9 @@ function ThreadEntry({
           production={overview.production}
           month={monthMade(overview)}
           timeZone={overview.timeZone}
+          billing={overview.billing}
           openCalendar={openCalendar}
+          openSettings={openSettings}
         />
       );
       break;
@@ -1272,13 +1278,17 @@ function ProductionCard({
   production,
   month,
   timeZone,
+  billing,
   openCalendar,
+  openSettings,
 }: {
   production: CmoOverview["production"];
   /** The month's posts and how many are made, as Today and the Calendar say. */
   month: { ready: number; total: number };
   timeZone: string;
+  billing: CmoOverview["billing"];
   openCalendar: () => void;
+  openSettings: () => void;
 }) {
   const noPicture = withoutPictureLine(production);
   const ready = production.state === "ready";
@@ -1289,6 +1299,8 @@ function ProductionCard({
   // yet is about to start.
   const notStarted =
     production.state === "starting" && production.written === 0;
+  const spend =
+    ready || month.ready > 0 ? monthSpendSummary(billing.usage) : null;
   return (
     <div className="production">
       <p className="production-head">
@@ -1340,14 +1352,31 @@ function ProductionCard({
                     ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
                     : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
       </p>
-      <button
-        type="button"
-        className="button button-secondary button-small"
-        onClick={openCalendar}
-      >
-        <CalendarDays size={14} aria-hidden="true" />
-        See your calendar
-      </button>
+      {spend ? (
+        <p className="note num">
+          {spend.headline}
+          {spend.detail ? ` (${spend.detail})` : ""}.
+        </p>
+      ) : null}
+      <div className="production-actions">
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={openCalendar}
+        >
+          <CalendarDays size={14} aria-hidden="true" />
+          See your calendar
+        </button>
+        {spend ? (
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={openSettings}
+          >
+            See breakdown
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
