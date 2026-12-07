@@ -300,6 +300,7 @@ export function createWorld(loaded: Loaded) {
     async agent(
       pricingType: "FIXED" | "DYNAMIC" = "FIXED",
       resource: string | null = RESOURCE,
+      x402ResourcesUrl = "https://agent.example.com/.well-known/x402",
     ) {
       const kept = await prisma.syncMetadata.findUnique({
         where: { key: READINESS_KEY },
@@ -347,7 +348,7 @@ export function createWorld(loaded: Loaded) {
           lastUptimeCheck: new Date(),
           uptimeCount: 1,
           uptimeCheckCount: 1,
-          x402ResourcesUrl: "https://agent.example.com/.well-known/x402",
+          x402ResourcesUrl,
           pricing: { create: { id: pricingId, pricingType: "UNKNOWN" } },
           paymentSources: {
             create: {
