@@ -655,26 +655,26 @@ describe("the presenter model's video arriving", () => {
     expect(downloadMediaMock).not.toHaveBeenCalled();
   });
 
-  it("records a refused caption request under the lease, and never sends it again", async () => {
+  it("records a caption attempt before submitting it and never sends it again", async () => {
     jobFindUniqueMock.mockResolvedValue(waiting);
     jobUpdateManyMock.mockResolvedValue({ count: 1 });
-    submitToQueueMock.mockResolvedValue({ kind: "uncertain" });
+    submitToQueueMock.mockImplementation(async () => {
+      expect(jobUpdateManyMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            settleLeaseOwner: expect.any(String),
+          }),
+          data: {
+            settings: expect.objectContaining({ secondStepAttempted: true }),
+          },
+        }),
+      );
+      return { kind: "uncertain" };
+    });
     downloadMediaMock.mockRejectedValue(new Error("stop at the download"));
     expectCoreLog("warn", "Delivered a talking video without its second step");
 
     await settleWithMedia(scope, "job-1", AVATAR_URL, undefined, "fal-1");
-
-    expect(jobUpdateManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          settleLeaseOwner: expect.any(String),
-        }),
-        data: expect.objectContaining({
-          settings: expect.objectContaining({ secondStepRefused: true }),
-          settleLeaseOwner: null,
-        }),
-      }),
-    );
 
     submitToQueueMock.mockClear();
     jobFindUniqueMock.mockResolvedValue({

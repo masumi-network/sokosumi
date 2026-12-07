@@ -3499,6 +3499,13 @@ function nudgeCmoMonth(jobId: string): void {
 type StudioMediaInfo = Pick<FalMedia, "width" | "height"> &
   Partial<Pick<FalMedia, "contentType">>;
 
+interface StudioMediaRequests {
+  /** The provider request this media answers. */
+  requestId?: string | undefined;
+  /** A shape job's source request, whose cut-out its site shots read. */
+  sourceRequestId?: string;
+}
+
 /**
  * Store the generated image and publish the version.
  *
@@ -3515,7 +3522,7 @@ export async function settleWithMedia(
   requestId?: string,
 ): Promise<void> {
   if (await startTalkingVideoSecondStep(jobId, sourceUrl, requestId)) return;
-  await storeMedia(scope, jobId, sourceUrl, mediaInfo);
+  await storeMedia(scope, jobId, sourceUrl, mediaInfo, { requestId });
   nudgeCmoMonth(jobId);
 }
 
@@ -3546,30 +3553,50 @@ async function startTalkingVideoSecondStep(
   if (job?.kind !== ProjectImageJobKind.TALKING_VIDEO) return false;
   if (requestId && job.falRequestId !== requestId) return true;
   if (job.pendingMediaUrl) return false;
-  const settings = readTalkingVideoSettings(job.settings);
-  // Refused once: a retried settlement (the edit failing, say) must not buy
-  // it again, since an uncertain refusal may still have been billed.
-  if (settings.secondStepRefused) return false;
-  const next = talkingVideoSecondStep(settings, sourceUrl);
-  if (!next) return false;
+  const candidate = readTalkingVideoSettings(job.settings);
+  if (
+    candidate.secondStepAttempted ||
+    !talkingVideoSecondStep(candidate, sourceUrl)
+  )
+    return false;
 
-  const lease = await claimForSettlement(jobId, requestId);
+  const lease = await claimForSettlement(
+    jobId,
+    requestId ?? job.falRequestId ?? undefined,
+  );
   if (!lease) return true;
+  const claimed = await prisma.projectImageJob.findUnique({
+    where: { id: jobId, settleLeaseOwner: lease },
+    select: { pendingMediaUrl: true, settings: true },
+  });
+  if (!claimed) return true;
+  const settings = readTalkingVideoSettings(claimed.settings);
+  const next = talkingVideoSecondStep(settings, sourceUrl);
+  if (claimed.pendingMediaUrl || settings.secondStepAttempted || !next) {
+    await releaseSettlementLease(jobId, lease);
+    return claimed.pendingMediaUrl !== null;
+  }
+
+  // A retried settlement must not buy the step again, even if fal accepted it
+  // and this worker lost the response or died before it could record the result.
+  const marked = await prisma.projectImageJob.updateMany({
+    where: { id: jobId, settleLeaseOwner: lease },
+    data: {
+      settings: jsonInput({
+        ...readSettingsRecord(claimed.settings),
+        secondStepAttempted: true,
+      }),
+    },
+  });
+  if (marked.count !== 1) return true;
+
   const outcome = await submitToQueue({
     model: next.endpoint,
     input: next.input,
     webhookUrl: webhookUrl(),
   });
   if (outcome.kind !== "queued") {
-    // Recorded under the lease, released in the same write.
-    await prisma.projectImageJob.updateMany({
-      where: { id: jobId, settleLeaseOwner: lease },
-      data: {
-        settings: jsonInput({ ...settings, secondStepRefused: true }),
-        settleLeaseAt: null,
-        settleLeaseOwner: null,
-      },
-    });
+    await releaseSettlementLease(jobId, lease);
     recordCoreWarning(
       {
         operation: "image_job_settle",
@@ -3804,8 +3831,7 @@ async function storeMedia(
    * *did* report a size had it discarded, and every non-PNG stored 0x0.
    */
   mediaInfo?: StudioMediaInfo,
-  /** A shape job's source request, whose cut-out its site shots read. */
-  sourceRequestId?: string,
+  requests?: StudioMediaRequests,
 ): Promise<void> {
   const job = await prisma.projectImageJob.findUnique({
     where: { id: jobId },
@@ -3820,7 +3846,7 @@ async function storeMedia(
   }
 
   const settle = () =>
-    storeLiveMedia(scope, job, sourceUrl, mediaInfo, sourceRequestId);
+    storeLiveMedia(scope, job, sourceUrl, mediaInfo, requests);
   if (job.kind !== ProjectImageJobKind.TALKING_VIDEO) {
     await settle();
     return;
@@ -3849,19 +3875,29 @@ async function storeMedia(
 
 async function storeLiveMedia(
   scope: MainnetScope,
-  job: ProjectImageJob,
+  candidate: ProjectImageJob,
   sourceUrl: string,
   mediaInfo?: StudioMediaInfo,
-  sourceRequestId?: string,
+  requests?: StudioMediaRequests,
 ): Promise<void> {
-  const video = isVideoKind(job.kind);
   // One settler does the paid work. A webhook, a page load and the cron can
   // all arrive together, and the unique index on `jobId` deduplicates the
   // *row* — but only after each of them has already downloaded the image and
   // written it to storage. The lease moves that deduplication in front of the
   // network, so the work happens once rather than being undone afterwards.
-  const lease = await claimForSettlement(job.id);
+  const talkingVideo = candidate.kind === ProjectImageJobKind.TALKING_VIDEO;
+  const lease = await claimForSettlement(
+    candidate.id,
+    talkingVideo ? requests?.requestId : undefined,
+  );
   if (!lease) return;
+  const job = talkingVideo
+    ? await prisma.projectImageJob.findUnique({
+        where: { id: candidate.id, settleLeaseOwner: lease },
+      })
+    : candidate;
+  if (!job) return;
+  const video = isVideoKind(job.kind);
 
   // Re-check the destination *and* the person who asked for this, at the
   // moment the image arrives.
@@ -4091,7 +4127,7 @@ async function storeLiveMedia(
       const [site, endCard, broll, music, brand] = await Promise.all([
         cutOut
           ? readTalkingVideoSite(
-              { falRequestId: sourceRequestId ?? job.falRequestId },
+              { falRequestId: requests?.sourceRequestId ?? job.falRequestId },
               talking,
             )
           : null,
@@ -4195,7 +4231,7 @@ async function storeLiveMedia(
           data: {
             ...(talking.editFailedAt === undefined && {
               settings: jsonInput({
-                ...talking,
+                ...readSettingsRecord(job.settings),
                 editFailedAt: new Date().toISOString(),
               }),
             }),
@@ -4731,13 +4767,9 @@ async function settleVideoShapeJob(
     nudgeCmoMonth(job.id);
     return;
   }
-  await storeMedia(
-    scope,
-    job.id,
-    result.media[0]!.url,
-    undefined,
-    source.falRequestId,
-  );
+  await storeMedia(scope, job.id, result.media[0]!.url, undefined, {
+    sourceRequestId: source.falRequestId,
+  });
   nudgeCmoMonth(job.id);
 }
 

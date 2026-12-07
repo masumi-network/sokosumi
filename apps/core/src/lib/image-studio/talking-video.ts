@@ -389,8 +389,8 @@ export interface TalkingVideoSettings extends VideoSettings {
   siteCaptureAttempts?: number;
   /** When Core's edit first threw: the clip ships without it once this is old. */
   editFailedAt?: string;
-  /** fal did not accept the cut-out or caption request, so it is never sent again. */
-  secondStepRefused?: true;
+  /** The cut-out or caption request was attempted, so it is never sent again. */
+  secondStepAttempted?: true;
 }
 
 function readShape(value: unknown): VideoShape | null {
@@ -472,7 +472,9 @@ export function readTalkingVideoSettings(value: unknown): TalkingVideoSettings {
     ...(typeof raw.editFailedAt === "string"
       ? { editFailedAt: raw.editFailedAt }
       : {}),
-    ...(raw.secondStepRefused === true ? { secondStepRefused: true } : {}),
+    ...(raw.secondStepAttempted === true || raw.secondStepRefused === true
+      ? { secondStepAttempted: true }
+      : {}),
   };
 }
 
