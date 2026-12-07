@@ -317,6 +317,9 @@ interface FixtureAppProps {
     | "planning";
 }
 
+const loadCompetitorsForever = () => new Promise<null>(() => {});
+const loadNoCompetitors = async () => noCompetitors;
+
 export function FixtureApp({ view, state }: FixtureAppProps) {
   const shown =
     state === "quiet"
@@ -414,10 +417,13 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               : channel,
           ),
         };
+  // One function per state, so the watch list loads once, not on every render.
   const loadCompetitors =
     state === "loading"
-      ? () => new Promise<null>(() => {})
-      : async () => (state === "empty" ? noCompetitors : competitors);
+      ? loadCompetitorsForever
+      : state === "empty"
+        ? loadNoCompetitors
+        : fixtureActions.competitors.loadCompetitors;
   const loadTrendWatchlist =
     state === "loading"
       ? () => new Promise<never>(() => {})

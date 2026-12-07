@@ -388,6 +388,12 @@ export async function Home({ searchParams, view }: HomeProps) {
           startTopUp: startTopUp.bind(null, projectId),
           skipSubscription: skipSubscription.bind(null, projectId),
           signOut,
+          competitors: {
+            loadCompetitors: loadCompetitors.bind(null, projectId),
+            addCompetitor: addCompetitor.bind(null, projectId),
+            updateCompetitor: updateCompetitor.bind(null, projectId),
+            removeCompetitor: removeCompetitor.bind(null, projectId),
+          },
         }}
       />
     );
