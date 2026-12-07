@@ -32,6 +32,7 @@ import {
   Link2,
   ListFilter,
   LockKeyhole,
+  MessageSquareText,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -54,6 +55,7 @@ import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
 import { DriveAllFilesPanel } from "@/app/drive/components/drive-all-files-panel";
+import { DriveChatgptImportDialog } from "@/app/drive/components/drive-chatgpt-import-dialog";
 import { DriveCmoProjectBanner } from "@/app/drive/components/drive-cmo-project-banner";
 import {
   DriveDataRoomDialog,
@@ -303,6 +305,7 @@ function DrivePageWorkspace({
   );
   const [createFolderDialogOpen, setCreateFolderDialogOpen] = useState(false);
   const [linkSheetDialogOpen, setLinkSheetDialogOpen] = useState(false);
+  const [chatgptImportOpen, setChatgptImportOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [snapshotFolder, setSnapshotFolder] = useState<string | null>(null);
@@ -1645,6 +1648,13 @@ function DrivePageWorkspace({
                     <FileSpreadsheet className="size-4" aria-hidden />
                     {t("GoogleSheet.button")}
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => setChatgptImportOpen(true)}
+                    disabled={uploading}
+                  >
+                    <MessageSquareText className="size-4" aria-hidden />
+                    {t("ChatgptImport.menuItem")}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
@@ -1787,6 +1797,12 @@ function DrivePageWorkspace({
                     >
                       <FolderUp className="size-4" aria-hidden />
                       {t("uploadFolderOption")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => setChatgptImportOpen(true)}
+                    >
+                      <MessageSquareText className="size-4" aria-hidden />
+                      {t("ChatgptImport.menuItem")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -2572,6 +2588,12 @@ function DrivePageWorkspace({
         store={driveStore}
         folder={currentFolder}
         onOpenChange={setLinkSheetDialogOpen}
+      />
+
+      <DriveChatgptImportDialog
+        open={chatgptImportOpen}
+        onOpenChange={setChatgptImportOpen}
+        onImport={(entries) => void runUpload(() => ({ entries, overflow: 0 }))}
       />
 
       <DriveDataRoomDialog

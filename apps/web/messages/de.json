@@ -11476,6 +11476,25 @@
           "failed": "Die letzte Aktualisierung ist fehlgeschlagen. Diese Kopie ist älter."
         }
       },
+      "ChatgptImport": {
+        "menuItem": "ChatGPT-Export",
+        "title": "ChatGPT-Chats übernehmen",
+        "description": "Öffne in ChatGPT Einstellungen → Datenkontrollen → Daten exportieren. Wähle die .zip aus der E-Mail und die Chats aus. Jeder Chat wird hier ein Dokument im Ordner ChatGPT.",
+        "pickFile": "Exportdatei auswählen",
+        "notAnExport": "In dieser Datei sind keine ChatGPT-Chats. Wähle die .zip aus der Export-E-Mail von ChatGPT oder die conversations.json darin.",
+        "noChats": "Dieser Export enthält keine Chats mit Text.",
+        "found": "{count, plural, one {# Chat gefunden} other {# Chats gefunden}}",
+        "searchLabel": "Chats nach Titel suchen",
+        "selectAll": "{count, plural, one {# Chat auswählen} other {Alle # Chats auswählen}}",
+        "noMatches": "Kein Chattitel passt.",
+        "messages": "{count, plural, one {# Nachricht} other {# Nachrichten}}",
+        "attachmentsSkipped": "{count, plural, one {# Bild oder Datei in diesen Chats bleibt draußen; nur der Text wird übernommen.} other {# Bilder und Dateien in diesen Chats bleiben draußen; nur der Text wird übernommen.}}",
+        "tooMany": "Wähle höchstens {max} Chats auf einmal.",
+        "import": "{count, plural, =0 {Chats übernehmen} one {# Chat übernehmen} other {# Chats übernehmen}}",
+        "cancel": "Abbrechen",
+        "you": "Du",
+        "untitled": "Chat ohne Titel"
+      },
       "deleteFolderDialogTitle": "Ordner löschen",
       "deleteFolderAction": "Ordner löschen",
       "deleteFolderDialogDescription": "Möchtest du wirklich {folderName} und alle darin enthaltenen Dateien löschen? Diese Aktion kann nicht rückgängig gemacht werden.",

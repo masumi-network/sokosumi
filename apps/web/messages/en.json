@@ -11476,6 +11476,25 @@
           "failed": "The last update failed. This copy is from before."
         }
       },
+      "ChatgptImport": {
+        "menuItem": "ChatGPT export",
+        "title": "Bring your ChatGPT chats",
+        "description": "In ChatGPT, open Settings → Data controls → Export data. Pick the .zip it emails you, choose chats, and each becomes a Document in a ChatGPT folder here.",
+        "pickFile": "Choose export file",
+        "notAnExport": "No ChatGPT chats in that file. Pick the .zip from ChatGPT's export email, or the conversations.json inside it.",
+        "noChats": "This export has no chats with text in them.",
+        "found": "{count, plural, one {Found # chat} other {Found # chats}}",
+        "searchLabel": "Search chats by title",
+        "selectAll": "{count, plural, one {Select # chat} other {Select all # chats}}",
+        "noMatches": "No chat titles match.",
+        "messages": "{count, plural, one {# message} other {# messages}}",
+        "attachmentsSkipped": "{count, plural, one {# image or file in these chats stays out; only the text is imported.} other {# images and files in these chats stay out; only the text is imported.}}",
+        "tooMany": "Pick at most {max} chats at a time.",
+        "import": "{count, plural, =0 {Import chats} one {Import # chat} other {Import # chats}}",
+        "cancel": "Cancel",
+        "you": "You",
+        "untitled": "Untitled chat"
+      },
       "deleteFolderDialogTitle": "Delete folder",
       "deleteFolderAction": "Delete folder",
       "deleteFolderDialogDescription": "Are you sure you want to delete {folderName} and all its contents? This action cannot be undone.",

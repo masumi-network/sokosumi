@@ -11476,6 +11476,25 @@
           "failed": "La última actualización falló. Esta copia es anterior."
         }
       },
+      "ChatgptImport": {
+        "menuItem": "Exportación de ChatGPT",
+        "title": "Trae tus chats de ChatGPT",
+        "description": "En ChatGPT, abre Configuración → Controles de datos → Exportar datos. Elige el .zip que te llega por correo y los chats: cada uno será un documento en una carpeta ChatGPT aquí.",
+        "pickFile": "Elegir archivo de exportación",
+        "notAnExport": "Ese archivo no tiene chats de ChatGPT. Elige el .zip del correo de exportación de ChatGPT o el conversations.json que contiene.",
+        "noChats": "Esta exportación no tiene chats con texto.",
+        "found": "{count, plural, one {# chat encontrado} other {# chats encontrados}}",
+        "searchLabel": "Buscar chats por título",
+        "selectAll": "{count, plural, one {Seleccionar # chat} other {Seleccionar los # chats}}",
+        "noMatches": "Ningún título de chat coincide.",
+        "messages": "{count, plural, one {# mensaje} other {# mensajes}}",
+        "attachmentsSkipped": "{count, plural, one {# imagen o archivo de estos chats se queda fuera; solo se importa el texto.} other {# imágenes y archivos de estos chats se quedan fuera; solo se importa el texto.}}",
+        "tooMany": "Elige como máximo {max} chats a la vez.",
+        "import": "{count, plural, =0 {Importar chats} one {Importar # chat} other {Importar # chats}}",
+        "cancel": "Cancelar",
+        "you": "Tú",
+        "untitled": "Chat sin título"
+      },
       "deleteFolderDialogTitle": "Eliminar carpeta",
       "deleteFolderAction": "Eliminar carpeta",
       "deleteFolderDialogDescription": "¿Seguro que quieres eliminar {folderName} y todo su contenido? Esta acción no se puede deshacer.",

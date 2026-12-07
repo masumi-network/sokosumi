@@ -1,0 +1,175 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+
+import {
+  chatgptConversationEntries,
+  chatgptConversationMarkdown,
+  parseChatgptConversations,
+  readChatgptExport,
+} from "./chatgpt-export";
+
+function node(
+  id: string,
+  parent: string | null,
+  role: string,
+  parts: unknown[],
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    parent,
+    children: [],
+    message: {
+      author: { role },
+      content: { content_type: "text", parts },
+      ...extra,
+    },
+  };
+}
+
+const CONVERSATION = {
+  id: "c1",
+  title: "Launch plan",
+  create_time: 1_764_547_200, // 2025-12-01T00:00:00Z
+  current_node: "a2",
+  mapping: {
+    root: { id: "root", parent: null, children: ["sys"], message: null },
+    sys: node("sys", "root", "system", [""]),
+    u1: node("u1", "sys", "user", ["Plan our launch"]),
+    a1: node("a1", "u1", "assistant", ["Old answer"]),
+    a2: node("a2", "u1", "assistant", ["Week 1: tease."]),
+  },
+};
+
+function parsed(json: unknown) {
+  const conversations = parseChatgptConversations(json);
+  if (!conversations) throw new Error("not an export");
+  return conversations;
+}
+
+describe("parseChatgptConversations", () => {
+  it("follows the shown branch from current_node and keeps only You and ChatGPT turns", () => {
+    const [conversation] = parsed([CONVERSATION]);
+    expect(conversation.title).toBe("Launch plan");
+    expect(conversation.createdAt?.toISOString()).toBe(
+      "2025-12-01T00:00:00.000Z",
+    );
+    expect(conversation.turns).toEqual([
+      { role: "user", text: "Plan our launch" },
+      { role: "assistant", text: "Week 1: tease." },
+    ]);
+  });
+
+  it("counts images and drops hidden, tool and empty messages", () => {
+    const [conversation] = parsed([
+      {
+        title: "",
+        current_node: "t",
+        mapping: {
+          u: {
+            ...node("u", null, "user", [
+              { content_type: "image_asset_pointer" },
+              "What is this?",
+            ]),
+          },
+          h: node("h", "u", "assistant", ["memo"], {
+            metadata: { is_visually_hidden_from_conversation: true },
+          }),
+          tool: node("tool", "h", "tool", ["search results"]),
+          t: node("t", "tool", "assistant", ["  "]),
+        },
+      },
+    ]);
+    expect(conversation.title).toBe("");
+    expect(conversation.createdAt).toBeNull();
+    expect(conversation.turns).toEqual([
+      { role: "user", text: "What is this?" },
+    ]);
+    expect(conversation.skippedAttachments).toBe(1);
+  });
+
+  it("skips conversations with no turns, sorts newest first and rejects other JSON", () => {
+    const older = { ...CONVERSATION, id: "old", create_time: 1_600_000_000 };
+    const empty = { ...CONVERSATION, id: "e", mapping: {}, current_node: "x" };
+    const ids = parsed([older, empty, CONVERSATION]).map((c) => c.id);
+    expect(ids).toEqual(["c1", "old"]);
+    expect(parseChatgptConversations({ not: "a list" })).toBeNull();
+    expect(parseChatgptConversations([{ name: "x" }])).toBeNull();
+  });
+
+  it("survives a cycle in the parent links", () => {
+    const [conversation] = parsed([
+      {
+        title: "Loop",
+        current_node: "a",
+        mapping: {
+          a: node("a", "b", "assistant", ["A"]),
+          b: node("b", "a", "user", ["B"]),
+        },
+      },
+    ]);
+    expect(conversation.turns.map((t) => t.text)).toEqual(["B", "A"]);
+  });
+});
+
+describe("chatgptConversationMarkdown", () => {
+  it("writes a heading, the date and one labelled section per turn", () => {
+    const [conversation] = parsed([CONVERSATION]);
+    expect(
+      chatgptConversationMarkdown(conversation, {
+        you: "You",
+        chatgpt: "ChatGPT",
+        untitled: "Untitled chat",
+      }),
+    ).toBe(
+      "# Launch plan\n\n2025-12-01\n\n**You**\n\nPlan our launch\n\n**ChatGPT**\n\nWeek 1: tease.\n",
+    );
+  });
+});
+
+describe("chatgptConversationEntries", () => {
+  it("names files by date and title inside the ChatGPT folder, unique and safe", () => {
+    const [a] = parsed([{ ...CONVERSATION, title: "Plan: Q1 / Q2?" }]);
+    const entries = chatgptConversationEntries([a, a], {
+      you: "You",
+      chatgpt: "ChatGPT",
+      untitled: "Untitled chat",
+    });
+    expect(entries.map((e) => e.path)).toEqual([
+      "ChatGPT/2025-12-01 Plan Q1 Q2.md",
+      "ChatGPT/2025-12-01 Plan Q1 Q2 (2).md",
+    ]);
+    expect(entries[0].file.type).toBe("text/markdown");
+  });
+});
+
+describe("readChatgptExport", () => {
+  it("reads conversations.json from the export zip", async () => {
+    const zip = new JSZip();
+    zip.file("conversations.json", JSON.stringify([CONVERSATION]));
+    zip.file("chat.html", "<html></html>");
+    const file = new File(
+      [await zip.generateAsync({ type: "blob" })],
+      "export.zip",
+      { type: "application/zip" },
+    );
+    const conversations = await readChatgptExport(file);
+    expect(conversations?.map((c) => c.id)).toEqual(["c1"]);
+  });
+
+  it("reads a picked conversations.json and returns null for anything else", async () => {
+    const json = new File(
+      [JSON.stringify([CONVERSATION])],
+      "conversations.json",
+    );
+    expect(await readChatgptExport(json)).toHaveLength(1);
+    const zip = new JSZip();
+    zip.file("notes.txt", "hi");
+    const other = new File(
+      [await zip.generateAsync({ type: "blob" })],
+      "other.zip",
+    );
+    expect(await readChatgptExport(other)).toBeNull();
+    expect(await readChatgptExport(new File(["{"], "broken.json"))).toBeNull();
+  });
+});
