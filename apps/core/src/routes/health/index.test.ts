@@ -170,6 +170,9 @@ describe("readiness reads", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect((await first).status).toBe(503);
       expect((await second).status).toBe(503);
+      readShared.mockRejectedValue(
+        new Error("At most 2 readiness checks run at once per instance"),
+      );
       const third = await app.request("http://localhost/health/ready");
       expect(third.status).toBe(503);
       expect(logs.at(-1)?.event).toMatchObject({
@@ -181,6 +184,7 @@ describe("readiness reads", () => {
       await vi.advanceTimersByTimeAsync(0);
       vi.useRealTimers();
     }
+    readShared.mockResolvedValue(null);
     const recovered = await app.request("http://localhost/health/ready");
     expect(recovered.status).toBe(200);
     expect((await recovered.json()).data).toEqual({
