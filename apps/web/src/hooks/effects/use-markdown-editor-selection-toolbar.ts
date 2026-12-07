@@ -61,7 +61,7 @@ export function useMarkdownEditorSelectionToolbar({
 
     saveSelectionRange();
     setSelectionRect(rect);
-  }, [saveSelectionRange, variant]);
+  }, [editorRef, savedSelectionRangeRef, saveSelectionRange, variant]);
 
   useEffect(() => {
     if (variant !== "document") {
