@@ -1,3 +1,4 @@
+import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   type CmoVideoSettings,
   type MarketingStrategyPlan,
@@ -9,6 +10,7 @@ import { waitUntil } from "@vercel/functions";
 import { getWebAppBaseUrl } from "@/config/env";
 import { socialProviderWorkspace } from "@/config/social-providers";
 import { cmoReportForOwner } from "@/helpers/cmo-report-card";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
   createNetworkScope,
@@ -16,14 +18,15 @@ import {
   sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   type CmoBilling,
-  isCmoSubscribed,
+  isCmoFreeHiring,
   maySkipCmoSubscription,
-  readCmoBilling,
+  readCmoBillingAndPaid,
 } from "@/services/cmo-billing.service";
 import { cmoBrandMedia } from "@/services/cmo-brand-media.service";
 import {
@@ -34,7 +37,7 @@ import {
   type CmoLearningState,
   type Cuso,
   type CusoTarget,
-  findCusoProjectForMember,
+  findCusoOverviewForMember,
   listCmoChannels,
 } from "@/services/cmo-cuso.service";
 import {
@@ -60,6 +63,7 @@ import {
   cmoCalendarMedia,
   cmoSocialPostMedia,
 } from "@/services/cmo-media.service";
+import { listCmoMediaJobs } from "@/services/cmo-media-maker.service";
 import type { CmoProductionCalendar } from "@/services/cmo-production.service";
 import {
   type CmoUpdateRecord,
@@ -72,16 +76,17 @@ import {
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
-  approvedMarketingStrategy,
-  listMarketingStrategies,
+  listMarketingStrategyFiles,
+  listMarketingStrategyPosts,
   type MarketingStrategyFilePiece,
   type MarketingStrategyVersion,
-  mayApproveMarketingStrategy,
-  newestMarketingStrategy,
   parseMarketingPlan,
+  planTimeZone,
+  readOverviewMarketingStrategies,
   withMarketingFiles,
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
+import { madeTestCopy } from "@/services/project-test-copy";
 
 /** Cuso's newest report cards CMO shows. */
 const CMO_REPORTS_SHOWN = 60;
@@ -284,14 +289,54 @@ function mainnetSchedules(): NetworkDb {
   return sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
 }
 
+/** Max concurrent DB read tasks per overview call, to keep pool.max=10 uncrowded under load. */
+export const CMO_OVERVIEW_READ_CONCURRENCY = 6;
+
+type ReadLimit = <T>(
+  task: () => Promise<T>,
+  priority?: "high" | "normal",
+) => Promise<T>;
+
+function createReadLimiter(concurrency: number): ReadLimit {
+  let active = 0;
+  const high: Array<() => void> = [];
+  const normal: Array<() => void> = [];
+  const drain = () => {
+    while (active < concurrency) {
+      const start = high.shift() ?? normal.shift();
+      if (!start) return;
+      active += 1;
+      start();
+    }
+  };
+  return function limit<T>(
+    task: () => Promise<T>,
+    priority: "high" | "normal" = "normal",
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const queue = priority === "high" ? high : normal;
+      queue.push(() => {
+        Promise.resolve()
+          .then(task)
+          .then(resolve, reject)
+          .finally(() => {
+            active -= 1;
+            drain();
+          });
+      });
+      drain();
+    });
+  };
+}
+
 export async function getCmoOverview(
   target: CusoTarget,
   now: Date = new Date(),
 ): Promise<CmoOverview | null> {
   const { userId } = target;
-  const found = await findCusoProjectForMember(target);
+  const found = await findCusoOverviewForMember(target);
   if (!found) return null;
-  const { cuso, project, bot } = found;
+  const { cuso, project, bot, organizationSlug, memberRole } = found;
   const { organizationId } = project.workspace;
   if (!organizationId) throw new Error("Cuso's workspace has no organization");
   if (project.sitePlatform === null) {
@@ -300,32 +345,103 @@ export async function getCmoOverview(
   // The chat is Cuso's shared room with every member (ADR 0061).
   if (!bot.sharedRoomId) return null;
 
+  const mainnetScope = createNetworkScope("mainnet");
   const productionService = import("@/services/cmo-production.service");
-  // Once approved, a version's social pieces are the Project's Social posts
-  // and its other written pieces the Project's Files.
-  const approvedCalendar = Promise.all([
-    productionService,
-    approvedMarketingStrategy(cuso.projectId),
-  ]).then(([{ readCmoProductionCalendar }, version]) =>
-    version ? { version, contents: readCmoProductionCalendar(version) } : null,
+  const videoSettings = parseCmoVideoSettings(project.cmoVideoSettings);
+  const limit = createReadLimiter(CMO_OVERVIEW_READ_CONCURRENCY);
+
+  // Critical-path reads go first in the bounded pool so calendar children and
+  // billing-gated reads start as soon as their prerequisite resolves.
+  // shortcut: CMO lists the newest 50 versions only; page through the
+  // Project route once a business keeps more.
+  const strategiesRead = limit(
+    () => readOverviewMarketingStrategies(cuso.projectId, 50),
+    "high",
   );
-  const channelsRead = listCmoChannels(cuso.projectId);
-  const subscribedRead = isCmoSubscribed(cuso);
+  const billingRead = limit(
+    () => readCmoBillingAndPaid(cuso.projectId, now, mainnetScope),
+    "high",
+  );
+  const channelsRead = limit(() => listCmoChannels(cuso.projectId), "high");
+  const schedulesRead = limit(
+    () =>
+      mainnetSchedules().sokoBotSchedule.findMany({
+        where: { sokoBotId: cuso.sokoBotId, systemKey: { not: null } },
+        select: {
+          systemKey: true,
+          nextRunAt: true,
+          enabled: true,
+          timezone: true,
+        },
+      }),
+    "high",
+  );
+  // Once approved, a version's social pieces are the Project's Social posts
+  // and its other written pieces the Project's Files. Read calendar children
+  // strictly after the approved strategy so a fresh same-ID strategy never
+  // pairs with stale post revisions, and keep project-wide timezone resolution.
+  const approvedCalendar = strategiesRead.then(({ approved }) => {
+    if (!approved) return null;
+    const timeZone =
+      typeof prisma.sokoBotSchedule?.findMany === "function"
+        ? limit(() => planTimeZone(approved.projectId), "high")
+        : Promise.resolve("UTC");
+    const posts = limit(
+      () => listMarketingStrategyPosts(approved, prisma, timeZone),
+      "high",
+    );
+    const files = limit(() => listMarketingStrategyFiles(approved), "high");
+    const contents = Promise.all([posts, files, timeZone]).then(
+      ([loadedPosts, loadedFiles, zone]) => ({
+        version: approved,
+        posts: loadedPosts,
+        files: loadedFiles,
+        timeZone: zone,
+      }),
+    );
+    return {
+      version: approved,
+      contents,
+    };
+  });
+  const subscribedRead = billingRead.then(async (billingState) => {
+    if (billingState.paid.subscribed || billingState.paid.testerCreditsLeft) {
+      return true;
+    }
+    if (await limit(() => isEvalCusoProject(cuso.projectId))) return true;
+    if (
+      billingState.hasLiveSubscriptionRow ||
+      billingState.billing.hasTesterCredits
+    ) {
+      return false;
+    }
+    const strategies = await strategiesRead;
+    if (strategies.approved !== null) return false;
+    return limit(() => isCmoFreeHiring(mainnetScope, cuso.projectId));
+  });
   const brandBrain = parseBrandBrain(cuso.brandBrain);
-  const fileViewer = Promise.resolve(
+  const fileViewer = (
     bot.workspaceId === cuso.workspaceId
-      ? project.workspace
-      : prisma.workspace.findUniqueOrThrow({
-          where: { id: bot.workspaceId },
-          select: { organizationId: true },
-        }),
+      ? Promise.resolve(project.workspace)
+      : limit(
+          () =>
+            prisma.workspace.findUniqueOrThrow({
+              where: { id: bot.workspaceId },
+              select: { organizationId: true },
+            }),
+          "high",
+        )
   ).then((workspace) => ({
     userId,
     workspaceId: bot.workspaceId,
     ...workspace,
   }));
+  const viewerCanApproveRead = isOrganizationOwnerOrAdmin(memberRole)
+    ? Promise.resolve(true)
+    : project.testCopyOfProjectId === null
+      ? Promise.resolve(false)
+      : limit(() => madeTestCopy(userId, cuso.projectId, prisma));
   const [
-    organization,
     channels,
     adConnections,
     mailingListSize,
@@ -335,7 +451,7 @@ export async function getCmoOverview(
     calendar,
     credits,
     viewerCanApprove,
-    billing,
+    billingState,
     maySkipSubscription,
     vipFreeMonthEligible,
     subscribed,
@@ -349,80 +465,109 @@ export async function getCmoOverview(
     searchCheck,
     upgrade,
   ] = await Promise.all([
-    prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: { slug: true },
-    }),
     channelsRead,
     // An ad connection counts once an ad account is attached to it.
-    prisma.projectAdAccount.findMany({
-      where: { projectId: cuso.projectId, connection: { status: "active" } },
-      select: { provider: true },
-    }),
-    cmoMailingListSize(cuso),
-    listCmoMeasurement(cuso.sokoBotId, project.sitePlatform),
-    recentHandledSocialComments(cuso.projectId, now),
-    prisma.socialPost.groupBy({
-      by: ["status"],
-      where: { projectId: cuso.projectId },
-      _count: { _all: true },
-    }),
-    readOverviewCalendar(cuso, fileViewer, approvedCalendar),
-    buildCreditsPayload({
-      userId,
-      organizationId,
-      referenceId: organizationId,
-      projectId: cuso.projectId,
-      scope: createNetworkScope("mainnet"),
-    }),
-    mayApproveMarketingStrategy(
-      userId,
-      {
-        id: cuso.workspaceId,
-        userId: null,
-        organizationId,
-      },
-      prisma,
-      cuso.projectId,
+    limit(() =>
+      prisma.projectAdAccount.findMany({
+        where: { projectId: cuso.projectId, connection: { status: "active" } },
+        select: { provider: true },
+      }),
     ),
-    readCmoBilling(cuso.projectId),
-    maySkipCmoSubscription(userId, cuso.projectId),
-    import("@/helpers/cmo-waitlist").then(({ hasCmoVipFreeMonthEligibility }) =>
-      hasCmoVipFreeMonthEligibility(userId),
+    limit(() => cmoMailingListSize(cuso)),
+    limit(() =>
+      listCmoMeasurement(
+        cuso.sokoBotId,
+        project.sitePlatform,
+        project.testCopyOfProjectId,
+      ),
+    ),
+    limit(() => recentHandledSocialComments(cuso.projectId, now)),
+    limit(() =>
+      prisma.socialPost.groupBy({
+        by: ["status"],
+        where: { projectId: cuso.projectId },
+        _count: { _all: true },
+      }),
+    ),
+    readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
+    limit(() =>
+      buildCreditsPayload({
+        userId,
+        organizationId,
+        referenceId: organizationId,
+        projectId: cuso.projectId,
+        scope: mainnetScope,
+      }),
+    ),
+    viewerCanApproveRead,
+    billingRead,
+    billingRead.then((state) =>
+      limit(() =>
+        maySkipCmoSubscription(userId, cuso.projectId, now, state.paid),
+      ),
+    ),
+    limit(() =>
+      import("@/helpers/cmo-waitlist").then(
+        ({ hasCmoVipFreeMonthEligibility }) =>
+          hasCmoVipFreeMonthEligibility(userId),
+      ),
     ),
     subscribedRead,
     Promise.all([
-      listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN),
+      limit(() => listCmoReports(cuso.sokoBotId, CMO_REPORTS_SHOWN)),
       fileViewer,
     ]).then(async ([updates, viewer]) => {
-      const attachments = await cmoReportAttachments({
-        reports: updates,
-        projectId: cuso.projectId,
-        ...viewer,
-      });
+      const attachments = await limit(() =>
+        cmoReportAttachments({
+          reports: updates,
+          projectId: cuso.projectId,
+          ...viewer,
+        }),
+      );
       return updates.map((update) => ({
         ...cmoReportForOwner(update),
         posts: attachments.get(update.id)?.posts ?? [],
         media: attachments.get(update.id)?.media ?? [],
       }));
     }),
-    listCmoDrafts(cuso.projectId),
+    limit(() => listCmoDrafts(cuso.projectId)),
     Promise.all([productionService, approvedCalendar]).then(
       ([{ cmoHiredAt }, calendar]) =>
-        cmoHiredAt(cuso.sokoBotId, calendar?.version.approvedAt ?? null),
+        limit(() =>
+          cmoHiredAt(cuso.sokoBotId, calendar?.version.approvedAt ?? null),
+        ),
     ),
-    Promise.all([productionService, approvedCalendar]).then(
-      ([{ readCmoProduction }, calendar]) =>
+    Promise.all([
+      productionService,
+      approvedCalendar,
+      channelsRead,
+      subscribedRead,
+      billingRead,
+    ]).then(
+      ([
+        { readCmoProduction },
+        calendar,
+        loadedChannels,
+        loadedSubscribed,
+        loadedBilling,
+      ]) =>
         readCmoProduction(cuso, {
-          connected: channelsRead.then(
-            (channels) =>
-              new Set(
-                channels
-                  .filter((channel) => channel.status === "ACTIVE")
-                  .map((channel) => channel.provider.toLowerCase()),
-              ),
+          connected: new Set(
+            loadedChannels
+              .filter((channel) => channel.status === "ACTIVE")
+              .map((channel) => channel.provider.toLowerCase()),
           ),
-          subscribed: subscribedRead,
+          subscribed: loadedSubscribed,
+          level: loadedBilling.level,
+          videoSettings,
+          readMediaJobs: (versionId) =>
+            limit(
+              () =>
+                listCmoMediaJobs(cuso.projectId, versionId, {
+                  includePrompts: false,
+                }),
+              "high",
+            ),
           now,
           calendar,
         }),
@@ -430,29 +575,27 @@ export async function getCmoOverview(
     (async () => {
       // Learning and work can both expire the same stalled turn. Activity
       // reads the resulting turn state.
-      const learning = await cmoLearningState(cuso);
-      const work = await cmoWork(cuso);
-      return [learning, work, await cmoActivity(cuso)] as const;
+      const learning = await limit(() => cmoLearningState(cuso));
+      const work = await limit(() => cmoWork(cuso));
+      return [learning, work, await limit(() => cmoActivity(cuso))] as const;
     })(),
     readOverviewBrand(cuso, project, brandBrain),
-    mainnetSchedules().sokoBotSchedule.findMany({
-      where: { sokoBotId: cuso.sokoBotId, systemKey: { not: null } },
-      select: {
-        systemKey: true,
-        nextRunAt: true,
-        enabled: true,
-        timezone: true,
-      },
-    }),
-    import("@/services/cmo-seo-audit.service").then(({ cmoSeoAuditRoutine }) =>
-      cmoSeoAuditRoutine(cuso, bot.ingestTimezone),
+    schedulesRead,
+    limit(() =>
+      import("@/services/cmo-seo-audit.service").then(
+        ({ cmoSeoAuditRoutine }) =>
+          cmoSeoAuditRoutine(cuso, bot.ingestTimezone),
+      ),
     ),
-    cmoUpgradeFor({
-      sokoBotId: cuso.sokoBotId,
-      versionId: bot.versionId,
-      userId,
-    }),
+    limit(() =>
+      cmoUpgradeFor({
+        sokoBotId: cuso.sokoBotId,
+        versionId: bot.versionId,
+        userId,
+      }),
+    ),
   ]);
+  const { billing } = billingState;
   const {
     approved,
     newest,
@@ -499,11 +642,11 @@ export async function getCmoOverview(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
-    videoSettings: parseCmoVideoSettings(project.cmoVideoSettings),
+    videoSettings,
     upgrade,
     routines,
     timeZone: bot.ingestTimezone,
-    organizationSlug: organization?.slug ?? null,
+    organizationSlug,
     projectName: project.name,
     roomId: bot.sharedRoomId,
     subscriptionActive: subscribed,
@@ -533,7 +676,7 @@ export async function getCmoOverview(
     // Connecting an account is a human OAuth step in Sokosumi's Social page.
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
-      socialProviderWorkspace(organization?.slug ?? null, cuso.workspaceId)
+      socialProviderWorkspace(organizationSlug, cuso.workspaceId)
         .tiktokEnabled === true,
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
@@ -557,7 +700,7 @@ export async function getCmoOverview(
 }
 
 async function readOverviewCalendar(
-  cuso: Cuso,
+  strategiesRead: ReturnType<typeof readOverviewMarketingStrategies>,
   fileViewer: Promise<{
     workspaceId: string;
     organizationId: string | null;
@@ -566,18 +709,13 @@ async function readOverviewCalendar(
   approvedCalendar: Promise<{
     contents: Promise<CmoProductionCalendar>;
   } | null>,
+  limit: ReadLimit,
 ) {
-  const [viewer, newest, calendar, [strategyVersions]] = await Promise.all([
+  const [viewer, { newest, strategyVersions }, calendar] = await Promise.all([
     fileViewer,
-    newestMarketingStrategy(cuso.projectId),
+    strategiesRead,
+    // Keep approved calendar children handled even if another sibling fails first.
     approvedCalendar.then((calendar) => calendar?.contents ?? null),
-    // shortcut: CMO lists the newest 50 versions only; page through the
-    // Project route once a business keeps more.
-    listMarketingStrategies(cuso.projectId, {
-      cursor: undefined,
-      take: 50,
-      skip: undefined,
-    }),
   ]);
   const approved = calendar?.version ?? null;
   const posts = calendar?.posts ?? [];
@@ -591,12 +729,17 @@ async function readOverviewCalendar(
   };
   const strategy = planOf(newest);
   // Up next is what is carried out: the approved version's calendar.
-  const running = approved ? planOf(approved) : strategy;
+  const running =
+    approved && approved.id !== newest?.id ? planOf(approved) : strategy;
   const mediaOf = (plan: typeof strategy) =>
-    cmoCalendarMedia({
-      strategy: plan,
-      ...viewer,
-    });
+    limit(
+      () =>
+        cmoCalendarMedia({
+          strategy: plan,
+          ...viewer,
+        }),
+      "high",
+    );
   const [draftMedia, runningMedia] = await Promise.all([
     mediaOf(strategy),
     // The month being made, when a newer version waits for approval.
@@ -666,24 +809,34 @@ export const CMO_MAILING_LIST_NAME = "Newsletter";
 async function cmoMailingListSize(
   cuso: Pick<Cuso, "workspaceId" | "projectId">,
 ): Promise<number> {
-  const newsletter = await prisma.newsletter.findUnique({
-    where: { projectId: cuso.projectId },
-    select: { id: true },
-  });
-  if (newsletter) {
-    return prisma.newsletterSubscriber.count({
-      where: { newsletterId: newsletter.id, status: "ACTIVE" },
-    });
-  }
-  return prisma.contactListMember.count({
-    where: {
-      list: {
-        workspaceId: cuso.workspaceId,
-        nameKey: contactListNameKey(CMO_MAILING_LIST_NAME),
-      },
-      contact: { mergedIntoId: null },
-    },
-  });
+  const nameKey = contactListNameKey(CMO_MAILING_LIST_NAME);
+  const rows = await prisma.$queryRaw<Array<{ size: number }>>`
+    SELECT
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM ${sharedTable("newsletter")}
+          WHERE "projectId" = ${cuso.projectId}::uuid
+        )
+        THEN (
+          SELECT COUNT(*)::int
+          FROM ${sharedTable("newsletter_subscriber")} AS ns
+          INNER JOIN ${sharedTable("newsletter")} AS n ON n."id" = ns."newsletterId"
+          WHERE n."projectId" = ${cuso.projectId}::uuid
+            AND ns."status" = CAST('ACTIVE' AS ${sharedType("NewsletterSubscriberStatus")})
+        )
+        ELSE (
+          SELECT COUNT(*)::int
+          FROM ${sharedTable("contact_list_member")} AS clm
+          INNER JOIN ${sharedTable("contact_list")} AS cl ON cl."id" = clm."listId"
+          INNER JOIN ${sharedTable("contact")} AS c ON c."id" = clm."contactId"
+          WHERE cl."workspaceId" = ${cuso.workspaceId}::uuid
+            AND cl."nameKey" = ${nameKey}
+            AND c."mergedIntoId" IS NULL
+        )
+      END AS "size"
+  `;
+  return rows[0]?.size ?? 0;
 }
 
 /** Comments Cuso answered or left for the owner in the last few days, newest first. */
@@ -691,26 +844,41 @@ export async function recentHandledSocialComments(
   projectId: string,
   now: Date = new Date(),
 ) {
-  const rows = await prisma.socialComment.findMany({
-    where: {
-      projectId,
-      status: { in: ["REPLIED", "OWNER"] },
-      handledAt: { gte: new Date(now.getTime() - 3 * 86_400_000) },
-    },
-    orderBy: { handledAt: "desc" },
-    take: 10,
-    select: {
-      id: true,
-      provider: true,
-      status: true,
-      authorName: true,
-      text: true,
-      reply: true,
-      note: true,
-      handledAt: true,
-      socialPost: { select: { publishedUrl: true } },
-    },
-  });
+  const since = new Date(now.getTime() - 3 * 86_400_000);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      provider: string;
+      status: string;
+      authorName: string;
+      text: string;
+      reply: string | null;
+      note: string | null;
+      handledAt: Date | null;
+      publishedUrl: string | null;
+    }>
+  >`
+    SELECT
+      sc."id",
+      sc."provider",
+      sc."status"::text AS "status",
+      sc."authorName",
+      sc."text",
+      sc."reply",
+      sc."note",
+      sc."handledAt",
+      sp."publishedUrl"
+    FROM ${sharedTable("social_comment")} AS sc
+    INNER JOIN ${sharedTable("social_post")} AS sp ON sp."id" = sc."socialPostId"
+    WHERE sc."projectId" = ${projectId}::uuid
+      AND sc."status" IN (
+        CAST('REPLIED' AS ${sharedType("SocialCommentStatus")}),
+        CAST('OWNER' AS ${sharedType("SocialCommentStatus")})
+      )
+      AND sc."handledAt" >= ${since}
+    ORDER BY sc."handledAt" DESC
+    LIMIT 10
+  `;
   return rows.map((row) => ({
     id: row.id,
     network: row.provider,
@@ -721,6 +889,6 @@ export async function recentHandledSocialComments(
     reply: row.reply,
     note: row.note,
     handledAt: (row.handledAt ?? now).toISOString(),
-    postUrl: row.socialPost.publishedUrl,
+    postUrl: row.publishedUrl,
   }));
 }

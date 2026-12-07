@@ -172,8 +172,7 @@ describe("withoutSkippedPieces", () => {
 describe("recentHandledSocialComments", () => {
   it("shows the owner what Cuso answered and what he left for them, newest first", async () => {
     const now = new Date("2026-11-22T09:00:00.000Z");
-    const findMany = vi.mocked(prisma.socialComment.findMany);
-    findMany.mockResolvedValueOnce([
+    const queryRaw = vi.spyOn(prisma, "$queryRaw").mockResolvedValueOnce([
       {
         id: "c-1",
         provider: "x",
@@ -183,7 +182,7 @@ describe("recentHandledSocialComments", () => {
         reply: "Agreed. Studio checks metadata before the mint.",
         note: null,
         handledAt: new Date("2026-11-22T08:05:00.000Z"),
-        socialPost: { publishedUrl: "https://x.com/nmkr_io/status/1" },
+        publishedUrl: "https://x.com/nmkr_io/status/1",
       },
       {
         id: "c-2",
@@ -194,20 +193,14 @@ describe("recentHandledSocialComments", () => {
         reply: null,
         note: "Asks for a refund",
         handledAt: new Date("2026-11-22T08:06:00.000Z"),
-        socialPost: { publishedUrl: null },
+        publishedUrl: null,
       },
-    ] as never);
+    ]);
     const comments = await recentHandledSocialComments("p-1", now);
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          projectId: "p-1",
-          status: { in: ["REPLIED", "OWNER"] },
-          handledAt: { gte: new Date("2026-11-19T09:00:00.000Z") },
-        },
-        orderBy: { handledAt: "desc" },
-      }),
-    );
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const call = queryRaw.mock.calls[0];
+    expect(call).toContain("p-1");
+    expect(call).toContainEqual(new Date("2026-11-19T09:00:00.000Z"));
     expect(
       comments.map((comment) => [comment.network, comment.status]),
     ).toEqual([

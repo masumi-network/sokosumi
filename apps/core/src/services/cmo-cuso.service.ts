@@ -6,7 +6,9 @@ import {
   FileSourceScope,
   MemberRole,
   type Prisma,
+  type SokoBotStatus,
 } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS, type CoreApiErrorKind } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
@@ -382,6 +384,148 @@ export async function findCusoProjectForMember(
   }
   // An accessible Project without a Cuso still gets the caller's no-Cuso
   // response. A missing Project or a non-member gets Project not found.
+  await requireProjectAccessForUser(where, db);
+  return null;
+}
+
+interface CusoOverviewLookupRow {
+  botId: string;
+  botCreatedAt: Date;
+  botStatus: SokoBotStatus;
+  sharedRoomId: string | null;
+  ingestTimezone: string;
+  versionId: string | null;
+  botWorkspaceId: string;
+  projectId: string;
+  projectWorkspaceId: string;
+  websiteUrl: string | null;
+  cmoPendingAdBudget: Prisma.JsonValue | null;
+  projectName: string;
+  projectLogo: string | null;
+  designMdUrl: string | null;
+  sitePlatform: string | null;
+  presenterFileId: string | null;
+  presenterConsentAt: Date | null;
+  cmoVideoSettings: Prisma.JsonValue | null;
+  testCopyOfProjectId: string | null;
+  organizationId: string;
+  organizationSlug: string;
+  memberRole: string;
+  brandBrainBody: Prisma.JsonValue | null;
+  brandBrainUpdatedAt: Date | null;
+  brandBrainConfirmedAt: Date | null;
+}
+
+/**
+ * Single-query member-scoped lookup for `GET /v1/cmo/projects/{projectId}`:
+ * reads Cuso, Project, Workspace, Organization slug, caller membership role,
+ * and Brand Brain in one round trip.
+ */
+export async function findCusoOverviewForMember(
+  where: { userId: string; projectId: string },
+  db: Prisma.TransactionClient = prisma,
+) {
+  const versionIds = [...LIVE_CUSO_WHERE.versionId.in];
+  const rows = await db.$queryRaw<CusoOverviewLookupRow[]>`
+    SELECT
+      b."id" AS "botId",
+      b."createdAt" AS "botCreatedAt",
+      b."status"::text AS "botStatus",
+      b."sharedRoomId",
+      b."ingestTimezone",
+      b."versionId",
+      b."workspaceId" AS "botWorkspaceId",
+      p."id" AS "projectId",
+      p."workspaceId" AS "projectWorkspaceId",
+      p."websiteUrl",
+      p."cmoPendingAdBudget",
+      p."name" AS "projectName",
+      p."logo" AS "projectLogo",
+      p."designMdUrl",
+      p."sitePlatform",
+      p."presenterFileId",
+      p."presenterConsentAt",
+      p."cmoVideoSettings",
+      p."testCopyOfProjectId",
+      w."organizationId",
+      o."slug" AS "organizationSlug",
+      m."role" AS "memberRole",
+      bb."body" AS "brandBrainBody",
+      bb."updatedAt" AS "brandBrainUpdatedAt",
+      bb."confirmedAt" AS "brandBrainConfirmedAt"
+    FROM ${sharedTable("soko_bot")} AS b
+    INNER JOIN ${sharedTable("project")} AS p ON p."id" = b."projectId"
+    INNER JOIN ${sharedTable("workspace")} AS w ON w."id" = p."workspaceId"
+    INNER JOIN ${sharedTable("organization")} AS o ON o."id" = w."organizationId"
+    INNER JOIN ${sharedTable("member")} AS m
+      ON m."organizationId" = o."id" AND m."userId" = ${where.userId}
+    LEFT JOIN ${sharedTable("brand_brain")} AS bb ON bb."projectId" = p."id"
+    WHERE b."versionId" = ANY(${versionIds}::text[])
+      AND b."userId" IS NULL
+      AND b."projectId" = ${where.projectId}::uuid
+      AND b."deletedAt" IS NULL
+      AND b."archivedAt" IS NULL
+      AND w."userId" IS NULL
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (row) {
+    const project = {
+      id: row.projectId,
+      workspaceId: row.projectWorkspaceId,
+      websiteUrl: row.websiteUrl,
+      cmoPendingAdBudget: row.cmoPendingAdBudget,
+      workspace: { organizationId: row.organizationId },
+      name: row.projectName,
+      logo: row.projectLogo,
+      designMdUrl: row.designMdUrl,
+      sitePlatform: row.sitePlatform,
+      presenterFileId: row.presenterFileId,
+      presenterConsentAt: row.presenterConsentAt,
+      cmoVideoSettings: row.cmoVideoSettings,
+      testCopyOfProjectId: row.testCopyOfProjectId,
+      brandBrain:
+        row.brandBrainBody !== null ||
+        row.brandBrainUpdatedAt !== null ||
+        row.brandBrainConfirmedAt !== null
+          ? {
+              body: row.brandBrainBody,
+              updatedAt: row.brandBrainUpdatedAt,
+              confirmedAt: row.brandBrainConfirmedAt,
+            }
+          : null,
+    };
+    const bot = {
+      id: row.botId,
+      createdAt: row.botCreatedAt,
+      status: row.botStatus,
+      sharedRoomId: row.sharedRoomId,
+      ingestTimezone: row.ingestTimezone,
+      versionId: row.versionId,
+      workspaceId: row.botWorkspaceId,
+      project,
+    };
+    const websiteUrl = project.websiteUrl ?? "";
+    const cuso: Cuso = {
+      sokoBotId: bot.id,
+      projectId: project.id,
+      createdAt: bot.createdAt,
+      workspaceId: project.workspaceId,
+      websiteUrl,
+      businessName: cmoBusinessNameFromUrl(websiteUrl),
+      brandBrain: project.brandBrain?.body ?? null,
+      brandBrainUpdatedAt: project.brandBrain?.updatedAt ?? null,
+      brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
+      pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
+    };
+    return {
+      cuso,
+      bot,
+      project,
+      organizationSlug: row.organizationSlug,
+      memberRole: row.memberRole,
+    };
+  }
   await requireProjectAccessForUser(where, db);
   return null;
 }

@@ -23,7 +23,9 @@ const {
   pickBest,
   requestVideoShape,
   readAssetBytesMock,
+  queryRaw,
 } = vi.hoisted(() => ({
+  queryRaw: vi.fn(),
   requestVideoShape: vi.fn(async () => true),
   readAssetBytesMock: vi.fn<(pathname: string) => Promise<Uint8Array>>(),
   jobFindMany: vi.fn(),
@@ -63,6 +65,7 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: queryRaw,
     project: { findUnique: async () => null },
     projectImageJob: { findMany: jobFindMany, count: jobCount, ...jobs },
     projectImageAsset: {
@@ -231,6 +234,7 @@ import {
   cmoVisualKey,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
+  listCmoMediaJobs,
   loadStyleBrand,
   logoForPicture,
   PLACED_SCREEN_NOTE,
@@ -2991,6 +2995,78 @@ describe("a cmo-v11 picture", () => {
       ).toContain(
         "Owner direction for this remake: Darker background, less text.",
       );
+    });
+  });
+
+  describe("listCmoMediaJobs", () => {
+    it("omits prompts and joins assets in one query when includePrompts is false", async () => {
+      const createdAt = new Date("2026-12-06T10:00:00Z");
+      queryRaw.mockResolvedValueOnce([
+        {
+          id: "job-1",
+          idempotencyKey: "cmo-media:ver-1:piece-1:0:image:vis-1:p1",
+          status: "SUCCEEDED",
+          rejected: false,
+          styleLayoutOnly: true,
+          createdAt,
+          assetId: "asset-1",
+        },
+        {
+          id: "job-2",
+          idempotencyKey: "cmo-media:ver-1:piece-1:0:image:vis-1:p2",
+          status: "SUCCEEDED",
+          rejected: true,
+          styleLayoutOnly: false,
+          createdAt,
+          assetId: null,
+        },
+        {
+          id: "job-bad",
+          idempotencyKey: "cmo-media:ver-1:piece-1:0:unknown:vis-1:1",
+          status: "FAILED",
+          rejected: false,
+          styleLayoutOnly: false,
+          createdAt,
+          assetId: null,
+        },
+      ]);
+      const result = await listCmoMediaJobs("proj-1", "ver-1", {
+        includePrompts: false,
+      });
+      expect(jobFindMany).not.toHaveBeenCalled();
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(result).toEqual([
+        {
+          id: "job-1",
+          pieceId: "piece-1",
+          slot: 0,
+          step: "image",
+          visualKey: "vis-1",
+          status: "SUCCEEDED",
+          assetId: "asset-1",
+          prompt: "",
+          rejected: false,
+          rejectionReason: null,
+          styleLayoutOnly: true,
+          attempt: "p1",
+          createdAt,
+        },
+        {
+          id: "job-2",
+          pieceId: "piece-1",
+          slot: 0,
+          step: "image",
+          visualKey: "vis-1",
+          status: "SUCCEEDED",
+          assetId: null,
+          prompt: "",
+          rejected: true,
+          rejectionReason: null,
+          styleLayoutOnly: false,
+          attempt: "p2",
+          createdAt,
+        },
+      ]);
     });
   });
 });
