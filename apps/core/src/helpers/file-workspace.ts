@@ -7,10 +7,7 @@ import { resolveWorkspaceForContextOrNotFound } from "@/helpers/personal-workspa
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { resolveFileActor } from "@/lib/files/actor";
-import {
-  type AuthenticationContext,
-  isUserAuthContext,
-} from "@/middleware/auth";
+import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 
 /**
@@ -67,26 +64,19 @@ export async function resolveFileRequestContext(input: {
       workspaceId = workspace.id;
     }
   } else {
-    const hasVerifiedMembership =
-      isUserAuthContext(input.authContext) &&
-      input.authContext.organizationId === ownerId &&
-      input.authContext.activeOrganizationMembership !== undefined;
-
-    if (!hasVerifiedMembership) {
-      const member = await prisma.member.findUnique({
-        where: {
-          userId_organizationId: {
-            userId: userContext.userId,
-            organizationId: ownerId,
-          },
+    const member = await prisma.member.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: userContext.userId,
+          organizationId: ownerId,
         },
-        select: { id: true },
-      });
-      if (!member) {
-        throw forbidden(
-          "You can only access organization drive files if you are a member",
-        );
-      }
+      },
+      select: { id: true },
+    });
+    if (!member) {
+      throw forbidden(
+        "You can only access organization drive files if you are a member",
+      );
     }
 
     if (input.workspaceContext?.organizationId === ownerId) {

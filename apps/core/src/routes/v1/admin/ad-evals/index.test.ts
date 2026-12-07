@@ -160,7 +160,7 @@ describe("admin ad-evals routes", () => {
           organizationId: "other-workspace",
         },
       },
-      select: { id: true, role: true, seatAssignedAt: true },
+      select: { id: true, role: true },
     });
     expect(mocks.findMember).toHaveBeenCalledWith({
       where: {

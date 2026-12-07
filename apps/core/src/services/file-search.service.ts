@@ -219,7 +219,7 @@ export async function searchFiles(
    * the walk is bounded by what we actually looked up, and we look up more
    * until the page is full or the window ends.
    */
-  const loadPageAndHydrate = async () => {
+  const loadPage = async () => {
     const byId = new Map<string, LiveResource>();
     const current = new Map<
       string,
@@ -282,15 +282,19 @@ export async function searchFiles(
       scanned,
       omitted,
     };
-    const items = await hydrateResources({
-      resources: page.resourceIds
-        .map((id) => byId.get(id))
-        .filter((resource): resource is LiveResource => Boolean(resource)),
-      query: input.query,
-    });
+    const pageResources = page.resourceIds
+      .map((id) => byId.get(id))
+      .filter((resource): resource is LiveResource => Boolean(resource));
 
-    return { page, items };
+    return { page, pageResources };
   };
+
+  const [windowId, { page, pageResources }] = await Promise.all([
+    createWindowInput
+      ? createResultWindow(createWindowInput).then((created) => created.id)
+      : Promise.resolve(existingWindowId as string),
+    loadPage(),
+  ]);
 
   /**
    * Over the window, not over this page.
@@ -300,20 +304,21 @@ export async function searchFiles(
    * accumulated numerator, a window-wide denominator and a last-page-only
    * processing count, and read as though all three shared a scope. The
    * header said "3 still processing" over forty-three Processing badges.
+   *
+   * Run after `loadPage` so window coverage never reads an earlier snapshot
+   * than the live authorization pass that selected this page.
    */
-  const [windowId, { page, items }, windowExtractionStates] = await Promise.all(
-    [
-      createWindowInput
-        ? createResultWindow(createWindowInput).then((created) => created.id)
-        : Promise.resolve(existingWindowId as string),
-      loadPageAndHydrate(),
-      loadWindowExtractionStates({
-        workspaceId: input.workspaceId,
-        actor: input.actor,
-        resourceIds: entries.map((entry) => entry.r),
-      }),
-    ],
-  );
+  const [items, windowExtractionStates] = await Promise.all([
+    hydrateResources({
+      resources: pageResources,
+      query: input.query,
+    }),
+    loadWindowExtractionStates({
+      workspaceId: input.workspaceId,
+      actor: input.actor,
+      resourceIds: entries.map((entry) => entry.r),
+    }),
+  ]);
   const indexCoverage = classifyExtractionStates(windowExtractionStates);
 
   const remaining = Math.max(0, entries.length - page.nextPosition);

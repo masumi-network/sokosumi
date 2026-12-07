@@ -38,11 +38,7 @@ export interface UserAuthenticationContext {
   actor: "user";
   userId: string;
   organizationId: string | null;
-  activeOrganizationMembership?: {
-    id: string;
-    role: string;
-    seatAssignedAt?: Date | null;
-  };
+  activeOrganizationMembership?: { id: string; role: string };
   /** Comma-separated roles from `User.role` (Better Auth / Prisma). */
   role: string;
   /** Credential class used to authenticate this request. */

@@ -161,15 +161,22 @@ export async function backfillDriveStore(input: {
     sourceScope,
     sourceId: input.ownerId,
   });
-  await prisma.fileEvidenceScope.update({
-    where: { id: scope.id },
-    data: {
-      backfillCursor: complete ? null : (cursor ?? null),
-      backfilledAt: complete ? new Date() : null,
-    },
-  });
   if (complete) {
+    await prisma.fileEvidenceScope.updateMany({
+      where: { id: scope.id, backfilledAt: null },
+      data: {
+        backfillCursor: null,
+        backfilledAt: new Date(),
+      },
+    });
     backfilledStores.add(backfillStoreKey(input));
+  } else {
+    await prisma.fileEvidenceScope.updateMany({
+      where: { id: scope.id, backfilledAt: null },
+      data: {
+        backfillCursor: cursor ?? null,
+      },
+    });
   }
 
   return { scanned, adopted, complete };

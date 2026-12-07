@@ -38,7 +38,9 @@ describe("resolveFileRequestContext", () => {
     vi.clearAllMocks();
   });
 
-  it("reuses activeOrganizationMembership and workspaceContext without DB queries", async () => {
+  it("checks live membership for org scope and reuses matching workspaceContext", async () => {
+    memberFindUniqueMock.mockResolvedValue({ id: "member-1" });
+
     const authContext: AuthenticationContext = {
       actor: "user",
       userId: "user-1",
@@ -48,7 +50,6 @@ describe("resolveFileRequestContext", () => {
       activeOrganizationMembership: {
         id: "member-1",
         role: "member",
-        seatAssignedAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     };
 
@@ -73,7 +74,42 @@ describe("resolveFileRequestContext", () => {
       scope: "organization",
       ownerId: "org-1",
     });
-    expect(memberFindUniqueMock).not.toHaveBeenCalled();
+    expect(memberFindUniqueMock).toHaveBeenCalledTimes(1);
+    expect(resolveWorkspaceForContextMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects org scope when membership was revoked after earlier middleware ran", async () => {
+    memberFindUniqueMock.mockResolvedValue(null);
+
+    const authContext: AuthenticationContext = {
+      actor: "user",
+      userId: "user-1",
+      organizationId: "org-1",
+      role: "user",
+      authenticationMethod: "session",
+      activeOrganizationMembership: {
+        id: "member-1",
+        role: "member",
+      },
+    };
+
+    await expect(
+      resolveFileRequestContext({
+        authContext,
+        scope: "org",
+        organizationId: "org-1",
+        workspaceContext: {
+          workspaceId: "ws-org-1",
+          userId: null,
+          organizationId: "org-1",
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message:
+        "You can only access organization drive files if you are a member",
+    });
+    expect(memberFindUniqueMock).toHaveBeenCalledTimes(1);
     expect(resolveWorkspaceForContextMock).not.toHaveBeenCalled();
   });
 

@@ -21,7 +21,7 @@ import {
 async function resolveOrganizationFromSlug(
   organizationSlug: string,
   userId: string,
-) {
+): Promise<string> {
   const membership = await prisma.member.findFirst({
     where: {
       userId,
@@ -29,12 +29,7 @@ async function resolveOrganizationFromSlug(
         slug: organizationSlug,
       },
     },
-    select: {
-      id: true,
-      role: true,
-      seatAssignedAt: true,
-      organizationId: true,
-    },
+    select: { organizationId: true },
   });
 
   if (!membership) {
@@ -43,12 +38,12 @@ async function resolveOrganizationFromSlug(
     );
   }
 
-  return membership;
+  return membership.organizationId;
 }
 
 /**
  * Reports whether the user is still a member of the organization by returning
- * their member ID, role, and seat assignment.
+ * their member ID and role.
  */
 async function findOrganizationMembership(
   organizationId: string,
@@ -61,7 +56,7 @@ async function findOrganizationMembership(
         organizationId,
       },
     },
-    select: { id: true, role: true, seatAssignedAt: true },
+    select: { id: true, role: true },
   });
 }
 
@@ -171,7 +166,7 @@ export const organizationContextMiddleware = createMiddleware<AuthEnv>(
         const organizationSlug = c.req.header("x-organization-slug");
 
         if (organizationSlug) {
-          const membership = await resolveOrganizationFromSlug(
+          const organizationId = await resolveOrganizationFromSlug(
             organizationSlug,
             authContext.userId,
           );
@@ -179,12 +174,7 @@ export const organizationContextMiddleware = createMiddleware<AuthEnv>(
             isAuthenticated,
             authContext: {
               ...authContext,
-              organizationId: membership.organizationId,
-              activeOrganizationMembership: {
-                id: membership.id,
-                role: membership.role,
-                seatAssignedAt: membership.seatAssignedAt,
-              },
+              organizationId,
             },
           });
         }

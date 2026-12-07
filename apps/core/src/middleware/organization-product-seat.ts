@@ -46,15 +46,6 @@ export const organizationProductSeatMiddleware = createMiddleware<EnvVariables>(
       return await next();
     }
 
-    // A member with an assigned seat always has pool access regardless of billing plan.
-    if (
-      isUserAuthContext(c.var.authContext) &&
-      c.var.authContext.organizationId === seatUser.organizationId &&
-      c.var.authContext.activeOrganizationMembership?.seatAssignedAt != null
-    ) {
-      return await next();
-    }
-
     await requireAssignedOrganizationSeat(
       seatUser.userId,
       seatUser.organizationId,
