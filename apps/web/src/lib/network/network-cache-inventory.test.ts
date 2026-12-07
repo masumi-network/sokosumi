@@ -958,6 +958,7 @@ src/app/(app)/tasks/utils/task-column.ts#<callback>|map|Map|1
 src/app/(app)/tasks/utils/task-subtask-row.ts#toSubtaskRow|map|Map|1
 src/app/(app)/tasks/utils/tasks-column-page.ts#<module>|map|Map|1
 src/app/(app)/tiktok-studio/components/tiktok-studio.tsx#TikTokStudio/handleCreate/<callback>|query-client|cancelQueries|1
+src/app/(app)/tiktok-studio/components/tiktok-studio.tsx#TikTokStudio/handleCreate/<callback>|query-client|invalidateQueries|1
 src/app/(app)/tiktok-studio/components/tiktok-studio.tsx#TikTokStudio/handleCreate/<callback>|query-client|setQueryData|1
 src/app/(app)/tiktok-studio/components/tiktok-studio.tsx#TikTokStudio|query-wrapper|useTalkingVideoHistory|1
 src/app/(app)/tiktok-studio/components/use-talking-video-history.ts#fetchTalkingVideos|fetch|fetch|1
