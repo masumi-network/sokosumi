@@ -283,7 +283,11 @@ function deployToolingFixture(files: Record<string, string>) {
 it("nothing live imports or runs the deploy tooling", () => {
   const inventory = inventoryCandidateImports(
     ROOT,
-    execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
+    execFileSync("git", ["ls-files", "-z"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    })
       .split("\0")
       .filter(Boolean),
   );
