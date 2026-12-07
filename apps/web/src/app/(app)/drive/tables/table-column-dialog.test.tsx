@@ -121,6 +121,22 @@ describe("TableColumnDialog default value", () => {
     expect(f.update).not.toHaveBeenCalled();
   });
 
+  it("keeps a default whose option was removed visible and refuses it", async () => {
+    open({ ...status, defaultValue: "New" });
+    fireEvent.change(screen.getByLabelText("options"), {
+      target: { value: "Fresh; Won" },
+    });
+    const field = screen.getByLabelText("defaultValue");
+    expect(field).toHaveValue("New");
+    expect(
+      screen.getByRole("option", { name: "defaultValueMissing" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveFocus();
+    expect(f.update).not.toHaveBeenCalled();
+  });
+
   it("offers no default for a Last updated column", () => {
     open({ ...status, type: "last_updated", options: [] });
     expect(screen.queryByLabelText("defaultValue")).toBeNull();

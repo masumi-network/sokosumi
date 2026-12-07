@@ -1,5 +1,6 @@
 "use client";
 import type { DataTable, TableColumn } from "@sokosumi/core-client";
+import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -272,7 +273,7 @@ function ColumnDefaultField({
   onChange: (value: string) => void;
 }) {
   const t = useTranslations("App.Tables");
-  const choices =
+  const offered =
     type === "checkbox"
       ? [
           ["true", t("yes")],
@@ -281,6 +282,11 @@ function ColumnDefaultField({
       : type === "single_select"
         ? options.map((option) => [option, option])
         : null;
+  // A stored default whose option was removed stays visible, not shown as None.
+  const choices =
+    offered && value && !offered.some(([option]) => option === value)
+      ? [[value, t("defaultValueMissing", { value })], ...offered]
+      : offered;
   const shared = {
     id: "column-default",
     "aria-describedby": invalid
@@ -296,7 +302,7 @@ function ColumnDefaultField({
         <select
           {...shared}
           className={withEditableTextSize(
-            "bg-background h-10 rounded-md border px-3 py-2",
+            "bg-background aria-invalid:border-destructive h-10 rounded-md border px-3 py-2",
           )}
           onChange={(event) => onChange(event.target.value)}
         >
@@ -317,8 +323,12 @@ function ColumnDefaultField({
         />
       )}
       {invalid && (
-        <p id="column-default-error" className="text-destructive text-sm">
-          {t("defaultValueInvalid")}
+        <p
+          id="column-default-error"
+          className="text-destructive flex items-start gap-2 text-sm font-medium"
+        >
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>{t("defaultValueInvalid")}</span>
         </p>
       )}
       <p id="column-default-hint" className="text-muted-foreground text-sm">
