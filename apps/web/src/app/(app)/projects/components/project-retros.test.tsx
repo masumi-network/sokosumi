@@ -246,6 +246,18 @@ describe("ProjectRetros", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows only the heading and Write a retro while the list loads", async () => {
+    mocks.search.mockReturnValue(new Promise(() => {}));
+    mount();
+
+    expect(screen.getByRole("heading", { name: "Retros" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write a retro" })).toBeEnabled();
+    await waitFor(() => expect(mocks.search).toHaveBeenCalled());
+    expect(screen.queryByText(/No retro yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("says when there is no retro yet", async () => {
     mount();
     expect(await screen.findByText(/No retro yet/)).toBeInTheDocument();
