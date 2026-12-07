@@ -43,6 +43,7 @@ export function DriveCombineDialog({
   kind,
   files,
   roomPaths = [],
+  onCreated,
   onOpenChange,
   onCloseFocus,
 }: {
@@ -50,6 +51,8 @@ export function DriveCombineDialog({
   files: CombineFile[] | null;
   /** Data room folders; Documents never mix a room's files with others. */
   roomPaths?: readonly string[];
+  /** A Document was saved; the selection it came from is done with. */
+  onCreated?: () => void;
   onOpenChange: (open: boolean) => void;
   /** Where focus goes on close; the dialog opens from a plain button, not a trigger. */
   onCloseFocus: () => void;
@@ -63,6 +66,7 @@ export function DriveCombineDialog({
           kind={kind}
           initialFiles={files}
           roomPaths={roomPaths}
+          onCreated={onCreated}
           onDone={() => onOpenChange(false)}
           onCloseFocus={onCloseFocus}
         />
@@ -75,12 +79,14 @@ function CombineForm({
   kind,
   initialFiles,
   roomPaths,
+  onCreated,
   onDone,
   onCloseFocus,
 }: {
   kind: "pdf" | "document";
   initialFiles: CombineFile[];
   roomPaths: readonly string[];
+  onCreated?: () => void;
   onDone: () => void;
   onCloseFocus: () => void;
 }) {
@@ -114,6 +120,7 @@ function CombineForm({
     if (isDoc) {
       try {
         const id = await combineDocuments({ files: order, name, roomPaths });
+        onCreated?.();
         if (id) router.push(`/documents/${id}`);
         else toast.success(tDoc("saved"));
         onDone();

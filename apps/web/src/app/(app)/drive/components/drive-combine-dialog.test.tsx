@@ -215,11 +215,13 @@ describe("DriveCombineDialog", () => {
     it("saves the Documents combined in the order set and opens the new one", async () => {
       docs.combineDocuments.mockResolvedValue("doc-9");
       const onOpenChange = vi.fn();
+      const onCreated = vi.fn();
       render(
         <DriveCombineDialog
           kind="document"
           files={notes}
           roomPaths={["Room"]}
+          onCreated={onCreated}
           onOpenChange={onOpenChange}
           onCloseFocus={() => {}}
         />,
@@ -235,6 +237,7 @@ describe("DriveCombineDialog", () => {
         name: "defaultName",
         roomPaths: ["Room"],
       });
+      expect(onCreated).toHaveBeenCalled();
       expect(router.push).toHaveBeenCalledWith("/documents/doc-9");
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
