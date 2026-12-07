@@ -107,14 +107,23 @@ describe("SEO monitor request", () => {
 });
 
 describe("SEO product competitor schema", () => {
-  it("parses tracked project competitors with nullable website and pricing URLs", () => {
+  it("parses audit-detected and project-tracked product competitors", () => {
     const parsed = seoProductCompetitorSchema.parse({
       id: randomUUID(),
       name: "AlDente",
+      host: "apphousekitchen.com",
       websiteUrl: "https://apphousekitchen.com/",
       pricingUrl: null,
+      source: "both",
+      priceModel: "freemium",
+      priceQuote: "Free & Pro",
+      estimatedMonthlyVisits: 10710,
+      keywordCount: 68,
+      trackedCompetitorId: null,
+      auditStatus: "product",
     });
     expect(parsed.name).toBe("AlDente");
     expect(parsed.pricingUrl).toBeNull();
+    expect(parsed.auditStatus).toBe("product");
   });
 });

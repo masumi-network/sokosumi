@@ -147,26 +147,50 @@ describe("seoHost and seoSiteOrigin", () => {
 });
 
 describe("matchProductCompetitors", () => {
-  it("matches tracked product competitors to SEO search rows by host and computes best rank", () => {
+  it("matches audit-detected and project-tracked product competitors to SEO search rows by host and computes best rank", () => {
     const matched = matchProductCompetitors(
       [
         {
           id: "pc-1",
           name: "AlDente",
+          host: "apphousekitchen.com",
           websiteUrl: "https://www.apphousekitchen.com/",
           pricingUrl: "https://apphousekitchen.com/pricing",
+          source: "both",
+          priceModel: "freemium",
+          priceQuote: "Free & Pro",
+          estimatedMonthlyVisits: 10710,
+          keywordCount: 68,
+          trackedCompetitorId: "pc-1",
+          auditStatus: "product",
         },
         {
-          id: "pc-2",
+          id: "audit:coconut-flavour.com",
           name: "CoconutBattery",
+          host: "coconut-flavour.com",
           websiteUrl: "https://coconut-flavour.com/coconutbattery/",
           pricingUrl: null,
+          source: "audit",
+          priceModel: "freemium",
+          priceQuote: null,
+          estimatedMonthlyVisits: 4072,
+          keywordCount: 179,
+          trackedCompetitorId: null,
+          auditStatus: "product",
         },
         {
           id: "pc-3",
           name: "Stealth Rival",
+          host: null,
           websiteUrl: null,
           pricingUrl: null,
+          source: "project",
+          priceModel: null,
+          priceQuote: null,
+          estimatedMonthlyVisits: null,
+          keywordCount: null,
+          trackedCompetitorId: "pc-3",
+          auditStatus: "unchecked",
         },
       ],
       [
@@ -199,8 +223,16 @@ describe("matchProductCompetitors", () => {
         {
           id: "pc-unconfirmed",
           name: "CoconutBattery",
+          host: "coconut-flavour.com",
           websiteUrl: "https://coconut-flavour.com/",
           pricingUrl: null,
+          source: "audit",
+          priceModel: null,
+          priceQuote: null,
+          estimatedMonthlyVisits: null,
+          keywordCount: null,
+          trackedCompetitorId: null,
+          auditStatus: "product",
         },
       ],
       [

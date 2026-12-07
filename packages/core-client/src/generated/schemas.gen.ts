@@ -58322,10 +58322,16 @@ export const ProjectSeoProductCompetitorSchema = {
     properties: {
         id: {
             type: 'string',
-            format: 'uuid'
+            minLength: 1
         },
         name: {
             type: 'string'
+        },
+        host: {
+            type: [
+                'string',
+                'null'
+            ]
         },
         websiteUrl: {
             type: [
@@ -58338,13 +58344,73 @@ export const ProjectSeoProductCompetitorSchema = {
                 'string',
                 'null'
             ]
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'audit',
+                'project',
+                'both'
+            ]
+        },
+        priceModel: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'free',
+                'freemium',
+                'subscription',
+                'one-time',
+                'unknown',
+                null
+            ]
+        },
+        priceQuote: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        estimatedMonthlyVisits: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        keywordCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        trackedCompetitorId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        auditStatus: {
+            type: 'string',
+            enum: [
+                'product',
+                'not_product',
+                'unchecked'
+            ]
         }
     },
     required: [
         'id',
         'name',
+        'host',
         'websiteUrl',
-        'pricingUrl'
+        'pricingUrl',
+        'source',
+        'auditStatus'
     ]
 } as const;
 
@@ -60121,6 +60187,114 @@ export const ProjectSeoStrategySchema = {
                 'unverified_competitors',
                 'strategy_unavailable',
                 'unavailable'
+            ]
+        },
+        business: {
+            type: 'object',
+            properties: {
+                site: {
+                    type: 'object',
+                    properties: {
+                        model: {
+                            type: 'string',
+                            enum: [
+                                'free',
+                                'freemium',
+                                'subscription',
+                                'one-time',
+                                'unknown'
+                            ]
+                        },
+                        quote: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 300
+                        }
+                    },
+                    required: [
+                        'model',
+                        'quote'
+                    ]
+                },
+                competitors: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            host: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 255
+                            },
+                            product: {
+                                type: 'boolean'
+                            },
+                            name: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 80
+                            },
+                            model: {
+                                type: 'string',
+                                enum: [
+                                    'free',
+                                    'freemium',
+                                    'subscription',
+                                    'one-time',
+                                    'unknown'
+                                ]
+                            },
+                            quote: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 300
+                            },
+                            url: {
+                                type: 'string',
+                                maxLength: 2048
+                            },
+                            pricingUrl: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2048
+                            },
+                            source: {
+                                type: 'string',
+                                enum: [
+                                    'owner',
+                                    'discovered'
+                                ]
+                            }
+                        },
+                        required: [
+                            'host',
+                            'product',
+                            'model',
+                            'quote'
+                        ]
+                    },
+                    maxItems: 30
+                },
+                conflict: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 400
+                }
+            },
+            required: [
+                'site',
+                'competitors',
+                'conflict'
             ]
         },
         verdict: {

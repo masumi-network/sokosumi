@@ -125,7 +125,9 @@ export function matchProductCompetitors(
     (row) => seoHost(row.url),
   );
   return productCompetitors.map((competitor) => {
-    const host = competitor.websiteUrl ? seoHost(competitor.websiteUrl) : null;
+    const host =
+      competitor.host ??
+      (competitor.websiteUrl ? seoHost(competitor.websiteUrl) : null);
     const matches = host ? (byHost.get(host) ?? []) : [];
     const trackedInSeo = matches.some((row) => row.confirmed);
     const canonicalWebsite = competitor.websiteUrl

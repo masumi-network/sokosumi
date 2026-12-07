@@ -17,6 +17,7 @@ import {
 } from "@/schemas/project-seo-strategy.schema";
 import { publicSeoKeywordReach } from "./project-seo-keyword-reach";
 import { publicSeoMarkets } from "./project-seo-markets";
+import { publicSeoBusiness } from "./project-seo-product-competitors";
 
 import { auditedSeoPageKey } from "./project-seo-site-findings";
 
@@ -274,6 +275,13 @@ export function publicSeoStrategy(
       },
     ),
     ...(placesNotes.length ? { placesNotes } : {}),
+    ...(() => {
+      const business = publicSeoBusiness(
+        parsed.data.strategy.business,
+        webAddress,
+      );
+      return business ? { business } : {};
+    })(),
     ...publicSeoMarkets(
       parsed.data.strategy,
       verifiedPages.get(START_PAGE),

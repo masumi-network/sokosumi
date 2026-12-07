@@ -2,6 +2,7 @@ import type { z } from "@hono/zod-openapi";
 import type { Prisma } from "@sokosumi/database";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
+import { buildSeoProductCompetitors } from "@/helpers/project-seo-product-competitors";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { findSeoAnalysisExecutor } from "@/lib/seo/analysis-dispatch";
@@ -688,15 +689,15 @@ export async function getProjectSeoWorkspace(
     rankSources,
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
-  const productCompetitors = trackedProductCompetitors?.map((row) => ({
-    id: row.id,
-    name: row.name,
-    websiteUrl: row.websiteUrl,
-    pricingUrl: row.pricingUrl,
-  }));
+  const productCompetitors = buildSeoProductCompetitors(
+    ranked.strategy,
+    trackedProductCompetitors ?? [],
+  );
   return {
     ...ranked,
     ...(brandTerms ? { brandTerms } : {}),
-    ...(productCompetitors ? { productCompetitors } : {}),
+    ...(productCompetitors.length || trackedProductCompetitors
+      ? { productCompetitors }
+      : {}),
   };
 }

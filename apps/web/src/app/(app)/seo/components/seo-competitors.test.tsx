@@ -810,21 +810,37 @@ function ProductCompetitorsHarness({
 }
 
 describe("SEO product competitors", () => {
-  it("renders tracked product competitors with search ranks, links, and Track in SEO status", () => {
+  it("renders audit-detected and project-tracked product competitors with pricing, traffic, ranks, and actions", () => {
     const workspace = seoTestWorkspace();
     workspace.projectId = "project-123";
     workspace.productCompetitors = [
       {
         id: "prod-1",
         name: "AlDente",
+        host: "apphousekitchen.com",
         websiteUrl: "https://apphousekitchen.com/",
         pricingUrl: "https://apphousekitchen.com/pricing",
+        source: "both",
+        priceModel: "freemium",
+        priceQuote: "Free & Pro",
+        estimatedMonthlyVisits: 10710,
+        keywordCount: 68,
+        trackedCompetitorId: "prod-1",
+        auditStatus: "product",
       },
       {
-        id: "prod-2",
+        id: "audit:coconut-flavour.com",
         name: "CoconutBattery",
+        host: "coconut-flavour.com",
         websiteUrl: "https://coconut-flavour.com/",
         pricingUrl: null,
+        source: "audit",
+        priceModel: "one-time",
+        priceQuote: null,
+        estimatedMonthlyVisits: 4072,
+        keywordCount: 179,
+        trackedCompetitorId: null,
+        auditStatus: "product",
       },
     ];
     workspace.competitors = [
@@ -867,6 +883,8 @@ describe("SEO product competitors", () => {
     ).toHaveAttribute("href", "/competitors?projectId=project-123");
     const list = screen.getByTestId("seo-product-competitors-list");
     expect(within(list).getByText("AlDente")).toBeVisible();
+    expect(within(list).getByText("Freemium")).toBeVisible();
+    expect(within(list).getByText("In competitors")).toBeVisible();
     expect(within(list).getByText("4")).toBeVisible();
     expect(within(list).getByText("Tracked in SEO")).toBeVisible();
     expect(within(list).getByRole("link", { name: "Pricing" })).toHaveAttribute(
@@ -874,6 +892,10 @@ describe("SEO product competitors", () => {
       "https://apphousekitchen.com/pricing",
     );
     expect(within(list).getByText("CoconutBattery")).toBeVisible();
+    expect(within(list).getByText("One-time")).toBeVisible();
+    expect(
+      within(list).getByRole("button", { name: "Save to competitors" }),
+    ).toBeEnabled();
     expect(
       within(list).getByRole("button", { name: "Track in SEO" }),
     ).toBeEnabled();
