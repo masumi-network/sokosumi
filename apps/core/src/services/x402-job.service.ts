@@ -217,7 +217,9 @@ function sourcesForResource<T extends { resource: string | null }>(
   const discoveryUrl =
     agent.type === AgentEntryType.X402
       ? agent.x402ResourcesUrl
-      : agent.openApiSpecUrl;
+      : agent.type === AgentEntryType.OPEN_API
+        ? agent.openApiSpecUrl
+        : null;
   // The listing gate validates the trimmed URL; the column is stored verbatim.
   const discoveryOrigin = URL.parse(discoveryUrl?.trim() ?? "")?.origin;
   if (discoveryOrigin !== new URL(resource).origin) return [];
@@ -261,7 +263,7 @@ async function hireAdmitted(
   const resource = normalizeResourceUrl(request.resource);
   if (!resource) {
     throw unprocessableEntity(
-      "resource must be an https URL. Nothing was charged.",
+      "resource must be an https URL without credentials. Nothing was charged.",
     );
   }
   const projectId = request.projectId ?? null;

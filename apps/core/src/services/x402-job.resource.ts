@@ -37,14 +37,15 @@ const REDACTED = "[redacted]";
 const MIN_REDACTED_LENGTH = 16;
 
 /**
- * The URL in canonical form, or null when it does not parse as https. The
- * signed payment travels in a request header, so plain http is refused for
- * every host, localhost included.
+ * The URL in canonical form, or null when it does not parse as https or
+ * carries credentials. The signed payment travels in a request header, so
+ * plain http is refused for every host, localhost included. Userinfo would
+ * reach the resource as Basic auth and be stored on the Job.
  */
 export function normalizeResourceUrl(raw: string): string | null {
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:") return null;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
     return url.href;
   } catch {
     return null;

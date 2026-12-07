@@ -228,6 +228,7 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
         for (const [agentId, resource] of [
           [agentWide, "https://elsewhere.example.com/api/research"],
           [pinned, "https://agent.example.com/api/other"],
+          [agentWide, "https://user:pass@agent.example.com/api/research"],
         ]) {
           const refused = await post(
             `/agents/${agentId}/x402-jobs`,
