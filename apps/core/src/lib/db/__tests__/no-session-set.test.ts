@@ -24,6 +24,8 @@ const ALLOWED: Record<string, string> = {
     "standalone rehearsal only: reads role settings for catalog comparison and sets a transaction-local path to deparse definitions on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/checks.ts":
     "standalone rehearsal only: reads application login paths and sets a transaction-local path for the write smoke on its dedicated connection to the caller's isolated database",
+  "packages/database/scripts/network-rehearsal/empty-catalog.ts":
+    "standalone bootstrap only: sets the session path to pg_catalog on its own read-only connection to the operator's template database, and reads it on the placement session",
   "packages/database/scripts/network-rehearsal/move.ts":
     "standalone rehearsal only: sets a transaction-local path to replay catalog definitions into Preprod on its dedicated connection to the caller's isolated database",
   "packages/database/scripts/network-rehearsal/outcome.ts":

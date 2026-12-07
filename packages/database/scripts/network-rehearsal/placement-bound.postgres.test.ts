@@ -22,7 +22,7 @@ import {
 } from "./catalog.js";
 import { sequenceChecksum } from "./checks.js";
 import { admitDestination } from "./destination.js";
-import { move } from "./move.js";
+import { checkPendingMove, move } from "./move.js";
 import {
   boundCounts,
   inventory,
@@ -38,6 +38,7 @@ import {
   withPlacement,
 } from "./placement-session.js";
 import {
+  bootstrapEmpty,
   checkpoint,
   createRecord,
   type MoveDelta,
@@ -1746,6 +1747,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
           members.entries ? digest(members.entries) : "",
         );
       }
+      if (record.origin !== "move") throw new Error("Expected move.");
       const before = await evidence(db);
       await expect(
         createRecord(db, destination, pending, runId, record.delta),
@@ -2704,6 +2706,506 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         state: "pending",
         record: { revision: "1", checkpoint: { role: "mainnet" } },
       });
+    });
+  });
+
+  describe("whole-empty bootstrap", () => {
+    const bootstrapDbs = new Set<string>();
+
+    async function emptyDatabase(tag: string) {
+      const database = `empty_${tag}_${randomBytes(5).toString("hex")}`;
+      await admin.query(
+        `CREATE DATABASE ${quote(database)} TEMPLATE template0`,
+      );
+      databases.add(database);
+      bootstrapDbs.add(database);
+      return database;
+    }
+
+    async function dropNow(database: string) {
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "SELECT FROM pg_catalog.pg_stat_activity WHERE datname = $1",
+                [database],
+              )
+            ).rowCount,
+          { timeout },
+        )
+        .toBe(0);
+      await admin.query(`DROP DATABASE IF EXISTS ${quote(database)}`);
+      databases.delete(database);
+      bootstrapDbs.delete(database);
+    }
+
+    afterEach(async () => {
+      for (const db of sessions) await close(db);
+      for (const database of [...bootstrapDbs]) await dropNow(database);
+    }, hookTimeout);
+
+    const endpoint = (
+      database: string,
+      endpointDigest = destination.endpointDigest,
+    ) => ({
+      endpointDigest,
+      pgConfig: { ...destination.pgConfig, database },
+    });
+
+    async function assertUnchangedEmpty(database: string) {
+      const observer = await connect(database);
+      try {
+        const { rows: schemas } = await observer.query<{ nspname: string }>(
+          `SELECT nspname FROM pg_catalog.pg_namespace
+           WHERE nspname = ANY(ARRAY['shared','mainnet','preprod']::pg_catalog.name[])`,
+        );
+        expect(schemas).toEqual([]);
+        const { rows: records } = await observer.query(
+          `SELECT FROM pg_catalog.pg_class c
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relname = $1`,
+          [name],
+        );
+        expect(records).toEqual([]);
+      } finally {
+        await close(observer);
+      }
+    }
+
+    function afterRecordInsert(db: Client, change: () => Promise<unknown>) {
+      let fired = false;
+      return new Proxy(db, {
+        get(target, key, receiver) {
+          if (key !== "query") return Reflect.get(target, key, receiver);
+          return async (query: string, values?: unknown[]) => {
+            const result = await target.query(query, values);
+            if (
+              !fired &&
+              typeof query === "string" &&
+              query.includes(`INSERT INTO ${table}`)
+            ) {
+              fired = true;
+              await change();
+            }
+            return result;
+          };
+        },
+      });
+    }
+
+    it("bootstraps an empty database with canonical schemas and an empty-origin pending record", async () => {
+      const targetDb = await emptyDatabase("pos");
+      const templateDb = await emptyDatabase("tpl");
+      const runId = randomUUID();
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const result = await withPlacement(targetDest, ({ db }) =>
+        bootstrapEmpty(db, targetDest, templateDest, runId),
+      );
+      expect(result.outcome).toBe("done");
+      if (result.outcome !== "done") throw new Error("Expected done.");
+
+      const observer = await connect(targetDb);
+      await begin(observer);
+      await lockSchemas(observer);
+      const read = await readPlacement(observer, targetDest);
+      expect(read).toEqual({ state: "pending", record: result.value });
+      if (read.state !== "pending") throw new Error("Expected pending.");
+      expect(read.record).toMatchObject({
+        format: 1,
+        revision: "0",
+        origin: "empty",
+        runId,
+        checkpoint: null,
+        delta: null,
+        bindings: {
+          databaseName: targetDb,
+          endpointDigest: destination.endpointDigest,
+          ledgerOid: null,
+        },
+        receipts: {
+          shared: "pending",
+          mainnet: "pending",
+          preprod: "pending",
+        },
+      });
+
+      const schemaMetaSql = `SELECT nspname, nspowner::pg_catalog.text AS owner, nspacl::pg_catalog.text AS acl
+        FROM pg_catalog.pg_namespace
+        WHERE nspname = ANY(ARRAY['shared','mainnet','preprod']::pg_catalog.name[])
+        ORDER BY nspname COLLATE pg_catalog."C"`;
+      const bootstrappedSchemas = (await observer.query(schemaMetaSql)).rows;
+      const moved = await recorded();
+      const movedSchemas = (await moved.db.query(schemaMetaSql)).rows;
+      expect(bootstrappedSchemas).toEqual(movedSchemas);
+
+      await expect(
+        checkPendingMove(observer, destination.endpointDigest, runId),
+      ).rejects.toThrow("Check placement record: origin differs.");
+    });
+
+    it("refuses an old-public migrated database and a recorded split database without modifying them", async () => {
+      const templateDb = await emptyDatabase("tpl");
+      const templateDest = endpoint(templateDb);
+
+      const oldTarget = endpoint(migrated);
+      const beforeOld = await connect(migrated);
+      const oldEvidence = await evidence(beforeOld);
+      await close(beforeOld);
+      expect(
+        await withPlacement(oldTarget, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, oldTarget, templateDest, randomUUID()),
+          ).rejects.toThrow(/Database is not empty: pg_/);
+          return true;
+        }),
+      ).toEqual({ outcome: "done", value: true });
+      const afterOld = await connect(migrated);
+      expect(await evidence(afterOld)).toEqual(oldEvidence);
+      await close(afterOld);
+
+      const moved = await recorded();
+      await moved.db.query("COMMIT");
+      const movedEvidence = await evidence(moved.db);
+      await close(moved.db);
+      expect(
+        await withPlacement(oldTarget, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, oldTarget, templateDest, randomUUID()),
+          ).rejects.toThrow(/Database is not empty: pg_/);
+          return true;
+        }),
+      ).toEqual({ outcome: "done", value: true });
+      const afterMoved = await connect(migrated);
+      expect(await evidence(afterMoved)).toEqual(movedEvidence);
+      await close(afterMoved);
+    });
+
+    it("refuses a function-only database and creates nothing", async () => {
+      const targetDb = await emptyDatabase("fn");
+      const templateDb = await emptyDatabase("tpl");
+      const setup = await connect(targetDb);
+      await setup.query(
+        "CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+      );
+      await close(setup);
+
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow(/pg_proc/);
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+    });
+
+    it("refuses every non-empty user object, built-in change, public ACL change and shared catalog row", async () => {
+      const templateDb = await emptyDatabase("tpl");
+      const templateDest = endpoint(templateDb);
+
+      const cases: [string, (dbName: string) => string, RegExp][] = [
+        ["table in public", () => "CREATE TABLE public.t (id int)", /pg_class/],
+        [
+          "public._prisma_migrations",
+          () => "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+          /pg_class/,
+        ],
+        ["type", () => "CREATE TYPE public.e AS ENUM ('a')", /pg_enum|pg_type/],
+        [
+          "operator",
+          () =>
+            "CREATE OPERATOR public.### (LEFTARG = pg_catalog.int4, RIGHTARG = pg_catalog.int4, FUNCTION = pg_catalog.int4pl)",
+          /pg_operator/,
+        ],
+        [
+          "cast between owner types",
+          () =>
+            "CREATE TYPE public.c1 AS (a int); CREATE TYPE public.c2 AS (a int); CREATE CAST (public.c1 AS public.c2) WITH INOUT",
+          /pg_cast/,
+        ],
+        ["schema", () => "CREATE SCHEMA extra", /pg_namespace/],
+        [
+          "extension",
+          () => "CREATE EXTENSION pg_trgm",
+          /Database is not empty: pg_/,
+        ],
+        [
+          "default privileges",
+          () =>
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC",
+          /pg_default_acl/,
+        ],
+        ["publication", () => "CREATE PUBLICATION my_pub", /pg_publication/],
+        [
+          "event trigger",
+          () =>
+            "CREATE FUNCTION public.evt_fn() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$; CREATE EVENT TRIGGER my_evt ON ddl_command_start EXECUTE FUNCTION public.evt_fn()",
+          /pg_event_trigger/,
+        ],
+        [
+          "low-OID large object",
+          () => "SELECT pg_catalog.lo_create(1000)",
+          /pg_largeobject_metadata/,
+        ],
+        [
+          "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          () => "GRANT CREATE ON SCHEMA public TO PUBLIC",
+          /pg_namespace/,
+        ],
+        [
+          "ALTER DATABASE SET work_mem",
+          (dbName) => `ALTER DATABASE ${quote(dbName)} SET work_mem = '8MB'`,
+          /pg_db_role_setting/,
+        ],
+        [
+          "GRANT USAGE ON SCHEMA public TO role",
+          () => `GRANT USAGE ON SCHEMA public TO ${quote(reader)}`,
+          /pg_namespace|pg_shdepend/,
+        ],
+        [
+          "GRANT EXECUTE on built-in function to role",
+          () =>
+            `GRANT EXECUTE ON FUNCTION pg_catalog.version() TO ${quote(reader)}`,
+          /pg_shdepend/,
+        ],
+        [
+          "COMMENT ON DATABASE",
+          (dbName) =>
+            `COMMENT ON DATABASE ${quote(dbName)} IS 'bootstrap-check'`,
+          /pg_shdescription/,
+        ],
+      ];
+
+      for (const [label, ddl, pattern] of cases) {
+        const targetDb = await emptyDatabase("b3");
+        try {
+          const setup = await connect(targetDb);
+          try {
+            await setup.query(ddl(targetDb));
+          } finally {
+            await close(setup);
+          }
+
+          const targetDest = endpoint(targetDb);
+          const result = await withPlacement(targetDest, async ({ db }) => {
+            await expect(
+              bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+              label,
+            ).rejects.toThrow(pattern);
+            return true;
+          });
+          expect(result, label).toEqual({ outcome: "done", value: true });
+          await assertUnchangedEmpty(targetDb);
+        } finally {
+          await dropNow(targetDb);
+        }
+      }
+    });
+
+    it("rolls back when another session commits a table between record insert and final check", async () => {
+      const targetDb = await emptyDatabase("race");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+      const peer = await connect(targetDb);
+
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        const wrapped = afterRecordInsert(db, () =>
+          peer.query("CREATE TABLE public.late ()"),
+        );
+        await expect(
+          bootstrapEmpty(wrapped, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow(/pg_class/);
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+      expect(
+        (
+          await peer.query(
+            "SELECT pg_catalog.to_regclass('public.late') IS NOT NULL AS present",
+          )
+        ).rows,
+      ).toEqual([{ present: true }]);
+    });
+
+    it("refuses a dirty template, the target as its own template, and a template on another endpoint", async () => {
+      const cleanTarget = await emptyDatabase("clean");
+      const matchingTarget = await emptyDatabase("same_obj");
+      const dirtyTemplate = await emptyDatabase("dirty_tpl");
+      const cleanTemplate = await emptyDatabase("clean_tpl");
+
+      for (const dbName of [matchingTarget, dirtyTemplate]) {
+        const setup = await connect(dbName);
+        await setup.query("CREATE TABLE public.seed (id int)");
+        await close(setup);
+      }
+
+      const cleanTargetDest = endpoint(cleanTarget);
+      const matchingTargetDest = endpoint(matchingTarget);
+      const dirtyTemplateDest = endpoint(dirtyTemplate);
+      const otherEndpointDest = endpoint(
+        cleanTemplate,
+        digest("another-endpoint"),
+      );
+
+      for (const [label, targetDest, templateDest] of [
+        [
+          "dirty template with clean target",
+          cleanTargetDest,
+          dirtyTemplateDest,
+        ],
+        [
+          "dirty template with matching object in target",
+          matchingTargetDest,
+          dirtyTemplateDest,
+        ],
+        ["template is the target", cleanTargetDest, cleanTargetDest],
+        ["template on another endpoint", cleanTargetDest, otherEndpointDest],
+      ] as const) {
+        const result = await withPlacement(targetDest, async ({ db }) => {
+          await expect(
+            bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+            label,
+          ).rejects.toThrow(/Template is not a clean twin/);
+          return true;
+        });
+        expect(result, label).toEqual({ outcome: "done", value: true });
+        await assertUnchangedEmpty(targetDest.pgConfig.database);
+      }
+    });
+
+    it("refuses without the placement lock, with a non-catalog path, in repeatable read, or inside a transaction", async () => {
+      const targetDb = await emptyDatabase("lock");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const plain = await connect(targetDb);
+      await plain.query("SET search_path = pg_catalog");
+      await expect(
+        bootstrapEmpty(plain, targetDest, templateDest, randomUUID()),
+      ).rejects.toThrow("Placement lock and catalog path required.");
+      await assertUnchangedEmpty(targetDb);
+
+      const result = await withPlacement(targetDest, async ({ db }) => {
+        await db.query("SET search_path = public, pg_catalog");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("Placement lock and catalog path required.");
+        await db.query("SET search_path = pg_catalog");
+
+        await db.query("SET default_transaction_isolation = 'repeatable read'");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("READ COMMITTED only");
+        await db.query("SET default_transaction_isolation = 'read committed'");
+
+        await db.query("BEGIN");
+        await expect(
+          bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+        ).rejects.toThrow("Empty bootstrap requires an idle session.");
+        await db.query("ROLLBACK");
+        return true;
+      });
+      expect(result).toEqual({ outcome: "done", value: true });
+      await assertUnchangedEmpty(targetDb);
+    });
+
+    it("keeps createRecord on origin move only and exposes no empty token outside bootstrapEmpty", async () => {
+      const rejectExternalEmpty = () => {
+        const externalToken = { state: "empty-bootstrap" as const };
+        // @ts-expect-error createRecord accepts no empty token type from outside
+        const badToken: Parameters<typeof createRecord>[2] = externalToken;
+        // @ts-expect-error createRecord accepts no null delta from outside
+        const badDelta: Parameters<typeof createRecord>[4] = null;
+        return [badToken, badDelta];
+      };
+      void rejectExternalEmpty;
+
+      const emptyDb = await emptyDatabase("tok_empty");
+      const db = await connect(emptyDb);
+      await begin(db);
+      await lockSchemas(db, undefined, ["public"]);
+      const previous = await readPlacement(db, endpoint(emptyDb));
+      expect(previous).toEqual({ state: "old-public" });
+      await db.query(
+        "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+      );
+      await expect(
+        createRecord(
+          db,
+          endpoint(emptyDb),
+          previous,
+          randomUUID(),
+          fixtureDelta(),
+        ),
+      ).rejects.toThrow("Placement creation requires complete bindings.");
+      await db.query("ROLLBACK");
+
+      await db.query(
+        "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+      );
+      await begin(db);
+      await lockSchemas(db, undefined, ["public"]);
+      const withLedger = await readPlacement(db, endpoint(emptyDb));
+      await db.query(
+        "CREATE SCHEMA shared; CREATE SCHEMA mainnet; CREATE SCHEMA preprod",
+      );
+      const created = await createRecord(
+        db,
+        endpoint(emptyDb),
+        withLedger,
+        randomUUID(),
+        fixtureDelta(),
+      );
+      expect(created.origin).toBe("move");
+      await db.query("COMMIT");
+    });
+
+    it("enforces the empty-origin cross-field rule and binds a null ledgerOid", async () => {
+      const targetDb = await emptyDatabase("fmt");
+      const templateDb = await emptyDatabase("tpl");
+      const targetDest = endpoint(targetDb);
+      const templateDest = endpoint(templateDb);
+
+      const booted = await withPlacement(targetDest, ({ db }) =>
+        bootstrapEmpty(db, targetDest, templateDest, randomUUID()),
+      );
+      expect(booted.outcome).toBe("done");
+
+      const db = await connect(targetDb);
+      await begin(db);
+      await lockSchemas(db);
+      const deltaJson = JSON.stringify(fixtureDelta());
+      for (const expr of [
+        `jsonb_set(payload, '{delta}', '${deltaJson}'::jsonb)`,
+        `jsonb_set(payload, '{bindings,ledgerOid}', '"16384"')`,
+        `jsonb_set(payload, '{origin}', '"move"')`,
+        `jsonb_set(jsonb_set(payload, '{origin}', '"move"'), '{delta}', '${deltaJson}'::jsonb)`,
+      ]) {
+        await db.query("SAVEPOINT fmt");
+        await db.query(`UPDATE ${table} SET payload = ${expr}`);
+        expect(await readPlacement(db, targetDest), expr).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await db.query("ROLLBACK TO fmt");
+      }
+
+      await db.query(
+        "CREATE TABLE public._prisma_migrations (id text PRIMARY KEY)",
+      );
+      expect(await readPlacement(db, targetDest)).toEqual({
+        state: "invalid",
+        check: "binding ledgerOid",
+      });
+      await db.query("ROLLBACK");
     });
   });
 });
