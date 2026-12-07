@@ -57,6 +57,8 @@ Before reaching for an effect, read React's [You Might Not Need an Effect](https
 
 When you genuinely need to synchronize with an external system, host the effect in a **single-site, owner-named hook** under `src/hooks/effects/` (one job per hook, named for its owner and job, covered by a Vitest behaviour test, and never taking a general effect callback). Single-site owner-named hooks are the standard way to host an effect: do not generalize a single-site effect into a reusable API, and reach for a shared hook from `src/hooks/effects/` (`useEventListener`, `useInterval`, `useTimeout`, observer hooks) only when its semantics match the site identically (for example, `useEventListener` and `useInterval` always call the latest handler rather than binding a callback at effect setup). Tests, test fixtures, and Web's vendored `src/components/ui/**` are exempt.
 
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
+
 Parameters for hooks in `src/hooks/effects/`:
 
 - **Job callbacks, never React state setters**: hooks may accept job callbacks, never a React state setter (`Dispatch<SetStateAction<…>>` or `setX`). A one-job hook names the callback for its job (`onVisible`, `onScrollIdle`, `probe`, `publish`, `refresh`); shared timer primitives (`useInterval`, `useTimeout`) keep `callback`. When only the hook writes a piece of state, move that `useState` into the hook.
@@ -108,8 +110,6 @@ Shared hooks in `apps/web/src/hooks/effects/` (CMO keeps its own under `apps/cmo
 - `use-chat-refresh-scheduler` (`useChatRefreshScheduler`) — React wrapper around `createChatRefreshScheduler` for scheduled chat recovery reads, foreground/online catch-up, and shared 429 throttle deferral
 
 Lazy chunks: `lazyChunk`, `preloadChunk`, `ChunkBoundary` and `usePreloadWhenIdle` live in `@sokosumi/lazy-chunk` (`packages/lazy-chunk`), shared with CMO. `usePreloadWhenIdle` runs a stable `load` (a lazy chunk's `import()`) once the browser is idle on mount, 2s timeout fallback, cancelled on unmount. Web's `ChunkBoundary` in `apps/web/src/components/lazy-chunk.tsx` adds the default error card and Sentry report.
-
-When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
 
 ### React Query in migrations
 
