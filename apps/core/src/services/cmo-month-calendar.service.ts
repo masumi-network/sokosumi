@@ -391,7 +391,9 @@ export function cmoMonthCalendarSystem(input: {
     '- A post named "Build on" in its line rests on that material.',
     "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
     "- A side network's posts are for its buyer.",
-    "- When a slot names a campaign id, align its title, brief and claim with that campaign's message, audience and offer; follow each week's focus from weeks and respect any seasonal timing or holiday notes in start.",
+    "- When a slot names a campaign id, align its title, brief and claim with that campaign's message, audience and offer; respect any quiet holiday dates in start. Treat weekly focus themes and upcoming-month framing (such as 'for January' or 'for Q1') as quiet background direction, never as a repeated prefix: only name the upcoming month or season in a post when it belongs to an explicit seasonal campaign or timely deadline (never stamp a month name onto evergreen product or educational posts).",
+    "- Prefer high-signal buyer decisions, economics, architecture or vendor tradeoffs, and concrete customer outcomes over hyper-narrow setup or QA micro-chores (never pad the calendar with obscure edge-case test drills).",
+    "- Keep every post aligned with the platforms, networks, and technologies the Brand Brain confirms the business supports; never tie our product to an unsupported platform cited in an industry item.",
     "- No em dashes, no hashtags, no emoji, no hype words.",
     "Strategy:",
     JSON.stringify({

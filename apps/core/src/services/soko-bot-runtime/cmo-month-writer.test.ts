@@ -1430,7 +1430,7 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(prompts[0]).toContain('<skill id="x">');
     expect(prompts[0]).toMatch(/p1 .*claim: Studio mints at 3% a token/);
     expect(prompts[0]).toContain(
-      'offer piece: it ends with "Open a free Studio account"',
+      'offer piece: weave in one natural call to action for "Open a free Studio account"',
     );
     // Both are offer pieces (two a week); p1 came back without its link,
     // and the repair round was told so.
