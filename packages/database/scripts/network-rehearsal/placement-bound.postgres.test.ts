@@ -1238,6 +1238,23 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       ).toEqual([]);
     });
 
+    it("rejects a COMMIT sent while the lock witness runs", async () => {
+      const observer = await connect(migrated);
+      await expect(
+        withPlacement(target(), async ({ db }) => {
+          await db.query("BEGIN");
+          // The next tick runs after withPlacement sends its witness, so the empty driver queue raises no notice.
+          process.nextTick(
+            () =>
+              void db
+                .query("COMMIT; SELECT pg_catalog.pg_advisory_unlock(40, 45)")
+                .catch(() => {}),
+          );
+        }),
+      ).rejects.toThrow("Placement callback left a transaction open.");
+      await released(observer);
+    });
+
     it("refuses a live aborted transaction at callback return", async () => {
       const observer = await connect(migrated);
       await expect(
