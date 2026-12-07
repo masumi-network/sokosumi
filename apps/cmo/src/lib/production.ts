@@ -164,7 +164,7 @@ function pausedMonth(overview: CmoOverview): PausedMonth | null {
   const givenUp = monthGivenUp(production);
   return {
     stage: "paused",
-    title: givenUp ? "Month stopped" : "Month paused",
+    title: givenUp ? "Month stopped" : "Month delayed",
     countLabel: givenUp
       ? "our team has been told"
       : `tries again ${retryWhen(production.retryAt, overview.timeZone)}`,

@@ -227,14 +227,12 @@ function launchCelebrationCopy(
     return {
       art: "thinking",
       alt: `${AGENT_NAME} thinking`,
-      heading: givenUp
-        ? "Month planning stopped."
-        : `${AGENT_NAME} paused for now.`,
+      heading: givenUp ? "Month planning stopped." : "Your month is delayed.",
       intro: givenUp
         ? `${AGENT_NAME} couldn't finish planning your month yet. Open Today to check status; our team has been told.`
         : `${AGENT_NAME} hit a snag before finishing your month. Open Today to check status; he will try again automatically.`,
       statusBox: {
-        title: givenUp ? "Month planning stopped" : "Month generation paused",
+        title: givenUp ? "Month planning stopped" : "Month delayed",
         detail,
       },
       thisMonthValue: formatMonth(

@@ -151,6 +151,7 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
+import { oneApprovedStrategy } from "../lib/strategy";
 import {
   describeTrendApiError,
   type TrendAddSourceResult,
@@ -178,10 +179,13 @@ export async function skippedSteps(projectId: string): Promise<SkippedStep[]> {
 /**
  * Core's overview with the steps this person skipped. Every overview CMO
  * shows goes through here: the poll once showed Accounts again after the
- * person had moved on.
+ * person had moved on. It also sends an approved strategy that equals the
+ * one shown once, not twice.
  */
 async function withSkipped(overview: CmoOverview): Promise<CmoOverview> {
-  return withSkippedSteps(overview, await skippedSteps(overview.projectId));
+  return oneApprovedStrategy(
+    withSkippedSteps(overview, await skippedSteps(overview.projectId)),
+  );
 }
 
 /**
