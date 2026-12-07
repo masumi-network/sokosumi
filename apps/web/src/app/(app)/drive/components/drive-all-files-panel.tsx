@@ -21,9 +21,9 @@ import { type ReactNode, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDebouncedCallback } from "use-debounce";
 import {
-  type CombinePdfFile,
-  DriveCombinePdfDialog,
-} from "@/app/drive/components/drive-combine-pdf-dialog";
+  type CombineFile,
+  DriveCombineDialog,
+} from "@/app/drive/components/drive-combine-dialog";
 import { DriveFileFilters } from "@/app/drive/components/drive-file-filters";
 import { DriveFileRow } from "@/app/drive/components/drive-file-row";
 import {
@@ -222,9 +222,10 @@ export function DriveAllFilesPanel({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [combineFiles, setCombineFiles] = useState<CombinePdfFile[] | null>(
-    null,
-  );
+  const [combine, setCombine] = useState<{
+    kind: "pdf" | "document";
+    files: CombineFile[];
+  } | null>(null);
   const combineButtonRef = useRef<HTMLButtonElement>(null);
 
   /**
@@ -547,11 +548,25 @@ export function DriveAllFilesPanel({
 
   // Combine is offered only when every selected row is an uploaded PDF, so
   // the dialog never has to explain what it left out.
-  const combinable =
+  const combinableCount =
     deletableSelection.length === activeSelectedIds.length &&
     deletableSelection.length >= 2 &&
-    deletableSelection.length <= 20 &&
+    deletableSelection.length <= 20;
+  const combinable =
+    combinableCount &&
     deletableSelection.every((item) => item.mimeType === "application/pdf");
+  // Same rule for Documents: every selected row a Markdown or text upload.
+  const combinableDocuments =
+    combinableCount && deletableSelection.every(isDocumentFile);
+  const combineSelection = (kind: "pdf" | "document") =>
+    setCombine({
+      kind,
+      files: deletableSelection.flatMap((item) =>
+        item.pathname
+          ? [{ pathname: item.pathname, name: item.displayName }]
+          : [],
+      ),
+    });
 
   async function deleteSelected() {
     const targets = deletableSelection;
@@ -994,18 +1009,22 @@ export function DriveAllFilesPanel({
               size="sm"
               variant="ghost"
               disabled={bulkBusy}
-              onClick={() =>
-                setCombineFiles(
-                  deletableSelection.flatMap((item) =>
-                    item.pathname
-                      ? [{ pathname: item.pathname, name: item.displayName }]
-                      : [],
-                  ),
-                )
-              }
+              onClick={() => combineSelection("pdf")}
             >
               <FileStack aria-hidden className="size-4" />
               {t("bulkCombinePdf")}
+            </Button>
+          ) : null}
+          {combinableDocuments ? (
+            <Button
+              ref={combineButtonRef}
+              size="sm"
+              variant="ghost"
+              disabled={bulkBusy}
+              onClick={() => combineSelection("document")}
+            >
+              <FileStack aria-hidden className="size-4" />
+              {t("bulkCombineDocuments")}
             </Button>
           ) : null}
           {transcribable ? (
@@ -1068,11 +1087,13 @@ export function DriveAllFilesPanel({
         </div>
       ) : null}
 
-      <DriveCombinePdfDialog
-        files={combineFiles}
+      <DriveCombineDialog
+        kind={combine?.kind ?? "pdf"}
+        files={combine?.files ?? null}
+        roomPaths={dataRoomPaths}
         onOpenChange={(open) => {
           if (open) return;
-          setCombineFiles(null);
+          setCombine(null);
         }}
         onCloseFocus={() => combineButtonRef.current?.focus()}
       />

@@ -18,16 +18,26 @@ vi.mock("@/lib/files-archive", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/files-archive")>()),
   ...save,
 }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const docs = vi.hoisted(() => ({ combineDocuments: vi.fn() }));
+vi.mock("@/lib/documents/combine-documents", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/lib/documents/combine-documents")
+  >()),
+  ...docs,
+}));
 
+import { CombineDocumentsError } from "@/lib/documents/combine-documents";
 import { DriveCombinePdfError } from "@/lib/utils/file-search.client";
-import { DriveCombinePdfDialog } from "./drive-combine-pdf-dialog";
+import { DriveCombineDialog } from "./drive-combine-dialog";
 
 const files = [
   { pathname: "drive/users/u/Pack/a.pdf", name: "a.pdf" },
   { pathname: "drive/users/u/Pack/b.pdf", name: "b.pdf" },
 ];
 
-describe("DriveCombinePdfDialog", () => {
+describe("DriveCombineDialog", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("downloads the files combined in the order the reader set", async () => {
@@ -35,7 +45,8 @@ describe("DriveCombinePdfDialog", () => {
     api.combineDrivePdfs.mockResolvedValue(pdf);
     const onOpenChange = vi.fn();
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={onOpenChange}
         onCloseFocus={() => {}}
@@ -67,7 +78,8 @@ describe("DriveCombinePdfDialog", () => {
     );
     const onOpenChange = vi.fn();
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={onOpenChange}
         onCloseFocus={() => {}}
@@ -86,7 +98,8 @@ describe("DriveCombinePdfDialog", () => {
   it("keeps a name that already ends in .pdf and makes it safe to save", async () => {
     api.combineDrivePdfs.mockResolvedValue(new Blob(["%PDF"]));
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={() => {}}
         onCloseFocus={() => {}}
@@ -113,7 +126,8 @@ describe("DriveCombinePdfDialog", () => {
     );
     const onOpenChange = vi.fn();
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={onOpenChange}
         onCloseFocus={() => {}}
@@ -135,7 +149,8 @@ describe("DriveCombinePdfDialog", () => {
       new DriveCombinePdfError(413, "too_complex", "big.pdf"),
     );
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={() => {}}
         onCloseFocus={() => {}}
@@ -152,7 +167,8 @@ describe("DriveCombinePdfDialog", () => {
   it("hands focus back when the dialog closes", async () => {
     const onCloseFocus = vi.fn();
     const { rerender } = render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={() => {}}
         onCloseFocus={onCloseFocus}
@@ -161,7 +177,8 @@ describe("DriveCombinePdfDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     rerender(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={null}
         onOpenChange={() => {}}
         onCloseFocus={onCloseFocus}
@@ -173,7 +190,8 @@ describe("DriveCombinePdfDialog", () => {
 
   it("keeps keyboard focus on the moved file when it reaches the end", async () => {
     render(
-      <DriveCombinePdfDialog
+      <DriveCombineDialog
+        kind="pdf"
         files={files}
         onOpenChange={() => {}}
         onCloseFocus={() => {}}
@@ -186,5 +204,61 @@ describe("DriveCombinePdfDialog", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: 'moveUp {"name":"a.pdf"}' }),
     );
+  });
+
+  describe("Documents", () => {
+    const notes = [
+      { pathname: "drive/users/u/Notes/a.md", name: "a.md" },
+      { pathname: "drive/users/u/Notes/b.md", name: "b.md" },
+    ];
+
+    it("saves the Documents combined in the order set and opens the new one", async () => {
+      docs.combineDocuments.mockResolvedValue("doc-9");
+      const onOpenChange = vi.fn();
+      render(
+        <DriveCombineDialog
+          kind="document"
+          files={notes}
+          roomPaths={["Room"]}
+          onOpenChange={onOpenChange}
+          onCloseFocus={() => {}}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: 'moveUp {"name":"b.md"}' }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "create" }));
+
+      expect(docs.combineDocuments).toHaveBeenCalledWith({
+        files: [notes[1], notes[0]],
+        name: "defaultName",
+        roomPaths: ["Room"],
+      });
+      expect(router.push).toHaveBeenCalledWith("/documents/doc-9");
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it("keeps the dialog open and says the name is taken", async () => {
+      docs.combineDocuments.mockRejectedValue(
+        new CombineDocumentsError("duplicate", "Combined.md"),
+      );
+      const onOpenChange = vi.fn();
+      render(
+        <DriveCombineDialog
+          kind="document"
+          files={notes}
+          onOpenChange={onOpenChange}
+          onCloseFocus={() => {}}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "create" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        'duplicate {"name":"Combined.md"}',
+      );
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
   });
 });

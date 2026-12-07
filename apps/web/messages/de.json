@@ -11585,6 +11585,7 @@
         "bulkDelete": "Löschen",
         "bulkMove": "Verschieben",
         "bulkCombinePdf": "PDFs zusammenführen",
+        "bulkCombineDocuments": "Zu Dokument zusammenführen",
         "bulkTranscribe": "Transkribieren",
         "bulkShare": "Teilen",
         "bulkDeleteTitle": "{count, plural, one {# Datei} other {# Dateien}} löschen?",
@@ -11915,6 +11916,17 @@
           "saved": "Einstellungen gespeichert",
           "saveFailed": "Einstellungen konnten nicht gespeichert werden"
         }
+      },
+      "CombineDocuments": {
+        "title": "{count, plural, one {# Dokument} other {# Dokumente}} zusammenführen",
+        "description": "Jedes Dokument wird in dieser Reihenfolge ein Abschnitt unter seinem Namen. Du erhältst ein neues Dokument neben dem ersten; die Originale bleiben unverändert.",
+        "defaultName": "Zusammengeführt",
+        "create": "Dokument erstellen",
+        "saved": "Das zusammengeführte Dokument wurde in Dateien gespeichert",
+        "tooLarge": "Diese Dokumente sind zusammen größer als 5 MB. Führe weniger auf einmal zusammen.",
+        "unreadable": "{name} konnte nicht gelesen werden. Es wurde nichts gespeichert.",
+        "duplicate": "{name} gibt es in diesem Ordner schon. Wähle einen anderen Namen.",
+        "failed": "Die Dokumente konnten nicht zusammengeführt werden. Versuche es erneut."
       },
       "CombinePdf": {
         "title": "{count, plural, one {# PDF} other {# PDFs}} zusammenführen",

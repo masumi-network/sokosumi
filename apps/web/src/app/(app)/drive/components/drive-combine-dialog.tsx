@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { flushSync } from "react-dom";
@@ -17,28 +18,38 @@ import {
 import { FileTypeIcon } from "@/components/ui/file-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  CombineDocumentsError,
+  combineDocuments,
+} from "@/lib/documents/combine-documents";
 import { safeFileName, saveBlob } from "@/lib/files-archive";
 import {
   combineDrivePdfs,
   DriveCombinePdfError,
 } from "@/lib/utils/file-search.client";
 
-export interface CombinePdfFile {
+export interface CombineFile {
   pathname: string;
   name: string;
 }
 
 /**
- * Orders the selected PDFs and downloads them as one PDF. Nothing is saved
- * in Files and the originals never change; a source Core cannot read
- * downloads nothing.
+ * Orders the selected files and combines them. PDFs download as one PDF and
+ * nothing is saved in Files. Documents are saved as one new Document next to
+ * the first, which then opens. The originals never change, and a source that
+ * cannot be read combines nothing.
  */
-export function DriveCombinePdfDialog({
+export function DriveCombineDialog({
+  kind,
   files,
+  roomPaths = [],
   onOpenChange,
   onCloseFocus,
 }: {
-  files: CombinePdfFile[] | null;
+  kind: "pdf" | "document";
+  files: CombineFile[] | null;
+  /** Data room folders; Documents never mix a room's files with others. */
+  roomPaths?: readonly string[];
   onOpenChange: (open: boolean) => void;
   /** Where focus goes on close; the dialog opens from a plain button, not a trigger. */
   onCloseFocus: () => void;
@@ -49,7 +60,9 @@ export function DriveCombinePdfDialog({
         <CombineForm
           // A new selection starts from its own order and name.
           key={files.map((file) => file.pathname).join("\n")}
+          kind={kind}
           initialFiles={files}
+          roomPaths={roomPaths}
           onDone={() => onOpenChange(false)}
           onCloseFocus={onCloseFocus}
         />
@@ -59,17 +72,26 @@ export function DriveCombinePdfDialog({
 }
 
 function CombineForm({
+  kind,
   initialFiles,
+  roomPaths,
   onDone,
   onCloseFocus,
 }: {
-  initialFiles: CombinePdfFile[];
+  kind: "pdf" | "document";
+  initialFiles: CombineFile[];
+  roomPaths: readonly string[];
   onDone: () => void;
   onCloseFocus: () => void;
 }) {
   const t = useTranslations("App.Drive.CombinePdf");
+  const tDoc = useTranslations("App.Drive.CombineDocuments");
+  const router = useRouter();
+  const isDoc = kind === "document";
   const [order, setOrder] = useState(initialFiles);
-  const [name, setName] = useState(() => t("defaultName"));
+  const [name, setName] = useState(() =>
+    isDoc ? tDoc("defaultName") : t("defaultName"),
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -89,6 +111,19 @@ function CombineForm({
   async function combine() {
     setBusy(true);
     setProblem(null);
+    if (isDoc) {
+      try {
+        const id = await combineDocuments({ files: order, name, roomPaths });
+        if (id) router.push(`/documents/${id}`);
+        else toast.success(tDoc("saved"));
+        onDone();
+      } catch (error) {
+        setProblem(documentProblemText(error));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const trimmed = name.trim();
     const fileName = safeFileName(
       /\.pdf$/i.test(trimmed) ? trimmed : `${trimmed}.pdf`,
@@ -126,6 +161,21 @@ function CombineForm({
     }
   }
 
+  function documentProblemText(error: unknown): string {
+    if (!(error instanceof CombineDocumentsError)) return tDoc("failed");
+    const file = error.fileName ?? "";
+    switch (error.kind) {
+      case "too_large":
+        return tDoc("tooLarge");
+      case "unreadable":
+        return tDoc("unreadable", { name: file });
+      case "mixed_data_room":
+        return t("mixedRoom");
+      case "duplicate":
+        return tDoc("duplicate", { name: file });
+    }
+  }
+
   return (
     <DialogContent
       className="max-h-[92dvh] overflow-y-auto overscroll-contain sm:max-w-lg"
@@ -148,8 +198,14 @@ function CombineForm({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{t("title", { count: order.length })}</DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
+          <DialogTitle>
+            {isDoc
+              ? tDoc("title", { count: order.length })
+              : t("title", { count: order.length })}
+          </DialogTitle>
+          <DialogDescription>
+            {isDoc ? tDoc("description") : t("description")}
+          </DialogDescription>
         </DialogHeader>
 
         <ol className="flex max-h-[45dvh] flex-col divide-y overflow-y-auto overscroll-contain rounded-lg border">
@@ -162,7 +218,7 @@ function CombineForm({
                 {index + 1}
               </span>
               <span aria-hidden className="size-5 shrink-0">
-                <FileTypeIcon extension="pdf" />
+                <FileTypeIcon extension={isDoc ? "md" : "pdf"} />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm">
                 {file.name}
@@ -192,9 +248,9 @@ function CombineForm({
         </ol>
 
         <div className="flex flex-col gap-2">
-          <Label htmlFor="combine-pdf-name">{t("nameLabel")}</Label>
+          <Label htmlFor="combine-name">{t("nameLabel")}</Label>
           <Input
-            id="combine-pdf-name"
+            id="combine-name"
             value={name}
             maxLength={200}
             required
@@ -219,7 +275,7 @@ function CombineForm({
             {t("cancel")}
           </Button>
           <Button type="submit" loading={busy} disabled={!name.trim()}>
-            {t("download")}
+            {isDoc ? tDoc("create") : t("download")}
           </Button>
         </DialogFooter>
       </form>

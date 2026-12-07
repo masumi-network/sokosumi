@@ -68,6 +68,7 @@ const toast = vi.hoisted(() => ({
   warning: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 function translate(key: string, values?: Record<string, unknown>) {
   return values ? `${key}:${JSON.stringify(values)}` : key;
@@ -473,6 +474,39 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
     );
     expect(
       screen.queryByRole("button", { name: "bulkCombinePdf" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Combine into Document only when every selected file is a Document", async () => {
+    const user = userEvent.setup();
+    api.fetchFileSearchPage.mockResolvedValueOnce({
+      items: [
+        makeFile("res_a", "a.md", { mimeType: "text/markdown" }),
+        makeFile("res_b", "b.txt", { mimeType: "text/plain" }),
+        makeFile("res_c", "c.pdf"),
+      ],
+      search: makeMeta({ windowCount: 3 }),
+    });
+
+    renderPanel();
+
+    for (const name of ["a.md", "b.txt"])
+      await user.click(
+        await screen.findByRole("checkbox", {
+          name: `selectFile:{"name":"${name}"}`,
+        }),
+      );
+    await user.click(
+      screen.getByRole("button", { name: "bulkCombineDocuments" }),
+    );
+    expect(await screen.findByRole("dialog", { name: /title/ })).toBeVisible();
+    await user.keyboard("{Escape}");
+
+    await user.click(
+      screen.getByRole("checkbox", { name: 'selectFile:{"name":"c.pdf"}' }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "bulkCombineDocuments" }),
     ).not.toBeInTheDocument();
   });
 
