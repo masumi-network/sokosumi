@@ -44,28 +44,34 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Effects
 
-Product code in Web and CMO never calls `useEffect` or `useLayoutEffect` directly (named import or `React.*` form), and never wraps them in a general effect-callback hook (the former `useMountEffect` wrapper is deleted and remains blocked by Biome). `biome-plugins/no-direct-effects.grit` warns across product files and `biome-plugins/no-effect-aliases.grit` errors on aliases and indirections ([ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)); locally `pnpm effects:check` (run in Husky pre-commit) enforces each app's `effect-baseline.json` (sorted, one entry per line — the only file a migration PR updates), and CI's `Biome` job runs the full `scripts/ci/__tests__/no-direct-effects.test.mjs` suite against the base SHA (`EFFECT_BASELINE_BASE_REF`) to reject any baseline growth or `biome-ignore` suppression for the effect rules.
+Web and CMO product code may call `useEffect` and `useLayoutEffect` only in `src/hooks/effects/`. Biome flags direct calls and aliases, and `pnpm effects:check` and CI enforce the per-file baseline described in [ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md).
 
-Before reaching for an effect, read React's [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) and [Separating Events from Effects](https://react.dev/learn/separating-events-from-effects), and prefer:
+Use an effect only when React must keep an external system in sync, such as a browser API or a third-party widget. Before adding one, check the alternatives below and read React's [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect) and [Separating Events from Effects](https://react.dev/learn/separating-events-from-effects).
 
-- **Derived values**: compute during render (or `useMemo` only when expensive) instead of syncing state.
-- **User actions**: run side effects in event handlers rather than watching a state flag.
-- **Resetting state on prop change**: pass a `key` to remount the subtree cleanly. A remount also drops everything else below the key (focus, scroll, drafts, pending or optimistic rows), so key the smallest subtree that owns only the state to reset (#8109).
-- **Data loading**: use `@tanstack/react-query` (or Server Components / loaders) instead of `fetch` + `setState` in an effect.
-- **External store subscriptions**: use `useSyncExternalStore` for browser state (`matchMedia`, `visualViewport`, `localStorage`, hydration checks).
-- **Latest callback or prop inside an effect**: use `useEffectEvent`, and call it only from that effect or from callbacks the effect registers (its timers, listeners, subscriptions). A callback registered outside an effect (a JSX event handler, a library callback, a timer started in a handler) that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly, never a ref.
+- Compute derived values during render. Use `useMemo` for expensive calculations when needed.
+- Run work triggered by a user action in its event handler.
+- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109).
+- Load data with React Query, a Server Component, or a loader.
+- Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
 
-When you genuinely need to synchronize with an external system, host the effect in a **single-site, owner-named hook** under `src/hooks/effects/` (one job per hook, named for its owner and job, covered by a Vitest behaviour test, and never taking a general effect callback). Single-site owner-named hooks are the standard way to host an effect: do not generalize a single-site effect into a reusable API, and reach for a shared hook from `src/hooks/effects/` (`useEventListener`, `useInterval`, `useTimeout`, observer hooks) only when its semantics match the site identically (for example, `useEventListener` and `useInterval` always call the latest handler rather than binding a callback at effect setup). Tests, test fixtures, and Web's vendored `src/components/ui/**` are exempt.
+If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment.
+
+Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
 Parameters for hooks in `src/hooks/effects/`:
 
 - **Job callbacks, never React state setters**: hooks may accept job callbacks, never a React state setter (`Dispatch<SetStateAction<…>>` or `setX`). A one-job hook names the callback for its job (`onVisible`, `onScrollIdle`, `probe`, `publish`, `refresh`); shared timer primitives (`useInterval`, `useTimeout`) keep `callback`. When only the hook writes a piece of state, move that `useState` into the hook.
 - **Own `nuqs` inside the hook**: call `useQueryState` inside the hook rather than accepting a `nuqs` writer parameter (`apps/web/src/hooks/effects/use-normalized-query-tab.ts` is the precedent). `nuqs` is the external store, so a hook that calls `useQueryState` forwards nothing.
 
-Shared hooks in `apps/web/src/hooks/effects/` (CMO keeps its own under `apps/cmo/src/hooks/effects/`; single-site owner-named hooks live beside them and are not listed here):
+Shared hooks in `apps/web/src/hooks/`:
 
 - `use-mobile` (`useIsMobile`, `useIsMobileMedia`, `MOBILE_BREAKPOINT`) — mobile viewport media query
-- `use-media-query` (`useMediaQuery`, `usePrefersReducedMotion`, `matchesMediaQuery`, `subscribeMediaQuery`) — generic CSS media query and live `prefers-reduced-motion` subscriptions (CMO has `useMediaQuery` under `apps/cmo/src/hooks/effects/use-media-query.ts`)
+- `use-media-query` (`useMediaQuery`, `usePrefersReducedMotion`, `matchesMediaQuery`, `subscribeMediaQuery`) — generic CSS media query and live `prefers-reduced-motion` subscriptions (CMO has `useMediaQuery` under `apps/cmo/src/hooks/use-media-query.ts`)
+- `use-keyboard-open` (`useKeyboardOpen`) — soft keyboard open state via `visualViewport`
+- `use-intent-prefetch` (`useIntentPrefetch`) — ForesightJS pointer-intent route prefetching
+
+Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `apps/cmo/src/hooks/effects/`.
+
 - `use-animation-frame` (`useAnimationFrame`) — `requestAnimationFrame` loop with elapsed seconds per frame
 - `use-animation-frame-batch` (`useAnimationFrameBatch`) — batches handler-pushed items into a single `requestAnimationFrame` callback with unmount cancel
 - `use-event-listener` (`useEventListener`) — typed window, document, or element DOM event listener using the latest handler (CMO has `useEventListener` under `apps/cmo/src/hooks/effects/use-event-listener.ts`)
@@ -73,7 +79,6 @@ Shared hooks in `apps/web/src/hooks/effects/` (CMO keeps its own under `apps/cmo
 - `use-timeout` (`useTimeout`) — one-shot timer paused on `null` delay with optional `resetKey` (CMO has `useTimeout` under `apps/cmo/src/hooks/effects/use-timeout.ts`)
 - `use-scheduled-timeout` (`useScheduledTimeout`, `useScheduledTimeoutMap`) — imperative handler-started timeout(s) with synchronous cancel and unmount cleanup
 - `use-abort-controller` (`useAbortController`, `useAbortControllers`) — imperative handler-started `AbortController`(s) aborted on unmount or `resetKey` change
-- `use-keyboard-open` (`useKeyboardOpen`) — soft keyboard open state via `visualViewport`
 - `use-clipboard` (`useClipboard`, `copyTextWithToast`) — clipboard write with toast feedback and timed reset
 - `use-load-when-visible` (`useLoadWhenVisible`) — `IntersectionObserver` pagination boundary trigger
 - `use-intersection-observer` (`useIntersectionObserver`) — live-element `IntersectionObserver` subscription with unmount disconnect
@@ -87,7 +92,6 @@ Shared hooks in `apps/web/src/hooks/effects/` (CMO keeps its own under `apps/cmo
 - `use-scroll-to-end` (`useScrollToEnd`) — scroll `targetRef.current` to its vertical or horizontal end when a trigger changes (CMO also has `useFocusFirstInvalid` under `apps/cmo/src/hooks/effects/use-focus-first-invalid.ts`)
 - `use-page-search-shortcut` (`usePageSearchShortcut`) — Cmd/Ctrl+F search input focus shortcut
 - `use-prevent-enter-submit` (`usePreventEnterSubmit`) — form Enter submission guard
-- `use-intent-prefetch` (`useIntentPrefetch`) — ForesightJS pointer-intent route prefetching
 - `use-self-presence` (`useSelfPresence`) — local online/AFK/offline presence tracking
 - `use-org-presence-map` (`useOrgPresenceMap`, `useOrgPresenceMapSync`, `createOrgPresenceStore`) — Ably organization presence subscription backed by an external store
 - `use-room-typing` (`useRoomTypingSync`, `createRoomTypingStore`) — Ably room typing subscription and publisher backed by an external store

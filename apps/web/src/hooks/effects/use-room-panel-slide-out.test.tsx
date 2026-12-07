@@ -10,7 +10,7 @@ vi.mock("motion/react", () => ({
   usePresence: () => [mockIsPresent, mockSafeToRemove] as const,
 }));
 
-vi.mock("./use-media-query", () => ({
+vi.mock("../use-media-query", () => ({
   usePrefersReducedMotion: () => mockReduceMotion,
 }));
 

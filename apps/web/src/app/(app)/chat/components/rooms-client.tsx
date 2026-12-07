@@ -176,7 +176,6 @@ import type { MentionRecordEntry } from "@/components/ui/mention-textarea-utils"
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { useChatRefreshScheduler } from "@/hooks/effects/use-chat-refresh-scheduler";
 import { useChatRoomRealtime } from "@/hooks/effects/use-chat-room-realtime";
-import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useQuietHoverWhileScrolling } from "@/hooks/effects/use-quiet-hover-while-scrolling";
 import { useMarkRoomCacheDirtyOnExit } from "@/hooks/effects/use-room-cache-dirty";
 import { useRoomReadAttention } from "@/hooks/effects/use-room-read-attention";
@@ -192,6 +191,7 @@ import { useScheduledTimeoutMap } from "@/hooks/effects/use-scheduled-timeout";
 import { useSelectedRoomChannelHealth } from "@/hooks/effects/use-selected-room-channel-health";
 import { useUnreadThreadReplyCounts } from "@/hooks/effects/use-unread-thread-reply-counts";
 import useIsApplePlatform from "@/hooks/use-is-apple-platform";
+import { useIsMobileMedia } from "@/hooks/use-mobile";
 import {
   chatRoomMessageIdEnvelopeAction,
   tombstoneChatRoomMessage,

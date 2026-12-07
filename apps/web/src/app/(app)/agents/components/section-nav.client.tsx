@@ -14,7 +14,7 @@ import {
 import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
-} from "@/hooks/effects/use-media-query";
+} from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 
 /** The ids of the sections' stable wrappers (`SectionTarget`), in page order. */
