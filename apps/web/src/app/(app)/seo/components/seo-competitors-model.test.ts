@@ -1,6 +1,11 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { describe, expect, it } from "vitest";
-import { competitorSites, seoHost } from "./seo-competitors-model";
+import {
+  competitorSites,
+  matchProductCompetitors,
+  seoHost,
+  seoSiteOrigin,
+} from "./seo-competitors-model";
 
 type Competitor = ProjectSeoWorkspace["competitors"][number];
 
@@ -108,6 +113,21 @@ describe("competitorSites", () => {
     ]);
   });
 
+  it("moves software download portals and directories into platforms unless confirmed", () => {
+    const found = competitorSites([
+      row("https://download.cnet.com/battery/1.html", 1),
+      row("https://macdownload.informer.com/battery/", 1),
+      row("https://apponic.com/s/battery-monitor/", 2),
+      row("https://aldente.app/", 3),
+    ]);
+    expect(found.platforms.map((site) => site.host)).toEqual([
+      "download.cnet.com",
+      "macdownload.informer.com",
+      "apponic.com",
+    ]);
+    expect(found.sites.map((site) => site.host)).toEqual(["aldente.app"]);
+  });
+
   it("has no best place where no page has a rank", () => {
     expect(
       competitorSites([row("https://rival.com/", null)]).sites[0].best,
@@ -115,9 +135,87 @@ describe("competitorSites", () => {
   });
 });
 
-describe("seoHost", () => {
-  it("keeps a value that is no URL", () => {
+describe("seoHost and seoSiteOrigin", () => {
+  it("keeps a value that is no URL and resolves clean origins", () => {
     expect(seoHost("not a url")).toBe("not a url");
     expect(seoHost("https://www.Example.com/x")).toBe("example.com");
+    expect(seoSiteOrigin("https://download.cnet.com/battery/1.html")).toBe(
+      "https://download.cnet.com",
+    );
+    expect(seoSiteOrigin("not a url")).toBe("not a url");
+  });
+});
+
+describe("matchProductCompetitors", () => {
+  it("matches tracked product competitors to SEO search rows by host and computes best rank", () => {
+    const matched = matchProductCompetitors(
+      [
+        {
+          id: "pc-1",
+          name: "AlDente",
+          websiteUrl: "https://www.apphousekitchen.com/",
+          pricingUrl: "https://apphousekitchen.com/pricing",
+        },
+        {
+          id: "pc-2",
+          name: "CoconutBattery",
+          websiteUrl: "https://coconut-flavour.com/coconutbattery/",
+          pricingUrl: null,
+        },
+        {
+          id: "pc-3",
+          name: "Stealth Rival",
+          websiteUrl: null,
+          pricingUrl: null,
+        },
+      ],
+      [
+        row("https://apphousekitchen.com/aldente/", 4, { confirmed: true }),
+        row("https://apphousekitchen.com/blog/battery", 2),
+        row("https://coconut-flavour.com/coconutbattery/", 7),
+      ],
+    );
+    expect(matched[0]).toMatchObject({
+      host: "apphousekitchen.com",
+      trackedInSeo: true,
+      bestRank: 2,
+    });
+    expect(matched[1]).toMatchObject({
+      host: "coconut-flavour.com",
+      trackedInSeo: false,
+      bestRank: 7,
+    });
+    expect(matched[2]).toMatchObject({
+      host: null,
+      trackedInSeo: false,
+      existingVersion: null,
+      bestRank: null,
+    });
+  });
+
+  it("treats unconfirmed saved rows as not tracked and exposes existingVersion for optimistic-lock saves", () => {
+    const matched = matchProductCompetitors(
+      [
+        {
+          id: "pc-unconfirmed",
+          name: "CoconutBattery",
+          websiteUrl: "https://coconut-flavour.com/",
+          pricingUrl: null,
+        },
+      ],
+      [
+        row("https://coconut-flavour.com/", 6, {
+          confirmed: false,
+          source: "saved",
+          version: 3,
+        }),
+      ],
+    );
+    expect(matched[0]).toMatchObject({
+      host: "coconut-flavour.com",
+      trackedInSeo: false,
+      existingVersion: 3,
+      bestRank: 6,
+    });
   });
 });

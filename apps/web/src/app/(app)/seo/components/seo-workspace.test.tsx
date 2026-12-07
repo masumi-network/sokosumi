@@ -9338,16 +9338,16 @@ describe("SEO workspace integration", () => {
       screen.getByRole("heading", { name }).closest("section")?.parentElement;
     expect(part(/keywords? ranking$/)).not.toHaveClass("hidden");
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");
-    expect(part(/^Sites in Google's results/)).toHaveClass("hidden");
+    expect(part(/^Search competitors/)).toHaveClass("hidden");
     const competitors = screen.getByRole("button", { name: "Competitors" });
     expect(competitors).toHaveAttribute("aria-pressed", "false");
     await user.click(competitors);
     expect(competitors).toHaveAttribute("aria-pressed", "true");
-    expect(part(/^Sites in Google's results/)).not.toHaveClass("hidden");
+    expect(part(/^Search competitors/)).not.toHaveClass("hidden");
     expect(part(/keywords? ranking$/)).toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Ideas" }));
     expect(part(/^\d+ keyword ideas?$/)).not.toHaveClass("hidden");
-    expect(part(/^Sites in Google's results/)).toHaveClass("hidden");
+    expect(part(/^Search competitors/)).toHaveClass("hidden");
     // The last idea leaves the list (the reader tracked it): the keywords show, not an empty tab.
     const client = clients.at(-1);
     const queries =

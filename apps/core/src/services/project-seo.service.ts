@@ -32,6 +32,7 @@ import {
   privateLandingSourceSchema,
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { listTrackedCompetitors } from "./competitors.service";
 import { withSeoActionImpact } from "./project-seo-action-impact";
 import { seoActiveCheck } from "./project-seo-analysis-concurrency";
 import { readSeoCheckSnapshot } from "./project-seo-check-snapshot";
@@ -559,10 +560,18 @@ export async function getProjectSeoWorkspace(
       ? await loadPrivateRecommendationReviews(actor, scope.pages, query)
       : undefined;
   const currentOwner = await requireSeoOwner(actor);
-  const monitorOfTask = await seoMonitorOfTasks(
-    actor.workspaceId,
-    observations.flatMap((row) => (row.sourceTaskId ? [row.sourceTaskId] : [])),
-  );
+  const linkedProjectId = currentOwner.auditId
+    ? (currentOwner.projectId ?? null)
+    : currentOwner.id;
+  const [monitorOfTask, trackedProductCompetitors] = await Promise.all([
+    seoMonitorOfTasks(
+      actor.workspaceId,
+      observations.flatMap((row) =>
+        row.sourceTaskId ? [row.sourceTaskId] : [],
+      ),
+    ),
+    linkedProjectId ? listTrackedCompetitors(linkedProjectId) : null,
+  ]);
   const workspace = projectSeoProjection({
     project: currentOwner,
     sharing: seoSharingFor(actor),
@@ -676,5 +685,15 @@ export async function getProjectSeoWorkspace(
     rankSources,
     await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
   );
-  return brandTerms ? { ...ranked, brandTerms } : ranked;
+  const productCompetitors = trackedProductCompetitors?.map((row) => ({
+    id: row.id,
+    name: row.name,
+    websiteUrl: row.websiteUrl,
+    pricingUrl: row.pricingUrl,
+  }));
+  return {
+    ...ranked,
+    ...(brandTerms ? { brandTerms } : {}),
+    ...(productCompetitors ? { productCompetitors } : {}),
+  };
 }

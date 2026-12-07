@@ -49,6 +49,7 @@ import {
   seoMonitorLastRunSchema,
   seoMonitorRuleSchema,
 } from "./project-seo-monitor.schema";
+import { seoProductCompetitorSchema } from "./project-seo-product-competitors.schema";
 import {
   SEO_RANK_HISTORY_POINTS,
   SEO_SERP_SERIES_MAX,
@@ -675,6 +676,8 @@ export const projectSeoWorkspaceSchema = z
     }),
     keywords: z.array(seoKeywordSchema),
     competitors: z.array(seoCompetitorSchema),
+    /** Product competitors tracked on the linked project's Competitors page. Absent when no project is linked. */
+    productCompetitors: z.array(seoProductCompetitorSchema).optional(),
     findings: z.array(seoFindingSchema),
     actions: z.array(seoActionSchema),
     reviewDismissals: z.array(seoReviewDismissalSchema).optional(),

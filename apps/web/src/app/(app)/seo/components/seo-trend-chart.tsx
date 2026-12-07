@@ -397,6 +397,21 @@ export function SeoTrendChart({
             model={model}
             updateColors={updateColors}
             activeUpdate={activeUpdate}
+            interactiveUpdates={interactiveUpdates}
+            onHoverUpdate={setHoveredUpdate}
+            onLeaveUpdate={(name) =>
+              setHoveredUpdate((current) => (current === name ? null : current))
+            }
+            onTogglePinUpdate={(name) => {
+              if (activePinnedUpdate === name) {
+                setPinnedUpdate(null);
+                setHoveredUpdate((current) =>
+                  current === name ? null : current,
+                );
+              } else {
+                setPinnedUpdate(name);
+              }
+            }}
             active={active}
             variant={variant}
             drawBars={drawBars}
@@ -525,6 +540,7 @@ export function SeoTrendChart({
                 activeUpdate={activeUpdate}
                 pinnedUpdate={activePinnedUpdate}
                 trackWidth={axisWidth}
+                hasMarkers={plottedChanges.length > 0}
                 onHoverUpdate={setHoveredUpdate}
                 onLeaveUpdate={(name) =>
                   setHoveredUpdate((current) =>

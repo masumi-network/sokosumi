@@ -25,6 +25,7 @@ import {
 } from "./seo-keyword-shortlist";
 import { SeoKeywords } from "./seo-keywords";
 import { SeoMarkets } from "./seo-markets";
+import { SeoProductCompetitors } from "./seo-product-competitors";
 import { SeoQueryFilter } from "./seo-query-filter";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
 import { type SeoRankingsSection, seoSectionClass } from "./seo-shared";
@@ -173,6 +174,7 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
       <div
         className={cn("space-y-6", seoSectionClass(section === "competitors"))}
       >
+        {section === "competitors" && <SeoProductCompetitors model={model} />}
         {section === "competitors" && (
           <SeoShareOfVoice shareOfVoice={model.data.shareOfVoice} />
         )}

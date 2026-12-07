@@ -1,8 +1,8 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   competitorSites,
   type SeoCompetitorSite,
+  seoSiteOrigin,
 } from "./seo-competitors-model";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
@@ -67,7 +68,12 @@ export function SeoCompetitors({
   // One row per site, the sites the reader chose first; video sites, forums and help pages are apart.
   const { sites, platforms } = competitorSites(all);
   const [expanded, setExpanded] = useState(false);
+  const [expandedHosts, setExpandedHosts] = useState<Record<string, boolean>>(
+    {},
+  );
   const [siteFilter, setSiteFilter] = useState<CompetitorFilter>("all");
+  const toggleHostPages = (host: string) =>
+    setExpandedHosts((current) => ({ ...current, [host]: !current[host] }));
   // A page the reader added and then stopped tracking came from no check.
   const chosen = (row: SeoCompetitorSite["lead"]) =>
     row.confirmed || row.source === "saved";
@@ -143,8 +149,9 @@ export function SeoCompetitors({
 
   return (
     <SeoSection
-      // The switch above names the list, so the title says what the list holds.
-      title={t("competitors.help")}
+      // Clear framing beside Product competitors: these are SERP keyword-result sites.
+      title={t("competitors.searchTitle")}
+      description={t("competitors.help")}
       // The three lists of the switch start with a title of one size.
       strong
       actions={
@@ -377,45 +384,51 @@ export function SeoCompetitors({
                   model.data.availableActions.canEdit &&
                   row.role === "competitor" &&
                   (row.canConfirm || row.confirmed);
+                const isRootPage = seoPagePath(row.url, row.url) === "/";
+                const pagesOpen = Boolean(expandedHosts[host]);
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="min-w-56 whitespace-normal">
-                      {seoPagePath(row.url, row.url) === "/" ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium">
-                            <SeoPageLink url={row.url} label={host} />
-                          </span>
-                          {pages.length > 1 ? (
-                            <Badge variant="outline" className="text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-medium">
+                          <SeoPageLink
+                            url={isRootPage ? row.url : seoSiteOrigin(row.url)}
+                            label={host}
+                          />
+                        </span>
+                        {pages.length > 1 ? (
+                          <button
+                            type="button"
+                            aria-expanded={pagesOpen}
+                            onClick={() => toggleHostPages(host)}
+                            className="border-border text-muted-foreground hover:border-control-border hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2"
+                          >
+                            <span>
                               {t("competitors.pageCount", {
                                 count: pages.length,
                               })}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-medium [overflow-wrap:anywhere]">
-                              {host}
-                            </p>
-                            {pages.length > 1 ? (
-                              <Badge variant="outline" className="text-xs">
-                                {t("competitors.pageCount", {
-                                  count: pages.length,
-                                })}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          {/* The site is the line above: the page shows as its path. */}
+                            </span>
+                            <ChevronDown
+                              aria-hidden
+                              className={cn(
+                                "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                                pagesOpen && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        ) : null}
+                      </div>
+                      {!isRootPage ? (
+                        <div className="mt-0.5">
+                          {/* The site is the line above: the exact ranking page shows as its clickable path. */}
                           <SeoPageLink
                             url={row.url}
                             site={row.url}
                             clamp
                             quiet
                           />
-                        </>
-                      )}
+                        </div>
+                      ) : null}
                       {mixed && !chosen(row) ? (
                         <div className="mt-1">
                           <SeoState>{t("competitors.suggested")}</SeoState>
@@ -426,28 +439,22 @@ export function SeoCompetitors({
                           {row.exclusionReason}
                         </p>
                       ) : null}
-                      {pages.length > 1 ? (
-                        <details className="text-muted-foreground text-xs">
-                          <SeoFoldSummary className="py-1.5">
-                            {t("competitors.morePages", {
-                              count: pages.length - 1,
-                            })}
-                          </SeoFoldSummary>
-                          <ul className="space-y-1 pb-1">
-                            {pages.slice(1).map((page) => (
-                              <li key={page.id}>
-                                <SeoPageLink
-                                  url={page.url}
-                                  site={page.url}
-                                  quiet
-                                />
-                                {facts(page) ? (
-                                  <p className="tabular-nums">{facts(page)}</p>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
+                      {pages.length > 1 && pagesOpen ? (
+                        <ul className="border-border text-muted-foreground mt-2 space-y-1.5 border-l pl-3 text-xs">
+                          {pages.slice(1).map((page) => (
+                            <li key={page.id}>
+                              <SeoPageLink
+                                url={page.url}
+                                site={page.url}
+                                clamp
+                                quiet
+                              />
+                              {facts(page) ? (
+                                <p className="tabular-nums">{facts(page)}</p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
                       ) : null}
                     </TableCell>
                     {shown.rank ? (

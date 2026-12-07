@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import messages from "../../../../../messages/en.json";
 import { SeoCompetitors } from "./seo-competitors";
+import { SeoProductCompetitors } from "./seo-product-competitors";
 import { seoTestStrategy, seoTestWorkspace } from "./seo-test-fixture";
 import { useSeoWorkspace } from "./use-seo-workspace";
 
@@ -497,20 +498,29 @@ describe("SEO competitor baselines", () => {
       found("https://other.example/", 3, 12),
     ];
     renderWorkspace(workspace);
-    // Two sites, not four pages; the best place of the site, and the page that holds it.
+    // Two sites, not four pages; both the site root and the exact ranking page are clickable.
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("rival.example")).toBeVisible();
+    expect(
+      within(rows[0]).getByRole("link", { name: "rival.example" }),
+    ).toHaveAttribute("href", "https://rival.example");
     expect(within(rows[0]).getByRole("cell", { name: "2" })).toBeVisible();
     expect(
       within(rows[0]).getByRole("link", { name: "https://rival.example/a" }),
     ).toBeVisible();
-    // The other page of the site is one click away, with its own numbers.
-    const more = within(rows[0]).getByText("1 more page of this site");
-    const second = within(rows[0]).getByText("Position 5 · 37 linking sites");
-    expect(second).not.toBeVisible();
-    await user.click(more);
-    expect(second).toBeVisible();
+    // The inline page-count button expands the site's remaining pages on demand.
+    const pagesToggle = within(rows[0]).getByRole("button", {
+      name: "2 pages",
+    });
+    expect(pagesToggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(rows[0]).queryByText("Position 5 · 37 linking sites"),
+    ).toBeNull();
+    await user.click(pagesToggle);
+    expect(pagesToggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(rows[0]).getByText("Position 5 · 37 linking sites"),
+    ).toBeVisible();
     // One check found every row: the line above says so once, and no row repeats it.
     expect(screen.getByText(/^Last position check$/)).toBeVisible();
     expect(screen.queryByRole("columnheader", { name: "Source" })).toBeNull();
@@ -788,5 +798,112 @@ describe("SEO competitor baselines", () => {
     expect(
       screen.getByRole("link", { name: /^Last position check / }),
     ).toHaveAttribute("href", "/tasks/check-task");
+  });
+});
+
+function ProductCompetitorsHarness({
+  workspace,
+}: {
+  workspace: ProjectSeoWorkspace;
+}) {
+  return <SeoProductCompetitors model={useSeoWorkspace(workspace)} />;
+}
+
+describe("SEO product competitors", () => {
+  it("renders tracked product competitors with search ranks, links, and Track in SEO status", () => {
+    const workspace = seoTestWorkspace();
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [
+      {
+        id: "prod-1",
+        name: "AlDente",
+        websiteUrl: "https://apphousekitchen.com/",
+        pricingUrl: "https://apphousekitchen.com/pricing",
+      },
+      {
+        id: "prod-2",
+        name: "CoconutBattery",
+        websiteUrl: "https://coconut-flavour.com/",
+        pricingUrl: null,
+      },
+    ];
+    workspace.competitors = [
+      {
+        id: "seo-1",
+        url: "https://apphousekitchen.com/aldente/",
+        role: "competitor",
+        confirmed: true,
+        source: "saved",
+        rank: 4,
+        backlinks: null,
+        referringDomains: 12,
+        observedAt: null,
+        observationId: null,
+        version: 1,
+        canConfirm: true,
+        exclusionReason: null,
+      },
+    ];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: /Manage competitors/ }),
+    ).toHaveAttribute("href", "/competitors?projectId=project-123");
+    const list = screen.getByTestId("seo-product-competitors-list");
+    expect(within(list).getByText("AlDente")).toBeVisible();
+    expect(within(list).getByText("4")).toBeVisible();
+    expect(within(list).getByText("Tracked in SEO")).toBeVisible();
+    expect(within(list).getByRole("link", { name: "Pricing" })).toHaveAttribute(
+      "href",
+      "https://apphousekitchen.com/pricing",
+    );
+    expect(within(list).getByText("CoconutBattery")).toBeVisible();
+    expect(
+      within(list).getByRole("button", { name: "Track in SEO" }),
+    ).toBeEnabled();
+  });
+
+  it("shows a compact empty nudge linking to Competitors when no product competitors are tracked", () => {
+    const workspace = seoTestWorkspace();
+    workspace.projectId = "project-123";
+    workspace.productCompetitors = [];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    render(
+      <QueryClientProvider client={client}>
+        <NextIntlClientProvider
+          locale="en"
+          timeZone="UTC"
+          formats={createFormats()}
+          messages={messages}
+        >
+          <NuqsTestingAdapter hasMemory>
+            <ProductCompetitorsHarness workspace={workspace} />
+          </NuqsTestingAdapter>
+        </NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+    const empty = screen.getByTestId("seo-product-competitors-empty");
+    expect(
+      within(empty).getByRole("link", { name: /Open competitors/ }),
+    ).toHaveAttribute("href", "/competitors?projectId=project-123");
   });
 });

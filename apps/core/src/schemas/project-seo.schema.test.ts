@@ -4,6 +4,7 @@ import {
   createSeoMonitorSchema,
   requestSeoAnalysisSchema,
 } from "./project-seo.schema";
+import { seoProductCompetitorSchema } from "./project-seo-product-competitors.schema";
 
 describe("SEO analysis request", () => {
   it("refuses a full-audit USD limit below one page's reserve, as the worker does", () => {
@@ -102,5 +103,18 @@ describe("SEO monitor request", () => {
         (issue) => issue.path,
       ),
     ).toEqual([["analysis", "primaryPageIds"]]);
+  });
+});
+
+describe("SEO product competitor schema", () => {
+  it("parses tracked project competitors with nullable website and pricing URLs", () => {
+    const parsed = seoProductCompetitorSchema.parse({
+      id: randomUUID(),
+      name: "AlDente",
+      websiteUrl: "https://apphousekitchen.com/",
+      pricingUrl: null,
+    });
+    expect(parsed.name).toBe("AlDente");
+    expect(parsed.pricingUrl).toBeNull();
   });
 });

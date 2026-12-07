@@ -13718,6 +13718,7 @@ export type ProjectSeoWorkspace = {
     };
     keywords: Array<ProjectSeoKeyword>;
     competitors: Array<ProjectSeoCompetitor>;
+    productCompetitors?: Array<ProjectSeoProductCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
     reviewDismissals?: Array<ProjectSeoReviewDismissal>;
@@ -14454,6 +14455,13 @@ export type ProjectSeoCompetitor = {
     version: number;
     canConfirm: boolean;
     exclusionReason: string | null;
+};
+
+export type ProjectSeoProductCompetitor = {
+    id: string;
+    name: string;
+    websiteUrl: string | null;
+    pricingUrl: string | null;
 };
 
 export type ProjectSeoFinding = {

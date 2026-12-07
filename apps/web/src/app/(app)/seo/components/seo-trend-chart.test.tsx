@@ -604,6 +604,17 @@ describe("SEO trend chart site events", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(band).not.toHaveAttribute("data-highlighted");
     expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
+
+    // Hovering or clicking the baseline dot itself triggers the same highlight and details popover.
+    const mark = screen.getByTestId("seo-trend-update-mark");
+    fireEvent.mouseEnter(mark);
+    expect(band).toHaveAttribute("data-highlighted", "true");
+    expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(
+      "November 2026 core update",
+    );
+    fireEvent.mouseLeave(mark);
+    expect(band).not.toHaveAttribute("data-highlighted");
+    expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
   });
 
   it("omits fake start dot and end line for updates clipped by the chart window, and aligns line-chart bounds to exact day points", () => {
@@ -702,6 +713,25 @@ describe("SEO trend chart site events", () => {
     expect(coreBounds.map((node) => node.textContent)).toEqual(["Nov 10"]);
     expect(within(axis).getByText("Sep 22")).toBeInTheDocument();
     expect(within(axis).getByText("Dec 4")).toBeInTheDocument();
+    fireEvent.mouseLeave(coreToggle!);
+
+    // Hovering then clicking the baseline dot pins the popover instead of dismissing it, and Escape closes it.
+    const marks = screen.getAllByTestId("seo-trend-update-mark");
+    fireEvent.mouseEnter(marks[0]);
+    expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(
+      "September 2026 spam update",
+    );
+    fireEvent.pointerDown(marks[0]);
+    fireEvent.mouseDown(marks[0]);
+    fireEvent.click(marks[0]);
+    expect(spamToggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.mouseLeave(marks[0]);
+    expect(screen.getByTestId("seo-trend-update-details")).toHaveTextContent(
+      "September 2026 spam update",
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(spamToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("seo-trend-update-details")).toBeNull();
   });
 
   it("keeps dense area curves free of spike dots and omits area fill on inverted position charts", () => {

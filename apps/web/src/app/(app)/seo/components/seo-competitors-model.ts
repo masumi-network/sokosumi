@@ -33,6 +33,20 @@ export const SEO_PLATFORM_HOSTS = [
   "support.google.com",
   "support.microsoft.com",
   "answers.microsoft.com",
+  // Software download portals and review directories: they rank for product keywords, but are not product rivals.
+  "cnet.com",
+  "informer.com",
+  "apponic.com",
+  "softonic.com",
+  "softpedia.com",
+  "macupdate.com",
+  "filehippo.com",
+  "alternativeto.net",
+  "uptodown.com",
+  "g2.com",
+  "capterra.com",
+  "trustpilot.com",
+  "producthunt.com",
 ] as const;
 
 /** A forum or a community of any vendor is no rival either: the first label of its host says so. */
@@ -61,6 +75,80 @@ export function seoHost(url: string) {
   } catch {
     return url;
   }
+}
+
+/** The root origin URL of a site (e.g. `https://download.cnet.com`), falling back to the original URL. */
+export function seoSiteOrigin(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin && parsed.origin !== "null" ? parsed.origin : url;
+  } catch {
+    return url;
+  }
+}
+
+export type SeoProductCompetitor = NonNullable<
+  ProjectSeoWorkspace["productCompetitors"]
+>[number];
+
+export interface MatchedProductCompetitor {
+  competitor: SeoProductCompetitor;
+  host: string | null;
+  /** True when the competitor's site is currently confirmed in the SEO workspace. */
+  trackedInSeo: boolean;
+  /** Existing persisted competitor row version for this exact URL, needed to avoid optimistic-lock 409s. */
+  existingVersion: number | null;
+  /** Lowest Google ranking position observed for this product competitor's site, if any. */
+  bestRank: number | null;
+}
+
+function canonicalCompetitorUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    return parsed.href;
+  } catch {
+    return url.trim();
+  }
+}
+
+/**
+ * Matches a project's tracked Product Competitors against the SEO workspace's search competitors by host
+ * so each product rival shows whether it is already tracked in SEO and its best observed search rank.
+ */
+export function matchProductCompetitors(
+  productCompetitors: readonly SeoProductCompetitor[],
+  seoCompetitors: readonly Competitor[],
+): MatchedProductCompetitor[] {
+  const byHost = Map.groupBy(
+    seoCompetitors.filter((row) => row.role !== "page"),
+    (row) => seoHost(row.url),
+  );
+  return productCompetitors.map((competitor) => {
+    const host = competitor.websiteUrl ? seoHost(competitor.websiteUrl) : null;
+    const matches = host ? (byHost.get(host) ?? []) : [];
+    const trackedInSeo = matches.some((row) => row.confirmed);
+    const canonicalWebsite = competitor.websiteUrl
+      ? canonicalCompetitorUrl(competitor.websiteUrl)
+      : null;
+    const existingRow = canonicalWebsite
+      ? matches.find(
+          (row) =>
+            canonicalCompetitorUrl(row.url) === canonicalWebsite &&
+            row.version > 0,
+        )
+      : undefined;
+    const ranks = matches.flatMap((row) =>
+      row.rank === null ? [] : [row.rank],
+    );
+    return {
+      competitor,
+      host,
+      trackedInSeo,
+      existingVersion: existingRow ? existingRow.version : null,
+      bestRank: ranks.length ? Math.min(...ranks) : null,
+    };
+  });
 }
 
 const UNRANKED = Number.POSITIVE_INFINITY;
