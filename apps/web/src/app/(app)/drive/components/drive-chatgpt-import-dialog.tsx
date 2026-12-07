@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useAbortController } from "@/hooks/effects/use-abort-controller";
 import type { DriveUploadEntry } from "@/lib/utils/drive-folder-upload";
 
 /**
@@ -41,16 +42,16 @@ export function DriveChatgptImportDialog({
 }) {
   const t = useTranslations("App.Drive.ChatgptImport");
   const inputRef = useRef<HTMLInputElement>(null);
-  // Bumped on every pick and close, so a read that finishes after the
-  // reader moved on is dropped.
-  const readRef = useRef(0);
+  // A new pick or a close aborts the read in flight, so its result is dropped
+  // and a zip stops inflating.
+  const reads = useAbortController();
   const [reading, setReading] = useState(false);
   const [read, setRead] = useState<ChatgptExportRead | null>(null);
   const conversations = read?.kind === "chats" ? read.conversations : [];
 
   function close(next: boolean) {
     if (!next) {
-      readRef.current += 1;
+      reads.abort();
       setReading(false);
       setRead(null);
     }
@@ -61,10 +62,11 @@ export function DriveChatgptImportDialog({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    const id = ++readRef.current;
+    const controller = reads.start();
     setReading(true);
-    const result = await readChatgptExport(file);
-    if (id !== readRef.current) return;
+    const result = await readChatgptExport(file, controller.signal);
+    if (controller.signal.aborted || !result) return;
+    reads.release(controller);
     setRead(result);
     setReading(false);
   }

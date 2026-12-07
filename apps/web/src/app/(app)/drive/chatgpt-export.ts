@@ -30,11 +30,12 @@ export const CHATGPT_IMPORT_FOLDER = "ChatGPT";
 /** Most chats one import uploads; the newest this many start ticked. */
 export const CHATGPT_IMPORT_MAX_CHATS = 200;
 /**
- * Largest file read: the whole file is held in memory. A real export's
- * `conversations.json` stays well under this; zips with many images may not,
- * and the dialog then asks for the unzipped `conversations.json`.
+ * Largest file read, and largest `conversations.json` inflated from a zip:
+ * both are held in memory. A real export's `conversations.json` stays well
+ * under this; zips with many images may not, and the dialog then asks for
+ * the unzipped `conversations.json`.
  */
-export const CHATGPT_EXPORT_MAX_BYTES = 300 * 1024 * 1024;
+export const CHATGPT_EXPORT_MAX_BYTES = 200 * 1024 * 1024;
 
 type Json = Record<string, unknown>;
 
@@ -132,11 +133,6 @@ function isoDate(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** The reader's clock time; a dot, since Files names can't hold a colon. */
-function localTime(date: Date) {
-  return `${pad(date.getHours())}.${pad(date.getMinutes())}`;
-}
-
 export function chatgptConversationMarkdown(
   conversation: ChatgptConversation,
   labels: ChatgptMarkdownLabels,
@@ -154,9 +150,9 @@ export function chatgptConversationMarkdown(
 
 /**
  * One Markdown file per chat in the ChatGPT folder, ready for Files upload.
- * A name comes from the chat alone (its day, time and title), so a second
- * import of the same chat lands on the same name and is skipped, while two
- * different chats never share one across imports.
+ * A name comes from the export alone (title and chat id), never the reader's
+ * time zone or language, so a second import of the same chat lands on the
+ * same name and is skipped, while two chats never share one.
  */
 export function chatgptConversationEntries(
   conversations: readonly ChatgptConversation[],
@@ -170,14 +166,15 @@ export function chatgptConversationEntries(
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 80)
-        .trim() || labels.untitled;
-    const stamp = conversation.createdAt
-      ? `${isoDate(conversation.createdAt)} ${localTime(conversation.createdAt)}`
-      : conversation.id.slice(0, 8);
-    const base = `${stamp} ${title}`;
+        .trim() || CHATGPT_IMPORT_FOLDER;
+    // ChatGPT ids are UUIDs; keep only letters, digits and dashes so no id
+    // can add a folder or a character Files refuses.
+    const key =
+      conversation.id.replace(/[^A-Za-z0-9-]/g, "").slice(0, 8) || "chat";
+    const base = `${title} (${key})`;
     let name = `${base}.md`;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
-      name = `${base} (${n}).md`;
+      name = `${base} ${n}.md`;
     }
     taken.add(name.toLowerCase());
     return {
@@ -196,11 +193,69 @@ export type ChatgptExportRead =
   | { kind: "notAnExport" }
   | { kind: "tooBig" };
 
-/** The chats in a picked export zip or its `conversations.json`. */
+/** The JSZip entry's stream; present at runtime, missing from its types. */
+interface InflateStream {
+  on(event: "data", listener: (chunk: Uint8Array) => void): InflateStream;
+  on(event: "error", listener: (error: Error) => void): InflateStream;
+  on(event: "end", listener: () => void): InflateStream;
+  resume(): InflateStream;
+  pause(): InflateStream;
+}
+
+function hasInflateStream(
+  entry: object,
+): entry is { internalStream(type: "uint8array"): InflateStream } {
+  return (
+    "internalStream" in entry && typeof entry.internalStream === "function"
+  );
+}
+
+/**
+ * Inflate a zip entry as text, stopping as soon as it passes `max` bytes or
+ * `signal` aborts, so a small zip can't expand past the cap.
+ */
+function inflateText(
+  entry: object,
+  max: number,
+  signal: AbortSignal | undefined,
+): Promise<string | "tooBig" | "aborted"> {
+  if (!hasInflateStream(entry)) return Promise.resolve("tooBig");
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const stream = entry.internalStream("uint8array");
+    stream
+      .on("data", (chunk) => {
+        size += chunk.length;
+        if (signal?.aborted || size > max) {
+          stream.pause();
+          resolve(signal?.aborted ? "aborted" : "tooBig");
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on("error", reject)
+      .on("end", () => {
+        const decoder = new TextDecoder();
+        resolve(
+          chunks.map((c) => decoder.decode(c, { stream: true })).join("") +
+            decoder.decode(),
+        );
+      })
+      .resume();
+  });
+}
+
+/**
+ * The chats in a picked export zip or its `conversations.json`; null once
+ * `signal` aborts.
+ */
 export async function readChatgptExport(
   file: File,
-): Promise<ChatgptExportRead> {
-  if (file.size > CHATGPT_EXPORT_MAX_BYTES) return { kind: "tooBig" };
+  signal?: AbortSignal,
+  maxBytes = CHATGPT_EXPORT_MAX_BYTES,
+): Promise<ChatgptExportRead | null> {
+  if (file.size > maxBytes) return { kind: "tooBig" };
   try {
     let json: string;
     if (file.name.toLowerCase().endsWith(".json")) {
@@ -210,8 +265,12 @@ export async function readChatgptExport(
       const zip = await JSZip.loadAsync(file);
       const entry = zip.file(/(^|\/)conversations\.json$/)[0];
       if (!entry) return { kind: "notAnExport" };
-      json = await entry.async("string");
+      const inflated = await inflateText(entry, maxBytes, signal);
+      if (inflated === "aborted") return null;
+      if (inflated === "tooBig") return { kind: "tooBig" };
+      json = inflated;
     }
+    if (signal?.aborted) return null;
     const conversations = parseChatgptConversations(JSON.parse(json));
     return conversations
       ? { kind: "chats", conversations }

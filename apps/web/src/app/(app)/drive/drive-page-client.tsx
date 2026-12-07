@@ -54,6 +54,7 @@ import { RoomFileDropZone } from "@/app/chat/components/room-file-drop-zone";
 import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import { useSelectedScopeProject } from "@/app/components/project-scope/use-scope-projects";
+import { focusChatgptImportReturn } from "@/app/drive/components/chatgpt-import-focus";
 import { DriveAllFilesPanel } from "@/app/drive/components/drive-all-files-panel";
 import { DriveChatgptImportDialog } from "@/app/drive/components/drive-chatgpt-import-dialog";
 import { DriveCmoProjectBanner } from "@/app/drive/components/drive-cmo-project-banner";
@@ -310,6 +311,7 @@ function DrivePageWorkspace({
   const chatgptOpenerRef = useRef<HTMLButtonElement | null>(null);
   const uploadMenuButtonRef = useRef<HTMLButtonElement>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
+  const viewHeaderRef = useRef<HTMLDivElement>(null);
   function openChatgptImport(opener: HTMLButtonElement | null) {
     chatgptOpenerRef.current = opener;
     setChatgptImportOpen(true);
@@ -1615,7 +1617,10 @@ function DrivePageWorkspace({
           data-testid="files-desktop-header"
           className="flex flex-col gap-3 @xl:flex-row @xl:items-center @xl:justify-between"
         >
-          <div className="flex min-w-0 items-center gap-3 @xl:flex-1">
+          <div
+            ref={viewHeaderRef}
+            className="flex min-w-0 items-center gap-3 @xl:flex-1"
+          >
             <DriveViewTabs
               activeView={primaryView}
               onViewChange={navigateToPrimaryView}
@@ -2607,7 +2612,12 @@ function DrivePageWorkspace({
       <DriveChatgptImportDialog
         open={chatgptImportOpen}
         onOpenChange={setChatgptImportOpen}
-        onCloseFocus={() => chatgptOpenerRef.current?.focus()}
+        onCloseFocus={() =>
+          focusChatgptImportReturn(
+            chatgptOpenerRef.current,
+            viewHeaderRef.current,
+          )
+        }
         onImport={(entries) => void runUpload(() => ({ entries, overflow: 0 }))}
       />
 

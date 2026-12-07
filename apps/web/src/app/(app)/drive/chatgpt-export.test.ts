@@ -206,46 +206,50 @@ describe("chatgptConversationMarkdown", () => {
 });
 
 describe("chatgptConversationEntries", () => {
-  it("names files by date, time and title inside the ChatGPT folder, unique and safe", () => {
+  it("names files by title and chat id inside the ChatGPT folder, unique and safe", () => {
     const [a] = parsed([{ ...CONVERSATION, title: "Plan: Q1 / Q2?" }]);
     const entries = chatgptConversationEntries([a, a], LABELS);
     expect(entries.map((e) => e.path)).toEqual([
-      "ChatGPT/2025-12-01 12.00 Plan Q1 Q2.md",
-      "ChatGPT/2025-12-01 12.00 Plan Q1 Q2 (2).md",
+      "ChatGPT/Plan Q1 Q2 (c1).md",
+      "ChatGPT/Plan Q1 Q2 (c1) 2.md",
     ]);
     expect(entries[0].file.type).toBe("text/markdown");
   });
 
-  it("gives each chat the same name in every import, and same-titled chats different ones", () => {
-    const [morning, evening] = parsed([
-      { ...CONVERSATION, id: "m", create_time: 1_764_576_000 }, // 08:00Z
-      { ...CONVERSATION, id: "e", create_time: 1_764_619_200 }, // 20:00Z
-    ]).sort((x, y) => x.id.localeCompare(y.id));
-    const first = chatgptConversationEntries([morning], LABELS);
-    const again = chatgptConversationEntries([morning], LABELS);
-    const other = chatgptConversationEntries([evening], LABELS);
-    expect(again[0].path).toBe(first[0].path);
-    expect(other[0].path).not.toBe(first[0].path);
-  });
-
-  it("names an undated chat by its id", () => {
-    const [undated] = parsed([
-      { ...CONVERSATION, id: "abcdef123456", create_time: null },
+  it("keeps two same-titled chats from the same minute apart across imports", () => {
+    const [x, y] = parsed([
+      { ...CONVERSATION, id: "6f1e2a90-aaaa", create_time: 1_764_590_400 },
+      { ...CONVERSATION, id: "0b7c3d11-bbbb", create_time: 1_764_590_409 },
     ]);
-    expect(chatgptConversationEntries([undated], LABELS)[0].path).toBe(
-      "ChatGPT/abcdef12 Launch plan.md",
-    );
+    const first = chatgptConversationEntries([x], LABELS)[0].path;
+    const second = chatgptConversationEntries([y], LABELS)[0].path;
+    expect(first).not.toBe(second);
   });
 
-  describe("in the reader's time zone", () => {
-    it("dates the file by the day the reader saw the chat, as the list does", () => {
-      process.env.TZ = "America/Los_Angeles";
-      const [late] = parsed([
-        { ...CONVERSATION, create_time: 1_764_547_200 }, // 2025-12-01T00:00Z
-      ]);
-      const [entry] = chatgptConversationEntries([late], LABELS);
-      expect(entry.path).toBe("ChatGPT/2025-11-30 16.00 Launch plan.md");
-    });
+  it("gives a chat the same name on retry, whatever the reader's zone or language", () => {
+    const [chat] = parsed([{ ...CONVERSATION, title: "" }]);
+    const here = chatgptConversationEntries([chat], LABELS)[0].path;
+    process.env.TZ = "Pacific/Auckland";
+    const there = chatgptConversationEntries([chat], {
+      you: "Du",
+      chatgpt: "ChatGPT",
+      untitled: "Chat ohne Titel",
+    })[0].path;
+    expect(there).toBe(here);
+    expect(here).toBe("ChatGPT/ChatGPT (c1).md");
+  });
+
+  it("keeps an id with separators or odd characters inside one file name", () => {
+    const [chat] = parsed([
+      { ...CONVERSATION, id: "folder/a:..\\b", create_time: null },
+    ]);
+    expect(chatgptConversationEntries([chat], LABELS)[0].path).toBe(
+      "ChatGPT/Launch plan (folderab).md",
+    );
+    const [blank] = parsed([{ ...CONVERSATION, id: "///", create_time: null }]);
+    expect(chatgptConversationEntries([blank], LABELS)[0].path).toBe(
+      "ChatGPT/Launch plan (chat).md",
+    );
   });
 });
 
@@ -261,7 +265,7 @@ describe("readChatgptExport", () => {
     );
     const read = await readChatgptExport(file);
     expect(
-      read.kind === "chats" && read.conversations.map((c) => c.id),
+      read?.kind === "chats" && read.conversations.map((c) => c.id),
     ).toEqual(["c1"]);
   });
 
@@ -281,6 +285,32 @@ describe("readChatgptExport", () => {
     expect(await readChatgptExport(new File(["{"], "broken.json"))).toEqual({
       kind: "notAnExport",
     });
+  });
+
+  it("stops inflating a small zip whose conversations.json expands past the cap", async () => {
+    const zip = new JSZip();
+    const padded = { ...CONVERSATION, title: "x".repeat(20_000) };
+    zip.file("conversations.json", JSON.stringify([padded]));
+    const file = new File(
+      [await zip.generateAsync({ type: "blob", compression: "DEFLATE" })],
+      "export.zip",
+    );
+    expect(file.size).toBeLessThan(5_000);
+    expect(await readChatgptExport(file, undefined, 5_000)).toEqual({
+      kind: "tooBig",
+    });
+    expect(await readChatgptExport(file, undefined, 50_000)).toMatchObject({
+      kind: "chats",
+    });
+  });
+
+  it("returns nothing once the read is aborted", async () => {
+    const zip = new JSZip();
+    zip.file("conversations.json", JSON.stringify([CONVERSATION]));
+    const file = new File([await zip.generateAsync({ type: "blob" })], "e.zip");
+    const controller = new AbortController();
+    controller.abort();
+    expect(await readChatgptExport(file, controller.signal)).toBeNull();
   });
 
   it("refuses a file too big to hold in memory without reading it", async () => {

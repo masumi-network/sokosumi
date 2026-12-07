@@ -9,15 +9,19 @@ vi.mock("next-intl", () => ({
 }));
 
 const reader = vi.hoisted(() => ({
-  override: null as null | ((file: File) => Promise<unknown>),
+  override: null as
+    | null
+    | ((file: File, signal?: AbortSignal) => Promise<unknown>),
 }));
 vi.mock("@/app/drive/chatgpt-export", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/app/drive/chatgpt-export")>();
   return {
     ...actual,
-    readChatgptExport: (file: File) =>
-      reader.override ? reader.override(file) : actual.readChatgptExport(file),
+    readChatgptExport: (file: File, signal?: AbortSignal) =>
+      reader.override
+        ? reader.override(file, signal)
+        : actual.readChatgptExport(file, signal),
   };
 });
 
@@ -115,7 +119,7 @@ describe("DriveChatgptImportDialog", () => {
     expect(onImport).toHaveBeenCalledTimes(1);
     const [entries] = onImport.mock.calls[0];
     expect(entries.map((e: { path: string }) => e.path)).toEqual([
-      "ChatGPT/2025-12-01 12.00 Launch plan.md",
+      "ChatGPT/Launch plan (a).md",
     ]);
     expect(await entries[0].file.text()).toContain("**you**\n\nPlan it");
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -187,14 +191,18 @@ describe("DriveChatgptImportDialog", () => {
   it("closes while a big file is still being read and drops its late result", async () => {
     const user = userEvent.setup();
     let finish: (value: unknown) => void = () => {};
-    reader.override = () =>
-      new Promise((resolve) => {
+    let readSignal: AbortSignal | undefined;
+    reader.override = (_file, signal) => {
+      readSignal = signal;
+      return new Promise((resolve) => {
         finish = resolve;
       });
+    };
     const { onOpenChange, onCloseFocus, rerender } = renderDialog();
     await user.upload(screen.getByTestId("chatgpt-import-input"), EXPORT);
     await user.click(screen.getByRole("button", { name: "cancel" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(readSignal?.aborted).toBe(true);
     rerender(false);
     await waitFor(() => expect(onCloseFocus).toHaveBeenCalled());
 
