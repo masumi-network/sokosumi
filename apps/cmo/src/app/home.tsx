@@ -22,6 +22,7 @@ import {
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
 import { LAST_CUSO_COOKIE } from "../lib/last-cuso";
+import { monthRevision } from "../lib/month";
 import { isValidPersonName, personName } from "../lib/person-name";
 import { CMO_SIGN_IN_ERROR } from "../lib/sign-in-errors";
 import { VIEW_PATHS, type View } from "../lib/views";
@@ -392,16 +393,18 @@ export async function Home({ searchParams, view }: HomeProps) {
     );
   }
   // "Your Cusos" leads somewhere only when there is another Cuso to open.
-  const [messages, work, { manyCusos, mayHire }] = await Promise.all([
+  const [messages, work, { manyCusos, mayHire }, revision] = await Promise.all([
     loadMessages(projectId).catch(() => []),
     loadChatWork(projectId).catch(() => []),
     loadCusos()
       .then(({ cusos, mayHire }) => ({ manyCusos: cusos.length > 1, mayHire }))
       .catch(() => ({ manyCusos: false, mayHire: false })),
+    monthRevision(overview),
   ]);
   return (
     <LazyCmoApp
       overview={overview}
+      monthRevision={revision}
       manyCusos={manyCusos}
       mayHire={mayHire}
       plans={
