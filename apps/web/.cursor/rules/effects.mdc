@@ -26,7 +26,7 @@ Use Effects only to **synchronize with external systems** (browser APIs, network
 
 Direct calls to `useEffect` and `useLayoutEffect` are banned in product code outside `src/hooks/effects/` (enforced by Biome; see [Effects in Web UI conventions](../../../../docs/agents/web-ui.md#effects) and [ADR-0075](../../../../docs/adr/0075-effects-live-only-in-named-hooks.md)). Do not introduce a general effect-callback wrapper such as `useMountEffect` (which has been deleted).
 
-Prefer **conditional mounting** over guarding inside an effect. Mount the child once preconditions are met and reuse a matching hook, such as `useClipboard` or `useLoadWhenVisible`. If a PR proposes an effect, name the external system it synchronizes with. [Effects in Web UI conventions](../../../../docs/agents/web-ui.md#effects)
+Prefer **conditional mounting** over guarding inside an effect. Mount the child once preconditions are met and reuse a matching hook, such as `useClipboard` or `useLoadWhenVisible`. Follow the [Effects coding standard](../../../../docs/agents/web-ui.md#effects) when adding a hook.
 
 ## Do use Effects for (or prefer alternatives)
 

@@ -44,18 +44,17 @@ Commands and backticked paths are relative to the repository root unless stated 
 
 ## Effects
 
-First ask what external system the effect would synchronize with. For work React can handle directly, use the patterns in [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect).
+Use an effect only when React must keep an external system in sync, such as a browser API or a third-party widget. Check these alternatives first. [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect)
 
-- **Derived values**: compute during render (or `useMemo` only when expensive) instead of syncing state.
-- **User actions**: run side effects in event handlers rather than watching a state flag.
-- **Resetting state on prop change**: pass a `key` to remount the subtree cleanly. A remount also drops everything else below the key (focus, scroll, drafts, pending or optimistic rows), so key the smallest subtree that owns only the state to reset (#8109).
-- **Data loading**: use `@tanstack/react-query` (or Server Components / loaders) instead of `fetch` + `setState` in an effect.
-- **External store subscriptions**: use `useSyncExternalStore` for browser state (`matchMedia`, `visualViewport`, `localStorage`, hydration checks).
-- **Latest callback or prop inside an effect**: use `useEffectEvent`, and call it only from that effect or from callbacks the effect registers (its timers, listeners, subscriptions). A callback registered outside an effect (a JSX event handler, a library callback, a timer started in a handler) that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly, never a ref.
+- Compute derived values during render. Use `useMemo` for expensive calculations when needed.
+- Run work triggered by a user action in its event handler.
+- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109).
+- Load data with React Query, a Server Component, or a loader.
+- Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
 
-When you need to synchronize with an external system, reuse an existing shared primitive with matching timing and cleanup. For example, `useEventListener` and `useInterval` always call the latest handler. If none fits, use a tested hook under `src/hooks/effects/` named for its owner and job. General effect-callback wrappers such as `useMountEffect` are forbidden. A PR proposing an additional effect must name the external system and explain why a shared primitive and the alternatives above cannot handle it.
+If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment. [ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)
 
-Each app's `effect-baseline.json` tracks older direct calls outside `src/hooks/effects/`. Its `effect-hooks-baseline.json` tracks each production hook file and its combined `useEffect` and `useLayoutEffect` count. MCP UI and Lazy chunk use the same inventory for effect calls across their production source. Lower counts as calls are removed and remove a hook's entry when it leaves the folder. `pnpm effects:check` validates source counts, rejects aliases and effect-rule suppressions, and rejects new hook inventory entries and higher counts against `HEAD`. CI sets `EFFECT_BASELINE_BASE_REF` to check both baselines against the base SHA. Tests, test fixtures, and Web's vendored `src/components/ui/**` are exempt. [ADR-0075](../adr/0075-effects-live-only-in-named-hooks.md)
+Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
 Parameters for hooks in `src/hooks/effects/`:
 
