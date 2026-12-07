@@ -3,5 +3,10 @@
   "extends": "//",
   "files": {
     "includes": ["**", "!CHANGELOG.md"]
+  },
+  "linter": {
+    "rules": {
+      "correctness": { "useExhaustiveDependencies": "error" }
+    }
   }
 }
