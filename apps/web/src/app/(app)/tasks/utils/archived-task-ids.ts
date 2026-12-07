@@ -48,10 +48,6 @@ export function getArchivedTaskIds(): ReadonlySet<string> {
   return archivedTaskIds;
 }
 
-export function isTaskArchived(taskId: string) {
-  return archivedTaskIds.has(taskId);
-}
-
 export function isTaskArchivePending(taskId: string) {
   return pendingArchiveTaskIds.has(taskId);
 }
