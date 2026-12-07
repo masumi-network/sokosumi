@@ -201,7 +201,7 @@ export function SeoAgentGraphics({
             onOpenKeyword={(keyword) => {
               // The Rankings tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);
-              void model.setFilters({ tab: "rankings" });
+              void model.setFilters({ tab: "rankings", rankings: "keywords" });
             }}
           />
         )}

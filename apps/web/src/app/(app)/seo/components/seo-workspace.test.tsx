@@ -8269,11 +8269,14 @@ describe("SEO workspace integration", () => {
     expect(run).not.toHaveClass("bg-primary");
     expect(run).not.toHaveAttribute("aria-disabled");
     // The position result leads the Agent tab, as a figure under the verdict.
-    expect(
-      screen.getByRole("button", {
-        name: "1 of 2 keywords found · 20 results read per keyword",
-      }),
-    ).toBeVisible();
+    const rankingsFigure = screen.getByRole("button", {
+      name: "1 of 2 keywords ranking",
+    });
+    expect(rankingsFigure).toBeVisible();
+    expect(rankingsFigure).toHaveAttribute(
+      "title",
+      "20 results read per keyword",
+    );
     // The lead row is short: its reasons are in the dialog it opens.
     expect(screen.queryByText("The title is missing")).toBeNull();
     // The button leads to the Actions tab, where the action opens among the others.
@@ -8487,7 +8490,8 @@ describe("SEO workspace integration", () => {
     expect(
       await screen.findByRole("tab", { name: "Rankings" }),
     ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getAllByText("charge timer").length).toBeGreaterThan(0);
+    // Ranked is focused by default when a subset ranks; the ranked keyword leads cleanly.
+    expect(screen.getAllByText("battery app").length).toBeGreaterThan(0);
     expect(
       screen.queryByRole("button", { name: /^Next step: \d+ fix/ }),
     ).toBeNull();
@@ -8505,7 +8509,8 @@ describe("SEO workspace integration", () => {
     expect(
       await screen.findByRole("tab", { name: "Rankings" }),
     ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getAllByText("charge timer").length).toBeGreaterThan(0);
+    // Ranked is focused by default when a subset ranks; the ranked keyword leads cleanly.
+    expect(screen.getAllByText("battery app").length).toBeGreaterThan(0);
     expect(
       screen.queryByRole("button", { name: /^Next step: \d+ fix/ }),
     ).toBeNull();
@@ -9271,7 +9276,9 @@ describe("SEO workspace integration", () => {
     expect(screen.queryByTestId("seo-summary-tests")).toBeNull();
     const figures = screen.getByTestId("seo-agent-figures");
     expect(
-      within(figures).getByRole("button", { name: /^1 of 2 keywords found/ }),
+      within(figures).getByRole("button", {
+        name: /^1 of 2 keywords ranking/,
+      }),
     ).toBeVisible();
     // Every checked keyword has a number: the figure names no share of them.
     expect(
@@ -9309,12 +9316,16 @@ describe("SEO workspace integration", () => {
       screen.queryByRole("button", { name: /keywords? found/ }),
     ).toBeNull();
     await user.click(screen.getByRole("tab", { name: "Agent" }));
-    // The keyword figure is the way to the Rankings tab.
+    // The keyword figure is the way to the Rankings tab, focused on the ranked keywords.
     await user.click(
-      screen.getByRole("button", { name: /^1 of 2 keywords found/ }),
+      screen.getByRole("button", { name: /^1 of 2 keywords ranking/ }),
     );
     expect(screen.getByRole("tab", { name: "Rankings" })).toHaveAttribute(
       "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /^Ranked\b/ })).toHaveAttribute(
+      "aria-pressed",
       "true",
     );
     // One keyword is found, so the Position column shows.
@@ -9325,7 +9336,7 @@ describe("SEO workspace integration", () => {
     // One list shows at a time.
     const part = (name: string | RegExp) =>
       screen.getByRole("heading", { name }).closest("section")?.parentElement;
-    expect(part(/^In Google's top results for/)).not.toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).not.toHaveClass("hidden");
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");
     expect(part(/^Sites in Google's results/)).toHaveClass("hidden");
     const competitors = screen.getByRole("button", { name: "Competitors" });
@@ -9333,7 +9344,7 @@ describe("SEO workspace integration", () => {
     await user.click(competitors);
     expect(competitors).toHaveAttribute("aria-pressed", "true");
     expect(part(/^Sites in Google's results/)).not.toHaveClass("hidden");
-    expect(part(/^In Google's top results for/)).toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Ideas" }));
     expect(part(/^\d+ keyword ideas?$/)).not.toHaveClass("hidden");
     expect(part(/^Sites in Google's results/)).toHaveClass("hidden");
@@ -9355,7 +9366,7 @@ describe("SEO workspace integration", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Ideas" })).toBeNull(),
     );
-    expect(part(/^In Google's top results for/)).not.toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).not.toHaveClass("hidden");
     expect(screen.getByRole("button", { name: "Keywords" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -9448,10 +9459,10 @@ describe("SEO workspace integration", () => {
     const search = screen.getByPlaceholderText("Filter keywords");
     await user.type(search, "widget");
     expect(part(/^\d+ keyword ideas?$/)).not.toHaveClass("hidden");
-    expect(part(/^In Google's top results for/)).not.toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).not.toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Competitors" }));
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");
-    expect(part(/^In Google's top results for/)).toHaveClass("hidden");
+    expect(part(/keywords? ranking$/)).toHaveClass("hidden");
     await user.click(screen.getByRole("button", { name: "Keywords" }));
     await user.clear(screen.getByPlaceholderText("Filter keywords"));
     expect(part(/^\d+ keyword ideas?$/)).toHaveClass("hidden");

@@ -14861,6 +14861,11 @@
         "googleUpdate": "{name}: {from} to {to}",
         "googleUpdateOpen": "{name}: since {from}",
         "googleUpdateDay": "{name}: {day}",
+        "googleUpdateDateRange": "{from} to {to}",
+        "googleUpdateDateOpen": "Since {from} (ongoing)",
+        "googleUpdateStartedBefore": "Started before this chart window.",
+        "googleEventShort": "{kind, select, core_update {Google ranking change} spam_update {Google spam update} ranking_issue {Google ranking issue} serving_issue {Google serving issue} data_anomaly {Google data note} search_change {Google search change} other {Google ranking change}}",
+        "googleEventExplain": "{kind, select, core_update {Broad Google ranking system update. Positions and traffic can shift while it rolls out — judge impact over a few weeks, not a single day.} spam_update {Google update targeting spammy or low-value tactics. Compliant sites rarely drop directly, though search results can reshuffle around them.} ranking_issue {Temporary Google Search ranking issue that can cause brief drops or spikes in visibility.} serving_issue {Temporary Google Search serving issue that can briefly disrupt impressions and clicks.} data_anomaly {Google Search Console reporting anomaly — numbers in this window may reflect logging changes rather than real traffic shifts.} search_change {Google Search feature or layout change that can shift how clicks and impressions are distributed.} other {Google Search change that can temporarily shift rankings, impressions, or clicks.}}",
         "googleUpdatesAsOf": "Google updates known until {day}",
         "legendSingleDay": "Single day",
         "legendNoData": "No data (gap)",
@@ -14930,7 +14935,7 @@
         "trendNoImpressions": "No impressions",
         "trendTruncated": "A Search Console read reached its row limit. Some days can be missing.",
         "trendNoPosition": "No position reported",
-        "summary": "In Google's top results for {found} of {read, plural, one {# checked keyword} other {# checked keywords}}",
+        "summary": "{found} of {read, plural, one {# keyword} other {# keywords}} ranking",
         "firstPage": "{count} on the first page",
         "more": "{count, plural, one {Show # more keyword} other {Show # more keywords}}",
         "conversion": {
@@ -15084,7 +15089,10 @@
         "historyNotInTop": "Not in the top {count}",
         "historyPaidAxis": "Position 1 is at the top. A lower position is better. A hollow mark at the bottom is a check that did not find the page in its results: it has no position.",
         "historyGscTitle": "Search Console average position, daily",
+        "historyGscShort": "Search Console",
         "historyGscNote": "An average over all impressions of the day, not one check.",
+        "historySeriesLabel": "Position history source",
+        "historySingleCheck": "1 check recorded so far. Future checks will plot position movement over time.",
         "serp": {
           "title": "Search results in paid checks",
           "note": "What the results page showed on each check, newest first.",
@@ -16342,6 +16350,7 @@
         "figures": {
           "label": "Key figures",
           "rankings": "{depth, select, same {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {max} results read per keyword} range {{found} of {read} {count, plural, one {keyword} other {keywords}} found · {min} to {max} results read per keyword} other {{found} of {read} {count, plural, one {keyword} other {keywords}} found}}",
+          "rankingsDepth": "{depth, select, same {{max} results read per keyword} range {{min} to {max} results read per keyword} other {}}",
           "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
@@ -16364,6 +16373,7 @@
         "positionExplainer": "Average spot across every search where your site appeared on Google. Lower is better: #1–#3 gets most clicks, #1–#10 is page 1, and #11+ is page 2 or deeper. Days with fewer than {min} impressions reflect only a handful of searches.",
         "positionRankingsPrompt": "Check individual target keywords",
         "positionOpenRankings": "Open rankings",
+        "positionOpenRanked": "{count, plural, one {View # ranking keyword} other {View # ranking keywords}}",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {

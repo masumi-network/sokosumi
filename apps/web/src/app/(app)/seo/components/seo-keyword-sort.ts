@@ -4,13 +4,20 @@ import {
 } from "./seo-keyword-rows-model";
 
 export const SEO_KEYWORD_STATUS_FILTERS = [
-  "all",
   "ranked",
   "firstPage",
+  "all",
   "notFound",
 ] as const;
 export type SeoKeywordStatusFilter =
   (typeof SEO_KEYWORD_STATUS_FILTERS)[number];
+
+/** Default to Ranked when a subset of tracked keywords rank in Google's top results. */
+export function defaultKeywordStatusFilter(
+  counts: Record<SeoKeywordStatusFilter, number>,
+): SeoKeywordStatusFilter {
+  return counts.ranked > 0 && counts.ranked < counts.all ? "ranked" : "all";
+}
 
 export type SeoKeywordSortKey =
   | "keyword"
