@@ -872,7 +872,7 @@ export async function resumeCmoMonthFinishes(
     select: {
       ...TURN_ROW_SELECT,
       sokoBotId: true,
-      userId: true,
+      requestedByUserId: true,
       updatedAt: true,
     },
   });
@@ -888,7 +888,7 @@ export async function resumeCmoMonthFinishes(
     const cuso = await findCusoForBot(turn.sokoBotId);
     if (!cuso) continue;
     const resumed = await startCmoMonthFinish(
-      { userId: turn.userId, clientTurnId: turn.clientTurnId },
+      { userId: turn.requestedByUserId, clientTurnId: turn.clientTurnId },
       cuso,
     ).catch(() => null);
     if (resumed) started += 1;

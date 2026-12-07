@@ -20,7 +20,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jsonInput } from "@/helpers/prisma-json";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { expectCoreLog } from "@/test/core-log";
 import { networkStatementInspector } from "@/test/network-statement-invariants";
 import { recordStatements } from "@/test/record-statements";
 
@@ -268,9 +267,6 @@ describe.skipIf(!enabled)("CMO's and the evals' schedule statements", () => {
   });
 
   it("row 5: CMO's production reads the zone and points the rhythms at the runner", async () => {
-    // The sync's month-finish step fails on this fixture's database before
-    // and after the cut alike; the step is not a schedule site.
-    expectCoreLog("warn", "A CMO production sync step failed", 1);
     const approved = await prisma.marketingStrategy.create({
       data: {
         projectId: lane.cusoProjectId,

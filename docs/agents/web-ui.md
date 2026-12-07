@@ -58,12 +58,15 @@ If an effect is necessary, reuse a shared primitive with matching timing, callba
 
 Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
+
 When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.
 
 For debounced URL updates, cancel on the route key changing and in the `popstate` handler. Back and Forward can fire with the same query values. Use `useScheduledTimeout` when a new event replaces the previous timer. Check for overlapping callbacks before migrating an existing timer that only clears its latest handle.
 
 Parameters for hooks in `src/hooks/effects/`:
 
+- **Refs passed by callers**: verify each caller supplies a stable `useRef` object, then depend on that object. Read or write `.current` within the effect. Depending on the contents can replay a server snapshot after a local change, such as advancing a cursor.
 - **Job callbacks, never React state setters**: hooks may accept job callbacks, never a React state setter (`Dispatch<SetStateAction<…>>` or `setX`). A one-job hook names the callback for its job (`onVisible`, `onScrollIdle`, `probe`, `publish`, `refresh`); shared timer primitives (`useInterval`, `useTimeout`) keep `callback`. When only the hook writes a piece of state, move that `useState` into the hook.
 - **Own `nuqs` inside the hook**: call `useQueryState` inside the hook rather than accepting a `nuqs` writer parameter (`apps/web/src/hooks/effects/use-normalized-query-tab.ts` is the precedent). `nuqs` is the external store, so a hook that calls `useQueryState` forwards nothing.
 
