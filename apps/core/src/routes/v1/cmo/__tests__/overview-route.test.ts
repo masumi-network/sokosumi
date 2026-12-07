@@ -1,0 +1,547 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  const { stubAuthMiddleware } = await import(
+    "@/test-fixtures/auth-middleware"
+  );
+  return { ...actual, authMiddleware: stubAuthMiddleware };
+});
+
+vi.mock("@vercel/functions", () => ({
+  waitUntil: vi.fn(),
+}));
+
+const PROJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000010";
+const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-000000000010";
+const BOT_ID = "cccccccc-cccc-4ccc-8ccc-000000000010";
+const STRATEGY_ID = "dddddddd-dddd-4ddd-8ddd-000000000010";
+const POST_ID = "eeeeeeee-eeee-4eee-8eee-000000000010";
+const ROOM_ID = "ffffffff-ffff-4fff-8fff-000000000010";
+
+const APPROVED_AT = new Date("2026-01-05T09:00:00.000Z");
+const SCHEDULED_AT = new Date("2026-01-08T01:00:00.000Z");
+
+const basePlan = {
+  month: "2026-01",
+  summary: "Grow Acme on LinkedIn",
+  goals: ["Pipeline"],
+  pillars: ["Product stories"],
+  channels: [{ channel: "linkedin", cadence: "3 a week" }],
+  calendar: [
+    {
+      id: "cal-1",
+      date: "2026-01-07",
+      channel: "linkedin",
+      title: "Launch note",
+      format: "post",
+      status: "draft" as const,
+    },
+  ],
+  previews: [],
+  changes: [],
+};
+
+const state = vi.hoisted(() => ({
+  queryDelayMs: 0,
+  inFlight: 0,
+  maxInFlight: 0,
+  testerCreditsError: null as Error | null,
+  testerCreditsCalls: 0,
+  allowlistEmails: [] as string[],
+  botSchedules: [
+    {
+      systemKey: "cmo-daily-run",
+      nextRunAt: new Date("2026-01-07T16:00:00.000Z"),
+      enabled: true,
+      timezone: "America/Los_Angeles",
+    },
+  ] as Array<{
+    systemKey: string;
+    nextRunAt: Date | null;
+    enabled: boolean;
+    timezone: string;
+  }>,
+  projectSchedules: [
+    {
+      timezone: "America/Los_Angeles",
+      sokoBot: { projectId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000010" },
+    },
+  ] as Array<{ timezone: string; sokoBot: { projectId: string } }>,
+  postRevision: 0,
+  strategyResolved: false,
+  postsReadBeforeStrategyResolved: false,
+  onStrategiesResolve: null as null | (() => void),
+  commentsRows: [
+    {
+      id: "comment-1",
+      provider: "x",
+      status: "REPLIED",
+      authorName: "Alice",
+      text: "Great thread!",
+      reply: "Thanks Alice!",
+      note: null,
+      handledAt: new Date("2026-01-07T08:00:00.000Z"),
+      publishedUrl: "https://x.com/acme/status/123",
+    },
+    {
+      id: "comment-2",
+      provider: "linkedin",
+      status: "OWNER",
+      authorName: "Bob",
+      text: "Do you have enterprise pricing?",
+      reply: null,
+      note: "Sales lead",
+      handledAt: new Date("2026-01-07T08:30:00.000Z"),
+      publishedUrl: null,
+    },
+  ],
+}));
+
+async function trackDb<T>(fn: () => Promise<T>): Promise<T> {
+  state.inFlight += 1;
+  state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+  try {
+    if (state.queryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, state.queryDelayMs));
+    }
+    return await fn();
+  } finally {
+    state.inFlight -= 1;
+  }
+}
+
+function sqlText(first: unknown): string {
+  if (Array.isArray(first)) return first.join(" ");
+  if (first && typeof first === "object" && "strings" in first) {
+    const strings = (first as { strings?: readonly string[] }).strings;
+    if (Array.isArray(strings)) return strings.join(" ");
+  }
+  return String(first ?? "");
+}
+
+const mockPrisma = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async (first: unknown) => {
+    const sql = sqlText(first);
+    // `findCusoOverviewForMember` runs before the bounded fan-out phase.
+    if (sql.includes("botId") && sql.includes("organizationSlug")) {
+      return [
+        {
+          botId: "cccccccc-cccc-4ccc-8ccc-000000000010",
+          botCreatedAt: new Date("2026-01-01T09:00:00.000Z"),
+          botStatus: "IDLE",
+          sharedRoomId: "ffffffff-ffff-4fff-8fff-000000000010",
+          ingestTimezone: "America/Los_Angeles",
+          versionId: "cmo-v31",
+          botWorkspaceId: "bbbbbbbb-bbbb-4bbb-8bbb-000000000010",
+          projectId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000010",
+          projectWorkspaceId: "bbbbbbbb-bbbb-4bbb-8bbb-000000000010",
+          websiteUrl: "https://acme.example",
+          cmoPendingAdBudget: null,
+          projectName: "CMO.xyz · acme.example",
+          projectLogo: null,
+          designMdUrl: null,
+          sitePlatform: "nextjs",
+          presenterFileId: null,
+          presenterConsentAt: null,
+          cmoVideoSettings: null,
+          testCopyOfProjectId: null,
+          organizationId: "org-1",
+          organizationSlug: "acme",
+          memberRole: "owner",
+          brandBrainBody: null,
+          brandBrainUpdatedAt: null,
+          brandBrainConfirmedAt: new Date("2026-01-02T09:00:00.000Z"),
+        },
+      ];
+    }
+    return trackDb(async () => {
+      if (sql.includes("testerCreditsLeft")) {
+        state.testerCreditsCalls += 1;
+        if (state.testerCreditsError) {
+          throw state.testerCreditsError;
+        }
+        return [{ hasTesterCredits: true, testerCreditsLeft: true }];
+      }
+      if (sql.includes("ROW_NUMBER()") && sql.includes("isNewest")) {
+        state.onStrategiesResolve?.();
+        state.strategyResolved = true;
+        return [
+          {
+            id: "dddddddd-dddd-4ddd-8ddd-000000000010",
+            projectId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000010",
+            createdAt: new Date("2026-01-05T09:00:00.000Z"),
+            updatedAt: new Date("2026-01-05T09:00:00.000Z"),
+            authorSokoBotId: "cccccccc-cccc-4ccc-8ccc-000000000010",
+            authorUserId: null,
+            authorTurnId: null,
+            approvedAt: new Date("2026-01-05T09:00:00.000Z"),
+            approvedByUserId: "user-1",
+            plan: basePlan,
+            monthReview: null,
+            isNewest: true,
+            inPage: true,
+          },
+        ];
+      }
+      if (sql.includes("publishedUrl")) {
+        return state.commentsRows;
+      }
+      if (sql.includes('AS "size"')) {
+        return [{ size: 42 }];
+      }
+      if (sql.includes("assetId")) {
+        return [];
+      }
+      if (sql.includes("clock_timestamp()")) {
+        return [{ now: new Date("2026-01-07T12:00:00.000Z") }];
+      }
+      return [];
+    });
+  }),
+  polarSubscription: {
+    findFirst: vi.fn(async () =>
+      trackDb(async () => ({
+        tier: "growth",
+        interval: "month",
+        status: "active",
+        currentPeriodEnd: new Date("2026-02-05T09:00:00.000Z"),
+        cancelAtPeriodEnd: false,
+        pendingPolarProductId: null,
+      })),
+    ),
+  },
+  projectSocialConnection: {
+    findMany: vi.fn(async () =>
+      trackDb(async () => [
+        {
+          id: "conn-1",
+          provider: "linkedin",
+          externalAccountId: "urn:li:organization:1",
+          externalHandle: "acme",
+          displayName: "Acme",
+          status: "active",
+        },
+      ]),
+    ),
+  },
+  projectAdAccount: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
+  socialPost: {
+    groupBy: vi.fn(async () =>
+      trackDb(async () => [{ status: "DRAFT", _count: { _all: 1 } }]),
+    ),
+    findMany: vi.fn(async () =>
+      trackDb(async () => {
+        if (!state.strategyResolved) {
+          state.postsReadBeforeStrategyResolved = true;
+        }
+        return [
+          {
+            id: POST_ID,
+            provider: "linkedin",
+            text: "Launch note body",
+            firstComment: null,
+            media: [],
+            status: "DRAFT",
+            lastError: null,
+            revision: state.postRevision,
+            scheduledAt: SCHEDULED_AT,
+            createdAt: APPROVED_AT,
+            planning: {
+              id: "cal-1",
+              title: "Launch note",
+              format: "post",
+              textAuthored: true,
+            },
+          },
+        ];
+      }),
+    ),
+  },
+  sokoBotSchedule: {
+    findMany: vi.fn(async (args?: { where?: { sokoBotId?: string } }) =>
+      trackDb(async () => {
+        if (args?.where?.sokoBotId) {
+          return state.botSchedules;
+        }
+        return state.projectSchedules;
+      }),
+    ),
+  },
+  marketingStrategyFile: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
+  fileResource: {
+    findMany: vi.fn(async () => trackDb(async () => [])),
+  },
+  sokoBotTurn: {
+    findFirst: vi.fn(async () => trackDb(async () => null)),
+    findMany: vi.fn(async () => trackDb(async () => [])),
+    count: vi.fn(async () => trackDb(async () => 0)),
+  },
+  user: {
+    findUnique: vi.fn(async () =>
+      trackDb(async () => ({
+        email: "member@acme.example",
+        emailVerified: true,
+      })),
+    ),
+  },
+}));
+
+vi.mock("@/lib/db/prisma", () => ({
+  default: mockPrisma,
+}));
+
+vi.mock("@/lib/db/network-scope", () => ({
+  createNetworkScope: () => ({
+    network: "mainnet",
+    sharedDb: mockPrisma,
+    networkDb: mockPrisma,
+    networkTable: (name: string) => ({ strings: [`"${name}"`], values: [] }),
+  }),
+  sharedTxAsNetworkDb: () => mockPrisma,
+  networkUsesSharedSchema: () => true,
+}));
+
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      CMO_SUBSCRIPTION_SKIP_ALLOWLIST: state.allowlistEmails,
+    }),
+  };
+});
+
+vi.mock("@/lib/credits/funding", () => ({
+  buildCreditsPayload: vi.fn(async () =>
+    trackDb(async () => ({
+      spendable: 100,
+      effective: 100,
+      free: 0,
+      paid: 100,
+    })),
+  ),
+}));
+
+vi.mock("@/helpers/cmo-waitlist", () => ({
+  hasCmoVipFreeMonthEligibility: vi.fn(async () => trackDb(async () => false)),
+}));
+
+vi.mock("@/lib/evals/eval-guard", () => ({
+  isEvalCusoProject: vi.fn(async () => false),
+}));
+
+vi.mock("@/services/cmo-brand-media.service", () => ({
+  cmoBrandMedia: vi.fn(async () => null),
+}));
+
+vi.mock("@/services/cmo-brand-visual.service", () => ({
+  cmoBrandVisual: vi.fn(async () => null),
+}));
+
+vi.mock("@/services/cmo-media.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/services/cmo-media.service")>();
+  return {
+    ...actual,
+    cmoCalendarMedia: vi.fn(async () => []),
+  };
+});
+
+vi.mock("@/services/cmo-drafts.service", () => ({
+  listCmoDrafts: vi.fn(async () => trackDb(async () => [])),
+  cmoReportAttachments: vi.fn(async () => trackDb(async () => new Map())),
+}));
+
+vi.mock("@/services/cmo-reports.service", () => ({
+  listCmoReports: vi.fn(async () => trackDb(async () => [])),
+}));
+
+vi.mock("@/services/cmo-hiring.service", () => ({
+  cmoLearningState: vi.fn(async () => trackDb(async () => "done")),
+  cmoWork: vi.fn(async () => trackDb(async () => null)),
+  cmoActivity: vi.fn(async () => trackDb(async () => null)),
+}));
+
+vi.mock("@/services/cmo-measurement.service", () => ({
+  listCmoMeasurement: vi.fn(async () => trackDb(async () => [])),
+  learnCmoSitePlatform: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/services/cmo-upgrade.service", () => ({
+  cmoUpgradeFor: vi.fn(async () => trackDb(async () => null)),
+}));
+
+vi.mock("@/services/cmo-seo-audit.service", () => ({
+  cmoSeoAuditRoutine: vi.fn(async () => trackDb(async () => null)),
+}));
+
+import { CMO_OVERVIEW_READ_CONCURRENCY } from "@/services/cmo-overview.service";
+
+import cmoRouter from "../index";
+
+function createApp() {
+  const app = new OpenAPIHonoWithAuth();
+  app.use("*", async (c, next) => {
+    c.set("isAuthenticated", true);
+    c.set("authContext", {
+      actor: "user",
+      userId: "user-1",
+      organizationId: null,
+      role: "user",
+      authenticationMethod: "oauth",
+      oauthClientId: "cmo-oauth-client",
+    });
+    return await next();
+  });
+  app.route("/", cmoRouter);
+  app.onError(errorHandler);
+  return app;
+}
+
+describe("GET /v1/cmo/projects/:projectId overview route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.queryDelayMs = 0;
+    state.inFlight = 0;
+    state.maxInFlight = 0;
+    state.testerCreditsError = null;
+    state.testerCreditsCalls = 0;
+    state.allowlistEmails = [];
+    state.botSchedules = [
+      {
+        systemKey: "cmo-daily-run",
+        nextRunAt: new Date("2026-01-07T16:00:00.000Z"),
+        enabled: true,
+        timezone: "America/Los_Angeles",
+      },
+    ];
+    state.projectSchedules = [
+      {
+        timezone: "America/Los_Angeles",
+        sokoBot: { projectId: PROJECT_ID },
+      },
+    ];
+    state.postRevision = 0;
+    state.strategyResolved = false;
+    state.postsReadBeforeStrategyResolved = false;
+    state.onStrategiesResolve = null;
+  });
+
+  afterEach(() => {
+    state.onStrategiesResolve = null;
+  });
+
+  it("returns populated overview including joined comments, post revisions, and billing", async () => {
+    state.postRevision = 2;
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+
+    expect(data.projectId).toBe(PROJECT_ID);
+    expect(data.workspaceId).toBe(WORKSPACE_ID);
+    expect(data.sokoBotId).toBe(BOT_ID);
+    expect(data.roomId).toBe(ROOM_ID);
+    expect(data.strategyVersion?.id).toBe(STRATEGY_ID);
+    expect(data.mailingListSize).toBe(42);
+    expect(data.postRevisions).toEqual({ [POST_ID]: 2 });
+    expect(data.comments).toEqual([
+      expect.objectContaining({
+        id: "comment-1",
+        network: "x",
+        status: "replied",
+        author: "Alice",
+        reply: "Thanks Alice!",
+        postUrl: "https://x.com/acme/status/123",
+      }),
+      expect.objectContaining({
+        id: "comment-2",
+        network: "linkedin",
+        status: "owner",
+        author: "Bob",
+        note: "Sales lead",
+        postUrl: null,
+      }),
+    ]);
+    expect(data.billing.hasTesterCredits).toBe(true);
+    expect(data.approvedStrategy?.calendar[0]).toMatchObject({
+      id: POST_ID,
+      date: "2026-01-07",
+      time: "17:00",
+    });
+  });
+
+  it("produces no unhandled rejection when the Tester-credit read fails for a non-allowlisted user", async () => {
+    state.allowlistEmails = ["other@acme.example"];
+    state.testerCreditsError = new Error("tester credit query failed");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const response = await createApp().request(`/projects/${PROJECT_ID}`);
+      expect(response.status).toBe(500);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(state.testerCreditsCalls).toBe(1);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("reads approved calendar posts only after the approved strategy resolves so fresh same-ID strategy sees revision 1", async () => {
+    state.postRevision = 0;
+    state.onStrategiesResolve = () => {
+      // Simulate a concurrent write committing revision 1 on the same strategy
+      // before the strategy read completes.
+      state.postRevision = 1;
+    };
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+
+    expect(state.postsReadBeforeStrategyResolved).toBe(false);
+    expect(data.postRevisions).toEqual({ [POST_ID]: 1 });
+  });
+
+  it("keeps project-wide timezone resolution when only a prior bot has a project rhythm", async () => {
+    state.botSchedules = [];
+    state.projectSchedules = [
+      {
+        timezone: "America/Los_Angeles",
+        sokoBot: { projectId: PROJECT_ID },
+      },
+    ];
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+
+    expect(data.approvedStrategy?.calendar[0]).toMatchObject({
+      id: POST_ID,
+      date: "2026-01-07",
+      time: "17:00",
+    });
+  });
+
+  it("bounds concurrent DB read fan-out per overview call", async () => {
+    state.queryDelayMs = 10;
+    const response = await createApp().request(`/projects/${PROJECT_ID}`);
+    expect(response.status).toBe(200);
+
+    // Every limited overview read shares `CMO_OVERVIEW_READ_CONCURRENCY`; even
+    // allowing for internal 2-3 query helpers (billing/production), total
+    // concurrent reads stay well below the old 20+ unbounded burst.
+    expect(state.maxInFlight).toBeLessThanOrEqual(
+      CMO_OVERVIEW_READ_CONCURRENCY + 4,
+    );
+  });
+});

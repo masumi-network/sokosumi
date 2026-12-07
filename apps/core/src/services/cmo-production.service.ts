@@ -58,6 +58,7 @@ import {
 } from "@/services/cmo-industry.service";
 import {
   advanceCmoMedia,
+  type CmoMediaJob,
   cmoFailedVisuals,
   cmoMediaState,
   cmoPicksPictures,
@@ -1128,6 +1129,9 @@ export async function readCmoProduction(
     subscribed: boolean | Promise<boolean>;
     now: Date;
     onlyForEntryIds?: readonly string[];
+    level?: CmoVolumeLevel | Promise<CmoVolumeLevel>;
+    videoSettings?: CmoVideoSettings;
+    mediaJobs?: Promise<CmoMediaJob[]>;
     calendar?: {
       version: MarketingStrategy;
       contents: Promise<CmoProductionCalendar>;
@@ -1180,7 +1184,9 @@ export async function readCmoProduction(
   // The month is written at the top volume; the plan bought decides how much
   // of it is made, and a bigger plan makes more of the same month.
   const productionRunsRead = Promise.all([
-    cmoPlanLevel(cuso.projectId, now),
+    context.level !== undefined
+      ? Promise.resolve(context.level)
+      : cmoPlanLevel(cuso.projectId, now),
     context.subscribed,
   ]).then(async ([level, subscribed]) => {
     if (!subscribed) return { level, state: "waiting" } as const;
@@ -1232,11 +1238,16 @@ export async function readCmoProduction(
     await Promise.all([
       context.calendar?.contents ?? readCmoProductionCalendar(approved),
       productionRunsRead,
-      listCmoMediaJobs(cuso.projectId, approved.id),
+      context.mediaJobs ??
+        listCmoMediaJobs(cuso.projectId, approved.id, {
+          includePrompts: false,
+        }),
       context.connected,
-      typeof prisma.project?.findUnique === "function"
-        ? getCmoVideoSettings(cuso.projectId)
-        : Promise.resolve(undefined),
+      context.videoSettings !== undefined
+        ? Promise.resolve(context.videoSettings)
+        : typeof prisma.project?.findUnique === "function"
+          ? getCmoVideoSettings(cuso.projectId)
+          : Promise.resolve(undefined),
     ]);
   const { level } = runsRead;
   const pieceEntryIds = new Map<string, string>();
