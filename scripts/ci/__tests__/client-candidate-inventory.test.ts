@@ -281,7 +281,12 @@ function deployToolingFixture(files: Record<string, string>) {
 }
 
 it("nothing live imports or runs the deploy tooling", () => {
-  const inventory = repoInventory();
+  const inventory = inventoryCandidateImports(
+    ROOT,
+    execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
+      .split("\0")
+      .filter(Boolean),
+  );
   const requiredEntrypoints = [
     "packages/database/scripts/migrate-deploy.ts",
     "packages/database/prisma.config.ts",
