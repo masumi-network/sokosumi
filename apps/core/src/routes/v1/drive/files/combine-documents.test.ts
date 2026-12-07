@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
-import { forgetDriveRooms } from "@/lib/drive-blob";
+import { driveRead, forgetDriveRooms } from "@/lib/drive-blob";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import mountCombineDocuments from "./combine-documents.js";
@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   huge: new Set<string>(),
   /** Chunks a huge read handed out before it was cancelled. */
   pulled: 0,
+  /** False: the caller is not in this organization. */
+  member: true,
   rooms: [] as {
     folderPath: string;
     storage: string;
@@ -80,10 +82,11 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     dataRoom: { findMany: vi.fn(async () => state.rooms) },
     member: {
-      findUnique: vi.fn(async () => ({
-        role: "member",
-        organization: { id: "org_1", name: "Org" },
-      })),
+      findUnique: vi.fn(async () =>
+        state.member
+          ? { role: "member", organization: { id: "org_1", name: "Org" } }
+          : null,
+      ),
     },
     fileResource: {
       findMany: vi.fn(async () => [
@@ -133,6 +136,7 @@ beforeEach(() => {
   state.files.clear();
   state.huge.clear();
   state.pulled = 0;
+  state.member = true;
   state.rooms = [];
   vi.clearAllMocks();
 });
@@ -232,6 +236,38 @@ describe("POST /drive/files/combine-documents", () => {
       kind: "not_document",
       fileName: "b.pdf",
     });
+    expect(writes.put).not.toHaveBeenCalled();
+  });
+
+  it("hides a data room from a member who is not one of its people", async () => {
+    state.rooms = [
+      {
+        folderPath: "Notes",
+        storage: "PRIVATE",
+        createdByUserId: "someone_else",
+        colleagues: [],
+      },
+    ];
+    state.files.set(`${FOLDER}/a.md`, "secret");
+    state.files.set(`${FOLDER}/b.md`, "secret");
+
+    const response = await combine([`${FOLDER}/a.md`, `${FOLDER}/b.md`]);
+
+    expect(response.status).toBe(404);
+    expect(driveRead).not.toHaveBeenCalled();
+    expect(writes.put).not.toHaveBeenCalled();
+  });
+
+  it("refuses another organization's Drive", async () => {
+    state.member = false;
+    const other = "drive/organizations/org_2/Notes";
+    state.files.set(`${other}/a.md`, "a");
+    state.files.set(`${other}/b.md`, "b");
+
+    const response = await combine([`${other}/a.md`, `${other}/b.md`]);
+
+    expect(response.status).toBe(403);
+    expect(driveRead).not.toHaveBeenCalled();
     expect(writes.put).not.toHaveBeenCalled();
   });
 });

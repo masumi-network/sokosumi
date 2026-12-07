@@ -28,7 +28,9 @@ export function combinedMarkdown(
               fence = null;
             return line;
           }
-          if (marker) {
+          // A backtick fence's info string has no backticks; with one, the
+          // line is inline code in a paragraph, not a fence.
+          if (marker && !(marker[1][0] === "`" && marker[2].includes("`"))) {
             fence = marker[1];
             return line;
           }

@@ -1953,6 +1953,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Transcribe an audio or video recording in Drive (`body.pathname` from drive_files, up to 10 MB) and save the text as `<recording> transcript.md` in the same folder. Returns the new file.",
   },
   {
+    name: "drive_combine_documents",
+    operation: "POST /drive/files/combine-documents",
+    description:
+      "Combine 2-20 Markdown or text files from one Drive (`body.pathnames` from drive_files, in section order) into one new Document named `body.filename`, saved next to the first. The sources do not change. Returns the new file.",
+  },
+  {
     name: "drive_move",
     operation: "PATCH /drive/files/move",
     description:

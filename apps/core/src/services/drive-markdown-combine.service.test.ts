@@ -42,6 +42,15 @@ describe("combinedMarkdown", () => {
     ).toBe("## a\n\n````js\nconst a = 1;\n```\n````\n\n## b\n\n### B\n");
   });
 
+  it("reads backticks after a backtick fence as inline code, so the next section stays a heading", () => {
+    expect(
+      combinedMarkdown([
+        { name: "a.md", text: "```foo`bar\n" },
+        { name: "b.md", text: "# B\n" },
+      ]),
+    ).toBe("## a\n\n```foo`bar\n\n## b\n\n### B\n");
+  });
+
   it("reads Windows line endings", () => {
     expect(combinedMarkdown([{ name: "a.md", text: "# A\r\n\r\nx\r\n" }])).toBe(
       "## a\n\n### A\n\nx\n",

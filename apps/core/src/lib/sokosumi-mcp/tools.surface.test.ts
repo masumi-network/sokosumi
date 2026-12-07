@@ -959,6 +959,12 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   drive_delete_folder: { body: { scope: "me", folderPath: "drafts" } },
   drive_transcript: { pathname: "drive/users/u/call.m4a" },
   drive_transcribe: { body: { pathname: "drive/users/u/call.m4a" } },
+  drive_combine_documents: {
+    body: {
+      pathnames: ["drive/users/u/a.md", "drive/users/u/b.md"],
+      filename: "Week report",
+    },
+  },
   drive_move: {
     body: {
       scope: "me",

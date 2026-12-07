@@ -2399,6 +2399,15 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"pathname":"drive/users/u/call.m4a"}',
     ],
   },
+  "POST /drive/files/combine-documents": {
+    argv: [
+      ...API,
+      "drive",
+      "combine-documents",
+      "--input-json",
+      '{"pathnames":["drive/users/u/a.md","drive/users/u/b.md"],"filename":"Week report"}',
+    ],
+  },
   "PATCH /drive/files/move": {
     argv: [
       ...API,

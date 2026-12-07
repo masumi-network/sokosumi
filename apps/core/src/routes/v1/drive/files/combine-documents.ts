@@ -80,7 +80,7 @@ const route = withCoworkerContextHeaderParameters(
     path: "/combine-documents",
     description: [
       "Combine 2–20 Markdown or text files from one Drive into one new Markdown Document named `filename` (.md added when missing), saved in the folder of the first pathname.",
-      "Each source becomes a section under its name, in the order of `pathnames`; its headings move one level down and code stays as written. The sources do not change.",
+      "Each source becomes a section under its name, in the order of `pathnames`; its headings move two levels down (at most to level six) and code stays as written. The sources do not change.",
       "Access is the same as reading each source and writing into that folder. Every source is inside one data room, or all are outside any; a mix is refused (`mixed_data_room`), so a room's text never lands outside it.",
       `All or nothing: a missing source or one that is not a Markdown or text file fails the whole request, and nothing is saved. Sources total at most ${COMBINE_DOCUMENTS_MAX_TOTAL_BYTES} bytes, counted while they are read (\`too_large\`).`,
     ].join("\n"),

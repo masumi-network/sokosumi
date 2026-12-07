@@ -1576,6 +1576,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "POST /drive/files/transcript",
   },
   {
+    command: "drive combine-documents",
+    usage: "--input-json JSON",
+    operation: "POST /drive/files/combine-documents",
+  },
+  {
     command: "drive move",
     usage: "--input-json JSON",
     operation: "PATCH /drive/files/move",
