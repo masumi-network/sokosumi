@@ -40,7 +40,7 @@ export function ChatEmptyState({
       </span>
       <p className="text-sm font-medium">{title}</p>
       {description ? (
-        <p className="text-muted-foreground max-w-xs text-sm text-balance">
+        <p className="text-muted-foreground max-w-xs text-sm text-pretty">
           {description}
         </p>
       ) : null}

@@ -93,7 +93,7 @@ export function NotificationEmptyState({
         <Icon className="size-4" />
       </span>
       <p className="text-sm font-medium">{t(title)}</p>
-      <p className="text-muted-foreground max-w-xs text-sm text-balance">
+      <p className="text-muted-foreground max-w-xs text-sm text-pretty">
         {t(description)}
       </p>
       {isNarrowed ? (
