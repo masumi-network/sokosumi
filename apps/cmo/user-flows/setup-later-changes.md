@@ -4,6 +4,7 @@
 
 - Adds, switches, or disconnects a social account in Channels; disconnecting asks for inline confirmation first so accidental clicks never drop a connected account.
 - Connects Google Analytics, Search Console or, for a shop, Shopify under "Your numbers" in Channels (also on Results); back from Google, they are on the page they started from and the row says Connected. Search Console is the one place for Google search on Channels; once connected it links to SEO.
+- Adds, edits or removes a competitor (up to 5) in "Who I watch", first on the Competitors tab, or on the Brand Brain's Competitors tile.
 - Opens Settings from their avatar at the top of the sidebar (More on a phone).
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
 - Changes the plan, tops up credits, opens billing.

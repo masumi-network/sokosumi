@@ -272,6 +272,7 @@ export function OnboardingFlow({
             overview={overview}
             messages={messages}
             ahead={ahead}
+            competitors={actions.competitors}
             onCorrect={async (text) => {
               await actions.sendMessage(text);
               await refresh();

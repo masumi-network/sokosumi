@@ -1,10 +1,22 @@
 "use client";
 
+import type { WatchActions } from "../../../components/competitor-watch";
 import { Onboarding } from "../../../components/onboarding";
 import { inertOnboardingActions } from "../../../components/onboarding/actions";
 import { OnboardingFlow } from "../../../components/onboarding/flow";
 import { cmoPlans } from "../../../test-fixtures/cmo";
+import { competitors } from "../app/competitors-fixture";
 import { type Screen, screenOverview } from "./fixtures";
+
+const kept = async () => ({ competitors, error: null });
+
+/** The Brand step's watch list over the Competitors tab's fixture. */
+const watchedCompetitors: WatchActions = {
+  loadCompetitors: async () => competitors,
+  addCompetitor: kept,
+  updateCompetitor: kept,
+  removeCompetitor: kept,
+};
 
 interface FixtureScreenProps {
   screen: Screen;
@@ -26,7 +38,10 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
       skipped={screen === "brand" ? ["questions"] : []}
       plans={cmoPlans}
       returnedFromCheckout={screen === "subscribe-confirming"}
-      actions={inertOnboardingActions(overview)}
+      actions={{
+        ...inertOnboardingActions(overview),
+        competitors: watchedCompetitors,
+      }}
     />
   );
 }
