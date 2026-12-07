@@ -23,5 +23,5 @@ export function useProjectCloseStatusPolling(
       startTransition(() => router.refresh());
     }, 5_000);
     return () => window.clearInterval(interval);
-  }, [state, isPending, router]);
+  }, [state, isPending, router, startTransition]);
 }
