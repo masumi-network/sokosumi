@@ -182,6 +182,7 @@ import {
   advanceCmoProduction,
   type CmoPiece,
   cmoHiredAt,
+  cmoMissingPieceBreakdown,
   cmoMixLedger,
   cmoPartitionProductionPieces,
   cmoPieceLine,
@@ -200,6 +201,54 @@ import {
 } from "./cmo-production.service";
 
 const NOW = new Date("2026-11-02T08:00:00Z");
+
+describe("cmoMissingPieceBreakdown", () => {
+  it("classifies missing pieces by unwritten, noVisual, failedMedia, making, unscheduled, and channel", () => {
+    const breakdown = cmoMissingPieceBreakdown(
+      [
+        piece({ id: "u1", channel: "x", draft: undefined }),
+        piece({
+          id: "nv1",
+          channel: "instagram",
+          format: "image",
+          draft: "Post copy",
+          visual: undefined,
+        }),
+        piece({
+          id: "fm1",
+          channel: "instagram",
+          format: "image",
+          draft: "Post copy",
+          visual: "Scene",
+        }),
+        piece({
+          id: "mk1",
+          channel: "tiktok",
+          format: "video",
+          draft: "Video copy",
+          visual: "Scene",
+        }),
+        piece({
+          id: "us1",
+          channel: "x",
+          format: "post",
+          draft: "Written X post",
+          status: "draft",
+        }),
+      ],
+      new Set(["fm1"]),
+      new Set(["x", "instagram", "tiktok"]),
+    );
+    expect(breakdown).toEqual({
+      unwritten: 1,
+      noVisual: 1,
+      failedMedia: 1,
+      making: 1,
+      unscheduled: 1,
+      byChannel: { x: 2, instagram: 2, tiktok: 1 },
+    });
+  });
+});
 const APPROVED = Date.parse("2026-11-01T09:00:00Z");
 const RUN = `cmo:production:bot-1:${APPROVED}`;
 
