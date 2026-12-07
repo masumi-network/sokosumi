@@ -43,8 +43,8 @@ import {
   draftKey,
   saveDraft,
 } from "@/lib/documents/document-drafts";
+import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
-import type { FileStore } from "@/lib/utils/file-search.client";
 import { ConflictBar } from "./conflict-bar";
 import type { DocumentEditorHandle } from "./document-editor";
 import { documentOutline } from "./document-outline";
@@ -104,12 +104,11 @@ function download(name: string, type: string, body: string) {
 export function DocumentPage(props: Props) {
   const t = useTranslations("App.Documents");
   const router = useRouter();
-  const store: FileStore = props.organizationId
-    ? { scope: "org", organizationId: props.organizationId }
-    : { scope: "me" };
-  const query = props.organizationId
-    ? { scope: "org" as const, organizationId: props.organizationId }
-    : { scope: "me" as const };
+  const { organizationId } = props;
+  const store = useMemo(
+    () => driveStoreForActiveWorkspace(organizationId),
+    [organizationId],
+  );
 
   const ext = /\.\w+$/.exec(props.name)?.[0] ?? ".md";
   const [title, setTitle] = useState(props.name.replace(/\.\w+$/, ""));
@@ -127,10 +126,6 @@ export function DocumentPage(props: Props) {
   const [editorReady, setEditorReady] = useState(false);
   const [typing, setTyping] = useState(false);
   const [conflict, setConflictState] = useState(false);
-  const setConflict = (v: boolean) => {
-    conflictRef.current = v;
-    setConflictState(v);
-  };
   const [share, setShare] = useState(false);
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
@@ -141,6 +136,10 @@ export function DocumentPage(props: Props) {
   const dirty = useRef(false);
   const saving = useRef<false | "busy" | "again">(false);
   const conflictRef = useRef(false);
+  const setConflict = useCallback((v: boolean) => {
+    conflictRef.current = v;
+    setConflictState(v);
+  }, []);
   const latest = useRef({ text, etag });
   latest.current = { text, etag };
   /** Counts edits, so a save can tell whether more arrived while it ran. */
@@ -188,7 +187,7 @@ export function DocumentPage(props: Props) {
       const res = await putDriveResourcesByIdContent({
         client: getBrowserCoreClient(),
         path: { id: props.id },
-        query,
+        query: store,
         headers: { "If-Match": tag, "Content-Type": "text/plain" },
         body,
       });
@@ -222,7 +221,7 @@ export function DocumentPage(props: Props) {
       saving.current = false;
       if (again && !conflictRef.current) void flush();
     }
-  }, [props.id, draft, getText]);
+  }, [props.id, draft, getText, store, setConflict]);
 
   const onChange = useCallback(() => {
     edits.current += 1;
@@ -257,19 +256,19 @@ export function DocumentPage(props: Props) {
       const r = await uploadDriveFile(file, {
         ...store,
         folder: folder || undefined,
-      } as Parameters<typeof uploadDriveFile>[1]);
+      });
       const href = `/api/drive/files/${r.resourceId}/content?scope=${store.scope}${
         store.scope === "org" ? `&organizationId=${store.organizationId}` : ""
       }`;
       return `![${file.name}](${href})`;
     },
-    [props.pathname, props.organizationId],
+    [pathname, store],
   );
 
   async function fetchRemote() {
     const res = await fetch(
-      `/api/drive/files/${props.id}/content?scope=${query.scope}${
-        props.organizationId ? `&organizationId=${props.organizationId}` : ""
+      `/api/drive/files/${props.id}/content?scope=${store.scope}${
+        store.scope === "org" ? `&organizationId=${store.organizationId}` : ""
       }`,
       { cache: "no-store" },
     );
