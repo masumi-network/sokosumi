@@ -412,6 +412,7 @@ jobs:
           test -f packages/database/scripts/network-deploy/child.postgres.test.ts
           pnpm --filter @sokosumi/database --fail-if-no-match exec vitest run --passWithNoTests=false scripts/network-deploy/child.postgres.test.ts
 
+      # Migration PRs fail this proof when they add a schema feature the baselines cannot reproduce.
       - name: Test Network baselines against PostgreSQL
         env:
           NETWORK_DEPLOY_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"

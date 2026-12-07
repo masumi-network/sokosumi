@@ -1,13 +1,12 @@
 import {
+  lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
-  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Client } from "pg";
 import {
@@ -84,6 +83,26 @@ function sideDetails({ schema, details }: CatalogObject) {
       schema: relative(details.ownedBy.schema),
     },
   };
+}
+
+async function readSide(db: Client, schema: string, owner: string) {
+  const rows = await readCatalog(db, [schema]);
+  for (const row of rows) {
+    const d = row.details;
+    if (
+      d.options?.length ||
+      d.comment ||
+      d.acl ||
+      d.rowTypeAcl ||
+      (d.owner && d.owner !== owner) ||
+      d.rowSecurity ||
+      d.forceRowSecurity ||
+      (d.enabled && d.enabled !== "O") ||
+      (d.persistence && d.persistence !== "p")
+    )
+      throw Error(`Unsupported attributes: ${objectKey(row)}`);
+  }
+  return rows;
 }
 
 function definition(row: CatalogObject) {
@@ -243,9 +262,14 @@ export async function generateBaselines(
       ])
     )
       throw Error("Expected the split reference schemas");
-    const shared = emit(await readCatalog(db, ["shared"]));
-    const mainnet = await readCatalog(db, ["mainnet"]);
-    compareNetworks(mainnet, await readCatalog(db, ["preprod"]));
+    const {
+      rows: [role],
+    } = await db.query<{ owner: string }>(
+      "SELECT pg_catalog.md5(current_user::text) AS owner",
+    );
+    const shared = emit(await readSide(db, "shared", role.owner));
+    const mainnet = await readSide(db, "mainnet", role.owner);
+    compareNetworks(mainnet, await readSide(db, "preprod", role.owner));
     const network = emit(mainnet, await networkTemplate(templates));
     const publicRows = await readCatalog(db, ["public"]);
     const extensionRelations = new Set(
@@ -286,13 +310,23 @@ export async function generateBaselines(
     await db.query("ROLLBACK");
     throw error;
   }
-  await mkdir(outDir, { recursive: true });
+  try {
+    await mkdir(outDir);
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code !== "EEXIST" ||
+      !(await lstat(outDir)).isDirectory()
+    )
+      throw error;
+  }
   if ((await readdir(outDir)).length)
     throw Error("Expected an empty output directory");
-  const stage = await mkdtemp(join(dirname(resolve(outDir)), ".generating-"));
+  const created: string[] = [];
   try {
     for (const [side, sql] of Object.entries(histories)) {
-      const dir = join(stage, side);
+      const dir = join(outDir, side);
+      await mkdir(dir);
+      created.push(dir);
       const migration = join(dir, "migrations", migrationName);
       await mkdir(migration, { recursive: true });
       await writeFile(
@@ -309,8 +343,8 @@ export async function generateBaselines(
       );
       await writeFile(join(dir, "prisma.config.ts"), deployConfig);
     }
-    await rename(stage, outDir);
-  } finally {
-    await rm(stage, { recursive: true, force: true });
+  } catch (error) {
+    for (const dir of created) await rm(dir, { recursive: true, force: true });
+    throw error;
   }
 }

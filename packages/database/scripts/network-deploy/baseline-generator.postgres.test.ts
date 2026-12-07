@@ -3,7 +3,9 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   appendFile,
+  chmod,
   cp,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -243,6 +245,35 @@ describe.skipIf(!source)("Network baselines", () => {
     );
   }, 30_000);
 
+  it("writes only inside the output directory and cleans up a failed write", async () => {
+    const parent = await mkdtemp(join(work, "parent-"));
+    const dir = join(parent, "out");
+    await mkdir(dir);
+    await chmod(parent, 0o555);
+    try {
+      await withClient(ref, (db) => generateBaselines(db, dir, migration));
+      assert.deepEqual(await readdir(parent), ["out"]);
+      assert.deepEqual((await readdir(dir)).sort(), ["network", "shared"]);
+    } finally {
+      await chmod(parent, 0o755);
+    }
+    const failed = join(parent, "failed");
+    await withClient(ref, async (db) => {
+      await expect(
+        generateBaselines(db, failed, "a".repeat(256)),
+      ).rejects.toMatchObject({
+        code: "ENAMETOOLONG",
+      });
+      assert.deepEqual(await readdir(failed), []);
+      await expect(
+        generateBaselines(db, join(parent, "missing", "out"), migration),
+      ).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      assert.deepEqual((await readdir(parent)).sort(), ["failed", "out"]);
+    });
+  }, 30_000);
+
   it("B5 a second deploy preserves every ledger row and the catalog", async () => {
     const target = await create(fresh);
     const before = await ledgers(target);
@@ -286,6 +317,51 @@ describe.skipIf(!source)("Network baselines", () => {
       "policy",
       "CREATE POLICY baseline_policy ON shared.vendor USING (true)",
       /policy/,
+    ],
+    [
+      "reloptions",
+      "ALTER TABLE shared.vendor SET (fillfactor=75)",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "comment",
+      "COMMENT ON COLUMN shared.vendor.slug IS 'custom'",
+      /Unsupported attributes: .*vendor.*slug/,
+    ],
+    [
+      "ACL",
+      "GRANT SELECT ON shared.vendor TO PUBLIC",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "row type ACL",
+      "REVOKE USAGE ON TYPE shared.vendor FROM PUBLIC",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "owner",
+      "ALTER TABLE shared.vendor OWNER TO pg_database_owner",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "row security",
+      "ALTER TABLE shared.vendor ENABLE ROW LEVEL SECURITY",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "forced row security",
+      "ALTER TABLE shared.vendor FORCE ROW LEVEL SECURITY",
+      /Unsupported attributes: .*vendor/,
+    ],
+    [
+      "trigger enablement",
+      "ALTER TABLE shared.task DISABLE TRIGGER history_task_sync",
+      /Unsupported attributes: .*history_task_sync/,
+    ],
+    [
+      "persistence",
+      "CREATE UNLOGGED TABLE shared.baseline_extra(id int)",
+      /Unsupported attributes: .*baseline_extra/,
     ],
     [
       "default",
@@ -392,6 +468,7 @@ describe.skipIf(!source)("Network baselines", () => {
     }, 30_000);
   });
 
+  // The freeze requires B10 on the exact output. It catches attributes absent from readCatalog.
   it("B10 matches the complete per-schema dumps", () => {
     const [program, ...prefix] = (process.env.PG_DUMP ?? "pg_dump").split(
       /\s+/,
