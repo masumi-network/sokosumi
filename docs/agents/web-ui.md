@@ -58,6 +58,8 @@ If an effect is necessary, reuse a shared primitive with matching timing, callba
 
 Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
 
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive.
+
 Parameters for hooks in `src/hooks/effects/`:
 
 - **Refs passed by callers**: verify each caller supplies a stable `useRef` object, then depend on that object. Read or write `.current` within the effect. Depending on the contents can replay a server snapshot after a local change, such as advancing a cursor.
