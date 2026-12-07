@@ -158,8 +158,9 @@ interface MonthProgressStripProps {
 }
 
 /**
- * The month on top of every page but Today while it is not made yet, live or
- * stopped, so the owner always sees how far it is.
+ * The month on top of every page but Today while Core makes it, so the owner
+ * sees how far it is. A stopped month stays on Today and in the chat's card:
+ * the owner can do nothing about it, so it does not head every page.
  */
 export function MonthProgressStrip({
   status,

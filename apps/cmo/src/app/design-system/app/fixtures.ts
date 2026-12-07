@@ -459,6 +459,13 @@ export const messages: CusoMessage[] = [
     },
   },
   message("m4", false, "Great. Keep X posts short.", "04T10:03:00"),
+  message("events-ask", false, "Any launch events nearby?", "04T10:04:00"),
+  message(
+    "events",
+    true,
+    "Two next week that fit Acme:\n\n- **Tue, 10 Nov at [Space Founders Night](https://example.com/founders), Berlin.** Builders showing what they shipped.\n- **Thu, 12 Nov at [Orbit Meetup](https://example.com/orbit), Munich.** A short talk slot is open.\n\nI'd pick Space Founders Night.",
+    "04T10:05:00",
+  ),
   {
     ...message(
       "week",

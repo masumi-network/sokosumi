@@ -151,6 +151,7 @@ import {
   skippedStepsCookie,
   withSkippedSteps,
 } from "../lib/skipped-steps";
+import { oneApprovedStrategy } from "../lib/strategy";
 import {
   describeTrendApiError,
   type TrendAddSourceResult,
@@ -208,7 +209,7 @@ async function overviewOf(
   });
   if (response?.status === 404) return null;
   if (!data) throw new Error("Could not load CMO");
-  return withSkipped(data.data);
+  return oneApprovedStrategy(await withSkipped(data.data));
 }
 
 /**

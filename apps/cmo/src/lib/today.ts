@@ -174,11 +174,16 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
   return items;
 }
 
-/** The month's written posts that wait for a network, counted per network. */
+/**
+ * The month's made posts that wait for a network, counted per network. A post
+ * still being made is not counted, so this agrees with the month bar's Written.
+ */
 export function waitingByNetwork(overview: CmoOverview): Map<string, number> {
   const connected = connectedNetworks(overview.channels);
+  const media = mediaEntryIds(overview);
   const waiting = new Map<string, number>();
   for (const entry of monthEntries(overview)) {
+    if (!pieceMade(entry, media.has(entry.id))) continue;
     const network = waitsForNetwork(entry, connected);
     if (network) waiting.set(network, (waiting.get(network) ?? 0) + 1);
   }
@@ -321,7 +326,7 @@ function monthNote(overview: CmoOverview): string | null {
   if (state === "stuck") {
     return monthGivenUp(overview.production)
       ? "I couldn't finish this month's posts."
-      : `Your month is paused at ${ready} of ${total}.`;
+      : `Your month continues ${retryWhen(overview.production.retryAt, overview.timeZone)}.`;
   }
   if (state === "blocked") return "Your month hasn't started yet.";
   return null;

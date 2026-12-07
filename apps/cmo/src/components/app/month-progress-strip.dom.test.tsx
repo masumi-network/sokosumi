@@ -142,28 +142,16 @@ it("sits on top of every page but Today while the month is made, and opens the C
   expect(host.querySelector(".month-strip")).not.toBeNull();
 });
 
-it("keeps a stopped month on screen with when it runs again, and leaves once the month is made", async () => {
-  let polled = month({
-    state: "stuck",
-    writerFailed: true,
-    retryAt: new Date(Date.now() + 60_000).toISOString(),
-  });
+it("leaves a stopped month to Today and the chat card, since the owner can't act on it", () => {
   render(
-    polled,
-    async () => ({ overview: polled, messages: [], work: [] }),
+    month({
+      state: "stuck",
+      writerFailed: true,
+      retryAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+    undefined,
     "chat",
   );
-  const strip = host.querySelector(".month-strip");
-  expect(strip?.hasAttribute("data-paused")).toBe(true);
-  expect(strip?.textContent).toMatch(
-    /Month paused · tries again (tomorrow )?at \d\d:\d\d/,
-  );
-
-  polled = month({ state: "ready", ready: 10 });
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
-  });
   expect(host.querySelector(".month-strip")).toBeNull();
 });
 

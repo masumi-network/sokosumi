@@ -264,10 +264,13 @@ export function renderInline(
   text: string,
   webOrigin: string,
 ): React.ReactNode[] {
-  const parts = withoutSokosumiLinks(text, webOrigin).split(INLINE);
-  return parts.map((part, index) => {
+  return inlineParts(withoutSokosumiLinks(text, webOrigin));
+}
+
+function inlineParts(text: string): React.ReactNode[] {
+  return text.split(INLINE).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
+      return <strong key={index}>{inlineParts(part.slice(2, -2))}</strong>;
     }
     const link = LINK.exec(part);
     if (link?.[1] && link[2]) {
@@ -638,7 +641,7 @@ export function CmoApp({
             </button>
           ) : null}
         </header>
-        {month && view !== "today" ? (
+        {month && month.stage !== "paused" && view !== "today" ? (
           <MonthProgressStrip status={month} view={view} onOpen={go} />
         ) : null}
         {pause ? (

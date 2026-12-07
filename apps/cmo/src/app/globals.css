@@ -1793,6 +1793,16 @@ a.cuso-says:focus-visible {
   line-height: 1.5;
 }
 
+.txt-list {
+  white-space: normal;
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+.txt-list li + li {
+  margin-top: 4px;
+}
+
 .txt a {
   color: inherit;
   text-decoration-color: var(--border);
