@@ -89,14 +89,17 @@ export function CompetitorsPage({
   } = useCompetitorsData(loadCompetitors);
 
   /** Runs a change and shows its result; why it did not go through comes back. */
-  const change: Change = useCallback(async (run) => {
-    const result = await run().catch(() => ({
-      competitors: null,
-      error: FAILED,
-    }));
-    if (result.competitors) setData(result.competitors);
-    return result.error;
-  }, []);
+  const change: Change = useCallback(
+    async (run) => {
+      const result = await run().catch(() => ({
+        competitors: null,
+        error: FAILED,
+      }));
+      if (result.competitors) setData(result.competitors);
+      return result.error;
+    },
+    [setData],
+  );
 
   if (failed) {
     return (
