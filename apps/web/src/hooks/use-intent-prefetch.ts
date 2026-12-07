@@ -3,7 +3,7 @@
 import { type CallbackInvokedEvent, ForesightManager } from "js.foresight";
 import { useCallback } from "react";
 
-import { useLatestRef } from "./use-latest-ref";
+import { useLatestRef } from "./effects/use-latest-ref";
 
 /**
  * How long after a scroll, or a move with a mouse button down, a prediction

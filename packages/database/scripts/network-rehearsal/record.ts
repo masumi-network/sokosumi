@@ -3,6 +3,7 @@ import { mainnetCatalogPath, qualified, RehearsalError } from "./catalog.js";
 import type { Destination } from "./destination.js";
 import { type CursorRename, networkCursorKeys } from "./keys.js";
 import {
+  lockSchemas,
   MEMBERS,
   type Namespaces,
   placementSchemas,
@@ -13,11 +14,23 @@ const name = "sokosumi_network_placement";
 export const placementRecord = { schema: "public", name } as const;
 const table = qualified(placementRecord.schema, name);
 const roles = placementSchemas.filter((schema) => schema !== "public");
-type Role = (typeof roles)[number];
+export type Role = (typeof roles)[number];
 type Receipt = "pending" | "resolved on move" | "applied on empty";
 type Target = Pick<Destination, "endpointDigest">;
 
-interface Bindings {
+export interface Step {
+  destination: Target;
+  runId: string;
+  role: Role;
+}
+type Member = [string, string];
+interface Checkpoint extends Omit<Step, "destination"> {
+  artifact: string;
+  ledger: string;
+  members: Member[];
+}
+type LedgerOids = Record<Role, string | null>;
+export interface Bindings {
   databaseName: string;
   databaseOid: string;
   endpointDigest: string;
@@ -46,6 +59,8 @@ interface Format1 {
   bindings: Bindings;
   receipts: Record<Role, Receipt>;
   delta: MoveDelta;
+  checkpoint: Checkpoint | null;
+  splitLedgerOids?: LedgerOids;
 }
 
 type OldPublic = { state: "old-public" };
@@ -57,6 +72,7 @@ export type RecordState =
   | OldPublic
   | { state: "unrecorded-split" }
   | { state: "invalid"; check: string }
+  | { state: "step"; record: Format1; role: Role }
   | { state: "pending" | "ready"; record: Format1 };
 
 const invalid = (check: string) => ({ state: "invalid", check }) as const;
@@ -136,7 +152,21 @@ const deltaFields: Checks<MoveDelta> = {
   indexes: (v) =>
     Array.isArray(v) && v.every((entry) => matches(entry, indexFields)),
 };
-const fields: Checks<Format1> = {
+const checkpointFields: Checks<Checkpoint> = {
+  runId: string,
+  role: (v) => roles.some((r) => r === v),
+  artifact: hash,
+  ledger: hash,
+  members: (v) =>
+    Array.isArray(v) &&
+    v.every(
+      (m) => Array.isArray(m) && m.length === 2 && string(m[0]) && oid(m[1]),
+    ) &&
+    new Set(v.map(([name]) => name)).size === v.length &&
+    new Set(v.map(([, id]) => id)).size === v.length,
+};
+const fields: Checks<Omit<Format1, "splitLedgerOids">> = {
+  checkpoint: (v) => v === null || matches(v, checkpointFields),
   format: (v) => v === 1,
   revision: (v) => typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v),
   origin: (v) => v === "move" || v === "empty",
@@ -251,11 +281,15 @@ function layout(
   return invalid("placement schemas incomplete");
 }
 
-function bindingDifference(stored: Bindings, live: Bindings) {
+function bindingDifference(stored: Bindings, live: Bindings, open?: Role) {
   for (const k of Object.keys(bindingChecks) as (keyof Bindings)[]) {
     if (k === "membership" || k === "namespaces") {
       for (const schema of placementSchemas)
-        if (stored[k][schema] !== live[k]?.[schema]) return `${k}.${schema}`;
+        if (
+          !(k === "membership" && schema === open) &&
+          stored[k][schema] !== live[k]?.[schema]
+        )
+          return `${k}.${schema}`;
     } else if (stored[k] !== live[k]) return k;
   }
 }
@@ -274,7 +308,14 @@ export async function readPlacement(
     let verdict = layout(await snapshot(db, target, false), db, target);
     if (!verdict) {
       access = "record row unreadable";
-      verdict = recorded(await snapshot(db, target, true), db, target);
+      const row = await snapshot(db, target, true);
+      verdict = recorded(
+        row.entries?.some((e) => e.revision !== "0")
+          ? await stepProof(db, target, null)
+          : row,
+        db,
+        target,
+      );
     }
     await db.query("RELEASE SAVEPOINT placement_read");
     return verdict;
@@ -290,15 +331,64 @@ export async function readPlacement(
   }
 }
 
-function recorded(s: Snapshot, db: Client, target: Target): RecordState {
+export function boundPlacement(state: RecordState) {
+  if (
+    state.state === "pending" ||
+    state.state === "ready" ||
+    state.state === "step"
+  )
+    return state;
+  throw new RehearsalError(
+    state.state === "invalid" ? state.check : state.state,
+  );
+}
+
+// Revision zero has no proved split ledgers. The first transition records their OIDs with membership.
+function validRecord(payload: unknown, revision: string): payload is Format1 {
+  return revision === "0"
+    ? matches(payload, fields) && payload.checkpoint === null
+    : matches<Required<Format1>>(payload, {
+        ...fields,
+        splitLedgerOids: (v) =>
+          object(v) &&
+          Object.keys(v).length === roles.length &&
+          roles.every((k) => v[k] === null || oid(v[k])),
+      });
+}
+
+function recorded(
+  s: Snapshot & { ledgers?: LedgerOids; membersAgree?: boolean },
+  db: Client,
+  target: Target,
+): RecordState {
   const changed = layout(s, db, target);
   if (changed) return changed;
   if (s.entries?.length !== 1) return invalid("record row count");
   const { payload, revision } = s.entries[0];
-  if (!matches(payload, fields) || payload.revision !== revision)
+  if (
+    !validRecord(payload, revision) ||
+    payload.revision !== revision ||
+    (payload.checkpoint && !s.membersAgree)
+  )
     return invalid("record format");
-  const difference = bindingDifference(payload.bindings, s.live);
+  const ledgerOids = payload.splitLedgerOids;
+  for (const role of roles) {
+    if (
+      ledgerOids &&
+      ledgerOids[role] !== s.ledgers?.[role] &&
+      !(
+        ledgerOids[role] === null &&
+        payload.checkpoint?.role === role &&
+        payload.bindings.membership[role] !== s.live.membership[role]
+      )
+    )
+      return invalid(`binding splitLedgerOids.${role}`);
+  }
+  const role = payload.checkpoint?.role;
+  const difference = bindingDifference(payload.bindings, s.live, role);
   if (difference) return invalid(`binding ${difference}`);
+  if (role && payload.bindings.membership[role] !== s.live.membership[role])
+    return { state: "step", role, record: payload };
   return {
     state: roles.some((k) => payload.receipts[k] === "pending")
       ? "pending"
@@ -343,6 +433,7 @@ export async function createRecord(
       format: 1,
       revision: "0",
       origin: "move",
+      checkpoint: null,
       runId,
       receipts: { shared: "pending", mainnet: "pending", preprod: "pending" },
       delta,
@@ -370,54 +461,188 @@ export async function createRecord(
   }
 }
 
+export const placementLockWitness = `SELECT FROM pg_catalog.pg_locks
+  WHERE locktype OPERATOR(pg_catalog.=) 'advisory'
+  AND database OPERATOR(pg_catalog.=) (SELECT oid FROM pg_catalog.pg_database WHERE datname OPERATOR(pg_catalog.=) pg_catalog.current_database())
+  AND (classid,objid,objsubid) OPERATOR(pg_catalog.=) (40,45,2)
+  AND pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid()
+  AND mode OPERATOR(pg_catalog.=) 'ExclusiveLock' AND granted`;
+
+export async function requirePlacementSession(db: Client) {
+  const { rowCount } = await db.query(`${placementLockWitness}
+    AND pg_catalog.current_setting('search_path') OPERATOR(pg_catalog.=) 'pg_catalog'`);
+  if (!rowCount)
+    throw new RehearsalError("Placement lock and catalog path required.");
+}
+
+async function stepProof(db: Client, target: Target, role: Role | null) {
+  const { rows } = await db.query<
+    Snapshot & {
+      members: Member[];
+      ledgers: LedgerOids;
+      membersAgree: boolean;
+      safe: boolean;
+    }
+  >(
+    `SELECT p.*, coalesce((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(c.relname,c.oid::pg_catalog.text)
+      ORDER BY c.relname COLLATE pg_catalog."C") FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+      WHERE n.nspname OPERATOR(pg_catalog.=) $4 AND c.relkind OPERATOR(pg_catalog.=) ANY('{r,p}'::pg_catalog."char"[])), '[]'::pg_catalog.jsonb) AS members,
+      (CASE WHEN (p.entries OPERATOR(pg_catalog.#>) '{0,payload,checkpoint,members}') OPERATOR(pg_catalog.=) '[]'::pg_catalog.jsonb THEN ''
+        ELSE pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.entries OPERATOR(pg_catalog.#>>) '{0,payload,checkpoint,members}','UTF8')),'hex') END)
+        OPERATOR(pg_catalog.=) ((p.entries OPERATOR(pg_catalog.#>) '{0,payload,bindings,membership}')
+          OPERATOR(pg_catalog.->>) (p.entries OPERATOR(pg_catalog.#>>) '{0,payload,checkpoint,role}')) AS "membersAgree",
+      (SELECT pg_catalog.jsonb_object_agg(n.nspname,c.oid::pg_catalog.text) FROM pg_catalog.pg_namespace n
+        LEFT JOIN pg_catalog.pg_class c ON c.relnamespace OPERATOR(pg_catalog.=) n.oid
+          AND c.relname OPERATOR(pg_catalog.=) '_prisma_migrations' AND c.relkind OPERATOR(pg_catalog.=) 'r'
+        WHERE n.nspname OPERATOR(pg_catalog.=) ANY($1::pg_catalog.text[]) AND n.nspname OPERATOR(pg_catalog.<>) 'public') AS ledgers,
+      NOT EXISTS (SELECT FROM pg_catalog.pg_index i WHERE i.indrelid OPERATOR(pg_catalog.=) (p.live OPERATOR(pg_catalog.->>) 'anchorOid')::pg_catalog.oid
+        AND NOT i.indisprimary) AS safe FROM (${snapshotSQL(true)}) p`,
+    [...args(target), role],
+  );
+  return rows[0];
+}
+
 /** After a conflict, end the caller's transaction promptly to release its locks. */
-export async function advance(
+async function advance(
   db: Client,
   revision: string,
-  next: { destination: Target; receipts: Format1["receipts"] },
+  step: Step,
+  update: (
+    record: Format1,
+    members: Member[],
+    live: Bindings,
+    drift: boolean,
+  ) => void,
 ) {
-  const state = await readPlacement(db, next.destination);
-  if (state.state !== "pending" && state.state !== "ready")
-    throw new RehearsalError("A bound placement record is required.");
+  await requirePlacementSession(db);
+  if (db.getTransactionStatus() !== "T")
+    throw new RehearsalError("Placement advances require a transaction.");
+  await settled(db);
+  if (
+    (await db.query("SHOW transaction_read_only")).rows[0]
+      .transaction_read_only !== "off"
+  )
+    throw new RehearsalError(
+      "Placement advances require a writable transaction.",
+    );
+  const initial = layout(
+    await snapshot(db, step.destination, false),
+    db,
+    step.destination,
+  );
+  if (initial)
+    throw new RehearsalError(
+      initial.state === "invalid" ? initial.check : initial.state,
+    );
+  await lockSchemas(db, undefined, ["public"]);
+  await db.query(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
+  const first = await stepProof(db, step.destination, step.role);
+  const state = boundPlacement(recorded(first, db, step.destination));
+  if (!first.safe) throw new RehearsalError("Placement record indexes differ.");
   if (state.record.revision !== revision) return "conflict";
-  if (!fields.receipts(next.receipts))
-    throw new RehearsalError("Three placement receipts are required.");
   if (revision === "9223372036854775807")
     throw new RehearsalError(
       "Placement revision has reached the bigint maximum.",
     );
-  const { rows } = await db.query<{ transaction_read_only: string }>(
-    "SHOW transaction_read_only",
-  );
-  if (rows[0].transaction_read_only !== "off")
-    throw new RehearsalError(
-      "Placement advances require a writable transaction.",
-    );
+  if (!checkpointFields.role(step.role) || !string(step.runId))
+    throw new RehearsalError("Invalid placement step.");
+  const current = structuredClone(state.record);
+  update(current, first.members, first.live, state.state === "step");
+  current.revision = String(BigInt(revision) + 1n);
+  current.splitLedgerOids = first.ledgers;
   // The writer rechecks the shape, all live bindings and the row it validated
   // in the UPDATE's snapshot. PostgreSQL rechecks the target revision after a wait.
-  const current = state.record;
   const {
     rows: [proof],
   } = await db.query<Snapshot & { advanced: boolean }>(
-    `
-    WITH proof AS MATERIALIZED (${snapshotSQL(true)}), updated AS (
-      UPDATE ${table} SET revision=revision+1,
-        payload=payload || pg_catalog.jsonb_build_object('revision',(revision+1)::pg_catalog.text,'receipts',$5::pg_catalog.jsonb)
+    `WITH proof AS MATERIALIZED (${snapshotSQL(true)}), updated AS (
+      UPDATE ${table} SET revision=revision+1, payload=$5::pg_catalog.jsonb
       FROM proof WHERE revision=$4 AND proof.shape AND proof.named=1
         AND proof.live=$6::pg_catalog.jsonb AND proof.entries=$7::pg_catalog.jsonb
       RETURNING revision)
     SELECT proof.*, EXISTS (SELECT FROM updated) AS advanced FROM proof`,
     [
-      ...args(next.destination),
+      ...args(step.destination),
       revision,
-      next.receipts,
-      current.bindings,
-      JSON.stringify([{ revision: current.revision, payload: current }]),
+      current,
+      first.live,
+      JSON.stringify(first.entries),
     ],
   );
   if (proof.advanced) return "advanced";
-  const result = recorded(proof, db, next.destination);
-  if (result.state !== "pending" && result.state !== "ready")
-    throw new RehearsalError("A bound placement record is required.");
-  return "conflict";
+  const after = boundPlacement(await readPlacement(db, step.destination));
+  if (after.record.revision !== revision) return "conflict";
+  throw new RehearsalError("Placement state changed during advance.");
+}
+
+export function checkpoint(
+  db: Client,
+  revision: string,
+  step: Step & Pick<Checkpoint, "artifact" | "ledger">,
+) {
+  return advance(db, revision, step, (record, members) => {
+    if (record.checkpoint)
+      throw new RehearsalError("Placement step already open.");
+    const { runId, role, artifact, ledger } = step;
+    if (!hash(artifact) || !hash(ledger))
+      throw new RehearsalError("Invalid placement step digests.");
+    record.checkpoint = { runId, role, artifact, ledger, members };
+  });
+}
+export function openStep(record: Format1, step: Step) {
+  const open = record.checkpoint;
+  if (!open || open.runId !== step.runId || open.role !== step.role)
+    throw new RehearsalError("Matching open placement step required.");
+  return open;
+}
+export function reseal(
+  db: Client,
+  revision: string,
+  step: Step & { added: readonly string[]; removed: readonly string[] },
+) {
+  return advance(db, revision, step, (record, members, live) => {
+    const open = openStep(record, step);
+    const before = new Map(open.members);
+    const after = new Map(members);
+    const ids = new Set(before.values());
+    const { added, removed } = step;
+    if (
+      !Array.isArray(added) ||
+      !Array.isArray(removed) ||
+      new Set(added).size !== added.length ||
+      new Set(removed).size !== removed.length ||
+      added.some(
+        (n) => before.has(n) || !after.has(n) || ids.has(after.get(n)!),
+      ) ||
+      removed.some((n) => !before.has(n) || after.has(n)) ||
+      open.members.some(
+        ([n, id]) => !removed.includes(n) && after.get(n) !== id,
+      ) ||
+      members.some(([n]) => !before.has(n) && !added.includes(n))
+    )
+      throw new RehearsalError("Declared placement membership differs.");
+    record.bindings.membership[step.role] = live.membership[step.role];
+    open.members = members;
+  });
+}
+export function sealReceipt(db: Client, revision: string, step: Step) {
+  return advance(db, revision, step, (record, _, __, drift) => {
+    openStep(record, step);
+    if (drift || record.receipts[step.role] !== "pending")
+      throw new RehearsalError(
+        "A bound step with a pending receipt is required.",
+      );
+    record.receipts[step.role] =
+      record.origin === "move" ? "resolved on move" : "applied on empty";
+  });
+}
+export function stepEnd(db: Client, revision: string, step: Step) {
+  return advance(db, revision, step, (record, _, __, drift) => {
+    openStep(record, step);
+    if (drift)
+      throw new RehearsalError(
+        "Reseal placement membership before ending the step.",
+      );
+    record.checkpoint = null;
+  });
 }

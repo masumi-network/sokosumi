@@ -28,6 +28,12 @@ const COMPUTED_SITES: { from: string; expression: string; reason: string }[] = [
     reason: "Tool: optional user-supplied evaluation scripts",
   },
   {
+    from: "apps/core/scripts/studio-image-evals.mts",
+    expression:
+      'import(\n    new URL("../../../scripts/local-env/bootstrap.mjs", import.meta.url).href\n  )',
+    reason: "Tool: fixed local development environment sanitizer",
+  },
+  {
     from: "apps/core/scripts/write-openapi-snapshot.mts",
     expression:
       'import(\n  pathToFileURL(join(coreRoot, "src/routes/v1/index.ts")).href\n)',

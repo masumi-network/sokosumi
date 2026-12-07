@@ -24,8 +24,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAccountNotice } from "@/contexts/account-notice-provider";
 import { useNotifications } from "@/contexts/notification-provider";
-import { usePrefersReducedMotion } from "@/hooks/effects/use-media-query";
 import { useNotificationRowDeparture } from "@/hooks/effects/use-notification-row-departure";
+import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { useSession } from "@/lib/auth/auth.client";
 import { cn } from "@/lib/utils";
 import {

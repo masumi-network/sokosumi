@@ -33,6 +33,7 @@ Commands and backticked paths are relative to the repository root unless stated 
 - **Formatting**: Run `pnpm format` after substantial edits
 - **Imports**: Relative within features, use aliases (`@/lib/*`) otherwise
 - **Components**: Default to Server Components; add `'use client'` only for browser APIs
+- **React effects**: Follow the [Effects coding standard](./web-ui.md#effects).
 - **Comments**: Write only facts the code cannot state. Do not narrate what the next line does or how the code got here. The repo runs comment-deletion sweeps across `packages/` and `apps/`, so narration comes back as rebase conflicts and gets deleted again.
 
 ### Linting & Formatting

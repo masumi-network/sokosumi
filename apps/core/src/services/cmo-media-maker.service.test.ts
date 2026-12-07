@@ -152,7 +152,10 @@ vi.mock("@/services/cmo-presenter.service", () => ({
           id: presenter || "maya",
         },
 }));
-vi.mock("@/services/cmo-brand-media.service", () => ({
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
   listCmoBrandPictures: brandPictures,
   readCmoBrandLogo: brandLogo,
 }));
@@ -429,6 +432,77 @@ describe("a cmo-v20 short video piece", () => {
     expect(chosen).toHaveLength(3);
     expect(chosen).not.toContain("home");
     expect(new Set(chosen).size).toBe(3);
+  });
+
+  it("honors explicit visualFileIds on shorts without padding with random brand pictures", () => {
+    const pictures = [
+      { fileId: "home", alt: "Home page screenshot", kind: "page" as const },
+      {
+        fileId: "studio",
+        alt: "Product shot, Product page: Studio",
+        kind: "section" as const,
+      },
+      {
+        fileId: "pricing",
+        alt: "Pricing cards, Pricing page",
+        kind: "section" as const,
+      },
+      { fileId: "ceo", alt: "Patrick Tobler, CEO", kind: "photo" as const },
+    ];
+    expect(
+      cmoShortPictures(
+        { id: "p1", visualFileIds: ["home", "studio"] },
+        pictures,
+      ),
+    ).toEqual(["studio"]);
+  });
+
+  it("excludes team headshots and prefers product UI sections for software brands", () => {
+    const pictures = [
+      { fileId: "home", alt: "Home page screenshot", kind: "page" as const },
+      { fileId: "hero", alt: "Hero, Home page", kind: "section" as const },
+      {
+        fileId: "pricing",
+        alt: "Pricing cards, Pricing page",
+        kind: "section" as const,
+      },
+      {
+        fileId: "features",
+        alt: "Feature section, Product page",
+        kind: "section" as const,
+      },
+      {
+        fileId: "about-sec",
+        alt: "Section, About page: Meet our team",
+        kind: "section" as const,
+      },
+      { fileId: "ceo", alt: "Patrick Tobler, CEO", kind: "photo" as const },
+      {
+        fileId: "random-photo",
+        alt: "conference stage",
+        kind: "photo" as const,
+      },
+    ];
+    const chosen = cmoShortPictures({ id: "p1" }, pictures);
+    expect(chosen).toHaveLength(3);
+    expect(new Set(chosen)).toEqual(new Set(["hero", "pricing", "features"]));
+    expect(chosen).not.toContain("ceo");
+    expect(chosen).not.toContain("about-sec");
+    expect(chosen).not.toContain("random-photo");
+  });
+
+  it("drops team headshots even for physical brands where product photos lead", () => {
+    const pictures = [
+      { fileId: "ceo", alt: "Founder headshot", kind: "photo" as const },
+      { fileId: "dish-1", alt: "Grilled salmon plate", kind: "photo" as const },
+      { fileId: "dish-2", alt: "Sourdough bread", kind: "photo" as const },
+      { fileId: "dish-3", alt: "Espresso pour", kind: "photo" as const },
+      { fileId: "home", alt: "Home page screenshot", kind: "page" as const },
+    ];
+    const chosen = cmoShortPictures({ id: "p1" }, pictures);
+    expect(chosen).toHaveLength(3);
+    expect(new Set(chosen)).toEqual(new Set(["dish-1", "dish-2", "dish-3"]));
+    expect(chosen).not.toContain("ceo");
   });
 
   it("asks for a scene with no screen in it, since the site is shown for real", () => {
@@ -716,6 +790,30 @@ describe("advanceCmoMedia", () => {
     ]);
     createImageJob.mockResolvedValue({ id: "new" });
     scheduleSocialPost.mockResolvedValue({});
+  });
+
+  it("does not feed unrequested random scraped photos into a software brand's short opening scene", async () => {
+    jobFindMany.mockResolvedValue([]);
+    brandPictures.mockResolvedValue([
+      { fileId: "home", alt: "Home page screenshot", kind: "page" },
+      { fileId: "hero", alt: "Hero, Home page", kind: "section" },
+      { fileId: "ceo", alt: "Patrick Tobler, CEO", kind: "photo" },
+      { fileId: "team-photo", alt: "conference booth", kind: "photo" },
+    ]);
+    await advanceCmoMedia({ ...context, connected: new Set(["tiktok"]) }, [
+      piece({
+        channel: "tiktok",
+        format: "video",
+        shortFormat: "site_tour",
+        visual: "A developer desk at night, warm lamp light.",
+        script:
+          "This is NMKR. Mint your first token without writing a smart contract. Open a free account.",
+        hookLine: "Mint without writing contracts",
+      }),
+    ]);
+    expect(createImageJob).toHaveBeenCalledTimes(1);
+    const args = createImageJob.mock.calls[0]?.[0];
+    expect(args.referenceFileIds ?? []).toEqual([]);
   });
 
   describe("a styled picture whose headline changed after it went on", () => {
