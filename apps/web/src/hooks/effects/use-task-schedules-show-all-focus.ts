@@ -36,7 +36,7 @@ export function useTaskSchedulesShowAllFocus(
       // Unmounted for anything but the Show all landing: drop the request.
       if (showAllDestination !== currentUrl()) showAllDestination = null;
     };
-  }, []);
+  }, [allTabRef]);
 
   return {
     armShowAllFocus: (href: string) => {

@@ -59,7 +59,7 @@ describe("x402ReadySources", () => {
     await x402ReadySources(createNetworkScope("mainnet"), tx);
     await x402ReadySources(preprodScope, tx);
     expect(findUnique.mock.calls).toEqual([
-      [{ where: { key: "x402-buy-side-readiness" } }],
+      [{ where: { key: "mainnet:x402-buy-side-readiness" } }],
       [{ where: { key: "preprod:x402-buy-side-readiness" } }],
     ]);
   });

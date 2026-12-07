@@ -616,6 +616,36 @@ describe("TaskForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("reports dirty through the latest onDirtyChange when an attachment is removed after a rerender", async () => {
+    const user = userEvent.setup();
+    const firstOnDirtyChange = vi.fn();
+    const secondOnDirtyChange = vi.fn();
+    const props = {
+      mode: "edit" as const,
+      showCancel: false,
+      labels: baseLabels,
+      coworkerOptions,
+      taskId: "task-1",
+      initialValues: {
+        assigneeId: "coworker-2",
+        name: "Task",
+        description:
+          "Body\n\n[brief.pdf](https://blob.example/users/u1/brief.pdf)",
+      },
+      onSuccess: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <TaskForm {...props} onDirtyChange={firstOnDirtyChange} />,
+    );
+    rerender(<TaskForm {...props} onDirtyChange={secondOnDirtyChange} />);
+
+    await user.click(screen.getByRole("button", { name: "Remove attachment" }));
+
+    expect(firstOnDirtyChange).not.toHaveBeenCalled();
+    expect(secondOnDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
   it("does not create an empty task from Ctrl+Enter", async () => {
     const createTaskMock = vi.mocked(createTask);
     createTaskMock.mockResolvedValue(createTaskSuccess("task-1", "Task one"));

@@ -3,7 +3,7 @@
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { useMediaQuery } from "../hooks/effects/use-media-query";
+import { useMediaQuery } from "../hooks/use-media-query";
 import { THEME_COOKIE, type Theme } from "../lib/theme";
 
 const themeListeners = new Set<() => void>();
