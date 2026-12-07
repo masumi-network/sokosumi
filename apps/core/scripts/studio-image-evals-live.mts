@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
+import { workspaceRepository } from "@sokosumi/database/repositories";
 import { cmoCalendarEntrySchema } from "@sokosumi/soko-bot";
 import { convertCentsToCredits, convertCreditsToCents } from "@sokosumi/utils";
 import { NoObjectGeneratedError } from "ai";
@@ -74,9 +75,12 @@ async function seed(
       members: { create: { userId: user.id, role: "owner" } },
     },
   });
-  const workspace = await prisma.workspace.create({
-    data: { organizationId: org.id },
-  });
+  const workspace = await prisma.$transaction((tx) =>
+    workspaceRepository.upsertOrganizationWorkspace({
+      organizationId: org.id,
+      tx,
+    }),
+  );
   if (await isEvalWorkspaceNow(prisma, workspace.id))
     throw Error("Real render requires an ordinary workspace");
   const project = await prisma.project.create({
