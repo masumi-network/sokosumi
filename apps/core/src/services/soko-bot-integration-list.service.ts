@@ -57,21 +57,23 @@ export async function listSokoBotIntegrations(
 /**
  * Every provider, with one bot's connection state; disconnected ones too.
  * A runtime turn lists its own bot's, so a shared bot never shows the
- * member's personal bot.
+ * member's personal bot. Without a bot every provider is disconnected.
  */
 export async function listSokoBotIntegrationsForBot(
-  sokoBotId: string,
+  sokoBotId: string | null,
 ): Promise<SokoBotIntegrationList> {
-  const rows = await prisma.sokoBotIntegration.findMany({
-    where: { sokoBotId },
-    select: INTEGRATION_SELECT,
-  });
+  const rows = sokoBotId
+    ? await prisma.sokoBotIntegration.findMany({
+        where: { sokoBotId },
+        select: INTEGRATION_SELECT,
+      })
+    : [];
   const connected: SokoBotIntegrationView[] = rows.map((row) => {
     const known = getSokoBotIntegrationProvider(row.provider);
     return {
       id: row.id,
       composioAccountId: row.composioAccountId,
-      sokoBotId,
+      sokoBotId: sokoBotId ?? undefined,
       provider: row.provider,
       name: row.name ?? known?.name ?? row.provider,
       logoUrl: row.logoUrl ?? known?.logoUrl ?? composioLogoUrl(row.provider),

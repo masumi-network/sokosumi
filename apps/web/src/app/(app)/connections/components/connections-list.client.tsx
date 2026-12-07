@@ -45,6 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useConnectionReturn } from "@/hooks/effects/use-connection-return";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
 import {
   disconnectSokoBotIntegrationAction,
   listConnectionsAction,
@@ -131,8 +132,15 @@ export function ConnectionsList({ initial }: { initial: Connections | null }) {
     router.replace(pathname, { scroll: false });
   });
 
+  // Back from the provider restores this page from the back-forward cache
+  // with the connect still pending; free its button again.
+  useEventListener("window", "pageshow", (event) => {
+    if (event.persisted) setBusy(null);
+  });
+
   function connect(c: Connection) {
-    if (c.source !== "composio") {
+    // Not a Soko Bot service, or no Soko Bot yet: Core says where to go.
+    if (c.source !== "composio" || c.manageHref) {
       router.push(c.manageHref ?? pathname);
       return;
     }
@@ -469,7 +477,7 @@ function ConnectionTile({
         ) : (
           <Button
             size="sm"
-            disabled={busy}
+            loading={busy}
             onClick={onConnect}
             aria-label={`${t(`actions.${reconnect ? "reconnect" : "connect"}`)} ${c.name}`}
           >
@@ -508,7 +516,6 @@ function Detail({
       side="right"
       className="w-full gap-0 overflow-y-auto sm:max-w-md"
       aria-describedby={undefined}
-      onOpenAutoFocus={(e) => e.preventDefault()}
     >
       <SheetHeader>
         <SheetTitle>{c.name}</SheetTitle>

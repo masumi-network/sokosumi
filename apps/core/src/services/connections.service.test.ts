@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   ads: vi.fn(),
   bots: vi.fn(),
   bot: vi.fn(),
+  own: vi.fn(),
   manage: vi.fn(),
   identity: vi.fn(),
   user: vi.fn(),
@@ -26,7 +27,11 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/services/soko-bot-integration-list.service", () => ({
-  listSokoBotIntegrations: m.bot,
+  listSokoBotIntegrationsForBot: m.bot,
+}));
+vi.mock("@/helpers/soko-bot-resolver", () => ({
+  ME_SOKO_BOT: { kind: "me" },
+  memberSokoBot: m.own,
 }));
 vi.mock("@/services/soko-bot-integrations.service", () => ({
   listSokoBotIntegrationCatalog: m.catalog,
@@ -65,6 +70,7 @@ describe("listConnections", () => {
       state: { val: { access_token: "secret", username: "pat-li" } },
     });
     m.manage.mockResolvedValue(false);
+    m.own.mockResolvedValue({ id: "bot-1" });
     m.identity.mockResolvedValue({ email: "me@acme.com" });
     m.user.mockResolvedValue([{ id: "u2", name: "Ada" }]);
     m.catalog.mockResolvedValue({
@@ -321,5 +327,36 @@ describe("listConnections", () => {
       ["linkedin", "Ada"],
       ["ga4", "Ada"],
     ]);
+  });
+
+  it("lists everything without a Soko Bot, and its services open Soko Bot setup", async () => {
+    m.own.mockResolvedValue(null);
+    m.bot.mockResolvedValue({
+      configured: true,
+      integrations: [
+        {
+          provider: "gmail",
+          name: "Gmail",
+          logoUrl: null,
+          status: "DISCONNECTED",
+          connectedAt: null,
+        },
+      ],
+    });
+    const { connections } = await listConnections("u1", "w1");
+    expect(m.bot).toHaveBeenCalledWith(null);
+    expect(find(connections, "gmail")).toMatchObject({
+      status: "not_connected",
+      manageHref: "/personal-assistant",
+    });
+    expect(find(connections, "notion")?.manageHref).toBe("/personal-assistant");
+    expect(find(connections, "x")?.manageHref).toBe("/social");
+  });
+
+  it("connects a Soko Bot service in place when the caller has a Soko Bot", async () => {
+    const { connections } = await listConnections("u1", "w1");
+    expect(m.bot).toHaveBeenCalledWith("bot-1");
+    expect(find(connections, "outlook")?.manageHref).toBeNull();
+    expect(find(connections, "notion")?.manageHref).toBeNull();
   });
 });
