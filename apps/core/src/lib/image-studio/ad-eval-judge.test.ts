@@ -125,6 +125,19 @@ describe("ad image vision judge", () => {
     });
   });
 
+  it("identifies each reference panel in the judge instructions", async () => {
+    const model = mockModel();
+    await judgeAdImage({
+      ...INPUT,
+      referenceImage: INPUT.image,
+      referencePanels: ["layout", "logo"],
+    });
+    expect(model.doGenerateCalls[0]?.prompt[0]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("their roles are layout, logo"),
+    });
+  });
+
   it.each(["{bad json", JSON.stringify({ ...VERDICT, overall: 6 })])(
     "rejects malformed or out-of-rubric output without another call",
     async (text) => {

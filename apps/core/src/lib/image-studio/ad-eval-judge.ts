@@ -55,6 +55,11 @@ const imageSchema = z
 const inputSchema = z.object({
   image: imageSchema,
   referenceImage: imageSchema.optional(),
+  referencePanels: z
+    .array(z.enum(["sku", "logo", "parent", "layout", "mascot"]))
+    .min(1)
+    .max(4)
+    .optional(),
   finalPrompt: z.string().min(1).max(32_000),
   brandLook: z.unknown(),
   headline: z.string().max(4_000).nullish(),
@@ -139,7 +144,12 @@ export async function judgeAdImage(
     temperature: 0,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     abortSignal: AbortSignal.timeout(AD_EVAL_JUDGE_TIMEOUT_MS),
-    instructions: RUBRIC,
+    instructions: input.referencePanels
+      ? RUBRIC +
+        "\nFor this comparison the second image is a sheet of reference panels. From left to right their roles are " +
+        input.referencePanels.join(", ") +
+        ". Compare the SKU and marks for identity, the layout for composition, and the parent for requested edit preservation. Score the first image only."
+      : RUBRIC,
     messages: [
       {
         role: "user",

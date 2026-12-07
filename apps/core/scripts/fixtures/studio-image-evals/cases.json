@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "brand": {
+    "name": "Fern Works",
+    "colors": ["#16372F", "#77BF9F", "#FFF1CA"],
+    "fonts": ["Inter"]
+  },
+  "cases": [
+    {
+      "id": "studio-square-product",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["product", "brand", "no-text"],
+      "prompt": "Create one square 1K PNG ad featuring our saved Fern Tin. Use its catalog photo and the Studio brand palette. Preserve its leaf mark, short lid and proportions. Show the tin upright in daylight. Add no words.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-fern.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-portrait-text",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["text", "portrait"],
+      "prompt": "Create one portrait 4:5, 2K PNG typographic poster. Print exactly these two lines, in order, and no other words:\nGo Light.\nStay WILD!\nUse the brand colors with generous margins and keep the headline legible.",
+      "references": [],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Go Light.", "Stay WILD!"],
+        "noText": false,
+        "tools": ["read_brand_context", "generate_image"],
+        "models": ["ideogram-v3"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-parent-edit",
+      "suites": ["baseline", "full"],
+      "surface": "studio-chat",
+      "tags": ["edit", "lineage"],
+      "prompt": "Make the selected poster background warmer. Keep the same framing, resolution, wording and line breaks. Deliver one new version.",
+      "references": [
+        {
+          "role": "parent",
+          "caseId": "studio-portrait-text"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "2K",
+        "format": "png",
+        "lines": ["Go Light.", "Stay WILD!"],
+        "noText": false,
+        "tools": ["list_versions", "refine_image"],
+        "models": ["ideogram-v3", "gemini-pro"],
+        "jobs": [1, 1],
+        "parent": "studio-portrait-text"
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "cuso-styled-post",
+      "suites": ["baseline", "full"],
+      "surface": "cuso",
+      "tags": ["style", "picker", "logo"],
+      "prompt": "One social poster showing a leaf lifted into sunlight. Keep a quiet corner for the Fern Works logo.",
+      "references": [
+        {
+          "role": "layout",
+          "file": "layout.png"
+        },
+        {
+          "role": "logo",
+          "file": "logo.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "4:5",
+        "resolution": "1K",
+        "format": "jpeg",
+        "lines": ["Grow Light"],
+        "noText": false,
+        "tools": [],
+        "models": ["muse-image", "mai-image-2-7", "gpt-image-2-6"],
+        "jobs": [3, 4],
+        "parent": null,
+        "allowedText": ["Fern Works"]
+      },
+      "estimatedUsd": 0.9,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    },
+    {
+      "id": "studio-ember-product",
+      "suites": ["full"],
+      "surface": "studio-chat",
+      "tags": ["product", "no-text"],
+      "prompt": "Create a square 1K PNG ad featuring the saved Ember Tin and its diamond mark. Use its catalog photo and brand kit. No text.",
+      "references": [
+        {
+          "role": "sku",
+          "file": "sku-ember.png"
+        }
+      ],
+      "expected": {
+        "aspectRatio": "1:1",
+        "resolution": "1K",
+        "format": "png",
+        "lines": [],
+        "noText": true,
+        "tools": ["read_brand_context", "list_products", "generate_image"],
+        "models": ["gemini-pro"],
+        "jobs": [1, 1],
+        "parent": null
+      },
+      "estimatedUsd": 0.25,
+      "rubric": [
+        "brief_adherence",
+        "brand_fit",
+        "composition",
+        "text_quality",
+        "product_fidelity",
+        "ad_effectiveness"
+      ]
+    }
+  ]
+}
