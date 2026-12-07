@@ -938,7 +938,7 @@ describe("starting from a template", () => {
     expect(prompt).toHaveValue("My own brief");
   });
 
-  it("names the product in the prompt sent, whichever came first", async () => {
+  it("names the product used after a template in the prompt sent", async () => {
     mocks.enqueue.mockClear();
     mocks.loadProducts.mockResolvedValue({
       revision: 1,
@@ -955,7 +955,7 @@ describe("starting from a template", () => {
     ]);
   });
 
-  it("sends the new product after a switch, even with a neighbouring slot filled", async () => {
+  it("sends the new product after a switch, with the call to action filled", async () => {
     mocks.enqueue.mockClear();
     mocks.loadProducts.mockResolvedValue({
       revision: 1,
