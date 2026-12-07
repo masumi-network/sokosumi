@@ -363,7 +363,7 @@ function assertFilterable(
 }
 
 /** Rows one table creation may carry when Core itself fills it (an export). */
-export const MAX_CREATED_TABLE_ROWS = 1_000;
+const MAX_CREATED_TABLE_ROWS = 1_000;
 
 export async function createDataTable(
   actor: TableActor,

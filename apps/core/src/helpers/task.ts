@@ -554,7 +554,7 @@ export function mapTask(
 }
 
 /** How many open sub-tasks a list item names; the counter covers the rest. */
-export const OPEN_SUBTASKS_LIMIT = 3;
+const OPEN_SUBTASKS_LIMIT = 3;
 
 export function mapTaskListItem(
   task: TaskListItemWithIncludes,
