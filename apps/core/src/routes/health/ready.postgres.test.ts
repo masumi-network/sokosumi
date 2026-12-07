@@ -1,4 +1,5 @@
 import { AssertionError } from "node:assert";
+import pTimeout from "p-timeout";
 import { Client, type Pool } from "pg";
 import {
   afterAll,
@@ -16,6 +17,10 @@ import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
 
 const outside = vi.hoisted(() => ({ pools: [] as Pool[] }));
+vi.mock("p-timeout", async (load) => {
+  const actual = await load<typeof import("p-timeout")>();
+  return { ...actual, default: vi.fn(actual.default) };
+});
 vi.unmock("@/lib/db/prisma");
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),
@@ -308,6 +313,9 @@ describe.runIf(enabled)("schema readiness on PostgreSQL", () => {
     } finally {
       await holder.query("ROLLBACK").catch(() => {});
       await holder.end();
+      await withinBound(
+        Promise.all(vi.mocked(pTimeout).mock.calls.map(([probe]) => probe)),
+      );
     }
   }
 

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
+import pTimeout from "p-timeout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCoreApp } from "@/lib/server-app";
@@ -11,6 +12,11 @@ const { readShared, readNetwork } = vi.hoisted(() => ({
   readShared: vi.fn(),
   readNetwork: vi.fn(),
 }));
+
+vi.mock("p-timeout", async (load) => {
+  const actual = await load<typeof import("p-timeout")>();
+  return { ...actual, default: vi.fn(actual.default) };
+});
 
 vi.mock("@/lib/db/prisma", () => ({
   default: { syncMetadata: { findFirst: readShared } },
@@ -107,7 +113,9 @@ describe("readiness reads", () => {
       started.resolve();
       return held.promise;
     });
-    readNetwork.mockResolvedValue(null);
+    readNetwork.mockRejectedValue(
+      new Error("Readiness read after the deadline"),
+    );
     const logs = expectCoreLog("warn", "Service is not ready");
     const app = createCoreApp().route("/health", healthRouter);
     let response: Response | undefined;
@@ -143,6 +151,8 @@ describe("readiness reads", () => {
       vi.useRealTimers();
     }
     expect(readNetwork).not.toHaveBeenCalled();
+    await expect(vi.mocked(pTimeout).mock.calls[0][0]).resolves.toBeNull();
+    expect(logs).toHaveLength(1);
   });
 
   it("runs at most 2 readiness checks at once per instance", async () => {
@@ -183,6 +193,7 @@ describe("readiness reads", () => {
       await Promise.all([first, second]);
       await vi.advanceTimersByTimeAsync(0);
       vi.useRealTimers();
+      await Promise.all(vi.mocked(pTimeout).mock.calls.map(([probe]) => probe));
     }
     readShared.mockResolvedValue(null);
     const recovered = await app.request("http://localhost/health/ready");
