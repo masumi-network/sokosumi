@@ -3,14 +3,13 @@
 import type { StudioAssetRating } from "@sokosumi/core-client";
 import { useQueryState } from "nuqs";
 import { useCallback, useRef, useState } from "react";
-
+import { useInterval } from "@/hooks/effects/use-interval";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import {
   type StudioSort,
   studioSortParser,
   useStudioSortRefresh,
 } from "@/hooks/effects/use-studio-sort-refresh";
-import { useStudioStatePolling } from "@/hooks/effects/use-studio-state-polling";
 
 import type { StudioAsset, StudioJob, StudioState } from "./types";
 import { isActive } from "./types";
@@ -275,7 +274,10 @@ export function useStudioState(options: {
   const hasActive = activeJobs.length > 0;
 
   useStudioSortRefresh(projectId, sort, loadedSortRef, refresh);
-  useStudioStatePolling(projectId, hasActive, refresh);
+  // Synchronizing with a server is exactly what an Effect is for. The interval
+  // tightens while something is in flight and relaxes when nothing is.
+  const pollMs = hasActive ? 3_000 : 15_000;
+  useInterval(refresh, projectId ? pollMs : null, { resetKey: refresh });
 
   /**
    * Fetch the next page of older versions and keep what is already shown.

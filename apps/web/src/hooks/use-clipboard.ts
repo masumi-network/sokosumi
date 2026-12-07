@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 
 export interface UseClipboardOptions {
   copySuccessMessage: string;
@@ -38,7 +39,7 @@ export async function copyTextWithToast(
 export function useClipboard(options: UseClipboardOptions): UseClipboardReturn {
   const { copySuccessMessage, copyErrorMessage } = options;
   const [copied, setCopied] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const resetTimer = useScheduledTimeout();
 
   const copy = useCallback(
     async (text: string): Promise<void> => {
@@ -51,33 +52,15 @@ export function useClipboard(options: UseClipboardOptions): UseClipboardReturn {
       }
       setCopied(true);
 
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-
-      timeoutRef.current = setTimeout(() => {
-        setCopied(false);
-        timeoutRef.current = null;
-      }, COPY_SUCCESS_TIMEOUT);
+      resetTimer.schedule(() => setCopied(false), COPY_SUCCESS_TIMEOUT);
     },
-    [copyErrorMessage, copySuccessMessage],
+    [copyErrorMessage, copySuccessMessage, resetTimer],
   );
 
   const reset = useCallback(() => {
     setCopied(false);
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
+    resetTimer.cancel();
+  }, [resetTimer]);
 
   return {
     copied,

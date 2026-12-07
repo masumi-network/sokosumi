@@ -113,6 +113,27 @@ describe("useScheduledTimeout", () => {
     });
     expect(callback).toHaveBeenCalledTimes(1);
   });
+
+  it("cancels the pending callback on reset key changes and keeps the handle usable", () => {
+    const callback = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ scope }) => useScheduledTimeout(scope),
+      { initialProps: { scope: "first" } },
+    );
+    const handle = result.current;
+    act(() => handle.schedule(callback, 100));
+    rerender({ scope: "second" });
+    expect(result.current).toBe(handle);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(callback).not.toHaveBeenCalled();
+    act(() => {
+      handle.schedule(callback, 100);
+      vi.advanceTimersByTime(100);
+    });
+    expect(callback).toHaveBeenCalledOnce();
+  });
 });
 
 describe("useScheduledTimeoutMap", () => {

@@ -14,8 +14,8 @@ import { ArrowUp, CalendarDays, Gift } from "lucide-react";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useAnalytics, useAppEvents } from "../../hooks/effects/use-analytics";
 import { useCmoAppInitialUrl } from "../../hooks/effects/use-cmo-app-initial-url";
-import { useCmoAppPoll } from "../../hooks/effects/use-cmo-app-poll";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
+import { useInterval } from "../../hooks/effects/use-interval";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
@@ -257,6 +257,7 @@ export function OutOfCreditsBanner({ topUp }: { topUp: StartTopUp | null }) {
 
 /** How long Cuso's working row waits for him after a send, then gives up. */
 const REPLY_WAIT_MS = 60_000;
+const POLL_MS = 4_000;
 
 const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
 const LINK = /^\[([^\]\n]+)\]\(([^)\s]+)\)$/;
@@ -467,7 +468,12 @@ export function CmoApp({
     }
   }, [actions, overview]);
 
-  useCmoAppPoll(refresh);
+  /** Poll only while the document is visible and refresh when visibility returns. */
+  function poll() {
+    if (document.visibilityState === "visible") void refresh();
+  }
+  useInterval(poll, POLL_MS, { resetKey: refresh });
+  useEventListener("document", "visibilitychange", poll);
 
   const thread = buildThread(
     overview,
