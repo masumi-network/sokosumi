@@ -460,6 +460,15 @@ describe("GitHub OIDC remote cache wiring", () => {
     }
   });
 
+  it("installs workspace dependencies before type-aware Biome lint", async () => {
+    const ci = await readRepoFile(".github", "workflows", "ci.yml");
+    assert.match(
+      jobBlock(ci, "biome"),
+      /^ {8}run: pnpm install --frozen-lockfile\n[\s\S]*?^ {8}run: pnpm check$/m,
+      "Type-aware lint needs an unfiltered install to resolve workspace imports",
+    );
+  });
+
   it("reads the JS path filters from one shared file", async () => {
     const filter = await readRepoFile(".github", "js-paths-filter.yml");
     assert.match(filter, /^js: &js\s*$/m);

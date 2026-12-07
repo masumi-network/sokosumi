@@ -70,6 +70,10 @@ import {
   listCmoReports,
 } from "@/services/cmo-reports.service";
 import {
+  type CmoCreditUsage,
+  readCmoCreditUsage,
+} from "@/services/cmo-spend.service";
+import {
   cmoStrategyCalendarIncomplete,
   cmoStrategyShortfall,
 } from "@/services/cmo-strategy.service";
@@ -227,6 +231,8 @@ export interface CmoOverview {
     maySkipSubscription: boolean;
     /** This person has a VIP invite granting their first monthly plan free. */
     vipFreeMonth?: boolean | undefined;
+    /** Credit usage on this Cuso's Project for the current billing period or last 30 days. */
+    usage?: CmoCreditUsage | undefined;
   };
   /** Real post counts by status from Project Social; no invented metrics. */
   posts: Record<string, number>;
@@ -452,6 +458,7 @@ export async function getCmoOverview(
     credits,
     viewerCanApprove,
     billingState,
+    creditUsage,
     maySkipSubscription,
     vipFreeMonthEligible,
     subscribed,
@@ -501,6 +508,18 @@ export async function getCmoOverview(
     ),
     viewerCanApproveRead,
     billingRead,
+    billingRead.then((state) =>
+      limit(() =>
+        readCmoCreditUsage({
+          projectId: cuso.projectId,
+          sokoBotId: cuso.sokoBotId,
+          tier: state.paid.subscribed ? state.paid.tier : null,
+          periodStart: state.periodStart,
+          now,
+          scope: mainnetScope,
+        }),
+      ),
+    ),
     billingRead.then((state) =>
       limit(() =>
         maySkipCmoSubscription(userId, cuso.projectId, now, state.paid),
@@ -692,6 +711,7 @@ export async function getCmoOverview(
       ...(vipFreeMonthEligible && !billing.status && !billing.hasTesterCredits
         ? { vipFreeMonth: true }
         : {}),
+      usage: creditUsage,
     },
     posts: Object.fromEntries(
       postGroups.map((group) => [group.status, group._count._all]),

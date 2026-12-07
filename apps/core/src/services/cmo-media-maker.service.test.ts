@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -790,6 +791,128 @@ describe("advanceCmoMedia", () => {
     ]);
     createImageJob.mockResolvedValue({ id: "new" });
     scheduleSocialPost.mockResolvedValue({});
+  });
+
+  it("retries media attach once on 409 conflict with fresh revision instead of aborting the month", async () => {
+    const p1 = piece({ id: "post-1", socialPostId: "post-1" });
+    const p2 = piece({ id: "post-2", socialPostId: "post-2" });
+    jobFindMany.mockResolvedValue([
+      {
+        id: "job-1",
+        idempotencyKey: `cmo-media:version-1:post-1:0:image:${cmoVisualKey(p1)}:1`,
+        status: "SUCCEEDED",
+        prompt: "prompt",
+        error: null,
+        asset: { id: "asset-1" },
+      },
+      {
+        id: "job-2",
+        idempotencyKey: `cmo-media:version-1:post-2:0:image:${cmoVisualKey(p2)}:1`,
+        status: "SUCCEEDED",
+        prompt: "prompt",
+        error: null,
+        asset: { id: "asset-2" },
+      },
+    ]);
+    ensureDriveFile
+      .mockResolvedValueOnce({
+        id: "file-1",
+        name: "asset-1.png",
+        pathname: "drive/asset-1.png",
+        mimeType: "image/png",
+        size: 10,
+      })
+      .mockResolvedValueOnce({
+        id: "file-2",
+        name: "asset-2.png",
+        pathname: "drive/asset-2.png",
+        mimeType: "image/png",
+        size: 10,
+      });
+    postFindUnique
+      .mockResolvedValueOnce({
+        id: "post-1",
+        provider: "x",
+        text: "Post one",
+        media: [],
+        revision: 1,
+        status: "DRAFT",
+        scheduledAt: new Date(Date.now() + 86_400_000),
+        planning: { textAuthored: true },
+      })
+      .mockResolvedValueOnce({
+        id: "post-1",
+        provider: "x",
+        text: "Post one",
+        media: [],
+        revision: 2,
+        status: "DRAFT",
+        scheduledAt: new Date(Date.now() + 86_400_000),
+        planning: { textAuthored: true },
+      })
+      .mockResolvedValueOnce({
+        id: "post-2",
+        provider: "x",
+        text: "Post two",
+        media: [],
+        revision: 1,
+        status: "DRAFT",
+        scheduledAt: new Date(Date.now() + 86_400_000),
+        planning: { textAuthored: true },
+      });
+    updateSocialPost
+      .mockRejectedValueOnce(
+        new HTTPException(409, { message: "Stale revision" }),
+      )
+      .mockResolvedValueOnce({
+        id: "post-1",
+        revision: 3,
+        media: [{ pathname: "drive/asset-1.png" }],
+      })
+      .mockResolvedValueOnce({
+        id: "post-2",
+        revision: 2,
+        media: [{ pathname: "drive/asset-2.png" }],
+      });
+
+    await advanceCmoMedia(context, [p1, p2]);
+
+    expect(updateSocialPost).toHaveBeenCalledTimes(3);
+    expect(updateSocialPost.mock.calls[1]?.[0]).toMatchObject({
+      postId: "post-1",
+      revision: 2,
+    });
+    expect(updateSocialPost.mock.calls[2]?.[0]).toMatchObject({
+      postId: "post-2",
+      revision: 1,
+    });
+  });
+
+  it("reschedules a past-due same-day draft into a near-future slot instead of leaving it unready", async () => {
+    const p1 = piece({
+      id: "post-1",
+      socialPostId: "post-1",
+      format: "post",
+      status: "draft",
+      media: [],
+    });
+    postFindUnique.mockResolvedValue({
+      id: "post-1",
+      provider: "x",
+      text: "Already written post",
+      media: [],
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() - 3_600_000),
+      planning: { textAuthored: true },
+    });
+    const before = Date.now();
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [p1]);
+
+    expect(scheduleSocialPost).toHaveBeenCalledTimes(1);
+    const scheduledAt = scheduleSocialPost.mock.calls[0]?.[0]
+      ?.scheduledAt as Date;
+    expect(scheduledAt.getTime()).toBeGreaterThanOrEqual(before + 14 * 60_000);
   });
 
   it("does not feed unrequested random scraped photos into a software brand's short opening scene", async () => {

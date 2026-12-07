@@ -403,12 +403,28 @@ describe("monthStatus", () => {
   });
 
   it("says a month that could not start keeps trying", () => {
-    expect(monthStatus(at({ state: "blocked" }))).toMatchObject({
+    expect(
+      monthStatus(at({ state: "blocked", ready: 0, written: 0 })),
+    ).toMatchObject({
       stage: "paused",
       title: "Month not started yet",
       countLabel: "trying every ten minutes",
       detail:
         "He couldn't start your month yet. He keeps trying every ten minutes.",
+    });
+  });
+
+  it("says a partially made blocked month is paused instead of not started yet", () => {
+    expect(
+      monthStatus(
+        at({ state: "blocked", ready: 305, total: 329, written: 329 }),
+      ),
+    ).toMatchObject({
+      stage: "paused",
+      title: "Month paused",
+      countLabel: "trying every ten minutes",
+      detail:
+        "He couldn't resume your month yet. He keeps trying every ten minutes.",
     });
   });
 

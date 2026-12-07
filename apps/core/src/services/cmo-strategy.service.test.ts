@@ -826,12 +826,21 @@ describe("the plan starts when the research ends", () => {
         updatedAt: new Date("2026-11-22T02:57:00Z"),
         clientTurnId: "cmo:strategy:bot-1:1795316055955",
         sokoBotId: "bot-1",
-        userId: "user-1",
+        requestedByUserId: "user-1",
       },
     ]);
     await expect(resumeCmoMonthFinishes(now)).resolves.toBe(1);
-    const started = startTurn.mock.calls[0]?.[0] as { clientTurnId: string };
+    expect(turnFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ requestedByUserId: true }),
+      }),
+    );
+    const started = startTurn.mock.calls[0]?.[0] as {
+      clientTurnId: string;
+      userId: string;
+    };
     expect(started.clientTurnId).toMatch(/^cmo:strategy:bot-1:finish:\d+:1$/);
+    expect(started.userId).toBe("user-1");
   });
 
   it("finishes a four-week month short of its cadences: NMKR's test copy planned a third", async () => {

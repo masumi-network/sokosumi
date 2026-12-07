@@ -308,6 +308,9 @@ export function todayLine(overview: CmoOverview, needs: number): string {
     return `I stopped making your month at ${ready} of ${total}. My last try made nothing new, so I try the rest again ${when}.`;
   }
   if (state === "blocked") {
+    if (ready > 0 || overview.production.written > 0) {
+      return `I couldn't resume your month at ${ready} of ${total}. I keep trying every ten minutes.`;
+    }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
   return "Nothing needs you. Everything goes out on its day.";

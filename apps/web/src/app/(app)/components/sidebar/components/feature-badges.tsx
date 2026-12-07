@@ -19,7 +19,6 @@ import {
   useState,
 } from "react";
 import { fetchBackgroundJson } from "@/components/chat/fetch-background-json";
-import { useFeatureBadgeExpiryTick } from "@/hooks/effects/use-feature-badge-expiry-tick";
 import { useFeatureBadgesLifecycle } from "@/hooks/effects/use-feature-badges-lifecycle";
 import {
   FEATURE_PATHS,
@@ -29,6 +28,7 @@ import {
   CAMPAIGNS_STALE_MS,
   useFeatureBadgesNavigationRefresh,
 } from "@/hooks/effects/use-feature-badges-navigation-refresh";
+import { useTimeout } from "@/hooks/effects/use-timeout";
 import { markBadgeCampaignSeenAction } from "@/lib/actions/badge-campaign/action";
 
 export type BadgeCampaignSummary = UserBadgeCampaigns["badgeCampaigns"][number];
@@ -173,7 +173,15 @@ function useCampaigns(value: FeatureBadgesValue) {
       .map((campaign) => campaign.endsAt.getTime())
       .filter((end) => end > Date.now()),
   );
-  const clockTick = useFeatureBadgeExpiryTick(nextEnd);
+  const [clockTick, tick] = useState(0);
+  const expiryDelay = useCallback(
+    () =>
+      Number.isFinite(nextEnd)
+        ? Math.min(nextEnd - Date.now(), 2_147_483_647)
+        : null,
+    [nextEnd],
+  );
+  useTimeout(() => tick((current) => current + 1), expiryDelay);
   const active = useMemo(() => {
     // A timer tick expires the data even when the browser has not fetched.
     void clockTick;

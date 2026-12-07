@@ -50,13 +50,19 @@ Use an effect only when React must keep an external system in sync, such as a br
 
 - Compute derived values during render. Use `useMemo` for expensive calculations when needed.
 - Run work triggered by a user action in its event handler.
-- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109).
+- Reset local state with a `key` on the smallest owning subtree. A remount also resets focus, scroll, drafts, and pending or optimistic rows in that subtree (#8109), and breaks screen-reader announcements on a persistent live region (`role="status"`).
 - Load data with React Query, a Server Component, or a loader.
 - Subscribe to external stores with `useSyncExternalStore` when the store exposes a snapshot and subscription.
 
 If an effect is necessary, reuse a shared primitive with matching timing, callback, and cleanup behaviour. Put a new effect in a tested hook under `src/hooks/effects/` named for its owner and job. Give each new effect hook a one-line comment naming the external system it synchronizes with. Reviewers reject an effect if an alternative or an existing primitive fits, or if its new hook lacks that comment.
 
 Use `useEffectEvent` for the latest callback or prop inside an effect or a callback it registers. A callback registered outside an effect that needs the latest committed value uses `useLatestRef` from `src/hooks/effects/`. Render logic reads current props and state directly.
+
+When fixing `useExhaustiveDependencies`, preserve intentional setup and cleanup triggers. Depend on the ref object and read `.current` inside the effect. Test an intended trigger and an unrelated render. Use a rule-specific `biome-ignore` only after ruling out the effect alternatives above and a dependency list that preserves the required triggers. Give the reason in the directive. Never accept Biome's `.current` unsafe fix or silence an intentional trigger with a dead `void dep;` statement.
+
+When moving a timer to a primitive, preserve its first tick and what restarts it. Use a `resetKey` when the previous effect opened a new timer on an input change. Read absolute deadlines and browser values in timer setup so Activity reveal samples them again. Document visibility and Activity visibility are separate. A hidden tab can still poll, while a hidden Activity tree runs its effect cleanup.
+
+For debounced URL updates, cancel on the route key changing and in the `popstate` handler. Back and Forward can fire with the same query values. Use `useScheduledTimeout` when a new event replaces the previous timer. Check for overlapping callbacks before migrating an existing timer that only clears its latest handle.
 
 Parameters for hooks in `src/hooks/effects/`:
 
@@ -70,17 +76,17 @@ Shared hooks in `apps/web/src/hooks/`:
 - `use-media-query` (`useMediaQuery`, `usePrefersReducedMotion`, `matchesMediaQuery`, `subscribeMediaQuery`) — generic CSS media query and live `prefers-reduced-motion` subscriptions (CMO has `useMediaQuery` under `apps/cmo/src/hooks/use-media-query.ts`)
 - `use-keyboard-open` (`useKeyboardOpen`) — soft keyboard open state via `visualViewport`
 - `use-intent-prefetch` (`useIntentPrefetch`) — ForesightJS pointer-intent route prefetching
+- `use-clipboard` (`useClipboard`, `copyTextWithToast`) — clipboard write with toast feedback and timed reset
 
 Shared effect hooks in `apps/web/src/hooks/effects/`. CMO keeps its own under `apps/cmo/src/hooks/effects/`.
 
 - `use-animation-frame` (`useAnimationFrame`) — `requestAnimationFrame` loop with elapsed seconds per frame
 - `use-animation-frame-batch` (`useAnimationFrameBatch`) — batches handler-pushed items into a single `requestAnimationFrame` callback with unmount cancel
 - `use-event-listener` (`useEventListener`) — typed window, document, or element DOM event listener using the latest handler (CMO has `useEventListener` under `apps/cmo/src/hooks/effects/use-event-listener.ts`)
-- `use-interval` (`useInterval`) — repeating timer paused on `null` delay with optional `immediate` and `resetKey` (CMO has `useInterval` under `apps/cmo/src/hooks/effects/use-interval.ts`)
-- `use-timeout` (`useTimeout`) — one-shot timer paused on `null` delay with optional `resetKey` (CMO has `useTimeout` under `apps/cmo/src/hooks/effects/use-timeout.ts`)
-- `use-scheduled-timeout` (`useScheduledTimeout`, `useScheduledTimeoutMap`) — imperative handler-started timeout(s) with synchronous cancel and unmount cleanup
+- `use-interval` (`useInterval`) — repeating timer paused on `null` delay with optional `immediate` and `resetKey` (CMO uses `onStart` for setup work and also supports `resetKey`)
+- `use-timeout` (`useTimeout`) — one-shot timer with an optional `resetKey`. Web accepts a stable setup-time delay getter, `null` to pause, or `"immediate"` to run during setup
+- `use-scheduled-timeout` (`useScheduledTimeout`, `useScheduledTimeoutMap`) — handler-started timeouts with synchronous cancellation and cleanup on unmount or Activity hide. The single timer also clears when its `resetKey` changes
 - `use-abort-controller` (`useAbortController`, `useAbortControllers`) — imperative handler-started `AbortController`(s) aborted on unmount or `resetKey` change
-- `use-clipboard` (`useClipboard`, `copyTextWithToast`) — clipboard write with toast feedback and timed reset
 - `use-load-when-visible` (`useLoadWhenVisible`) — `IntersectionObserver` pagination boundary trigger
 - `use-intersection-observer` (`useIntersectionObserver`) — live-element `IntersectionObserver` subscription with unmount disconnect
 - `use-resize-observer` (`useResizeObserver`, `useLayoutResizeObserver`) — live-element `ResizeObserver` subscriptions with unmount disconnect

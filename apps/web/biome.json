@@ -46,6 +46,7 @@
         "src/hooks/effects/use-markdown-editor-*",
         "src/hooks/effects/use-composer-*",
         "src/hooks/effects/use-mermaid-*",
+        "src/hooks/effects/use-seo-*",
         "src/hooks/effects/use-task-*",
         "src/hooks/effects/use-tasks-board-server-sync.ts"
       ],

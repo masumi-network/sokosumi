@@ -72,10 +72,13 @@ import {
 } from "@/app/chat/utils/jumbo-emoji";
 import {
   isOutboundLocalMessage,
+  OUTBOUND_PENDING_SPINNER_DELAY_MS,
   type OutboundDeliveryStatus,
+  outboundPendingAgeMs,
   readClientTurnId,
   readOutboundDeliveryStatus,
   readOutboundErrorMessage,
+  shouldShowOutboundPendingSpinner,
 } from "@/app/chat/utils/outbound-room-message";
 import { isOutboundSentTickActive } from "@/app/chat/utils/outbound-sent-tick";
 import { resolveQuickReactions } from "@/app/chat/utils/quick-reactions";
@@ -135,9 +138,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
-import { useOutboundPendingSpinner } from "@/hooks/effects/use-outbound-pending-spinner";
 import { useOutboundSentTickFade } from "@/hooks/effects/use-outbound-sent-tick-fade";
+import { useTimeout } from "@/hooks/effects/use-timeout";
+import { copyTextWithToast } from "@/hooks/use-clipboard";
 import {
   recordEmojiUse,
   useFrequentlyUsedEmojis,
@@ -2033,10 +2036,23 @@ function MessageTimeOrOutboundStatus({
   outboundContentLength?: number;
 }) {
   const t = useTranslations("App.Channels");
-  const showPendingSpinner = useOutboundPendingSpinner(
-    outboundStatus,
-    createdAt,
+  const pending = outboundStatus === "pending";
+  const [spinnerReady, setSpinnerReady] = useState(
+    () => pending && shouldShowOutboundPendingSpinner(createdAt),
   );
+  const pendingSpinnerDelay = useCallback((): number | "immediate" | null => {
+    if (!pending) {
+      setSpinnerReady(false);
+      return null;
+    }
+    const remaining =
+      OUTBOUND_PENDING_SPINNER_DELAY_MS - outboundPendingAgeMs(createdAt);
+    if (remaining <= 0) return "immediate";
+    setSpinnerReady(false);
+    return remaining;
+  }, [createdAt, pending]);
+  useTimeout(() => setSpinnerReady(true), pendingSpinnerDelay);
+  const showPendingSpinner = pending && spinnerReady;
   const sentFading = useOutboundSentTickFade(showSentTick, createdAt);
   const isGutter = !reserveHeaderWidth;
   const markClass = reserveHeaderWidth

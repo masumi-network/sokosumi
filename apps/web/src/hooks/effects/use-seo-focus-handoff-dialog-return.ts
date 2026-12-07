@@ -22,5 +22,5 @@ export function useSeoFocusHandoffDialogReturn(
     if (!control || document.activeElement !== document.body) return;
     handoff.current = false;
     control.focus({ preventScroll: true });
-  }, [dialogOpen]);
+  }, [dialogOpen, box, handoff]);
 }
