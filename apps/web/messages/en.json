@@ -11389,6 +11389,9 @@
         "tool_heading": "Heading",
         "tool_indent": "Indent",
         "tool_quote": "Quote",
+        "tool_list": "Bulleted list",
+        "tool_task": "Task list",
+        "tool_image": "Image",
         "accessory": "Formatting"
       },
       "breadcrumb": "Files",

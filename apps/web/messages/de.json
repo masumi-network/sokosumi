@@ -11389,6 +11389,9 @@
         "tool_heading": "Überschrift",
         "tool_indent": "Einrücken",
         "tool_quote": "Zitat",
+        "tool_list": "Aufzählung",
+        "tool_task": "Aufgabenliste",
+        "tool_image": "Bild",
         "accessory": "Formatierung"
       },
       "breadcrumb": "Dateien",
