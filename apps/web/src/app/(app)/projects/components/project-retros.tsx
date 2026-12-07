@@ -196,7 +196,6 @@ export function ProjectRetros({
     const dateKey = todayKey();
     const markdown = buildRetroMarkdown({
       headings: {
-        title: t("documentTitle", { project: projectName }),
         wentWell: t("wentWell"),
         didNotGoWell: t("didNotGoWell"),
         tryNext: t("tryNext"),
@@ -352,6 +351,7 @@ export function ProjectRetros({
             </Button>
             <Button
               type="submit"
+              variant="primary"
               form={formId}
               disabled={!hasAnswer}
               loading={saving}

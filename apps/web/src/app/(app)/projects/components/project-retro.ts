@@ -1,20 +1,20 @@
 /**
  * A Project retro is a Markdown Document in Files, filed under the Project.
  * Its name carries the day it was written, so the Overview can find and date
- * it without a column of its own. Core keys a file by its store and name
- * alone, so the name also carries the Project's whole id: two Projects
- * writing a retro the same day must not meet the same name, even when their
- * names read alike. The Project's name is there for people browsing Files.
+ * it without a column of its own, and the Project's name, which the Document
+ * shows as its title. Core keys a file by its store and name alone, and a
+ * Project's files sit at the store root, so a name already taken (another
+ * Project whose name reads alike, or a second retro the same day) gets the
+ * random end of the Project's id: a UUIDv7's first blocks are its timestamp,
+ * shared by Projects made weeks apart, but its last 12 characters are random.
  * The words stay English, like `Untitled.md`, so teammates reading in other
  * languages find the same files.
  */
-const RETRO_NAME = /^Retro (\d{4}-\d{2}-\d{2})(?: - .*)?\.md$/;
-/**
- * Room for the date, the id and a number inside Drive's 255-character name
- * limit. The whole id stays: a UUIDv7's first blocks are its timestamp, the
- * same for Projects made weeks apart.
- */
+const RETRO_NAME = /^Retro (\d{4}-\d{2}-\d{2})(?: .*)?\.md$/;
+/** Room for the date, the id's end and a number inside Drive's name limit. */
 const PROJECT_NAME_CHARS = 80;
+/** A UUIDv7's random node block. */
+const PROJECT_ID_TAIL_CHARS = 12;
 
 export function retroFileName(
   dateKey: string,
@@ -29,10 +29,12 @@ export function retroFileName(
     .trim()
     .slice(0, PROJECT_NAME_CHARS)
     .trim();
-  const base = project
-    ? `Retro ${dateKey} - ${project} ${projectId}`
-    : `Retro ${dateKey} - ${projectId}`;
-  return attempt > 1 ? `${base} (${attempt}).md` : `${base}.md`;
+  const base = project ? `Retro ${dateKey} - ${project}` : `Retro ${dateKey}`;
+  if (attempt <= 1) return `${base}.md`;
+  const tail = projectId.slice(-PROJECT_ID_TAIL_CHARS);
+  return attempt === 2
+    ? `${base} (${tail}).md`
+    : `${base} (${tail} ${attempt - 1}).md`;
 }
 
 /** The `YYYY-MM-DD` a retro was written on, or null for any other file. */
@@ -50,7 +52,6 @@ export function retroDate(dateKey: string): Date {
 }
 
 export interface RetroHeadings {
-  title: string;
   wentWell: string;
   didNotGoWell: string;
   tryNext: string;
@@ -75,7 +76,6 @@ export function buildRetroMarkdown(input: {
 }): string {
   const { headings } = input;
   const sections = [
-    `# ${headings.title}`,
     `## ${headings.wentWell}\n\n${bullets(input.wentWell)}`,
     `## ${headings.didNotGoWell}\n\n${bullets(input.didNotGoWell)}`,
     `## ${headings.tryNext}\n\n${bullets(input.tryNext)}`,

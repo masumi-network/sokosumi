@@ -3875,7 +3875,6 @@
           "tryNextHint": "Was ihr beim nächsten Mal ändert",
           "tasksHeading": "Erledigte und fehlgeschlagene Aufgaben",
           "failed": "fehlgeschlagen",
-          "documentTitle": "Retro: {project}",
           "cancel": "Abbrechen",
           "save": "Retro speichern",
           "saveError": "Die Retro konnte nicht gespeichert werden. Versuch es noch einmal.",

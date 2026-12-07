@@ -249,12 +249,10 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-1"),
     );
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(
-      /^Retro \d{4}-\d{2}-\d{2} - Launch site project-1\.md$/,
-    );
+    expect(sent.name).toMatch(/^Retro \d{4}-\d{2}-\d{2} - Launch site\.md$/);
     expect(options).toEqual({ ...STORE, projectId: "project-1" });
     const markdown = await sent.text();
-    expect(markdown).toContain("# Retro: Launch site");
+    expect(markdown).toMatch(/^## Went well/);
     expect(markdown).toContain("## Went well\n\n- Shipped on time");
     expect(markdown).toContain("## Try next\n\n- Start earlier");
     expect(markdown).toContain("- Book ads (failed)");
@@ -265,13 +263,13 @@ describe("ProjectRetros", () => {
     );
   });
 
-  it("names each Project's retro after it, so two Projects never share a name", async () => {
+  it("names each Project's retro after it", async () => {
     mount({ projectId: "project-2", projectName: "Spring sale" });
     await writeRetro("x");
 
     await waitFor(() => expect(mocks.push).toHaveBeenCalled());
     const [sent, options] = mocks.upload.mock.calls[0] as [File, object];
-    expect(sent.name).toMatch(/ - Spring sale project-2\.md$/);
+    expect(sent.name).toMatch(/ - Spring sale\.md$/);
     expect(options).toEqual({ ...STORE, projectId: "project-2" });
   });
 
@@ -286,7 +284,7 @@ describe("ProjectRetros", () => {
       expect(mocks.push).toHaveBeenCalledWith("/documents/doc-2"),
     );
     const second = mocks.upload.mock.calls[1]?.[0] as File;
-    expect(second.name).toMatch(/ - Launch site project-1 \(2\)\.md$/);
+    expect(second.name).toMatch(/ - Launch site \(project-1\)\.md$/);
   });
 
   it("finalizes the landed file on retry instead of uploading a copy", async () => {

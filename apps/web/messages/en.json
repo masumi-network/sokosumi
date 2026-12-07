@@ -3875,7 +3875,6 @@
           "tryNextHint": "What to change next time",
           "tasksHeading": "Finished and failed Tasks",
           "failed": "failed",
-          "documentTitle": "Retro: {project}",
           "cancel": "Cancel",
           "save": "Save retro",
           "saveError": "Couldn't save the retro. Try again.",

@@ -12,35 +12,49 @@ describe("retroFileName", () => {
   const ID = "019af3c2-7b10-7c4e-9a1d-2f6e8b3c4d51";
   const SAME_TIME_ID = "019af3c2-7b10-7f02-b8c3-91d0e4a7f6a2";
 
-  it("names a retro by its day, its Project and the Project's whole id", () => {
+  it("names a first retro by its day and its Project, readably", () => {
     expect(retroFileName("2026-12-07", "Launch site", ID, 1)).toBe(
-      `Retro 2026-12-07 - Launch site ${ID}.md`,
+      "Retro 2026-12-07 - Launch site.md",
+    );
+  });
+
+  it("adds the random end of the Project id once the name is taken", () => {
+    expect(retroFileName("2026-12-07", "Launch site", ID, 2)).toBe(
+      "Retro 2026-12-07 - Launch site (2f6e8b3c4d51).md",
+    );
+    expect(retroFileName("2026-12-07", "Launch site", ID, 3)).toBe(
+      "Retro 2026-12-07 - Launch site (2f6e8b3c4d51 2).md",
     );
   });
 
   it("keeps Projects made at the same time apart, even with names that read alike", () => {
-    for (let attempt = 1; attempt <= 10; attempt += 1) {
+    // Both start at the same readable name; every later try differs.
+    for (let attempt = 2; attempt <= 10; attempt += 1) {
       expect(retroFileName("2026-12-07", "A/B", ID, attempt)).not.toBe(
         retroFileName("2026-12-07", "A-B", SAME_TIME_ID, attempt),
       );
     }
   });
 
-  it("numbers a second retro of the same Project on the same day", () => {
-    expect(retroFileName("2026-12-07", "Launch site", ID, 2)).toBe(
-      `Retro 2026-12-07 - Launch site ${ID} (2).md`,
+  it("gives one Project ten different names on one day", () => {
+    const names = Array.from({ length: 10 }, (_, index) =>
+      retroFileName("2026-12-07", "Launch site", ID, index + 1),
     );
+    expect(new Set(names).size).toBe(10);
   });
 
   it("keeps slashes and line breaks out of the name", () => {
     expect(retroFileName("2026-12-07", " Q1/Q2\n  plan ", ID, 1)).toBe(
-      `Retro 2026-12-07 - Q1-Q2- plan ${ID}.md`,
+      "Retro 2026-12-07 - Q1-Q2- plan.md",
     );
   });
 
-  it("keeps the id for a blank Project name", () => {
+  it("falls back to the day for a blank Project name", () => {
     expect(retroFileName("2026-12-07", "  ", ID, 1)).toBe(
-      `Retro 2026-12-07 - ${ID}.md`,
+      "Retro 2026-12-07.md",
+    );
+    expect(retroFileName("2026-12-07", "  ", ID, 2)).toBe(
+      "Retro 2026-12-07 (2f6e8b3c4d51).md",
     );
   });
 
@@ -60,6 +74,9 @@ describe("retroDateKey", () => {
       "2026-12-07",
     );
     expect(retroDateKey("Retro 2026-12-07.md")).toBe("2026-12-07");
+    expect(retroDateKey("Retro 2026-12-07 (2f6e8b3c4d51).md")).toBe(
+      "2026-12-07",
+    );
   });
 
   it("ignores files that are not retros", () => {
@@ -79,7 +96,6 @@ describe("retroDate", () => {
 
 describe("buildRetroMarkdown", () => {
   const headings = {
-    title: "Retro: Launch site",
     wentWell: "Went well",
     didNotGoWell: "Didn't go well",
     tryNext: "Try next",
@@ -97,8 +113,6 @@ describe("buildRetroMarkdown", () => {
       }),
     ).toBe(
       [
-        "# Retro: Launch site",
-        "",
         "## Went well",
         "",
         "- Shipped on time",
