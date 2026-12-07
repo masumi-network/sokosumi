@@ -482,6 +482,7 @@ function ConnectionTile({
         connected && !reconnect ? (
           <Button
             size="sm"
+            className="hit-area"
             onClick={onOpen}
             aria-label={`${t("actions.manage")} ${c.name}`}
           >
@@ -490,6 +491,7 @@ function ConnectionTile({
         ) : (
           <Button
             size="sm"
+            className="hit-area"
             loading={busy}
             onClick={onConnect}
             aria-label={`${t(`actions.${reconnect ? "reconnect" : "connect"}`)} ${c.name}`}
