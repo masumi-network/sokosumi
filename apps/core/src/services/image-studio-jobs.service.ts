@@ -3949,7 +3949,11 @@ async function settleStudioQa(
         return outcome.kind === "queued" ? outcome.requestId : null;
       },
       async poll(requestId) {
-        const result = await fetchQueueResult({ model: job.model, requestId });
+        const request = { model: job.model, requestId };
+        const status = await fetchQueueStatus(request);
+        if (status.kind === "error") return null;
+        if (status.kind !== "completed") return "pending";
+        const result = await fetchQueueResult(request);
         if (result.kind === "media") return result.media[0] ?? null;
         return result.kind === "error" ? null : "pending";
       },

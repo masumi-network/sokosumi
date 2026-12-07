@@ -42,7 +42,9 @@ function lane() {
     }),
     score: vi.fn(async (_url: string) => grade(4)),
     submit: vi.fn(async (_critique: string) => "internal-request"),
-    poll: vi.fn(async (_id: string) => second),
+    poll: vi.fn(
+      async (_id: string): Promise<typeof second | "pending"> => second,
+    ),
   };
   return {
     deps,
@@ -88,6 +90,17 @@ describe("Studio image QA settlement", () => {
     r.deps.score.mockResolvedValueOnce(grade(3)).mockRejectedValueOnce(Error());
     await r.advance();
     expect(await r.advance()).toEqual(first);
+  });
+  it("waits for the queued remake without another submission or grade", async () => {
+    const l = lane();
+    l.deps.score.mockResolvedValueOnce(grade(3));
+    l.deps.poll.mockResolvedValueOnce("pending");
+    await l.advance();
+    expect(await l.advance()).toBeNull();
+    expect(l.state()?.phase).toBe("waiting");
+    expect(await l.advance()).toEqual(second);
+    expect(l.deps.submit).toHaveBeenCalledTimes(1);
+    expect(l.deps.score).toHaveBeenCalledTimes(2);
   });
   it("does not repeat an ambiguous submit after a worker crash", async () => {
     const l = lane();
