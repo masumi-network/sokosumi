@@ -37,6 +37,7 @@ import {
 } from "./seo-keyword-rows-model";
 import type { SeoIdeaFilter } from "./seo-keyword-shortlist";
 import {
+  defaultKeywordStatusFilter,
   filterKeywordsByStatus,
   formatKeywordSort,
   keywordStatusCounts,
@@ -106,8 +107,6 @@ export function SeoKeywords({
   const all = workspaceKeywordGroups(model.data);
   const summary = keywordSummary(all.checked);
   const [expanded, setExpanded] = useState(false);
-  const [statusFilter, setStatusFilter] =
-    useState<SeoKeywordStatusFilter>("all");
   const [sortParam, setSortParam] = useQueryState(
     "keywordSort",
     parseAsStringLiteral(SEO_KEYWORD_SORT_VALUES).withOptions({
@@ -121,9 +120,16 @@ export function SeoKeywords({
       key === "all" ||
       (statusCounts[key] > 0 && statusCounts[key] < statusCounts.all),
   );
-  const effectiveStatus = offeredStatuses.includes(statusFilter)
-    ? statusFilter
-    : "all";
+  const searching = Boolean(model.keywordSearch.trim());
+  const chosenStatus =
+    model.filters.keywordStatus ?? defaultKeywordStatusFilter(statusCounts);
+  // Active search scans every tracked keyword so unranked matches are never hidden behind the Ranked default.
+  const effectiveStatus: SeoKeywordStatusFilter = searching
+    ? "all"
+    : offeredStatuses.includes(chosenStatus)
+      ? chosenStatus
+      : "all";
+  const showStatusFilter = !searching && offeredStatuses.length > 1;
   const statusFiltered = filterKeywordsByStatus(checked, effectiveStatus);
   const ordered = orderKeywords(statusFiltered, sort);
   const page = keywordPage(ordered, SEO_LIST_PAGE_SIZE);
@@ -223,6 +229,9 @@ export function SeoKeywords({
   });
   const newestObservationId = summary.newest?.observationId ?? null;
   const newestObservedDay = dayOf(summary.newest?.observedAt ?? null);
+  const newestObservedYear = summary.newest?.observedAt
+    ? new Date(summary.newest.observedAt).getFullYear()
+    : null;
 
   return (
     <div className="space-y-5">
@@ -318,9 +327,9 @@ export function SeoKeywords({
               {t("keywords.nextFixes", { count: fixes })}
             </SeoNextStepRow>
           ) : null}
-          {offeredStatuses.length > 1 || sort ? (
+          {showStatusFilter || sort ? (
             <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1">
-              {offeredStatuses.length > 1 ? (
+              {showStatusFilter ? (
                 <fieldset
                   className={cn(
                     SEGMENTED_CONTROL_CLASS_NAME,
@@ -341,7 +350,11 @@ export function SeoKeywords({
                         "flex-none max-sm:h-10",
                       )}
                       onClick={() => {
-                        setStatusFilter(key);
+                        void model.setFilters({
+                          tab: "rankings",
+                          rankings: "keywords",
+                          keywordStatus: key,
+                        });
                         setExpanded(false);
                       }}
                     >
@@ -437,6 +450,7 @@ export function SeoKeywords({
                       skipPrimary={!repeated.has(nameOf(group.lead))}
                       newestObservationId={newestObservationId}
                       newestObservedDay={newestObservedDay}
+                      newestObservedYear={newestObservedYear}
                       dayOf={dayOf}
                       queries={queries}
                       averages={averages}

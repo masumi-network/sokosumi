@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { Monitor, Smartphone } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ import {
   type SeoKeywordGroup,
 } from "./seo-keyword-rows-model";
 import { SeoKeywordTrendToggle } from "./seo-keyword-trend";
-import { seoRankHistory } from "./seo-rank-history-model";
+import { seoRankHistory, seoRankSnapshots } from "./seo-rank-history-model";
 import { SeoRankPill } from "./seo-rank-pill";
 import { SeoRowMenu } from "./seo-row-menu";
 import {
@@ -35,7 +36,6 @@ import {
 import { seoSerpMarkers } from "./seo-serp-features-model";
 import {
   SeoBarNumber,
-  SeoDate,
   SeoPageText,
   SeoPeriod,
   seoIsOnlyPrimary,
@@ -56,6 +56,7 @@ export function SeoKeywordRow({
   skipPrimary,
   newestObservationId,
   newestObservedDay,
+  newestObservedYear,
   dayOf,
   queries,
   averages,
@@ -79,6 +80,7 @@ export function SeoKeywordRow({
   skipPrimary: boolean;
   newestObservationId: string | null;
   newestObservedDay: string;
+  newestObservedYear: number | null;
   dayOf: (value: string | Date | null) => string;
   queries: ProjectSeoWorkspace["searchQueries"];
   averages: ReturnType<typeof searchConsoleIndex> | null;
@@ -116,10 +118,38 @@ export function SeoKeywordRow({
       : read;
   const trendId = `seo-keyword-trend-${row.id}`;
   const history = seoRankHistory(group.rows, queries?.timeZone);
+  const snapshots = seoRankSnapshots(group.rows, queries?.timeZone);
   const marks = seoSerpMarkers(model.data.serpHistory, group.rows);
   const hasHistory = history.length > 0 || marks.length > 0;
+  const hasSnapshots = snapshots.some((item) =>
+    item.points.some((point) => point.value !== null),
+  );
   const hasDetails = shown.conversion && hasConversionDetails(group);
-  const canExpand = hasHistory || trend.state === "measured" || hasDetails;
+  const canExpand =
+    hasHistory || hasSnapshots || trend.state === "measured" || hasDetails;
+  // Compact same-year check date (e.g. "Nov 28") avoids 2-line wrapping while keeping the full date in the tooltip.
+  // Formatted in the same timezone as `dayOf` so the visible date and its tooltip always agree.
+  const compactOlderDay = olderDay
+    ? (() => {
+        const date = new Date(olderDay);
+        const sameYear =
+          newestObservedYear !== null &&
+          date.getFullYear() === newestObservedYear;
+        return format.dateTime(
+          date,
+          sameYear
+            ? { month: "short", day: "numeric" }
+            : { dateStyle: "medium" },
+        );
+      })()
+    : null;
+  // Lead with ranked devices first so the user's eye lands on the actual Google position immediately.
+  const positionLines = reads.length
+    ? keywordPositions(reads).toSorted(
+        (left, right) =>
+          Number(left.position === null) - Number(right.position === null),
+      )
+    : [];
   const cellSaysEmpty =
     read.state === "empty" &&
     !read.truncated &&
@@ -160,6 +190,7 @@ export function SeoKeywordRow({
           <SeoKeywordTrendToggle
             trend={cellSaysEmpty ? { state: "absent" } : trend}
             history={hasHistory}
+            snapshots={hasSnapshots}
             details={hasDetails}
             open={isOpen}
             controls={trendId}
@@ -181,34 +212,71 @@ export function SeoKeywordRow({
             data-label={t("keywords.position")}
           >
             {reads.length ? (
-              <>
-                {keywordPositions(reads).map((line) => (
-                  <p key={line.device ?? "all"} className="whitespace-nowrap">
-                    {line.device ? (
-                      <span className="text-muted-foreground text-xs">
-                        {result(`analysis.${line.device}`)}:{" "}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {positionLines.map((line) => {
+                    const deviceLabel = line.device
+                      ? result(`analysis.${line.device}`)
+                      : null;
+                    const outsideText = line.checkedResults
+                      ? result("keywords.notInTop", {
+                          depth: line.checkedResults,
+                        })
+                      : result("keywords.notFound");
+                    const tooltip = deviceLabel
+                      ? line.position !== null
+                        ? `${deviceLabel}: #${format.number(line.position)}`
+                        : `${deviceLabel}: ${outsideText}`
+                      : undefined;
+                    const DeviceIcon =
+                      line.device === "mobile" ? Smartphone : Monitor;
+                    return (
+                      <span
+                        key={line.device ?? "all"}
+                        title={tooltip}
+                        className="inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        {line.device ? (
+                          <>
+                            <DeviceIcon
+                              aria-hidden
+                              className="text-muted-foreground size-3 shrink-0"
+                            />
+                            <span className="sr-only">{deviceLabel}: </span>
+                          </>
+                        ) : null}
+                        {line.position !== null ? (
+                          <SeoRankPill position={line.position} />
+                        ) : line.device ? (
+                          <span className="text-muted-foreground text-xs">
+                            <span className="sr-only">{outsideText}</span>
+                            <span aria-hidden>
+                              {line.checkedResults
+                                ? `>${line.checkedResults}`
+                                : "—"}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">
+                            {outsideText}
+                          </span>
+                        )}
                       </span>
-                    ) : null}
-                    {line.position !== null ? (
-                      <SeoRankPill position={line.position} />
-                    ) : (
-                      <span className="text-muted-foreground text-xs">
-                        {line.checkedResults
-                          ? result("keywords.notInTop", {
-                              depth: line.checkedResults,
-                            })
-                          : result("keywords.notFound")}
-                      </span>
-                    )}
-                  </p>
-                ))}
-                {olderDay ? (
-                  <p className="text-muted-foreground mt-0.5 text-xs">
-                    {result("observed")}:{" "}
-                    <SeoDate report day value={olderDay} />
+                    );
+                  })}
+                </div>
+                {olderDay && compactOlderDay ? (
+                  <p
+                    title={`${result("observed")}: ${dayOf(olderDay)}`}
+                    className="text-muted-foreground text-xs whitespace-nowrap"
+                  >
+                    <span className="sr-only">{result("observed")}: </span>
+                    <time dateTime={new Date(olderDay).toISOString()}>
+                      {compactOlderDay}
+                    </time>
                   </p>
                 ) : null}
-              </>
+              </div>
             ) : queries && average?.averagePosition ? (
               <>
                 <p>
@@ -329,11 +397,12 @@ export function SeoKeywordRow({
           <TableCell colSpan={columns} className="whitespace-normal">
             <div className="space-y-3">
               {hasDetails ? <SeoConversionDetails {...group} /> : null}
-              {hasHistory || trend.state === "measured" ? (
+              {hasHistory || hasSnapshots || trend.state === "measured" ? (
                 <SeoKeywordHistory
                   keyword={row.keyword}
                   trend={trend}
                   series={history}
+                  snapshots={snapshots}
                   marks={marks}
                 />
               ) : null}

@@ -4,6 +4,7 @@ import type {
   ProjectSeoMetric,
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
+import { ChevronRight } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
@@ -22,7 +23,7 @@ import {
   seoReportedPeriod,
   type seoSearchTraffic,
 } from "./seo-statistics-model";
-import { seoKeywordDemand } from "./seo-summary-model";
+import { seoKeywordDemand, seoSummary } from "./seo-summary-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
@@ -258,6 +259,7 @@ export function SeoSearchPerformance({
           }
         : undefined;
 
+  const { keywords: rankedSummary } = seoSummary(model.data);
   const positionFootnote =
     activeMetricKey === "averagePosition" ? (
       <div
@@ -268,10 +270,23 @@ export function SeoSearchPerformance({
         <button
           type="button"
           data-testid="seo-position-open-rankings"
-          onClick={() => void model.setFilters({ tab: "rankings" })}
-          className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+          onClick={() => {
+            model.setKeywordSearch("");
+            void model.setFilters({
+              tab: "rankings",
+              rankings: "keywords",
+              keywordStatus: rankedSummary?.found ? "ranked" : "all",
+            });
+          }}
+          className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
         >
-          {t("agent.positionOpenRankings")}
+          {rankedSummary?.found
+            ? t("agent.positionOpenRanked", { count: rankedSummary.found })
+            : t("agent.positionOpenRankings")}
+          <ChevronRight
+            aria-hidden
+            className="text-muted-foreground size-3 shrink-0"
+          />
         </button>
       </div>
     ) : null;
@@ -396,7 +411,7 @@ export function SeoSearchPerformance({
             onOpenKeyword={(keyword) => {
               // The Rankings tab opens filtered to the keyword.
               model.setKeywordSearch(keyword);
-              void model.setFilters({ tab: "rankings" });
+              void model.setFilters({ tab: "rankings", rankings: "keywords" });
             }}
           />
         )}

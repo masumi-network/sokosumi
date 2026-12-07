@@ -14930,7 +14930,7 @@
         "trendNoImpressions": "Keine Impressionen",
         "trendTruncated": "Eine Search-Console-Abfrage hat ihr Zeilenlimit erreicht. Einige Tage können fehlen.",
         "trendNoPosition": "Keine Position gemeldet",
-        "summary": "In den ersten Google-Ergebnissen für {found} von {read, plural, one {# geprüftem Keyword} other {# geprüften Keywords}}",
+        "summary": "{found} von {read, plural, one {# Keyword} other {# Keywords}} mit Ranking",
         "firstPage": "{count} auf der ersten Seite",
         "more": "{count, plural, one {# weiteres Keyword anzeigen} other {# weitere Keywords anzeigen}}",
         "conversion": {
@@ -15084,7 +15084,10 @@
         "historyNotInTop": "Nicht in den Top {count}",
         "historyPaidAxis": "Position 1 steht oben. Eine niedrigere Position ist besser. Eine hohle Markierung unten ist eine Prüfung, die die Seite nicht in ihren Ergebnissen fand: Sie hat keine Position.",
         "historyGscTitle": "Durchschnittliche Position in der Search Console, täglich",
+        "historyGscShort": "Search Console",
         "historyGscNote": "Ein Durchschnitt über alle Impressionen des Tages, keine einzelne Prüfung.",
+        "historySeriesLabel": "Quelle des Positionsverlaufs",
+        "historySingleCheck": "Bisher 1 Prüfung erfasst. Weitere Prüfungen zeigen den Positionsverlauf über die Zeit.",
         "serp": {
           "title": "Suchergebnisse in bezahlten Prüfungen",
           "note": "Was die Ergebnisseite bei jeder Prüfung zeigte, die neueste zuerst.",
@@ -16342,6 +16345,7 @@
         "figures": {
           "label": "Kennzahlen",
           "rankings": "{depth, select, same {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {max} Ergebnisse je Keyword gelesen} range {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden · {min} bis {max} Ergebnisse je Keyword gelesen} other {{found} von {read} {count, plural, one {Keyword} other {Keywords}} gefunden}}",
+          "rankingsDepth": "{depth, select, same {{max} Ergebnisse je Keyword gelesen} range {{min} bis {max} Ergebnisse je Keyword gelesen} other {}}",
           "searches": "{partial, select, yes {{total, plural, one {# Suche} other {# Suchen}} pro Monat für {keywords, number} von {of, number} Keywords} other {{total, plural, one {# Suche} other {# Suchen}} pro Monat}}",
           "traffic": "{clicks, plural, one {# Klick} other {# Klicks}} · {impressions, plural, one {# Impression} other {# Impressionen}}"
         },
@@ -16364,6 +16368,7 @@
         "positionExplainer": "Durchschnittliche Position über alle Suchanfragen, bei denen deine Website auf Google erschien. Niedriger ist besser: #1–#3 erhält die meisten Klicks, #1–#10 ist Seite 1, ab #11 ist Seite 2 oder tiefer. Tage mit weniger als {min} Impressionen spiegeln nur wenige Suchen wider.",
         "positionRankingsPrompt": "Einzelne Ziel-Keywords prüfen",
         "positionOpenRankings": "Rankings öffnen",
+        "positionOpenRanked": "{count, plural, one {# Keyword mit Ranking ansehen} other {# Keywords mit Ranking ansehen}}",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {
