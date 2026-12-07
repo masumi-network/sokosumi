@@ -6,11 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { tableMutationSchema } from "@sokosumi/utils";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import {
   batchTableRows,
   createDataTable,
   mutateDataTable,
+  readTableOperation,
   type TableActor,
 } from "./data-table";
 
@@ -182,5 +184,48 @@ describe.runIf(enabled)("table column defaults on PostgreSQL", () => {
         }),
       ),
     ).rejects.toThrow("default");
+  });
+
+  it("replays a receipt stored before column defaults with no default", async () => {
+    const key = randomUUID();
+    const body = {
+      key,
+      title: "Old receipt",
+      description: "",
+      columns: [
+        {
+          id: randomUUID(),
+          name: "Name",
+          type: "text" as const,
+          description: "",
+          options: [],
+        },
+      ],
+      rows: [],
+    };
+    const table = await createDataTable(actor, body);
+    // Strip the field as a pre-deploy receipt would have it.
+    const stored = await prisma.tableOperation.findFirstOrThrow({
+      where: { workspaceId, key },
+    });
+    const legacy = stored.result as { columns: Record<string, unknown>[] };
+    await prisma.tableOperation.update({
+      where: { id: stored.id },
+      data: {
+        result: jsonInput({
+          ...legacy,
+          columns: legacy.columns.map(
+            ({ defaultValue: _, ...column }) => column,
+          ),
+        }),
+      },
+    });
+    const replayed = await createDataTable(actor, body);
+    expect(replayed.id).toBe(table.id);
+    expect(replayed.columns[0]).toMatchObject({ defaultValue: null });
+    const read = await readTableOperation(actor, key, { create: body });
+    expect(
+      (read.result as { columns: { defaultValue: unknown }[] }).columns[0],
+    ).toMatchObject({ defaultValue: null });
   });
 });

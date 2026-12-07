@@ -138,6 +138,24 @@ function tableOperationRequestHash(actor: TableActor, request: unknown) {
     .digest("hex");
 }
 
+/**
+ * A stored receipt as callers read it today. Receipts written before column
+ * defaults existed have columns without `defaultValue`; they read as no default.
+ */
+function storedResult(result: unknown): unknown {
+  if (!result || typeof result !== "object" || !("columns" in result))
+    return result;
+  const { columns } = result;
+  if (!Array.isArray(columns)) return result;
+  return {
+    ...result,
+    columns: columns.map((column: object) => ({
+      defaultValue: null,
+      ...column,
+    })),
+  };
+}
+
 /** Read-only replay: never recreates an operation whose ledger was removed. */
 export async function readTableOperation(
   actor: TableActor,
@@ -157,7 +175,7 @@ export async function readTableOperation(
   if (previous.requestHash !== tableOperationRequestHash(actor, request))
     throw conflict("Retry key was already used for different input");
   await requireDataTable(actor, previous.tableId);
-  return { tableId: previous.tableId, result: previous.result };
+  return { tableId: previous.tableId, result: storedResult(previous.result) };
 }
 
 export type TableOperationCompletion = (
@@ -199,10 +217,10 @@ async function operation<T>(
         await requireDataTable(actor, previous.tableId, tx);
         await complete?.(tx, {
           tableId: previous.tableId,
-          result: previous.result,
+          result: storedResult(previous.result),
           replayed: true,
         });
-        return previous.result as T;
+        return storedResult(previous.result) as T;
       }
       const batchId = randomUUID();
       const { tableId, result } = await run(tx, batchId);
@@ -242,13 +260,13 @@ async function operation<T>(
             await requireDataTable(actor, previous.tableId, tx);
             await complete(tx, {
               tableId: previous.tableId,
-              result: previous.result,
+              result: storedResult(previous.result),
               replayed: true,
             });
-            return previous.result as T;
+            return storedResult(previous.result) as T;
           }, "Table receipt recovery changed concurrently. Retry.");
         }
-        return previous.result as T;
+        return storedResult(previous.result) as T;
       }
       throw conflict("Table identifier already exists");
     }

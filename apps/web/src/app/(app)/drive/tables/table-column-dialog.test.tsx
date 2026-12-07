@@ -64,21 +64,48 @@ describe("TableColumnDialog default value", () => {
     expect(sentColumns()[0]).toMatchObject({ defaultValue: "New" });
   });
 
-  it("parses a number default and clears it when the type changes", async () => {
+  it("clears the default when the type changes, then parses a number", async () => {
     f.update.mockResolvedValue({});
-    open();
-    fireEvent.change(screen.getByLabelText("columnName"), {
-      target: { value: "Qty" },
-    });
+    open({ ...status, defaultValue: "New" });
+    expect(screen.getByLabelText("defaultValue")).toHaveValue("New");
     fireEvent.change(screen.getByLabelText("type"), {
       target: { value: "number" },
     });
+    expect(screen.getByLabelText("defaultValue")).toHaveValue(null);
     fireEvent.change(screen.getByLabelText("defaultValue"), {
       target: { value: "1" },
     });
     fireEvent.click(screen.getByRole("button", { name: "save" }));
     await waitFor(() => expect(f.update).toHaveBeenCalled());
-    expect(sentColumns()[1]).toMatchObject({ type: "number", defaultValue: 1 });
+    expect(sentColumns()[0]).toMatchObject({ type: "number", defaultValue: 1 });
+  });
+
+  it("leaves an untouched default out, so a retry after a conflict keeps the newer one", async () => {
+    f.update
+      .mockRejectedValueOnce({ error: "Conflict" })
+      .mockResolvedValueOnce({});
+    f.get.mockResolvedValue({
+      ...table,
+      version: 4,
+      columns: [{ ...status, defaultValue: "Won" }],
+    });
+    const onSaved = open({ ...status, defaultValue: "New" });
+    fireEvent.change(screen.getByLabelText("columnName"), {
+      target: { value: "Stage" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    // The review lists the latest default before the retry.
+    expect(await screen.findByText(/defaultValue: Won/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "reviewLatest" }));
+    fireEvent.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const retry = f.update.mock.calls[1]?.[1] as {
+      columns: TableColumn[];
+      version: number;
+    };
+    expect(retry.version).toBe(4);
+    expect(retry.columns[0]).toMatchObject({ name: "Stage" });
+    expect(retry.columns[0]).not.toHaveProperty("defaultValue");
   });
 
   it("refuses a default that does not fit the column", async () => {
@@ -87,9 +114,10 @@ describe("TableColumnDialog default value", () => {
       target: { value: "not an email" },
     });
     fireEvent.click(screen.getByRole("button", { name: "save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "defaultValueInvalid",
-    );
+    const field = screen.getByLabelText("defaultValue");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(/defaultValueInvalid/);
+    expect(field).toHaveFocus();
     expect(f.update).not.toHaveBeenCalled();
   });
 

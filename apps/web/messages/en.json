@@ -13167,7 +13167,7 @@
       "undoBatch": "Undo batch",
       "appendCsv": {
         "title": "Add rows from CSV",
-        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty.",
+        "description": "Adds the CSV's rows to the end of this table. Only text columns are filled, from CSV columns with the same name. Other columns stay empty or get their default value.",
         "file": "CSV file",
         "matched": "Fills: {columns}",
         "skipped": "Left out, no text column with this name: {columns}",

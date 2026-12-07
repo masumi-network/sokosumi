@@ -1,7 +1,7 @@
 "use client";
 import type { DataTable, TableColumn } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,6 +40,9 @@ export function TableColumnDialog({
   const [defaultText, setDefaultText] = useState(() =>
     tableValueText(column?.defaultValue ?? null),
   );
+  // An untouched default is left out of the save, so Core keeps the latest one.
+  const defaultTouched = useRef(false);
+  const [defaultInvalid, setDefaultInvalid] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reviewConflict, setReviewConflict] = useState(false);
@@ -60,28 +63,34 @@ export function TableColumnDialog({
       setPending(false);
     }
   }
+  function changeDefault(text: string) {
+    setDefaultText(text);
+    defaultTouched.current = true;
+    setDefaultInvalid(false);
+  }
   async function handleSave() {
+    const optionList = splitOptions(options);
+    let defaultValue: TableColumn["defaultValue"] = null;
+    if (type !== "last_updated")
+      try {
+        defaultValue = parseTableInput(
+          { type, options: optionList },
+          defaultText,
+        );
+      } catch {
+        setDefaultInvalid(true);
+        document.getElementById("column-default")?.focus();
+        return;
+      }
     setPending(true);
     try {
-      const optionList = splitOptions(options);
-      let defaultValue: TableColumn["defaultValue"] = null;
-      if (type !== "last_updated")
-        try {
-          defaultValue = parseTableInput(
-            { type, options: optionList },
-            defaultText,
-          );
-        } catch {
-          setError(t("defaultValueInvalid"));
-          return;
-        }
       const next = {
         id: columnId,
         name,
         description,
         type,
         options: optionList,
-        defaultValue,
+        ...(defaultTouched.current && { defaultValue }),
       };
       const body = request ?? {
         key: crypto.randomUUID(),
@@ -133,6 +142,8 @@ export function TableColumnDialog({
               {latestTable?.columns.map((item) => (
                 <li key={item.id}>
                   {item.name} · {t(`types.${item.type}`)}
+                  {item.defaultValue != null &&
+                    ` · ${t("defaultValue")}: ${tableValueText(item.defaultValue)}`}
                 </li>
               ))}
             </ul>
@@ -185,7 +196,7 @@ export function TableColumnDialog({
               value={type}
               onChange={(event) => {
                 setType(event.target.value as TableColumn["type"]);
-                setDefaultText("");
+                changeDefault("");
               }}
             >
               {TABLE_TYPES.map((type) => (
@@ -215,7 +226,8 @@ export function TableColumnDialog({
               type={type}
               options={splitOptions(options)}
               value={defaultText}
-              onChange={setDefaultText}
+              invalid={defaultInvalid}
+              onChange={changeDefault}
             />
           )}
           {error && (
@@ -250,11 +262,13 @@ function ColumnDefaultField({
   type,
   options,
   value,
+  invalid,
   onChange,
 }: {
   type: TableColumn["type"];
   options: string[];
   value: string;
+  invalid: boolean;
   onChange: (value: string) => void;
 }) {
   const t = useTranslations("App.Tables");
@@ -269,7 +283,10 @@ function ColumnDefaultField({
         : null;
   const shared = {
     id: "column-default",
-    "aria-describedby": "column-default-hint",
+    "aria-describedby": invalid
+      ? "column-default-error column-default-hint"
+      : "column-default-hint",
+    "aria-invalid": invalid || undefined,
     value,
   };
   return (
@@ -298,6 +315,11 @@ function ColumnDefaultField({
           }
           onChange={(event) => onChange(event.target.value)}
         />
+      )}
+      {invalid && (
+        <p id="column-default-error" className="text-destructive text-sm">
+          {t("defaultValueInvalid")}
+        </p>
       )}
       <p id="column-default-hint" className="text-muted-foreground text-sm">
         {t("defaultValueHint")}

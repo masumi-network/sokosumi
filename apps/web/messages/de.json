@@ -13167,7 +13167,7 @@
       "undoBatch": "Stapel rückgängig",
       "appendCsv": {
         "title": "Zeilen aus CSV hinzufügen",
-        "description": "Fügt die Zeilen der CSV am Ende dieser Tabelle an. Nur Textspalten werden befüllt, aus CSV-Spalten mit demselben Namen. Andere Spalten bleiben leer.",
+        "description": "Fügt die Zeilen der CSV am Ende dieser Tabelle an. Nur Textspalten werden befüllt, aus CSV-Spalten mit demselben Namen. Andere Spalten bleiben leer oder erhalten ihren Standardwert.",
         "file": "CSV-Datei",
         "matched": "Füllt: {columns}",
         "skipped": "Ausgelassen, keine Textspalte mit diesem Namen: {columns}",

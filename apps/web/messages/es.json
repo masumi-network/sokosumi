@@ -13167,7 +13167,7 @@
       "undoBatch": "Deshacer lote",
       "appendCsv": {
         "title": "Añadir filas desde CSV",
-        "description": "Añade las filas del CSV al final de esta tabla. Solo se rellenan las columnas de texto, desde columnas del CSV con el mismo nombre. Las demás columnas quedan vacías.",
+        "description": "Añade las filas del CSV al final de esta tabla. Solo se rellenan las columnas de texto, desde columnas del CSV con el mismo nombre. Las demás columnas quedan vacías o toman su valor predeterminado.",
         "file": "Archivo CSV",
         "matched": "Rellena: {columns}",
         "skipped": "Omitidas, no hay columna de texto con este nombre: {columns}",
