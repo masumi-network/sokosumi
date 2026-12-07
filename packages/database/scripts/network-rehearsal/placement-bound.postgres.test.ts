@@ -32,13 +32,21 @@ import {
   placementSchemas,
   refuseOutsideReferences,
 } from "./placement.js";
-import { withPlacement } from "./placement-session.js";
 import {
-  advance,
+  holdSchemas,
+  preprodPaused,
+  withPlacement,
+} from "./placement-session.js";
+import {
+  checkpoint,
   createRecord,
   type MoveDelta,
   placementRecord,
+  type Role,
   readPlacement,
+  reseal,
+  sealReceipt,
+  stepEnd,
 } from "./record.js";
 
 const databaseUrl = process.env.NETWORK_REHEARSAL_TEST_DATABASE_URL;
@@ -69,6 +77,29 @@ const untouched = {
   pause: [{ key: "network-pause:preprod", cursorId: "paused" }],
   receipts: 0,
 };
+
+async function evidence(db: Client) {
+  const { name } = placementRecord;
+  const table = qualified(placementRecord.schema, name);
+  const inTransaction = db.getTransactionStatus() === "T";
+  if (inTransaction) await db.query("SAVEPOINT record_evidence");
+  const catalog = await readCatalog(db, [...placementSchemas]);
+  const sequences = [];
+  for (const seq of catalog.filter((r) => r.kind === "sequence"))
+    sequences.push(await sequenceChecksum(db, seq));
+  const rows = catalog.some(
+    (r) => r.schema === "public" && r.name === name && r.kind === "table",
+  )
+    ? (
+        await db.query(
+          `SELECT pg_catalog.to_jsonb(r) AS row FROM ONLY ${table} r`,
+        )
+      ).rows
+    : [];
+  if (inTransaction)
+    await db.query("ROLLBACK TO record_evidence; RELEASE record_evidence");
+  return { catalog: digest(JSON.stringify(catalog)), sequences, rows };
+}
 
 describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
   const prefix = `bound_${randomBytes(5).toString("hex")}`;
@@ -220,6 +251,88 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
     await db.query("COMMIT");
     return { namespaces, relations, members };
   }
+
+  it("counts exactly one explicit paused row in the recorded shared relation", async () => {
+    const db = await connect(await copy());
+    await begin(db);
+    const namespaces = await lockSchemas(db);
+    const bindings = {
+      namespaces,
+      membership: await membership(db, namespaces),
+    };
+    await db.query(
+      "SET search_path=pg_catalog; SELECT pg_advisory_lock(40,45)",
+    );
+    for (const [key, cursorId, expected] of [
+      ["network-pause:preprod", "paused", true],
+      ["network-pause:preprod", "open", false],
+      ["network-pause:preprod", "PAUSED", false],
+      ["network-pause:preprod", null, false],
+      ["network-pause:mainnet", "paused", false],
+      [null, null, false],
+    ] as const) {
+      await db.query("DELETE FROM shared.sync_metadata");
+      if (key)
+        await db.query(
+          'INSERT INTO shared.sync_metadata(key,"cursorId") VALUES ($1,$2)',
+          [key, cursorId],
+        );
+      const before = await evidence(db);
+      expect(await preprodPaused(db, bindings)).toBe(expected);
+      expect(await evidence(db)).toEqual(before);
+    }
+    await db.query(
+      "ALTER TABLE shared.sync_metadata DROP CONSTRAINT sync_metadata_pkey",
+    );
+    await db.query(
+      `INSERT INTO shared.sync_metadata VALUES ('network-pause:preprod','paused'), ('network-pause:preprod','paused')`,
+    );
+    const before = await evidence(db);
+    expect(await preprodPaused(db, bindings)).toBe(false);
+    expect(await evidence(db)).toEqual(before);
+  });
+
+  it("requires the recorded shared namespace, table membership and text columns", async () => {
+    const db = await connect(await copy());
+    await begin(db);
+    const namespaces = await lockSchemas(db);
+    const bindings = {
+      namespaces,
+      membership: await membership(db, namespaces),
+    };
+    await db.query(
+      "SET search_path=pg_catalog; SELECT pg_advisory_lock(40,45)",
+    );
+    for (const [ddl, reason] of [
+      [
+        "ALTER SCHEMA shared RENAME TO former; CREATE SCHEMA shared",
+        "recorded namespace",
+      ],
+      [
+        "ALTER TABLE shared.sync_metadata RENAME TO former; CREATE TABLE shared.sync_metadata (LIKE shared.former INCLUDING ALL); INSERT INTO shared.sync_metadata SELECT * FROM shared.former",
+        "membership differs",
+      ],
+      [
+        "ALTER TABLE shared.sync_metadata RENAME TO former; CREATE VIEW shared.sync_metadata AS SELECT * FROM shared.former",
+        "ordinary table",
+      ],
+      [
+        'ALTER TABLE shared.sync_metadata ALTER COLUMN "cursorId" TYPE varchar',
+        "text with default collation",
+      ],
+      [
+        'ALTER TABLE shared.sync_metadata ALTER COLUMN key TYPE text COLLATE "C"',
+        "text with default collation",
+      ],
+    ]) {
+      await db.query("SAVEPOINT pause_shape");
+      await db.query(ddl);
+      const before = await evidence(db);
+      await expect(preprodPaused(db, bindings)).rejects.toThrow(reason);
+      expect(await evidence(db)).toEqual(before);
+      await db.query("ROLLBACK TO pause_shape");
+    }
+  });
 
   it("refuses the old public layout before reading a table", async () => {
     const db = await connect(new URL(databaseUrl!).pathname.slice(1));
@@ -821,11 +934,6 @@ describe.skipIf(!databaseUrl)("bound placement checks", { timeout }, () => {
 describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
   const { name, schema } = placementRecord;
   const table = qualified(schema, name);
-  const receipts = {
-    mainnet: "resolved on move",
-    shared: "resolved on move",
-    preprod: "resolved on move",
-  } as const;
   const databases = new Set<string>();
   const sessions = new Set<Client>();
   let destination: ReturnType<typeof admitDestination>;
@@ -939,22 +1047,6 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         undefined,
         rows.map((r) => r.name),
       );
-  }
-  async function evidence(db: Client) {
-    const catalog = await readCatalog(db, [...placementSchemas]);
-    const sequences = [];
-    for (const seq of catalog.filter((r) => r.kind === "sequence"))
-      sequences.push(await sequenceChecksum(db, seq));
-    const rows = catalog.some(
-      (r) => r.schema === "public" && r.name === name && r.kind === "table",
-    )
-      ? (
-          await db.query(
-            `SELECT pg_catalog.to_jsonb(r) AS row FROM ONLY ${table} r`,
-          )
-        ).rows
-      : [];
-    return { catalog: digest(JSON.stringify(catalog)), sequences, rows };
   }
   async function observed(db: Client, target = destination) {
     const before = await evidence(db);
@@ -1570,6 +1662,27 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     beforeEach(async () => {
       fixture = await recorded();
     }, hookTimeout);
+    const step = (role: Role = "mainnet") => ({
+      role,
+      destination,
+      runId: "deployment",
+      artifact: digest("artifact"),
+      ledger: digest("ledger"),
+    });
+    async function acquire(db: Client) {
+      await db.query(
+        "SET search_path = pg_catalog; SELECT pg_catalog.pg_advisory_lock(40,45)",
+      );
+    }
+    async function refused(
+      db: Client,
+      run: () => Promise<unknown>,
+      reason?: string,
+    ) {
+      const before = await evidence(db);
+      await expect(run()).rejects.toThrow(reason ?? RehearsalError);
+      expect(await evidence(db)).toEqual(before);
+    }
     it("binds the committed pending record to the moved catalogs", async () => {
       const { db, database, runId } = fixture;
       const pending = await observed(db);
@@ -1638,29 +1751,492 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         createRecord(db, destination, pending, runId, record.delta),
       ).rejects.toThrow(RehearsalError);
       expect(await evidence(db)).toEqual(before);
-      expect(
-        await advance(db, "99999999999999999999", {
-          destination,
-          receipts,
-        }),
-      ).toBe("conflict");
+      await acquire(db);
+      expect(await checkpoint(db, "99999999999999999999", step())).toBe(
+        "conflict",
+      );
       expect(await evidence(db)).toEqual(before);
-      const mixed = { ...receipts, preprod: "pending" } as const;
-      expect(await advance(db, "0", { destination, receipts: mixed })).toBe(
-        "advanced",
-      );
-      expect(await observed(db)).toMatchObject({
-        state: "pending",
-        record: { revision: "1", receipts: mixed },
-      });
-      const completed = { ...receipts, preprod: "applied on empty" } as const;
-      expect(await advance(db, "1", { destination, receipts: completed })).toBe(
-        "advanced",
-      );
+      let revision = 0;
+      for (const role of placementSchemas.filter((s) => s !== "public")) {
+        const input = step(role);
+        expect(await checkpoint(db, String(revision++), input)).toBe(
+          "advanced",
+        );
+        expect(await sealReceipt(db, String(revision++), input)).toBe(
+          "advanced",
+        );
+        const sealed = await readPlacement(db, destination);
+        expect(sealed).toMatchObject({
+          record: { receipts: { [role]: "resolved on move" } },
+        });
+        await refused(db, () => sealReceipt(db, String(revision), input));
+        expect(await stepEnd(db, String(revision++), input)).toBe("advanced");
+      }
       expect(await observed(db)).toMatchObject({
         state: "ready",
-        record: { revision: "2", receipts: completed },
+        record: { revision: String(revision), checkpoint: null },
       });
+      expect(await checkpoint(db, String(revision++), step())).toBe("advanced");
+      expect(await observed(db)).toMatchObject({
+        state: "ready",
+        record: { checkpoint: { role: "mainnet" } },
+      });
+    });
+
+    it("publishes the step and its catalog members only on commit", async () => {
+      const { db, database } = fixture;
+      const observer = await connect(database);
+      await begin(observer);
+      await acquire(db);
+      const input = step();
+      const { destination: _destination, ...identity } = input;
+      expect(await checkpoint(db, "0", input)).toBe("advanced");
+      expect(await observed(observer)).toMatchObject({
+        state: "pending",
+        record: { checkpoint: null },
+      });
+      await db.query("COMMIT");
+      const members = (
+        await observer.query({
+          text: `SELECT c.relname,c.oid::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname=$1 AND c.relkind IN ('r','p') ORDER BY c.relname COLLATE pg_catalog."C"`,
+          values: [input.role],
+          rowMode: "array",
+        })
+      ).rows;
+      expect(members.length).toBeGreaterThan(0);
+      expect(await observed(observer)).toMatchObject({
+        state: "pending",
+        record: { revision: "1", checkpoint: { ...identity, members } },
+      });
+      await begin(db);
+      await refused(db, () => checkpoint(db, "1", input));
+      for (const wrong of [step("shared"), { ...input, runId: "another" }]) {
+        await refused(db, () => stepEnd(db, "1", wrong));
+        await refused(db, () => sealReceipt(db, "1", wrong));
+        await refused(db, () =>
+          reseal(db, "1", { ...wrong, added: [], removed: [] }),
+        );
+      }
+      expect(await stepEnd(db, "1", input)).toBe("advanced");
+      await db.query("COMMIT");
+      expect(await observed(observer)).toMatchObject({
+        state: "pending",
+        record: { revision: "2", checkpoint: null },
+      });
+    });
+
+    it("reseals only the declared table additions and removals in the open role", async () => {
+      const { db } = fixture;
+      await acquire(db);
+      const input = step();
+      const change = (added: string[], removed: string[]) =>
+        reseal(db, "1", { ...input, added, removed });
+      await refused(db, () =>
+        reseal(db, "0", { ...input, added: [], removed: [] }),
+      );
+      await refused(db, () => sealReceipt(db, "0", input));
+      await refused(db, () => stepEnd(db, "0", input));
+      expect(await checkpoint(db, "0", input)).toBe("advanced");
+      await refused(db, () => change(["absent"], []));
+      await refused(db, () => change([], ["Agent"]));
+      await db.query("SAVEPOINT initial_step");
+      for (const [ddl, added, removed] of [
+        [
+          'ALTER TABLE mainnet."Agent" RENAME TO renamed',
+          ["renamed"],
+          ["Agent"],
+        ],
+        [
+          'DROP TABLE mainnet."Agent" CASCADE; CREATE TABLE mainnet."Agent" (id int)',
+          ["Agent"],
+          ["Agent"],
+        ],
+        ["CREATE TABLE mainnet.undeclared(id int)", [], []],
+      ] as const) {
+        await db.query(ddl);
+        expect(await readPlacement(db, destination)).toMatchObject({
+          state: "step",
+          role: input.role,
+        });
+        await refused(db, () => change([...added], [...removed]));
+        await db.query("ROLLBACK TO initial_step");
+      }
+      await db.query("CREATE TABLE mainnet.added (id int)");
+      expect(await observed(db)).toMatchObject({
+        state: "step",
+        role: input.role,
+      });
+      await refused(db, () => sealReceipt(db, "1", input));
+      await refused(db, () => stepEnd(db, "1", input));
+      await refused(db, () => checkpoint(db, "1", input));
+      await db.query(
+        "SAVEPOINT other_schema; CREATE TABLE preprod.wrong (id int)",
+      );
+      expect(await observed(db)).toEqual({
+        state: "invalid",
+        check: "binding membership.preprod",
+      });
+      await refused(
+        db,
+        () => change(["added"], []),
+        "binding membership.preprod",
+      );
+      await db.query("ROLLBACK TO other_schema");
+      await refused(db, () => change(["added", "added"], []));
+      expect(await change(["added"], [])).toBe("advanced");
+      const state = await observed(db);
+      if (state.state !== "pending")
+        throw new Error("Expected a bound record.");
+      expect(state.record.bindings.membership.mainnet).toBe(
+        (await membership(db, state.record.bindings.namespaces)).mainnet,
+      );
+      await db.query("DROP TABLE mainnet.added");
+      expect(
+        await reseal(db, "2", { ...input, added: [], removed: ["added"] }),
+      ).toBe("advanced");
+      expect(await observed(db)).toMatchObject({
+        state: "pending",
+        record: { revision: "3" },
+      });
+    });
+
+    it("binds a split ledger to its namespace and OID once proved", async () => {
+      const { db } = fixture;
+      await acquire(db);
+      const input = step("preprod");
+      expect(await checkpoint(db, "0", input)).toBe("advanced");
+      await db.query(
+        "CREATE TABLE preprod._prisma_migrations (LIKE public._prisma_migrations)",
+      );
+      expect(await readPlacement(db, destination)).toMatchObject({
+        state: "step",
+        role: "preprod",
+      });
+      expect(
+        await reseal(db, "1", {
+          ...input,
+          added: ["_prisma_migrations"],
+          removed: [],
+        }),
+      ).toBe("advanced");
+      const oid = (
+        await db.query(
+          "SELECT 'preprod._prisma_migrations'::regclass::oid::text AS oid",
+        )
+      ).rows[0].oid;
+      expect(await observed(db)).toMatchObject({
+        state: "pending",
+        record: { splitLedgerOids: { preprod: oid } },
+      });
+      await db.query(
+        "DROP TABLE preprod._prisma_migrations; CREATE TABLE preprod._prisma_migrations (LIKE public._prisma_migrations)",
+      );
+      expect(await observed(db)).toEqual({
+        state: "invalid",
+        check: "binding splitLedgerOids.preprod",
+      });
+      await refused(
+        db,
+        () => stepEnd(db, "2", input),
+        "splitLedgerOids.preprod",
+      );
+    });
+
+    it("refuses every transition and child on an unrecorded or inconsistent layout", async () => {
+      const { db } = fixture;
+      await db.query("COMMIT");
+      const oldDatabase = await copy();
+      const old = await connect(oldDatabase);
+      for (const [client, ddl, verdict] of [
+        [old, "", "old-public"],
+        [
+          db,
+          "CREATE TABLE mainnet.drift(id int)",
+          "binding membership.mainnet",
+        ],
+        [db, `DROP TABLE ${table}`, "unrecorded-split"],
+      ] as const) {
+        if (ddl) await client.query(ddl);
+        await acquire(client);
+        await begin(client);
+        for (const run of [
+          () => checkpoint(client, "0", step()),
+          () => reseal(client, "0", { ...step(), added: [], removed: [] }),
+          () => sealReceipt(client, "0", step()),
+          () => stepEnd(client, "0", step()),
+        ])
+          await refused(client, run, verdict);
+        await client.query("COMMIT");
+        const observer = await connect(
+          client === old ? oldDatabase : fixture.database,
+        );
+        await begin(observer);
+        const before = await evidence(observer);
+        let ran = false;
+        const child = async () => {
+          ran = true;
+        };
+        await expect(holdSchemas(client, step(), child)).rejects.toThrow(
+          RehearsalError,
+        );
+        expect(ran).toBe(false);
+        expect(await evidence(observer)).toEqual(before);
+        await close(observer);
+      }
+    });
+
+    it("validates every field of the committed checkpoint", async () => {
+      const { db } = fixture;
+      await acquire(db);
+      expect(await checkpoint(db, "0", step())).toBe("advanced");
+      for (const expr of [
+        "payload #- '{checkpoint,members}'",
+        "jsonb_set(payload,'{checkpoint,extra}','true')",
+        "jsonb_set(payload,'{checkpoint,role}','\"elsewhere\"')",
+        "jsonb_set(payload,'{checkpoint,ledger}','\"x\"')",
+        "jsonb_set(payload,'{checkpoint,artifact}','\"x\"')",
+        "jsonb_set(payload,'{checkpoint,members}','[[\"a\",false]]')",
+        "jsonb_set(payload,'{checkpoint,members}','[]')",
+        "payload - 'splitLedgerOids'",
+        "jsonb_set(payload,'{splitLedgerOids,preprod}','false')",
+      ]) {
+        await db.query("SAVEPOINT format");
+        await db.query(`UPDATE ${table} SET payload=${expr}`);
+        expect(await observed(db)).toEqual({
+          state: "invalid",
+          check: "record format",
+        });
+        await db.query("ROLLBACK TO format");
+      }
+    });
+
+    it("requires the placement lock and catalog path at every operation", async () => {
+      const { db } = fixture;
+      const input = step();
+      const state = await readPlacement(db, destination);
+      if (state.state !== "pending") throw new Error("Expected pending.");
+      await db.query("SET search_path = pg_catalog");
+      const bindings = state.record.bindings;
+      const check = async (db: Client) => {
+        for (const run of [
+          () => checkpoint(db, "0", input),
+          () => stepEnd(db, "0", input),
+          () => sealReceipt(db, "0", input),
+          () => reseal(db, "0", { ...input, added: [], removed: [] }),
+          () =>
+            holdSchemas(db, input, async () => {
+              throw new Error("Unexpected child.");
+            }),
+          () => preprodPaused(db, bindings),
+        ]) {
+          await refused(db, run, "Placement lock and catalog path required.");
+        }
+      };
+      expect(
+        await withPlacement(
+          {
+            ...destination,
+            pgConfig: { ...destination.pgConfig, database: fixture.database },
+          },
+          async ({ db: holder }) => {
+            await check(db);
+            await begin(holder);
+            await holder.query("SET search_path = public, pg_catalog");
+            await check(holder);
+            await holder.query("ROLLBACK");
+            return true;
+          },
+        ),
+      ).toEqual({ outcome: "done", value: true });
+    });
+
+    it("holds the record against index changes and requires only its primary index", async () => {
+      const { db, database } = fixture;
+      const peer = await connect(database);
+      const pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
+        .pid;
+      await acquire(db);
+      await peer.query(`BEGIN; LOCK TABLE ${table} IN SHARE MODE`);
+      const writing = checkpoint(db, "0", step());
+      void writing.catch(() => {});
+      try {
+        const waiting = () =>
+          admin.query(
+            "SELECT mode FROM pg_catalog.pg_locks WHERE pid=$1 AND NOT granted",
+            [pid],
+          );
+        await expect
+          .poll(async () => (await waiting()).rowCount, { timeout })
+          .toBe(1);
+        expect((await waiting()).rows).toEqual([
+          { mode: "ShareRowExclusiveLock" },
+        ]);
+      } finally {
+        await peer.query("COMMIT");
+        await writing;
+      }
+      expect(await writing).toBe("advanced");
+      await db.query(`CREATE INDEX record_revision ON ${table} (revision)`);
+      for (const run of [
+        () => checkpoint(db, "1", step()),
+        () => reseal(db, "1", { ...step(), added: [], removed: [] }),
+        () => sealReceipt(db, "1", step()),
+        () => stepEnd(db, "1", step()),
+      ])
+        await refused(db, run, "Placement record indexes differ.");
+    });
+
+    it("holds the recorded schemas read only through the child and releases them on return or throw", async () => {
+      const { db: peer, database } = fixture;
+      await peer.query("COMMIT");
+      const renamer = await connect(database);
+      const pid = (await renamer.query("SELECT pg_backend_pid() AS pid"))
+        .rows[0].pid;
+      const target = {
+        ...destination,
+        pgConfig: { ...destination.pgConfig, database },
+      };
+      expect(
+        await withPlacement(target, async ({ db }) => {
+          await begin(db);
+          expect(await checkpoint(db, "0", step())).toBe("advanced");
+          await db.query("CREATE TABLE mainnet.holder_dml (id int)");
+          expect(
+            await reseal(db, "1", {
+              ...step(),
+              added: ["holder_dml"],
+              removed: [],
+            }),
+          ).toBe("advanced");
+          await db.query(
+            "COMMIT; SET idle_in_transaction_session_timeout='1s'; SET transaction_timeout='1s'",
+          );
+          for (const fail of [false, true]) {
+            let rename: Promise<unknown> | undefined;
+            const error = new Error("Child failed.");
+            try {
+              const holding = holdSchemas(db, step(), async () => {
+                const {
+                  rows: [settings],
+                } =
+                  await db.query(`SELECT current_setting('transaction_read_only') AS ro,
+                current_setting('idle_in_transaction_session_timeout') AS idle, current_setting('transaction_timeout') AS tx`);
+                expect(settings).toEqual({ ro: "on", idle: "0", tx: "0" });
+                await peer.query(
+                  "BEGIN; CREATE TABLE mainnet.h (id int); LOCK TABLE mainnet.holder_dml IN ROW EXCLUSIVE MODE NOWAIT; INSERT INTO mainnet.holder_dml VALUES (1); COMMIT",
+                );
+                expect(
+                  (
+                    await peer.query(
+                      "SELECT count(*)::int AS n FROM mainnet.holder_dml",
+                    )
+                  ).rows,
+                ).toEqual([{ n: 1 }]);
+                rename = renamer.query(
+                  "ALTER SCHEMA mainnet RENAME TO displaced",
+                );
+                await expect
+                  .poll(
+                    async () =>
+                      (
+                        await admin.query(
+                          "SELECT FROM pg_catalog.pg_locks WHERE pid=$1 AND NOT granted AND locktype='object'",
+                          [pid],
+                        )
+                      ).rowCount,
+                    { timeout },
+                  )
+                  .toBe(1);
+                if (fail) throw error;
+                return "finished";
+              });
+              if (fail) await expect(holding).rejects.toBe(error);
+              else await expect(holding).resolves.toBe("finished");
+            } finally {
+              await rename;
+            }
+            expect(db.getTransactionStatus()).toBe("I");
+            expect(
+              (
+                await peer.query(
+                  "SELECT to_regnamespace('displaced') IS NOT NULL AS renamed",
+                )
+              ).rows,
+            ).toEqual([{ renamed: true }]);
+            await peer.query(
+              "ALTER SCHEMA displaced RENAME TO mainnet; DROP TABLE mainnet.h; DELETE FROM mainnet.holder_dml",
+            );
+          }
+          return true;
+        }),
+      ).toEqual({ outcome: "done", value: true });
+    });
+
+    it("admits only a committed matching step and witnesses the same holder transaction", async () => {
+      const { db, database } = fixture;
+      const peer = await connect(database);
+      await acquire(db);
+      const input = step();
+      let ran = false;
+      const child = async () => {
+        ran = true;
+      };
+      expect(await checkpoint(db, "0", input)).toBe("advanced");
+      await refused(db, () => holdSchemas(db, input, child), "idle session");
+      await db.query("ROLLBACK");
+      // The session lock survives the rollback. Establish the catalog path at session scope.
+      await db.query("SET search_path=pg_catalog");
+      await begin(peer);
+      await refused(
+        peer,
+        () => holdSchemas(db, input, child),
+        "Matching open placement step",
+      );
+      await begin(db);
+      expect(await checkpoint(db, "0", input)).toBe("advanced");
+      await db.query("COMMIT");
+      for (const wrong of [step("shared"), { ...input, runId: "another" }])
+        await refused(
+          peer,
+          () => holdSchemas(db, wrong, child),
+          "Matching open placement step",
+        );
+      const before = await evidence(peer);
+      await expect(
+        holdSchemas(db, input, () =>
+          db.query("CREATE TABLE mainnet.read_only(id int)"),
+        ),
+      ).rejects.toMatchObject({ code: "25006" });
+      expect(await evidence(peer)).toEqual(before);
+      for (const end of ["COMMIT", "ROLLBACK; BEGIN READ ONLY"])
+        await refused(
+          peer,
+          () => holdSchemas(db, input, () => db.query(end)),
+          "Schema holder ended before the child.",
+        );
+      await peer.query(
+        "COMMIT; CREATE TABLE mainnet.retry(id int); BEGIN; SET LOCAL row_security=off",
+      );
+      expect(await readPlacement(peer, destination)).toMatchObject({
+        state: "step",
+        role: "mainnet",
+      });
+      const drifted = await evidence(peer);
+      expect(await holdSchemas(db, input, async () => true)).toBe(true);
+      expect(await evidence(peer)).toEqual(drifted);
+      await peer.query("COMMIT");
+      await peer.query(
+        "ALTER SCHEMA mainnet RENAME TO swapping; ALTER SCHEMA preprod RENAME TO mainnet; ALTER SCHEMA swapping RENAME TO preprod",
+      );
+      await begin(peer);
+      await refused(
+        peer,
+        () => holdSchemas(db, input, child),
+        "namespaces.mainnet",
+      );
+      expect(ran).toBe(false);
+      expect(db.getTransactionStatus()).toBe("I");
     });
 
     it("names the unreadable fact and leaves the transaction usable", async () => {
@@ -1751,9 +2327,8 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         state: "invalid",
         check: "record row count",
       });
-      await expect(advance(db, "0", { destination, receipts })).rejects.toThrow(
-        RehearsalError,
-      );
+      await acquire(db);
+      await refused(db, () => checkpoint(db, "0", step()), "record row count");
       expect(
         (await db.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n,
       ).toBe(0);
@@ -1764,6 +2339,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       for (const expr of [
         `payload || '{"format":2}'`,
         `payload - 'runId'`,
+        `payload - 'checkpoint'`,
         `payload - 'delta'`,
         `jsonb_set(payload, '{delta}', '{}')`,
         `payload #- '{delta,path}'`,
@@ -1913,27 +2489,31 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
     });
 
     it.each([
-      ["membership", "CREATE TABLE mainnet.late (id int)"],
-      ["row", `UPDATE ${table} SET payload=payload || '{"runId":"peer"}'`],
-      ["shape", `GRANT SELECT ON ${table} TO PUBLIC`],
+      [
+        "membership",
+        "CREATE TABLE mainnet.late (id int)",
+        "binding membership.mainnet",
+      ],
+      [
+        "record grants",
+        `GRANT SELECT ON ${table} TO PUBLIC`,
+        "record table shape",
+      ],
     ])(
-      "rechecks the %s changed after the record read",
-      async (fact, change) => {
+      "rechecks %s changed after the checkpoint proof",
+      async (_fact, change, reason) => {
         const { db, database } = fixture;
+        await acquire(db);
         const peer = await connect(database);
-        const readRow = `SELECT * FROM ${table}`;
-        let committed: unknown;
-        const barrier = afterRecordRead(db, async () => {
-          await peer.query(change);
-          committed = (await peer.query(readRow)).rows;
-        });
-        await db.query("SAVEPOINT before_advance");
-        const result = advance(barrier, "0", { destination, receipts });
-        if (fact === "row") await expect(result).resolves.toBe("conflict");
-        else await expect(result).rejects.toThrow(RehearsalError);
-        expect(committed).toMatchObject([{ revision: "0" }]);
-        expect((await db.query(readRow)).rows).toEqual(committed);
-        await db.query("RELEASE SAVEPOINT before_advance");
+        const barrier = afterRecordRead(db, () => peer.query(change));
+        await expect(checkpoint(barrier, "0", step())).rejects.toThrow(reason);
+        expect(
+          (
+            await db.query(
+              `SELECT revision,payload->'checkpoint' AS checkpoint FROM ${table}`,
+            )
+          ).rows,
+        ).toEqual([{ revision: "0", checkpoint: null }]);
       },
     );
 
@@ -1941,8 +2521,11 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       "refuses an advance with a %s and keeps the transaction usable",
       async (condition) => {
         const { db } = fixture;
+        await acquire(db);
         let revision = "0";
         if (condition === "maximum revision") {
+          expect(await checkpoint(db, "0", step())).toBe("advanced");
+          expect(await stepEnd(db, "1", step())).toBe("advanced");
           revision = "9223372036854775807";
           await db.query(
             `UPDATE ${table} SET revision=$1::bigint,
@@ -1959,9 +2542,9 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         });
         const before = await evidence(db);
         await db.query("SAVEPOINT before_advance");
-        await expect(
-          advance(db, revision, { destination, receipts }),
-        ).rejects.toThrow(RehearsalError);
+        await expect(checkpoint(db, revision, step())).rejects.toThrow(
+          RehearsalError,
+        );
         expect(await evidence(db)).toEqual(before);
         await db.query("RELEASE SAVEPOINT before_advance");
       },
@@ -1977,11 +2560,13 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       expect((await readPlacement(a, destination)).state).toBe("pending");
       expect((await readPlacement(b, destination)).state).toBe("pending");
       const pid = (await b.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-      expect(await advance(a, "0", { destination, receipts })).toBe("advanced");
-      const loser = advance(b, "0", {
-        destination,
-        receipts: { ...receipts, preprod: "pending" },
-      });
+      await acquire(a);
+      expect(await checkpoint(a, "0", step())).toBe("advanced");
+      // Hand over the session lock while the winner still holds its record-table lock.
+      await a.query("SELECT pg_catalog.pg_advisory_unlock(40,45)");
+      await acquire(b);
+      const loser = checkpoint(b, "0", step());
+      void loser.catch(() => {});
       try {
         const deadline = Date.now() + 20_000;
         let waiting = false;
@@ -1997,6 +2582,7 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
         expect(waiting).toBe(true);
       } finally {
         await a.query("COMMIT");
+        await loser;
       }
       expect(await loser).toBe("conflict");
       expect((await b.query("SELECT 17 AS witness")).rows[0].witness).toBe(17);
@@ -2007,8 +2593,8 @@ describe.skipIf(!databaseUrl)("placement record", { timeout }, () => {
       await begin(a);
       await lockSchemas(a);
       expect(await readPlacement(a, destination)).toMatchObject({
-        state: "ready",
-        record: { revision: "1", receipts },
+        state: "pending",
+        record: { revision: "1", checkpoint: { role: "mainnet" } },
       });
     });
   });
