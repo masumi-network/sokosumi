@@ -82,53 +82,67 @@ export async function inspectLedger(
   migrations: History,
 ) {
   try {
-    await requirePlacementSession(db);
-    if (
-      db.getTransactionStatus() !== "T" ||
-      !record.bindings.namespaces?.[role] ||
-      !record.splitLedgerOids?.[role]
-    )
-      return bad;
-    await lockSchemas(db, record.bindings.namespaces, [role]);
-    const name = "_prisma_migrations";
-    const relations = await inventory(db, [{ schema: role, name }]);
-    const [locked] = await lockRelations(db, relations, "ACCESS SHARE");
-    if (locked.oid !== record.splitLedgerOids[role]) return bad;
-    const columns = await db.query(
-      `SELECT FROM pg_catalog.pg_attribute
-       WHERE attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.oid AND NOT attisdropped
-         AND attgenerated OPERATOR(pg_catalog.=) ''
-         AND ((attname OPERATOR(pg_catalog.=) ANY('{id,migration_name,checksum}'::pg_catalog.name[])
-              AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.varchar'::pg_catalog.regtype
-              AND attcollation OPERATOR(pg_catalog.=) 'pg_catalog."default"'::pg_catalog.regcollation)
-           OR (attname OPERATOR(pg_catalog.=) ANY('{started_at,finished_at,rolled_back_at}'::pg_catalog.name[])
-              AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.timestamptz'::pg_catalog.regtype
-              AND attcollation OPERATOR(pg_catalog.=) 0::pg_catalog.oid)
-           OR (attname OPERATOR(pg_catalog.=) 'applied_steps_count'
-              AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.int4'::pg_catalog.regtype
-              AND attcollation OPERATOR(pg_catalog.=) 0::pg_catalog.oid))`,
-      [locked.oid],
-    );
-    if (columns.rowCount !== 7) return bad;
-    // The binary timestamps preserve PostgreSQL microseconds across session time zones.
-    const { rows } = await db.query<LedgerRow>(
-      `SELECT id, migration_name AS name, checksum,
-         pg_catalog.encode(pg_catalog.timestamptz_send(started_at),'hex') AS started,
-         pg_catalog.encode(pg_catalog.timestamptz_send(finished_at),'hex') AS finished,
-         pg_catalog.encode(pg_catalog.timestamptz_send(rolled_back_at),'hex') AS "rolledBack",
-         applied_steps_count AS steps FROM ONLY ${qualified(role, name)}
-       ORDER BY started_at USING OPERATOR(pg_catalog.<), id COLLATE pg_catalog."C" USING OPERATOR(pg_catalog.<)`,
-    );
-    return classifyLedger(rows, migrations);
-  } catch (error) {
-    if (
-      error instanceof RehearsalError ||
-      (error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === "42501")
-    )
-      return bad;
+    await db.query("SAVEPOINT ledger_read");
+    let observation;
+    try {
+      await requirePlacementSession(db);
+      if (
+        db.getTransactionStatus() !== "T" ||
+        !record.bindings.namespaces?.[role] ||
+        !record.splitLedgerOids?.[role]
+      )
+        throw new RehearsalError("A bound ledger is required.");
+      await lockSchemas(db, record.bindings.namespaces, [role]);
+      const name = "_prisma_migrations";
+      const relations = await inventory(db, [{ schema: role, name }]);
+      const [locked] = await lockRelations(db, relations, "ACCESS SHARE");
+      if (locked.oid !== record.splitLedgerOids[role])
+        throw new RehearsalError("The recorded ledger is required.");
+      const columns = await db.query(
+        `SELECT FROM pg_catalog.pg_attribute
+         WHERE attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.oid AND NOT attisdropped
+           AND pg_catalog.current_setting('client_encoding') OPERATOR(pg_catalog.=) 'UTF8'
+           AND attgenerated OPERATOR(pg_catalog.=) ''
+           AND ((attname OPERATOR(pg_catalog.=) ANY('{id,migration_name,checksum}'::pg_catalog.name[])
+                AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.varchar'::pg_catalog.regtype
+                AND attcollation OPERATOR(pg_catalog.=) 'pg_catalog."default"'::pg_catalog.regcollation)
+             OR (attname OPERATOR(pg_catalog.=) ANY('{started_at,finished_at,rolled_back_at}'::pg_catalog.name[])
+                AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.timestamptz'::pg_catalog.regtype
+                AND attcollation OPERATOR(pg_catalog.=) 0::pg_catalog.oid)
+             OR (attname OPERATOR(pg_catalog.=) 'applied_steps_count'
+                AND atttypid OPERATOR(pg_catalog.=) 'pg_catalog.int4'::pg_catalog.regtype
+                AND attcollation OPERATOR(pg_catalog.=) 0::pg_catalog.oid))`,
+        [locked.oid],
+      );
+      if (columns.rowCount !== 7)
+        throw new RehearsalError("Readable ledger columns are required.");
+      // The binary timestamps preserve PostgreSQL microseconds across session time zones.
+      const { rows } = await db.query<LedgerRow>(
+        `SELECT id, migration_name AS name, checksum,
+           pg_catalog.encode(pg_catalog.timestamptz_send(started_at),'hex') AS started,
+           pg_catalog.encode(pg_catalog.timestamptz_send(finished_at),'hex') AS finished,
+           pg_catalog.encode(pg_catalog.timestamptz_send(rolled_back_at),'hex') AS "rolledBack",
+           applied_steps_count AS steps FROM ONLY ${qualified(role, name)}
+         ORDER BY started_at USING OPERATOR(pg_catalog.<), id COLLATE pg_catalog."C" USING OPERATOR(pg_catalog.<)`,
+      );
+      observation = classifyLedger(rows, migrations);
+    } catch (error) {
+      await db.query(
+        "ROLLBACK TO SAVEPOINT ledger_read; RELEASE SAVEPOINT ledger_read",
+      );
+      if (
+        error instanceof RehearsalError ||
+        (error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "42501")
+      )
+        return bad;
+      throw error;
+    }
+    await db.query("RELEASE SAVEPOINT ledger_read");
+    return observation;
+  } catch {
     throw new Error("Migration ledger inspection failed.");
   }
 }

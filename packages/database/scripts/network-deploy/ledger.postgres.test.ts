@@ -41,6 +41,20 @@ describe.skipIf(!base)("bound migration ledger", () => {
   let record: ReturnType<typeof boundPlacement>["record"];
   const inspect = (role: Role = "mainnet") =>
     inspectLedger(db, record, role, history);
+  const readLocks = async () =>
+    (
+      await peer.query(
+        `SELECT
+     bool_or(relation=$1::oid AND locktype='relation') AS relation,
+     bool_or(objid=$2::oid AND classid='pg_catalog.pg_namespace'::regclass AND locktype='object') AS namespace
+     FROM pg_catalog.pg_locks WHERE pid=$3 AND granted AND mode='AccessShareLock'`,
+        [
+          record.splitLedgerOids?.mainnet,
+          record.bindings.namespaces.mainnet,
+          (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
+        ],
+      )
+    ).rows[0];
   async function insert(
     role: Role,
     index: number,
@@ -225,22 +239,75 @@ describe.skipIf(!base)("bound migration ledger", () => {
     await db.query(`ALTER TABLE ${ledger("mainnet")} ${alter}`);
     expect((await inspect()).state).toBe("L-BAD");
   });
+  async function expectUsableRefusal() {
+    expect((await inspect()).state).toBe("L-BAD");
+    expect(db.getTransactionStatus()).toBe("T");
+    expect((await db.query("SELECT 1")).rowCount).toBe(1);
+    const after = await readLocks();
+    expect(after.relation).toBeFalsy();
+    expect(after.namespace).toBeFalsy();
+  }
+  it("returns a usable transaction after the table lock times out", async () => {
+    await peer.query(
+      `BEGIN; LOCK TABLE ${ledger("mainnet")} IN ACCESS EXCLUSIVE MODE`,
+    );
+    await db.query("SET LOCAL lock_timeout='100ms'");
+    await expectUsableRefusal();
+  });
+  it("returns a usable transaction when a ledger column needs SELECT", async () => {
+    await peer.query(`GRANT USAGE ON SCHEMA mainnet TO pg_read_all_settings;
+      GRANT UPDATE, SELECT(id, migration_name, started_at, finished_at, rolled_back_at, applied_steps_count)
+        ON ${ledger("mainnet")} TO pg_read_all_settings`);
+    await db.query("SET LOCAL ROLE pg_read_all_settings");
+    await expectUsableRefusal();
+    await peer.query(
+      `GRANT SELECT(checksum) ON ${ledger("mainnet")} TO pg_read_all_settings`,
+    );
+    expect((await inspect()).state).toBe("L-EMPTY");
+  });
+  it("requires UTF8 client encoding for a bound observation", async () => {
+    await db.query("SET LOCAL client_encoding='LATIN1'");
+    await expectUsableRefusal();
+  });
+  it("rejects with the inspection error when the waiting reader session ends", async () => {
+    const { pid } = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0];
+    await peer.query(
+      `BEGIN; LOCK TABLE ${ledger("mainnet")} IN ACCESS EXCLUSIVE MODE`,
+    );
+    db.once("error", () => {});
+    const observation = Promise.allSettled([inspect()]);
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "SELECT FROM pg_catalog.pg_locks WHERE pid=$1 AND relation=$2::oid AND locktype='relation' AND NOT granted",
+                [pid, record.splitLedgerOids?.mainnet],
+              )
+            ).rowCount,
+        )
+        .toBe(1);
+      expect(
+        (
+          await admin.query("SELECT pg_terminate_backend($1, 5000) AS ended", [
+            pid,
+          ])
+        ).rows[0].ended,
+      ).toBe(true);
+    } finally {
+      await peer.query("ROLLBACK");
+      await observation;
+    }
+    expect(await observation).toEqual([
+      {
+        status: "rejected",
+        reason: new Error("Migration ledger inspection failed."),
+      },
+    ]);
+  });
   it("holds the recorded schema and table locks until transaction end", async () => {
     expect((await inspect()).state).toBe("L-EMPTY");
-    const readLocks = async () =>
-      (
-        await peer.query(
-          `SELECT
-       bool_or(relation=$1::oid AND locktype='relation') AS relation,
-       bool_or(objid=$2::oid AND classid='pg_catalog.pg_namespace'::regclass AND locktype='object') AS namespace
-       FROM pg_catalog.pg_locks WHERE pid=$3 AND granted AND mode='AccessShareLock'`,
-          [
-            record.splitLedgerOids?.mainnet,
-            record.bindings.namespaces.mainnet,
-            (await db.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
-          ],
-        )
-      ).rows[0];
     expect(await readLocks()).toMatchObject({
       relation: true,
       namespace: true,

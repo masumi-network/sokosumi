@@ -63,6 +63,25 @@ describe("migration ledger prefix", () => {
         .state,
     ).toBe("L-UNFINISHED");
   });
+  it("requires a lower-case checksum", () => {
+    expect(
+      classifyLedger(
+        [{ ...finished(0), checksum: history[0].checksum.toUpperCase() }],
+        history,
+      ).state,
+    ).toBe("L-CORRUPT");
+  });
+  it.each([{ checksum: "short" }, { steps: -1 }])(
+    "validates a rolled-back-only row with %o",
+    (damage) => {
+      expect(
+        classifyLedger(
+          [{ ...finished(0), finished: null, rolledBack: "03", ...damage }],
+          history,
+        ).state,
+      ).toBe("L-CORRUPT");
+    },
+  );
   it("refuses contradictory or malformed rows, including rolled-back attempts", () => {
     for (const damage of [
       { finished: "02", rolledBack: "03" },
