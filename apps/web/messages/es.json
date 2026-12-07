@@ -11922,7 +11922,6 @@
         "description": "Cada documento se convierte en una sección con su nombre, en este orden. Obtienes un documento nuevo junto al primero; los originales no cambian.",
         "defaultName": "Combinado",
         "create": "Crear documento",
-        "saved": "Se guardó el documento combinado en Archivos",
         "tooLarge": "Estos documentos suman más de 5 MB. Combina menos a la vez.",
         "unreadable": "No se pudo leer {name}. No se guardó nada.",
         "duplicate": "{name} ya existe en esa carpeta. Elige otro nombre.",

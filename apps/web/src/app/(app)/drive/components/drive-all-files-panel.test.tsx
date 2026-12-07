@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   updateFileCollection: vi.fn(),
   deleteFileCollection: vi.fn(),
   deleteDriveUploads: vi.fn(),
+  combineDriveDocuments: vi.fn(),
   decideSuggestion: vi.fn(),
   fetchFolderFile: vi.fn(),
 }));
@@ -69,13 +70,6 @@ const toast = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-const docs = vi.hoisted(() => ({ combineDocuments: vi.fn() }));
-vi.mock("@/lib/documents/combine-documents", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/lib/documents/combine-documents")
-  >()),
-  ...docs,
-}));
 
 function translate(key: string, values?: Record<string, unknown>) {
   return values ? `${key}:${JSON.stringify(values)}` : key;
@@ -527,7 +521,7 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
       search: makeMeta({ windowCount: 2 }),
     };
     api.fetchFileSearchPage.mockResolvedValue(page);
-    docs.combineDocuments.mockResolvedValue("doc-1");
+    api.combineDriveDocuments.mockResolvedValue("doc-1");
 
     renderPanel();
 

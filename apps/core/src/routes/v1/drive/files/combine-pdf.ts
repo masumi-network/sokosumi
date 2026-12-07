@@ -18,6 +18,7 @@ import {
   driveHead,
   driveRead,
   driveRoomsOf,
+  readWithin,
   roomContaining,
 } from "@/lib/drive-blob";
 import {
@@ -116,29 +117,6 @@ export function downloadName(filename: string): string {
   return `${kept.trim() || "Combined"}${extension}`;
 }
 
-/**
- * The stream's bytes, counted against a budget the sources share. HEAD sizes
- * are checked first, but a file replaced since then could be larger, so the
- * cap holds on what is actually read.
- */
-async function readWithin(
-  stream: ReadableStream<Uint8Array>,
-  budget: { left: number },
-): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks);
-    budget.left -= value.byteLength;
-    if (budget.left < 0) {
-      await reader.cancel();
-      throw payloadTooLarge(TOO_LARGE, { kind: "too_large" });
-    }
-    chunks.push(value);
-  }
-}
-
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
@@ -205,7 +183,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           });
         return {
           name: fileName(p),
-          bytes: await readWithin(read.stream, budget),
+          bytes: await readWithin(read.stream, budget, () =>
+            payloadTooLarge(TOO_LARGE, { kind: "too_large" }),
+          ),
         };
       }),
     );

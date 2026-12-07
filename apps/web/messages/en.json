@@ -11922,7 +11922,6 @@
         "description": "Each document becomes a section under its name, in this order. You get one new document next to the first; the originals stay as they are.",
         "defaultName": "Combined",
         "create": "Create document",
-        "saved": "Saved the combined document to Files",
         "tooLarge": "These documents add up to more than 5 MB. Combine fewer at once.",
         "unreadable": "{name} could not be read. Nothing was saved.",
         "duplicate": "{name} already exists in that folder. Pick another name.",

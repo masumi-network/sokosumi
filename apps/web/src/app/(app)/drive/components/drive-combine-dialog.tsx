@@ -18,14 +18,11 @@ import {
 import { FileTypeIcon } from "@/components/ui/file-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  CombineDocumentsError,
-  combineDocuments,
-} from "@/lib/documents/combine-documents";
 import { safeFileName, saveBlob } from "@/lib/files-archive";
 import {
+  combineDriveDocuments,
   combineDrivePdfs,
-  DriveCombinePdfError,
+  DriveCombineError,
 } from "@/lib/utils/file-search.client";
 
 export interface CombineFile {
@@ -42,15 +39,12 @@ export interface CombineFile {
 export function DriveCombineDialog({
   kind,
   files,
-  roomPaths = [],
   onCreated,
   onOpenChange,
   onCloseFocus,
 }: {
   kind: "pdf" | "document";
   files: CombineFile[] | null;
-  /** Data room folders; Documents never mix a room's files with others. */
-  roomPaths?: readonly string[];
   /** A Document was saved; the selection it came from is done with. */
   onCreated?: () => void;
   onOpenChange: (open: boolean) => void;
@@ -65,7 +59,6 @@ export function DriveCombineDialog({
           key={files.map((file) => file.pathname).join("\n")}
           kind={kind}
           initialFiles={files}
-          roomPaths={roomPaths}
           onCreated={onCreated}
           onDone={() => onOpenChange(false)}
           onCloseFocus={onCloseFocus}
@@ -78,14 +71,12 @@ export function DriveCombineDialog({
 function CombineForm({
   kind,
   initialFiles,
-  roomPaths,
   onCreated,
   onDone,
   onCloseFocus,
 }: {
   kind: "pdf" | "document";
   initialFiles: CombineFile[];
-  roomPaths: readonly string[];
   onCreated?: () => void;
   onDone: () => void;
   onCloseFocus: () => void;
@@ -100,6 +91,8 @@ function CombineForm({
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The problem is the name: the field is marked until it changes. */
+  const [nameTaken, setNameTaken] = useState(false);
 
   function move(index: number, by: -1 | 1, button: HTMLButtonElement) {
     const next = [...order];
@@ -119,12 +112,17 @@ function CombineForm({
     setProblem(null);
     if (isDoc) {
       try {
-        const id = await combineDocuments({ files: order, name, roomPaths });
+        const id = await combineDriveDocuments({
+          pathnames: order.map((file) => file.pathname),
+          filename: name.trim(),
+        });
         onCreated?.();
-        if (id) router.push(`/documents/${id}`);
-        else toast.success(tDoc("saved"));
+        router.push(`/documents/${id}`);
         onDone();
       } catch (error) {
+        setNameTaken(
+          error instanceof DriveCombineError && error.kind === "name_taken",
+        );
         setProblem(documentProblemText(error));
       } finally {
         setBusy(false);
@@ -152,7 +150,7 @@ function CombineForm({
   }
 
   function problemText(error: unknown): string {
-    if (!(error instanceof DriveCombinePdfError)) return t("failed");
+    if (!(error instanceof DriveCombineError)) return t("failed");
     const file = error.fileName;
     switch (error.kind) {
       case "too_large":
@@ -169,17 +167,20 @@ function CombineForm({
   }
 
   function documentProblemText(error: unknown): string {
-    if (!(error instanceof CombineDocumentsError)) return tDoc("failed");
-    const file = error.fileName ?? "";
+    if (!(error instanceof DriveCombineError)) return tDoc("failed");
+    const file = error.fileName;
     switch (error.kind) {
       case "too_large":
         return tDoc("tooLarge");
-      case "unreadable":
-        return tDoc("unreadable", { name: file });
       case "mixed_data_room":
         return t("mixedRoom");
-      case "duplicate":
-        return tDoc("duplicate", { name: file });
+      case "name_taken":
+        return file ? tDoc("duplicate", { name: file }) : tDoc("failed");
+      default:
+        // A source that is gone comes back named, without a kind.
+        return file && error.status === 404
+          ? tDoc("unreadable", { name: file })
+          : tDoc("failed");
     }
   }
 
@@ -197,7 +198,7 @@ function CombineForm({
       }}
     >
       <form
-        // A grid item; min-w-0 lets long names truncate instead of widening the dialog.
+        // A grid item; min-w-0 lets long names wrap instead of widening the dialog.
         className="flex min-w-0 flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -227,7 +228,7 @@ function CombineForm({
               <span aria-hidden className="size-5 shrink-0">
                 <FileTypeIcon extension={isDoc ? "md" : "pdf"} />
               </span>
-              <span className="min-w-0 flex-1 truncate text-sm">
+              <span className="line-clamp-2 min-w-0 flex-1 text-sm break-words">
                 {file.name}
               </span>
               <Button
@@ -262,12 +263,21 @@ function CombineForm({
             maxLength={200}
             required
             autoComplete="off"
-            onChange={(event) => setName(event.target.value)}
+            aria-invalid={nameTaken || undefined}
+            aria-describedby={nameTaken ? "combine-problem" : undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameTaken(false);
+            }}
           />
         </div>
 
         {problem ? (
-          <p role="alert" className="text-semantic-destructive text-sm">
+          <p
+            id="combine-problem"
+            role="alert"
+            className="text-semantic-destructive text-sm"
+          >
             {problem}
           </p>
         ) : null}

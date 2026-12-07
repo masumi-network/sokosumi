@@ -290,6 +290,8 @@ describe("only write paths may buy label evaluations", () => {
     "v1/drive/resources/[id]/reindex/post.ts",
     // Saves a new transcript file, like an upload's finalize.
     "v1/drive/files/transcript.ts",
+    // Saves a new combined Document, like an upload's finalize.
+    "v1/drive/files/combine-documents.ts",
   ].sort();
 
   it("is imported by exactly the write paths that declare it", () => {

@@ -11922,7 +11922,6 @@
         "description": "Jedes Dokument wird in dieser Reihenfolge ein Abschnitt unter seinem Namen. Du erhältst ein neues Dokument neben dem ersten; die Originale bleiben unverändert.",
         "defaultName": "Zusammengeführt",
         "create": "Dokument erstellen",
-        "saved": "Das zusammengeführte Dokument wurde in Dateien gespeichert",
         "tooLarge": "Diese Dokumente sind zusammen größer als 5 MB. Führe weniger auf einmal zusammen.",
         "unreadable": "{name} konnte nicht gelesen werden. Es wurde nichts gespeichert.",
         "duplicate": "{name} gibt es in diesem Ordner schon. Wähle einen anderen Namen.",

@@ -981,7 +981,8 @@ export function DriveAllFilesPanel({
 
       {selectionCount > 0 ? (
         <div className="bg-card-background flex flex-wrap items-center gap-2 rounded-lg border p-2">
-          <span className="text-sm font-medium">
+          {/* Ghost buttons' inset, so wrapped rows share one left edge. */}
+          <span className="px-2.5 text-sm font-medium">
             {t("bulkSelected", { count: selectionCount })}
           </span>
           {onMoveFiles && deletableSelection.length > 0 ? (
@@ -1090,7 +1091,6 @@ export function DriveAllFilesPanel({
       <DriveCombineDialog
         kind={combine?.kind ?? "pdf"}
         files={combine?.files ?? null}
-        roomPaths={dataRoomPaths}
         onCreated={() => {
           setSelectedIds([]);
           void invalidateDrive(queryClient, store);

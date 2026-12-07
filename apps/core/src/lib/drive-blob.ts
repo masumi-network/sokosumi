@@ -258,6 +258,31 @@ export interface DriveReadResult {
   etag: string;
 }
 
+/**
+ * The stream's bytes, counted against a budget several reads share. HEAD
+ * sizes are checked first, but a file replaced since then could be larger, so
+ * the cap holds on what is actually read: past it the transfer is cancelled
+ * and `tooLarge()` is thrown, and the other reads stop at their next chunk.
+ */
+export async function readWithin(
+  stream: ReadableStream<Uint8Array>,
+  budget: { left: number },
+  tooLarge: () => Error,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    budget.left -= value.byteLength;
+    if (budget.left < 0) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+}
+
 /** The bytes of a Drive object, or null when no store has it. */
 export async function driveRead(
   pathname: string,

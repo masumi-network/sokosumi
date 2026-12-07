@@ -6,7 +6,10 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key} ${JSON.stringify(values)}` : key,
 }));
-const api = vi.hoisted(() => ({ combineDrivePdfs: vi.fn() }));
+const api = vi.hoisted(() => ({
+  combineDrivePdfs: vi.fn(),
+  combineDriveDocuments: vi.fn(),
+}));
 vi.mock("@/lib/utils/file-search.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/utils/file-search.client")>()),
   ...api,
@@ -20,16 +23,8 @@ vi.mock("@/lib/files-archive", async (importOriginal) => ({
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-const docs = vi.hoisted(() => ({ combineDocuments: vi.fn() }));
-vi.mock("@/lib/documents/combine-documents", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/lib/documents/combine-documents")
-  >()),
-  ...docs,
-}));
 
-import { CombineDocumentsError } from "@/lib/documents/combine-documents";
-import { DriveCombinePdfError } from "@/lib/utils/file-search.client";
+import { DriveCombineError } from "@/lib/utils/file-search.client";
 import { DriveCombineDialog } from "./drive-combine-dialog";
 
 const files = [
@@ -74,7 +69,7 @@ describe("DriveCombineDialog", () => {
 
   it("keeps the dialog open and names the file that could not be read", async () => {
     api.combineDrivePdfs.mockRejectedValue(
-      new DriveCombinePdfError(422, "unreadable_pdf", "b.pdf"),
+      new DriveCombineError(422, "unreadable_pdf", "b.pdf"),
     );
     const onOpenChange = vi.fn();
     render(
@@ -146,7 +141,7 @@ describe("DriveCombineDialog", () => {
 
   it("explains the limit when the PDFs are too complex", async () => {
     api.combineDrivePdfs.mockRejectedValue(
-      new DriveCombinePdfError(413, "too_complex", "big.pdf"),
+      new DriveCombineError(413, "too_complex", "big.pdf"),
     );
     render(
       <DriveCombineDialog
@@ -213,14 +208,13 @@ describe("DriveCombineDialog", () => {
     ];
 
     it("saves the Documents combined in the order set and opens the new one", async () => {
-      docs.combineDocuments.mockResolvedValue("doc-9");
+      api.combineDriveDocuments.mockResolvedValue("doc-9");
       const onOpenChange = vi.fn();
       const onCreated = vi.fn();
       render(
         <DriveCombineDialog
           kind="document"
           files={notes}
-          roomPaths={["Room"]}
           onCreated={onCreated}
           onOpenChange={onOpenChange}
           onCloseFocus={() => {}}
@@ -232,10 +226,9 @@ describe("DriveCombineDialog", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: "create" }));
 
-      expect(docs.combineDocuments).toHaveBeenCalledWith({
-        files: [notes[1], notes[0]],
-        name: "defaultName",
-        roomPaths: ["Room"],
+      expect(api.combineDriveDocuments).toHaveBeenCalledWith({
+        pathnames: [notes[1].pathname, notes[0].pathname],
+        filename: "defaultName",
       });
       expect(onCreated).toHaveBeenCalled();
       expect(router.push).toHaveBeenCalledWith("/documents/doc-9");
@@ -243,8 +236,8 @@ describe("DriveCombineDialog", () => {
     });
 
     it("keeps the dialog open and says the name is taken", async () => {
-      docs.combineDocuments.mockRejectedValue(
-        new CombineDocumentsError("duplicate", "Combined.md"),
+      api.combineDriveDocuments.mockRejectedValue(
+        new DriveCombineError(409, "name_taken", "Combined.md"),
       );
       const onOpenChange = vi.fn();
       render(
@@ -261,7 +254,35 @@ describe("DriveCombineDialog", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         'duplicate {"name":"Combined.md"}',
       );
+      const field = screen.getByLabelText("nameLabel");
+      expect(field).toHaveAttribute("aria-invalid", "true");
       expect(onOpenChange).not.toHaveBeenCalled();
+
+      await userEvent.type(field, " 2");
+      expect(field).not.toHaveAttribute("aria-invalid");
+    });
+
+    it("names a source that is gone, without marking the name", async () => {
+      api.combineDriveDocuments.mockRejectedValue(
+        new DriveCombineError(404, null, "b.md"),
+      );
+      render(
+        <DriveCombineDialog
+          kind="document"
+          files={notes}
+          onOpenChange={() => {}}
+          onCloseFocus={() => {}}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "create" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        'unreadable {"name":"b.md"}',
+      );
+      expect(screen.getByLabelText("nameLabel")).not.toHaveAttribute(
+        "aria-invalid",
+      );
     });
   });
 });

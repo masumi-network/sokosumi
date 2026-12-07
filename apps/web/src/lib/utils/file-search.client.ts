@@ -23,6 +23,7 @@ import {
   patchDriveLabelsById,
   patchDriveResourcesByIdMetadata,
   postDriveCollections,
+  postDriveFilesCombineDocuments,
   postDriveFilesCombinePdf,
   postDriveFilesTranscript,
   postDriveLabels,
@@ -382,14 +383,14 @@ export async function deleteDriveUploads(
 }
 
 /** Core refused a combine: `kind` says why, `fileName` names the file. */
-export class DriveCombinePdfError extends Error {
+export class DriveCombineError extends Error {
   constructor(
     readonly status: number,
     readonly kind: string | null,
     readonly fileName: string | null,
   ) {
     super(`Combine failed: ${status} ${kind ?? ""}`);
-    this.name = "DriveCombinePdfError";
+    this.name = "DriveCombineError";
   }
 }
 
@@ -407,7 +408,28 @@ export async function combineDrivePdfs(body: {
   // `parseAs: "blob"` the body is always a Blob.
   if (data) return data as Blob;
   const fields: { kind?: string; fileName?: string } = error ?? {};
-  throw new DriveCombinePdfError(
+  throw new DriveCombineError(
+    response?.status ?? 0,
+    fields.kind ?? null,
+    fields.fileName ?? null,
+  );
+}
+
+/**
+ * The Documents, in this order, saved by Core as one new Document next to the
+ * first; returns its id. The sources do not change.
+ */
+export async function combineDriveDocuments(body: {
+  pathnames: string[];
+  filename: string;
+}): Promise<string> {
+  const { data, error, response } = await postDriveFilesCombineDocuments({
+    client: getBrowserCoreClient(),
+    body,
+  });
+  if (data) return data.data.id;
+  const fields: { kind?: string; fileName?: string } = error ?? {};
+  throw new DriveCombineError(
     response?.status ?? 0,
     fields.kind ?? null,
     fields.fileName ?? null,
