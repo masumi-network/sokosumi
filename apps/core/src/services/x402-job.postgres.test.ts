@@ -204,6 +204,41 @@ describe.runIf(enabled)("x402 Job hire (PostgreSQL)", () => {
   );
 
   it(
+    "pays an agent-wide source for a resource on its discovery origin, nowhere else",
+    () =>
+      withWorld(async (world) => {
+        const agentWide = await world.agent("FIXED", null);
+        const pinned = await world.agent("FIXED");
+        serveResource(outside.resource, () => demandOf());
+        const person = await world.person("discovery payer");
+
+        const paid = await post(
+          `/agents/${agentWide}/x402-jobs`,
+          person.key,
+          hire(),
+        );
+        expect(paid.status).toBe(201);
+        expect(paid.data).toMatchObject({ chargedCredits: 2 });
+
+        // Another origin, and an unpinned path on a pinned agent's origin.
+        for (const [agentId, resource] of [
+          [agentWide, "https://elsewhere.example.com/api/research"],
+          [pinned, "https://agent.example.com/api/other"],
+        ]) {
+          const refused = await post(
+            `/agents/${agentId}/x402-jobs`,
+            person.key,
+            hire({ resource }),
+          );
+          expect(refused.status).toBe(422);
+        }
+        expect(outside.resource).toHaveBeenCalledTimes(2);
+        expect(await world.debits()).toHaveLength(1);
+      }),
+    CASE_TIMEOUT,
+  );
+
+  it(
     "charges nothing and creates no Job when the node refuses or its outcome is unknown",
     () =>
       withWorld(async (world) => {

@@ -1,5 +1,10 @@
 import * as Sentry from "@sentry/node";
-import { AgentJobStatus, PricingType, type Prisma } from "@sokosumi/database";
+import {
+  AgentEntryType,
+  AgentJobStatus,
+  PricingType,
+  type Prisma,
+} from "@sokosumi/database";
 import {
   type JobWithListSummaryRelations,
   jobListSummaryInclude,
@@ -187,16 +192,41 @@ function existingJobOrConflict(
   return job;
 }
 
-/** The registered payment sources whose resource is the requested one. */
+/**
+ * The payment sources that may pay for `resource`: the sources registered for
+ * it, else the agent-wide sources (no resource) when the resource is on the
+ * origin of the agent's discovery document. An x402 discovery lists many
+ * resources, and the registry stores one source for all of them. The 402's
+ * payTo and network are still matched against these sources before signing.
+ */
 function sourcesForResource<T extends { resource: string | null }>(
-  sources: readonly T[],
+  agent: {
+    type: AgentEntryType;
+    x402ResourcesUrl: string | null;
+    openApiSpecUrl: string | null;
+    paymentSources: readonly T[];
+  },
   resource: string,
 ): T[] {
-  return sources.filter(
+  const pinned = agent.paymentSources.filter(
     (source) =>
       source.resource !== null &&
       normalizeResourceUrl(source.resource) === resource,
   );
+  if (pinned.length > 0) return pinned;
+  // `findListedX402Agent` only returns agents whose type-specific discovery
+  // URL parses as http(s), so `new URL` cannot throw here.
+  const discoveryUrl =
+    agent.type === AgentEntryType.X402
+      ? agent.x402ResourcesUrl
+      : agent.openApiSpecUrl;
+  if (
+    discoveryUrl === null ||
+    new URL(discoveryUrl).origin !== new URL(resource).origin
+  ) {
+    return [];
+  }
+  return agent.paymentSources.filter((source) => source.resource === null);
 }
 
 export async function hireX402Job(
@@ -274,10 +304,7 @@ async function hireAdmitted(
       "The x402 agent is not currently listed as payable on this deployment",
     );
   }
-  const resourceSources = sourcesForResource(
-    listed.agent.paymentSources,
-    resource,
-  );
+  const resourceSources = sourcesForResource(listed.agent, resource);
   if (resourceSources.length === 0) {
     throw unprocessableEntity(
       "resource does not match a registered x402 resource of this agent",
