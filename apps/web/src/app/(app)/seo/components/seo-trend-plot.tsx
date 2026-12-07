@@ -510,9 +510,7 @@ export function SeoTrendPlot({
                 "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full",
                 index === active
                   ? "bg-foreground ring-background size-2.5 ring-2"
-                  : model.dots.includes(index)
-                    ? "bg-foreground ring-background size-1.5 ring-1"
-                    : "bg-background border-foreground size-2 border-2",
+                  : "bg-foreground ring-background size-1.5 ring-1",
               )}
               style={{ left: `${point.x}%`, top: `${point.y}%` }}
             />

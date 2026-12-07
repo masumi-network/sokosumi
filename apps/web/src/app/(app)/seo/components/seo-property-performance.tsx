@@ -62,6 +62,7 @@ export function SeoPropertyPerformance({
   selectableKeys,
   onSelectKey,
   selectHint,
+  periodLabel,
   children,
 }: {
   evidence: Evidence;
@@ -79,6 +80,8 @@ export function SeoPropertyPerformance({
   onSelectKey?: (key: AuditMetricKey) => void;
   /** Subtle helper text shown beside the heading when multiple KPI tabs can switch the plot. */
   selectHint?: string;
+  /** Clear timeframe pill (e.g. "Sep 5 – Dec 3, 2026 · 90 days") naming the window covered by the KPI totals. */
+  periodLabel?: string;
   /** Optional chart content rendered seamlessly below the KPI tab strip inside one shared frame. */
   children?: ReactNode;
 }) {
@@ -108,14 +111,24 @@ export function SeoPropertyPerformance({
           : "md:grid-cols-4";
     return (
       <section aria-labelledby={headingId} className="min-w-0 space-y-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <h4
-            id={headingId}
-            lang="en"
-            className="text-muted-foreground text-xs font-medium"
-          >
-            {report("reportFiles.propertyPerformance")}
-          </h4>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4
+              id={headingId}
+              lang="en"
+              className="text-muted-foreground text-xs font-medium"
+            >
+              {report("reportFiles.propertyPerformance")}
+            </h4>
+            {periodLabel ? (
+              <span
+                data-testid="seo-kpi-period-pill"
+                className="bg-senary border-border text-muted-foreground text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium tabular-nums"
+              >
+                {periodLabel}
+              </span>
+            ) : null}
+          </div>
           {canSwitch && selectHint ? (
             <p className="text-muted-foreground text-xs">{selectHint}</p>
           ) : null}

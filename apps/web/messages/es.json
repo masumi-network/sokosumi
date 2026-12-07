@@ -15775,8 +15775,8 @@
         "impressions": "Impresiones de búsqueda",
         "ctr": "Porcentaje de clics",
         "average_position": "Posición media",
-        "average_position_hint": "Puesto en Google · #1 es el primero",
-        "average_position_tooltip": "Posición media en Google Search para tus consultas. El puesto #1 es el primer resultado, así que cuanto más bajo, mejor.",
+        "average_position_hint": "Media de consultas · #1 es arriba",
+        "average_position_tooltip": "Media ponderada por impresiones entre todas las búsquedas en las que apareció tu sitio (incluidas búsquedas de marca), no un puesto en página 1 para una palabra clave concreta. El puesto #1 es el más alto.",
         "position": "Posición media"
       },
       "severity": {
@@ -16319,6 +16319,21 @@
         "searchThrough": "Datos de búsqueda de Google hasta {day}",
         "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
         "selectMetricHint": "Haz clic en una métrica para ver su gráfico",
+        "periodWithDays": "{range} · {days, plural, one {# día} other {# días}}",
+        "dailyRangeWithDays": "Tendencia diaria · {range} ({days, plural, one {# día} other {# días}})",
+        "ctrPointRatio": "{clicks} / {impressions} impr.",
+        "ctrPointLowVolume": "{ratio} · volumen bajo",
+        "ctrHiddenLowVolume": "Oculto — volumen bajo",
+        "ctrLowVolumeHidden": "{count, plural, one {# día con volumen bajo (<{min} impresiones) oculto} other {# días con volumen bajo (<{min} impresiones) ocultos}} para que muestras pequeñas no distorsionen el CTR.",
+        "ctrLowVolumeShowing": "Mostrando todos los días, {count, plural, one {incluido # día con volumen bajo} other {incluidos # días con volumen bajo}} (<{min} impresiones).",
+        "ctrLowVolumeWarning": "Datos de volumen bajo: el CTR diario puede variar bruscamente en días con menos de {min} impresiones.",
+        "ctrShowAllDays": "Mostrar todos los días",
+        "ctrHideLowVolume": "Ocultar volumen bajo",
+        "positionPointImpressions": "{impressions} impr.",
+        "positionPointLowVolume": "{impressions} impr. · volumen bajo",
+        "positionExplainer": "Media combinada de todas las búsquedas en las que tu sitio obtuvo impresiones (incluidas búsquedas de marca), no un puesto en página 1 para tus palabras clave objetivo. El puesto #1 está arriba; los días con menos de {min} impresiones pueden variar bruscamente.",
+        "positionRankingsPrompt": "¿Quieres ver la posición por palabra clave?",
+        "positionOpenRankings": "Abrir Rankings",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

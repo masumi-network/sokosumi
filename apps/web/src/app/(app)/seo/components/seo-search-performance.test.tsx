@@ -296,4 +296,148 @@ describe("SeoSearchPerformance KPI metric switching", () => {
       screen.getByRole("group", { name: "Average position" }),
     ).toBeInTheDocument();
   });
+
+  it("shows explicit timeframes for both KPI totals and daily series, and filters low-volume CTR spikes by default with an opt-in toggle", () => {
+    renderSearchPerformance([
+      metricSeries("clicks", "count", [
+        ["2026-10-13", 1],
+        ["2026-11-23", 1],
+        ["2026-12-04", 3],
+      ]),
+      metricSeries("impressions", "count", [
+        ["2026-10-13", 1],
+        ["2026-11-23", 28],
+        ["2026-12-04", 94],
+      ]),
+      metricSeries("ctr", "ratio", [
+        ["2026-10-13", 1.0],
+        ["2026-11-23", 0.036],
+        ["2026-12-04", 0.032],
+      ]),
+    ]);
+
+    // Explicit timeframe pills on both the KPI strip and daily chart.
+    expect(screen.getByTestId("seo-kpi-period-pill")).toHaveTextContent(
+      /90 days/,
+    );
+    expect(screen.getByTestId("seo-chart-period-label")).toHaveTextContent(
+      /Daily trend.*53 days/,
+    );
+
+    // Switch to CTR: the 1-impression 100% spike day is hidden by default so 3.6%/3.2% stay readable.
+    fireEvent.click(screen.getByTestId("seo-kpi-tile-ctr"));
+    expect(screen.queryByText("100%")).toBeNull();
+    expect(
+      screen.getByText("Hidden — low volume (1 / 1 impr.)"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("seo-ctr-low-volume-note")).toHaveTextContent(
+      /1 low-volume day \(<10 impressions\) hidden/,
+    );
+
+    // Toggling "Show all days" reveals the 100% day and its low-volume ratio context.
+    const toggle = screen.getByTestId("seo-ctr-low-volume-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText("100% (1 / 1 impr. · low volume)"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("seo-ctr-low-volume-note")).toHaveTextContent(
+      /Showing all days, including 1 low-volume day/,
+    );
+  });
+
+  it("warns instead of hiding CTR days when fewer than 2 normal-volume days exist, and leaves zero-impression days plain Not available", () => {
+    const base = [
+      metricSeries("clicks", "count", [
+        ["2026-10-12", 0],
+        ["2026-10-13", 1],
+        ["2026-10-14", 0],
+      ]),
+      metricSeries("impressions", "count", [
+        ["2026-10-12", 0],
+        ["2026-10-13", 1],
+        ["2026-10-14", 4],
+      ]),
+      {
+        ...metricSeries("ctr", "ratio", [
+          ["2026-10-12", 0],
+          ["2026-10-13", 1.0],
+          ["2026-10-14", 0],
+        ]),
+        points: [
+          { date: "2026-10-12", value: null },
+          { date: "2026-10-13", value: 1.0 },
+          { date: "2026-10-14", value: 0 },
+        ],
+      },
+    ];
+    renderSearchPerformance(base);
+    fireEvent.click(screen.getByTestId("seo-kpi-tile-ctr"));
+
+    expect(screen.getByTestId("seo-ctr-low-volume-note")).toHaveTextContent(
+      /Low-volume data: daily CTR can jump sharply/,
+    );
+    expect(screen.queryByTestId("seo-ctr-low-volume-toggle")).toBeNull();
+    expect(
+      screen.getByText("100% (1 / 1 impr. · low volume)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not available")).toBeInTheDocument();
+  });
+
+  it("keeps all Average position days plotted, shows impression volume per day, explains blended averages, and links to Rankings", () => {
+    const data = makeWorkspace([
+      metricSeries("impressions", "count", [
+        ["2026-10-13", 1],
+        ["2026-12-04", 94],
+      ]),
+      metricSeries("position", "position", [
+        ["2026-10-13", 1.0],
+        ["2026-12-04", 8.3],
+      ]),
+    ]);
+    const setFilters = vi.fn(async () => {});
+    const model = {
+      data,
+      filters: {
+        tab: "agent",
+        pageId: null,
+        scopeId: null,
+        from: null,
+        to: null,
+      },
+      setFilters,
+      setKeywordSearch: vi.fn(),
+    } as unknown as SeoWorkspaceModel;
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        formats={createFormats()}
+        messages={messages}
+      >
+        <SeoResultMessagesProvider messages={messages.App.Seo}>
+          <SeoSearchPerformance
+            model={model}
+            auditReport={data.auditSearchConsole?.[0]}
+            traffic={seoSearchTraffic(data.metrics)}
+            periodId="period-1"
+            planDiff={null}
+          />
+        </SeoResultMessagesProvider>
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("seo-kpi-tile-averagePosition"));
+    expect(screen.getByText("1.0 (1 impr. · low volume)")).toBeInTheDocument();
+    expect(screen.getByText("8.3 (94 impr.)")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Blended average across all queries.*not a page-1 rank/i,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByTestId("seo-position-open-rankings"));
+    expect(setFilters).toHaveBeenCalledWith({ tab: "rankings" });
+  });
 });

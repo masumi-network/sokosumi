@@ -15775,8 +15775,8 @@
         "impressions": "Suchimpressionen",
         "ctr": "Klickrate",
         "average_position": "Durchschnittliche Position",
-        "average_position_hint": "Google-Rang · #1 ist ganz oben",
-        "average_position_tooltip": "Durchschnittliche Platzierung in der Google-Suche über deine Suchanfragen. Position #1 ist das oberste Ergebnis, also ist niedriger besser.",
+        "average_position_hint": "Ø aller Anfragen · #1 ist oben",
+        "average_position_tooltip": "Nach Impressionen gewichteter Durchschnitt über alle Suchanfragen, bei denen deine Website erschien (inkl. Markensuchen) — kein Seite-1-Rang für ein einzelnes Ziel-Keyword. Position #1 ist ganz oben.",
         "position": "Durchschnittliche Position"
       },
       "severity": {
@@ -16319,6 +16319,21 @@
         "searchThrough": "Google-Suchdaten bis {day}",
         "searchWindow": "Google-Suchzeitraum {from} bis {to}",
         "selectMetricHint": "Metrik zum Anzeigen anklicken",
+        "periodWithDays": "{range} · {days, plural, one {# Tag} other {# Tage}}",
+        "dailyRangeWithDays": "Tagesverlauf · {range} ({days, plural, one {# Tag} other {# Tage}})",
+        "ctrPointRatio": "{clicks} / {impressions} Impr.",
+        "ctrPointLowVolume": "{ratio} · geringes Volumen",
+        "ctrHiddenLowVolume": "Ausgeblendet — geringes Volumen",
+        "ctrLowVolumeHidden": "{count, plural, one {# Tag mit geringem Volumen} other {# Tage mit geringem Volumen}} (<{min} Impressionen) ausgeblendet, damit kleine Stichproben die CTR nicht verzerren.",
+        "ctrLowVolumeShowing": "Alle Tage angezeigt, einschließlich {count, plural, one {# Tag mit geringem Volumen} other {# Tagen mit geringem Volumen}} (<{min} Impressionen).",
+        "ctrLowVolumeWarning": "Geringes Volumen: Die tägliche CTR kann an Tagen mit weniger als {min} Impressionen stark schwanken.",
+        "ctrShowAllDays": "Alle Tage zeigen",
+        "ctrHideLowVolume": "Tage mit geringem Volumen ausblenden",
+        "positionPointImpressions": "{impressions} Impr.",
+        "positionPointLowVolume": "{impressions} Impr. · geringes Volumen",
+        "positionExplainer": "Gemischter Durchschnitt über alle Suchanfragen mit Impressionen (inkl. Markensuchen) — kein Seite-1-Rang für deine Ziel-Keywords. Position #1 ist ganz oben; Tage mit weniger als {min} Impressionen können stark schwanken.",
+        "positionRankingsPrompt": "Positionen für einzelne Keywords ansehen?",
+        "positionOpenRankings": "Rankings öffnen",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {

@@ -10,6 +10,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
 import { SeoDemandChart } from "./seo-demand-chart";
+import { seoWindowDays } from "./seo-performance-model";
 import {
   type AuditMetricKey,
   auditMetrics,
@@ -28,6 +29,8 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 const DEMAND_ROWS = 5;
 /** Sparse count series (e.g. a handful of click days over 90 days) render cleaner as discrete bars than triangle spikes. */
 const SPARSE_COUNT_MAX_ACTIVE_DAYS = 10;
+/** Minimum daily impressions for a CTR reading to be treated as representative rather than low-volume noise. */
+const LOW_VOLUME_MIN_IMPRESSIONS = 10;
 
 const AUDIT_TO_METRIC_KEYS: Record<AuditMetricKey, readonly string[]> = {
   clicks: ["clicks"],
@@ -86,6 +89,7 @@ export function SeoSearchPerformance({
     Object.keys(syncedSeries) as AuditMetricKey[],
   );
   const [pickedMetric, setPickedMetric] = useState<AuditMetricKey>("clicks");
+  const [showLowVolumeCtr, setShowLowVolumeCtr] = useState(false);
   const activeMetricKey: AuditMetricKey | null = syncedSeries[pickedMetric]
     ? pickedMetric
     : syncedSeries.clicks
@@ -124,15 +128,189 @@ export function SeoSearchPerformance({
       dateStyle: "medium",
       timeZone: "UTC",
     });
-  const lastSeriesDay = activeSeries
-    ? seoReportedPeriod([activeSeries])?.to
+  const dateRangeLabel = (from: string, to: string) =>
+    format.dateTimeRange(
+      new Date(`${from}T12:00:00Z`),
+      new Date(`${to}T12:00:00Z`),
+      { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" },
+    );
+  const seriesPeriod = activeSeries ? seoReportedPeriod([activeSeries]) : null;
+  const lastSeriesDay = seriesPeriod?.to ?? null;
+  const kpiPeriodLabel = auditWindow
+    ? t("agent.periodWithDays", {
+        range: dateRangeLabel(auditWindow.from, auditWindow.to),
+        days: Math.max(1, seoWindowDays(auditWindow)),
+      })
+    : undefined;
+  const dailyRangeLabel = seriesPeriod
+    ? t("agent.dailyRangeWithDays", {
+        range: dateRangeLabel(seriesPeriod.from, seriesPeriod.to),
+        days: Math.max(1, seoWindowDays(seriesPeriod)),
+      })
     : null;
 
   const seriesDateNote =
-    showingTrend && lastSeriesDay && lastSeriesDay !== searchThrough ? (
-      <p className="text-muted-foreground text-xs">
-        {t("agent.searchThrough", { day: day(lastSeriesDay) })}
-      </p>
+    showingTrend &&
+    (dailyRangeLabel || (lastSeriesDay && lastSeriesDay !== searchThrough)) ? (
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        {dailyRangeLabel ? (
+          <span
+            data-testid="seo-chart-period-label"
+            className="bg-senary border-border text-2xs inline-flex items-center rounded-full border px-2 py-0.5 font-medium tabular-nums"
+          >
+            {dailyRangeLabel}
+          </span>
+        ) : lastSeriesDay && lastSeriesDay !== searchThrough ? (
+          <span>{t("agent.searchThrough", { day: day(lastSeriesDay) })}</span>
+        ) : null}
+      </div>
+    ) : null;
+
+  // Build lightweight per-day volume lookups (plain objects, no Map cache) for low-volume CTR guardrails.
+  const impressionsByDate: Record<string, number> = {};
+  for (const point of syncedSeries.impressions?.points ?? []) {
+    if (point.value !== null) impressionsByDate[point.date] = point.value;
+  }
+  const clicksByDate: Record<string, number> = {};
+  for (const point of syncedSeries.clicks?.points ?? []) {
+    if (point.value !== null) clicksByDate[point.date] = point.value;
+  }
+
+  let ctrLowVolumeCount = 0;
+  let ctrNormalVolumeCount = 0;
+  const ctrMeasuredDates: Record<string, true> = {};
+  if (activeMetricKey === "ctr" && activeSeries) {
+    for (const point of activeSeries.points) {
+      if (point.value === null) continue;
+      ctrMeasuredDates[point.date] = true;
+      const impressions = impressionsByDate[point.date];
+      if (impressions === undefined || impressions <= 0) continue;
+      if (impressions < LOW_VOLUME_MIN_IMPRESSIONS) ctrLowVolumeCount += 1;
+      else ctrNormalVolumeCount += 1;
+    }
+  }
+  const canFilterLowVolumeCtr =
+    activeMetricKey === "ctr" &&
+    ctrLowVolumeCount > 0 &&
+    ctrNormalVolumeCount >= 2;
+  const ctrHiddenDates: Record<string, true> = {};
+  const plottedPoints =
+    activeSeries && canFilterLowVolumeCtr && !showLowVolumeCtr
+      ? activeSeries.points.map((point) => {
+          const impressions = impressionsByDate[point.date];
+          if (
+            point.value !== null &&
+            impressions !== undefined &&
+            impressions > 0 &&
+            impressions < LOW_VOLUME_MIN_IMPRESSIONS
+          ) {
+            ctrHiddenDates[point.date] = true;
+            return { ...point, value: null };
+          }
+          return point;
+        })
+      : (activeSeries?.points ?? []);
+
+  const formatCtrUnavailable =
+    canFilterLowVolumeCtr && !showLowVolumeCtr
+      ? (date: string) =>
+          ctrHiddenDates[date] ? t("agent.ctrHiddenLowVolume") : t("none")
+      : undefined;
+
+  const positionMeasuredDates: Record<string, true> = {};
+  if (activeMetricKey === "averagePosition" && activeSeries) {
+    for (const point of activeSeries.points) {
+      if (point.value !== null) positionMeasuredDates[point.date] = true;
+    }
+  }
+
+  const formatPointDetail =
+    activeMetricKey === "ctr"
+      ? (date: string) => {
+          if (!ctrMeasuredDates[date]) return null;
+          const impressions = impressionsByDate[date];
+          const clicks = clicksByDate[date];
+          if (
+            impressions === undefined ||
+            clicks === undefined ||
+            impressions <= 0
+          ) {
+            return null;
+          }
+          const base = t("agent.ctrPointRatio", {
+            clicks: format.number(clicks),
+            impressions: format.number(impressions),
+          });
+          return impressions < LOW_VOLUME_MIN_IMPRESSIONS &&
+            !ctrHiddenDates[date]
+            ? t("agent.ctrPointLowVolume", { ratio: base })
+            : base;
+        }
+      : activeMetricKey === "averagePosition"
+        ? (date: string) => {
+            if (!positionMeasuredDates[date]) return null;
+            const impressions = impressionsByDate[date];
+            if (impressions === undefined || impressions <= 0) return null;
+            const count = format.number(impressions);
+            return impressions < LOW_VOLUME_MIN_IMPRESSIONS
+              ? t("agent.positionPointLowVolume", { impressions: count })
+              : t("agent.positionPointImpressions", { impressions: count });
+          }
+        : undefined;
+
+  const positionFootnote =
+    activeMetricKey === "averagePosition" ? (
+      <div
+        data-testid="seo-position-rankings-note"
+        className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+      >
+        <span>{t("agent.positionRankingsPrompt")}</span>
+        <button
+          type="button"
+          data-testid="seo-position-open-rankings"
+          onClick={() => void model.setFilters({ tab: "rankings" })}
+          className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+        >
+          {t("agent.positionOpenRankings")}
+        </button>
+      </div>
+    ) : null;
+
+  const ctrFootnote =
+    activeMetricKey === "ctr" && ctrLowVolumeCount > 0 ? (
+      <div
+        data-testid="seo-ctr-low-volume-note"
+        className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+      >
+        <span>
+          {canFilterLowVolumeCtr
+            ? showLowVolumeCtr
+              ? t("agent.ctrLowVolumeShowing", {
+                  count: ctrLowVolumeCount,
+                  min: LOW_VOLUME_MIN_IMPRESSIONS,
+                })
+              : t("agent.ctrLowVolumeHidden", {
+                  count: ctrLowVolumeCount,
+                  min: LOW_VOLUME_MIN_IMPRESSIONS,
+                })
+            : t("agent.ctrLowVolumeWarning", {
+                min: LOW_VOLUME_MIN_IMPRESSIONS,
+              })}
+        </span>
+        {canFilterLowVolumeCtr ? (
+          <button
+            type="button"
+            data-testid="seo-ctr-low-volume-toggle"
+            aria-pressed={showLowVolumeCtr}
+            onClick={() => setShowLowVolumeCtr((current) => !current)}
+            className="text-foreground hover:bg-accent border-border focus-visible:ring-ring inline-flex cursor-pointer items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2"
+          >
+            {showLowVolumeCtr
+              ? t("agent.ctrHideLowVolume")
+              : t("agent.ctrShowAllDays")}
+          </button>
+        ) : null}
+      </div>
     ) : null;
 
   const formatMetricValue = (value: number, unit: ProjectSeoMetric["unit"]) =>
@@ -167,14 +345,17 @@ export function SeoSearchPerformance({
   const plotContent = hasGraphic ? (
     <div className="min-w-0 space-y-2.5">
       {showSeriesHeading || seriesDateNote ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-4 gap-y-1",
+            showSeriesHeading && "justify-between",
+          )}
+        >
           {showSeriesHeading ? (
             <p aria-hidden className="text-foreground text-xs font-medium">
               {activeSeriesLabel}
             </p>
-          ) : (
-            <span />
-          )}
+          ) : null}
           {seriesDateNote}
         </div>
       ) : null}
@@ -187,10 +368,20 @@ export function SeoSearchPerformance({
             key={activeSeries.id}
             series={activeSeries}
             label={activeSeriesLabel}
-            points={activeSeries.points}
+            points={plottedPoints}
             unit={activeSeries.unit}
             unavailable={t("none")}
+            formatUnavailable={formatCtrUnavailable}
             formatValue={(value) => formatMetricValue(value, activeSeries.unit)}
+            formatPointDetail={formatPointDetail}
+            positionNote={
+              activeMetricKey === "averagePosition"
+                ? t("agent.positionExplainer", {
+                    min: LOW_VOLUME_MIN_IMPRESSIONS,
+                  })
+                : undefined
+            }
+            footnote={ctrFootnote ?? positionFootnote}
             markers={actionChartMarkers}
             compact
             variant={chartVariant}
@@ -260,6 +451,7 @@ export function SeoSearchPerformance({
             activeKey={showingTrend ? activeMetricKey : null}
             selectableKeys={selectableKeys}
             selectHint={t("agent.selectMetricHint")}
+            periodLabel={kpiPeriodLabel}
             onSelectKey={setPickedMetric}
           >
             {plotContent}

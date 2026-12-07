@@ -15775,8 +15775,8 @@
         "impressions": "Search impressions",
         "ctr": "Click-through rate",
         "average_position": "Average position",
-        "average_position_hint": "Google rank · #1 is top",
-        "average_position_tooltip": "Average ranking position in Google Search across your queries. Position #1 is the top result, so lower is better.",
+        "average_position_hint": "Avg across all queries · #1 is top",
+        "average_position_tooltip": "Impression-weighted average across every search query where your site appeared (including brand searches) — not a page-1 rank for a single target keyword. Position #1 is top.",
         "position": "Average position"
       },
       "severity": {
@@ -16319,6 +16319,21 @@
         "searchThrough": "Google Search data through {day}",
         "searchWindow": "Google Search window {from} to {to}",
         "selectMetricHint": "Click a metric to plot it below",
+        "periodWithDays": "{range} · {days, plural, one {# day} other {# days}}",
+        "dailyRangeWithDays": "Daily trend · {range} ({days, plural, one {# day} other {# days}})",
+        "ctrPointRatio": "{clicks} / {impressions} impr.",
+        "ctrPointLowVolume": "{ratio} · low volume",
+        "ctrHiddenLowVolume": "Hidden — low volume",
+        "ctrLowVolumeHidden": "{count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions) hidden so small samples don’t skew CTR.",
+        "ctrLowVolumeShowing": "Showing all days, including {count, plural, one {# low-volume day} other {# low-volume days}} (<{min} impressions).",
+        "ctrLowVolumeWarning": "Low-volume data: daily CTR can jump sharply on days with fewer than {min} impressions.",
+        "ctrShowAllDays": "Show all days",
+        "ctrHideLowVolume": "Hide low-volume days",
+        "positionPointImpressions": "{impressions} impr.",
+        "positionPointLowVolume": "{impressions} impr. · low volume",
+        "positionExplainer": "Blended average across all queries where your site got an impression (including brand searches) — not a page-1 rank for your target keywords. Position #1 is top; days with fewer than {min} impressions can swing sharply.",
+        "positionRankingsPrompt": "Want rank by individual keyword?",
+        "positionOpenRankings": "Open Rankings",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {

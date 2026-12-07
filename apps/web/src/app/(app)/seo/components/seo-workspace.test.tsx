@@ -10026,10 +10026,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     within(search).getByTestId("seo-agent-graphics").closest("details"),
   ).toBeNull();
   expect(
-    within(screen.getByTestId("seo-agent-graphics")).getByText(
-      "Google Search data through Jan 2, 2026",
+    within(screen.getByTestId("seo-agent-graphics")).getByTestId(
+      "seo-chart-period-label",
     ),
-  ).toBeVisible();
+  ).toHaveTextContent(/Daily trend · Jan 1 – 2, 2026 \(2 days\)/);
   expect(within(search).queryByText(/data through Jan 5/)).toBeNull();
   expect(
     screen

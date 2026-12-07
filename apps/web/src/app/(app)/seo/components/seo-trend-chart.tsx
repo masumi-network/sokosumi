@@ -9,7 +9,13 @@ import {
   ScanSearch,
 } from "lucide-react";
 import { useFormatter } from "next-intl";
-import { type KeyboardEvent, type PointerEvent, useId, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useId,
+  useState,
+} from "react";
 import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   useSeoResultFormatter,
@@ -42,6 +48,8 @@ interface SeoTrendChartProps {
   formatValue: (value: number) => string;
   /** Text for a day without a measurement. */
   unavailable: string;
+  /** Optional per-day override for a null value (e.g. a day intentionally hidden for low volume). */
+  formatUnavailable?: (date: string) => string;
   /** Text for a read that did not find the page in its `top` results (a point with `outside`). */
   outsideLabel?: (top: number | null) => string;
   /** First and last day of the x axis, when another chart beside this one shares it. */
@@ -66,6 +74,10 @@ interface SeoTrendChartProps {
   hideUpdatesAsOf?: boolean;
   /** Lets readers hover, focus, or pin a Google update legend item to highlight its rollout band on the plot. */
   interactiveUpdates?: boolean;
+  /** Optional per-day context appended to the readout (e.g. "3 clicks / 94 impressions" on CTR). */
+  formatPointDetail?: (date: string) => string | null;
+  /** Optional footer note or control rendered beneath the legend (e.g. low-volume CTR filter). */
+  footnote?: ReactNode;
 }
 
 /** Maximum non-zero points for which area charts draw individual spike nodes. */
@@ -105,6 +117,7 @@ export function SeoTrendChart({
   label,
   formatValue,
   unavailable,
+  formatUnavailable,
   outsideLabel,
   domain,
   markers,
@@ -118,6 +131,8 @@ export function SeoTrendChart({
   groupPendingMarkers = false,
   hideUpdatesAsOf = false,
   interactiveUpdates = false,
+  formatPointDetail,
+  footnote,
 }: SeoTrendChartProps) {
   const t = useSeoResultTranslations("App.Seo.overview", report);
   const local = useFormatter();
@@ -180,6 +195,7 @@ export function SeoTrendChart({
       timeZone: "UTC",
     });
   const value = (point: {
+    date: string;
     value: number | null;
     outside?: SeoTrendPoint["outside"] | null;
   }) =>
@@ -187,7 +203,7 @@ export function SeoTrendChart({
       ? formatValue(point.value)
       : point.outside && outsideLabel
         ? outsideLabel(point.outside.top)
-        : unavailable;
+        : (formatUnavailable?.(point.date) ?? unavailable);
   const fullDay = (date: string) =>
     format.dateTime(new Date(`${date}T12:00:00Z`), {
       dateStyle: "medium",
@@ -212,8 +228,9 @@ export function SeoTrendChart({
   const readout = (index: number | null) => {
     const point = index === null ? undefined : model.points[index];
     if (!point) return null;
+    const detail = formatPointDetail?.(point.date);
     const changed = changeOn(point.date);
-    return `${day(point.date)} · ${value(point)}${changed ? ` · ${format.list(changed)}` : ""}`;
+    return `${day(point.date)} · ${value(point)}${detail ? ` (${detail})` : ""}${changed ? ` · ${format.list(changed)}` : ""}`;
   };
   const drawBars = model.bars && variant !== "area";
   const nonZeroMeasured = model.points.filter(
@@ -247,6 +264,7 @@ export function SeoTrendChart({
     setActive(nearest);
   }
   const focus = active === null ? null : model.points[active];
+  const focusDetail = focus ? formatPointDetail?.(focus.date) : null;
   const labelled = [...new Set([0, Math.floor(last / 2), last])];
   const plotHeight = dense ? "h-28 sm:h-32" : compact ? "h-32 sm:h-48" : "h-48";
   const plottedChanges = model.changes.filter(
@@ -346,6 +364,9 @@ export function SeoTrendChart({
               <span className="text-foreground font-semibold tabular-nums">
                 {value(focus)}
               </span>
+              {focusDetail ? (
+                <span className="tabular-nums"> ({focusDetail})</span>
+              ) : null}
               {changeOn(focus.date)
                 ? ` · ${format.list(changeOn(focus.date) ?? [])}`
                 : null}
@@ -526,17 +547,23 @@ export function SeoTrendChart({
         dayHeader={t("day")}
         valueHeader={label}
         eventsHeader={t("markerEvents")}
-        rows={model.points.map((point) => ({
-          key: point.date,
-          day: day(point.date),
-          value: value(point),
-          events: format.list(changeOn(point.date) ?? []),
-        }))}
+        rows={model.points.map((point) => {
+          const detail = formatPointDetail?.(point.date);
+          return {
+            key: point.date,
+            day: day(point.date),
+            value: detail ? `${value(point)} (${detail})` : value(point),
+            events: format.list(changeOn(point.date) ?? []),
+          };
+        })}
       />
       {model.inverted ? (
         <figcaption className="text-muted-foreground text-xs">
           {positionNote ?? t("positionAxis")}
         </figcaption>
+      ) : null}
+      {footnote ? (
+        <div className="text-muted-foreground text-xs">{footnote}</div>
       ) : null}
     </figure>
   );
