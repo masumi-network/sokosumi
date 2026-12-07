@@ -119,7 +119,7 @@ describe("DriveChatgptImportDialog", () => {
     expect(onImport).toHaveBeenCalledTimes(1);
     const [entries] = onImport.mock.calls[0];
     expect(entries.map((e: { path: string }) => e.path)).toEqual([
-      "ChatGPT/Launch plan (a).md",
+      "ChatGPT/Launch plan.md",
     ]);
     expect(await entries[0].file.text()).toContain("**you**\n\nPlan it");
     expect(onOpenChange).toHaveBeenCalledWith(false);

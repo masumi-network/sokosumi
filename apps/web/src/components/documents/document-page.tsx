@@ -523,12 +523,15 @@ export function DocumentPage(props: Props) {
 
       <div className="flex flex-1 justify-center gap-12 px-0 pt-6 pb-24 sm:px-6">
         <main className="w-full max-w-[720px] text-[17px] leading-7">
-          <input
+          {/* A textarea so a long name wraps on a phone instead of running
+              off the edge; Enter and pasted line breaks never split it. */}
+          <textarea
+            rows={1}
             value={title}
             readOnly={props.readOnly}
             placeholder={t("untitled")}
             aria-label={t("titleLabel")}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setTitle(e.target.value.replace(/\s*\n\s*/g, " "))}
             onBlur={(e) => void commitTitle(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -536,7 +539,7 @@ export function DocumentPage(props: Props) {
                 editor.current?.focus();
               }
             }}
-            className="mb-5 w-full bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
+            className="mb-5 block w-full field-sizing-content resize-none bg-transparent font-semibold text-[30px] leading-9 tracking-tight outline-none placeholder:text-muted-foreground"
           />
           {/* Read view paints first; the editor takes its place under the same padding. */}
           {editorReady ? null : (

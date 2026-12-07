@@ -200,24 +200,37 @@ describe("chatgptConversationMarkdown", () => {
 });
 
 describe("chatgptConversationEntries", () => {
-  it("names files by title and chat id inside the ChatGPT folder, unique and safe", () => {
+  it("names a chat by its title alone inside the ChatGPT folder, with unsafe characters dropped", () => {
     const [a] = parsed([{ ...CONVERSATION, title: "Plan: Q1 / Q2?" }]);
-    const entries = chatgptConversationEntries([a, a], LABELS);
-    expect(entries.map((e) => e.path)).toEqual([
-      "ChatGPT/Plan Q1 Q2 (c1).md",
-      "ChatGPT/Plan Q1 Q2 (c1) 2.md",
-    ]);
-    expect(entries[0].file.type).toBe("text/markdown");
+    const [entry] = chatgptConversationEntries([a], LABELS);
+    expect(entry.path).toBe("ChatGPT/Plan Q1 Q2.md");
+    expect(entry.file.type).toBe("text/markdown");
   });
 
-  it("keeps two same-titled chats from the same minute apart across imports", () => {
-    const [x, y] = parsed([
+  it("adds the chat id only when the export holds another chat with that title", () => {
+    const [x, y, other] = parsed([
       { ...CONVERSATION, id: "6f1e2a90-aaaa", create_time: 1_764_590_400 },
       { ...CONVERSATION, id: "0b7c3d11-bbbb", create_time: 1_764_590_409 },
+      { ...CONVERSATION, id: "c4d5e6f7-cccc", title: "Pricing" },
+    ]).sort((p, q) => p.id.localeCompare(q.id));
+    const all = [x, y, other];
+    // Imported in separate batches from the same export, they stay apart.
+    const first = chatgptConversationEntries([x], LABELS, all)[0].path;
+    const second = chatgptConversationEntries([y], LABELS, all)[0].path;
+    expect([first, second]).toEqual([
+      "ChatGPT/Launch plan (0b7c3d11).md",
+      "ChatGPT/Launch plan (6f1e2a90).md",
     ]);
-    const first = chatgptConversationEntries([x], LABELS)[0].path;
-    const second = chatgptConversationEntries([y], LABELS)[0].path;
-    expect(first).not.toBe(second);
+    expect(chatgptConversationEntries([other], LABELS, all)[0].path).toBe(
+      "ChatGPT/Pricing.md",
+    );
+  });
+
+  it("numbers the same chat picked twice in one import", () => {
+    const [a] = parsed([CONVERSATION]);
+    expect(
+      chatgptConversationEntries([a, a], LABELS, [a]).map((e) => e.path),
+    ).toEqual(["ChatGPT/Launch plan.md", "ChatGPT/Launch plan 2.md"]);
   });
 
   it("gives a chat the same name on retry, whatever the reader's zone or language", () => {
@@ -229,20 +242,19 @@ describe("chatgptConversationEntries", () => {
       chatgpt: "ChatGPT",
     })[0].path;
     expect(there).toBe(here);
-    expect(here).toBe("ChatGPT/ChatGPT (c1).md");
+    expect(here).toBe("ChatGPT/ChatGPT.md");
   });
 
   it("keeps an id with separators or odd characters inside one file name", () => {
-    const [chat] = parsed([
-      { ...CONVERSATION, id: "folder/a:..\\b", create_time: null },
+    const [odd, blank] = parsed([
+      { ...CONVERSATION, id: "folder/a:..\\b", create_time: 2 },
+      { ...CONVERSATION, id: "///", create_time: 1 },
     ]);
-    expect(chatgptConversationEntries([chat], LABELS)[0].path).toBe(
+    const all = [odd, blank];
+    expect(chatgptConversationEntries(all, LABELS).map((e) => e.path)).toEqual([
       "ChatGPT/Launch plan (folderab).md",
-    );
-    const [blank] = parsed([{ ...CONVERSATION, id: "///", create_time: null }]);
-    expect(chatgptConversationEntries([blank], LABELS)[0].path).toBe(
       "ChatGPT/Launch plan (chat).md",
-    );
+    ]);
   });
 });
 

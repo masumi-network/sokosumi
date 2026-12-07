@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleAlert } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 
@@ -10,6 +11,7 @@ import {
   chatgptConversationEntries,
   readChatgptExport,
 } from "@/app/drive/chatgpt-export";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -73,7 +75,11 @@ export function DriveChatgptImportDialog({
 
   function handleImport(picked: ChatgptConversation[]) {
     onImport(
-      chatgptConversationEntries(picked, { you: t("you"), chatgpt: "ChatGPT" }),
+      chatgptConversationEntries(
+        picked,
+        { you: t("you"), chatgpt: "ChatGPT" },
+        conversations,
+      ),
     );
     close(false);
   }
@@ -107,25 +113,18 @@ export function DriveChatgptImportDialog({
           />
         ) : (
           <>
-            <div className="flex flex-col items-start gap-3">
-              <Button
-                type="button"
-                variant="primary"
-                loading={reading}
-                onClick={() => inputRef.current?.click()}
-              >
-                {t("pickFile")}
-              </Button>
-              {read ? (
-                <p role="alert" className="text-semantic-destructive text-sm">
+            {read ? (
+              <Alert variant="destructive">
+                <CircleAlert aria-hidden />
+                <AlertDescription>
                   {read.kind === "tooBig"
                     ? t("tooBig")
                     : read.kind === "notAnExport"
                       ? t("notAnExport")
                       : t("noChats")}
-                </p>
-              ) : null}
-            </div>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <DialogFooter>
               <Button
                 type="button"
@@ -133,6 +132,14 @@ export function DriveChatgptImportDialog({
                 onClick={() => close(false)}
               >
                 {t("cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={reading}
+                onClick={() => inputRef.current?.click()}
+              >
+                {t("pickFile")}
               </Button>
             </DialogFooter>
           </>
@@ -252,9 +259,12 @@ function ChatPicker({
           ) : null}
         </ul>
         {tooMany ? (
-          <p role="alert" className="text-semantic-destructive text-sm">
-            {t("tooMany", { max: CHATGPT_IMPORT_MAX_CHATS })}
-          </p>
+          <Alert variant="destructive">
+            <CircleAlert aria-hidden />
+            <AlertDescription>
+              {t("tooMany", { max: CHATGPT_IMPORT_MAX_CHATS })}
+            </AlertDescription>
+          </Alert>
         ) : skippedAttachments > 0 ? (
           <p className="text-muted-foreground text-sm">
             {t("attachmentsSkipped", { count: skippedAttachments })}

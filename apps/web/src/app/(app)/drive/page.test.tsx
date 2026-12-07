@@ -3235,7 +3235,7 @@ describe("one catalog, not two", () => {
       expect(uploadDriveFileMock).toHaveBeenCalledTimes(1);
     });
     const [file, options] = uploadDriveFileMock.mock.calls[0];
-    expect((file as File).name).toBe("Launch plan (6f1e2a90).md");
+    expect((file as File).name).toBe("Launch plan.md");
     expect((options as { folder: string }).folder).toBe("ChatGPT");
   });
 

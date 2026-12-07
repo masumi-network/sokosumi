@@ -107,7 +107,9 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const more = page.getByTestId("files-mobile-actions");
       if (await more.isVisible()) await more.click();
       else await page.getByRole("button", { name: "Upload" }).click();
-      await page.getByRole("menuitem", { name: "ChatGPT export" }).click();
+      await page
+        .getByRole("menuitem", { name: "Import ChatGPT chats" })
+        .click();
 
       const dialog = page.getByRole("dialog", {
         name: "Bring your ChatGPT chats",
@@ -127,7 +129,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await dialog.waitFor({ state: "hidden" });
 
       const doc = page.getByRole("link", {
-        name: "Bakery launch plan (a).md",
+        name: "Bakery launch plan.md",
       });
       await doc.waitFor();
       assert.equal(

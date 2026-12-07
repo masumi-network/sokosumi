@@ -11477,7 +11477,7 @@
         }
       },
       "ChatgptImport": {
-        "menuItem": "ChatGPT-Export",
+        "menuItem": "ChatGPT-Chats übernehmen",
         "title": "ChatGPT-Chats übernehmen",
         "description": "Öffne in ChatGPT Einstellungen → Datenkontrollen → Daten exportieren. Wähle die .zip aus der E-Mail und die Chats aus. Jeder Chat wird hier ein Dokument im Ordner ChatGPT.",
         "pickFile": "Exportdatei auswählen",

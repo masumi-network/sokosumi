@@ -148,30 +148,46 @@ export function chatgptConversationMarkdown(
   return `${lines.join("\n\n")}\n`;
 }
 
+function fileTitle(conversation: ChatgptConversation) {
+  return (
+    conversation.title
+      .replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80)
+      .trim() || CHATGPT_IMPORT_FOLDER
+  );
+}
+
 /**
  * One Markdown file per chat in the ChatGPT folder, ready for Files upload.
- * A name comes from the export alone (title and chat id), never the reader's
- * time zone or language, so a second import of the same chat lands on the
- * same name and is skipped, while two chats never share one.
+ * A chat is named by its title alone, so a second import of it lands on the
+ * same name and is skipped. When `among` (the whole export) holds other
+ * chats with the same title, each of them also carries its chat id, so they
+ * never overwrite or skip one another. Names never depend on the reader's
+ * time zone or language.
  */
 export function chatgptConversationEntries(
   conversations: readonly ChatgptConversation[],
   labels: ChatgptMarkdownLabels,
+  among: readonly ChatgptConversation[] = conversations,
 ): DriveUploadEntry[] {
+  const titleCounts = new Map<string, number>();
+  for (const c of among) {
+    const key = fileTitle(c).toLowerCase();
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
   const taken = new Set<string>();
   return conversations.map((conversation) => {
-    const title =
-      conversation.title
-        .replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 80)
-        .trim() || CHATGPT_IMPORT_FOLDER;
+    const title = fileTitle(conversation);
     // ChatGPT ids are UUIDs; keep only letters, digits and dashes so no id
     // can add a folder or a character Files refuses.
     const key =
       conversation.id.replace(/[^A-Za-z0-9-]/g, "").slice(0, 8) || "chat";
-    const base = `${title} (${key})`;
+    const base =
+      (titleCounts.get(title.toLowerCase()) ?? 0) > 1
+        ? `${title} (${key})`
+        : title;
     let name = `${base}.md`;
     for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
       name = `${base} ${n}.md`;

@@ -11477,7 +11477,7 @@
         }
       },
       "ChatgptImport": {
-        "menuItem": "Exportación de ChatGPT",
+        "menuItem": "Importar chats de ChatGPT",
         "title": "Trae tus chats de ChatGPT",
         "description": "En ChatGPT, abre Configuración → Controles de datos → Exportar datos. Elige el .zip que te llega por correo y los chats: cada uno será un documento en una carpeta ChatGPT aquí.",
         "pickFile": "Elegir archivo de exportación",
